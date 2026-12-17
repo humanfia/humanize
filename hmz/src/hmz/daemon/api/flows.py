@@ -17,6 +17,7 @@ from pydantic.json_schema import GenerateJsonSchema
 
 from hmz.rpc import Code, RpcError
 
+from .settings import remembered
 from .workspaces import place
 
 if TYPE_CHECKING:
@@ -32,6 +33,7 @@ __all__ = [
     "forked",
     "listed",
     "offered",
+    "parsed",
     "remembers",
 ]
 
@@ -128,11 +130,17 @@ def _offers(hmz: Any, name: str, *, own: bool) -> None:
                 f"{name} has {len(keys)} entry points, {', '.join(keys)}; "
                 f"name one as {name}:<key>.",
             )
-        raise RpcError(Code.NOT_FOUND, f"{name} is not a flow on offer here.")
+        raise _not_offered(hmz, name, own=own)
+
+
+def _not_offered(hmz: Any, name: str, *, own: bool) -> RpcError:
+    reason = hmz.flows.missing(name, own=own)
+    why = f"{name} is not a flow on offer here"
+    return RpcError(Code.NOT_FOUND, why + (f" -- {reason}" if reason else "."))
 
 
 def _nearest(hmz: Any, name: str, names: set[str]) -> str:
-    """What a bare name is offered as: the nearest flow of that id, as a name finds one.
+    """The offered name of the user or installed flow a bare name selects.
 
     A name said outright, or that nothing offered answers to, is as it was.
     """
@@ -163,18 +171,14 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if there is no such flow, or it will not load.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
-    # The whole answer is the workspace's: a harness driver in its `.hmz/harnessdrivers/` is
-    # a CLI installed there, and the daemon stands in no workspace of its own to find it in.
     with working_in(hmz.workspace):
         return _declared(hmz, name)
 
 
 def _declared(hmz: Any, name: str) -> dict[str, Any]:
     """:func:`declared`, under the workspace it is asked of."""
-    from hmz.runtime.kept import written
-
     try:
         flow = hmz.flows.declared(name)
     except Exception as why:
@@ -247,17 +251,7 @@ def _declared(hmz: Any, name: str) -> dict[str, Any]:
             ),
         ],
         "params": flow.params.model_json_schema(schema_generator=_Authored),
-        "remembered": {
-            "agents": {
-                role: written(runs) for role, runs in settings.agents(name).items()
-            },
-            "envs": settings.envs(name),
-            "params": settings.params(name),
-            "budget": settings.budget(name),
-            "profile_flow": settings.profile_flow(name),
-            "profile_environment": settings.profile_environment(name),
-            "backup": settings.backup(name),
-        },
+        "remembered": remembered(settings, name),
     }
 
 
@@ -285,8 +279,9 @@ def remembers(hmz: Any, said: Mapping[str, Any]) -> Callable[[], None]:
     from hmz.runtime.kept import read_back
 
     flow = said.get("flow")
-    if not isinstance(flow, str) or flow not in {one.name for one in hmz.flows.all()}:
-        raise RpcError(Code.NOT_FOUND, f"{flow} is not a flow on offer here.")
+    names = {one.name for one in hmz.flows.all()}
+    if not isinstance(flow, str) or flow not in names:
+        raise _not_offered(hmz, str(flow), own=True)
     given: object = said.get("agents") or {}
     if not isinstance(given, dict):
         raise _refused("agents is an object of agents as -a spells them.")
@@ -349,11 +344,9 @@ def backends(hmz: Any, here: Any = None) -> dict[str, Any]:
       here: Humanize for the workspace a CLI would be opened in, for whether each may be
         fallen back on there; None for the home.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
     here = hmz if here is None else here
-    # Which CLIs are installed is asked where one would be opened: a harness driver of the
-    # workspace's own, in its `.hmz/harnessdrivers/`, is one only there.
     with working_in(here.workspace):
         return _backends_of(hmz, here)
 
@@ -384,16 +377,22 @@ def _backends_of(hmz: Any, here: Any) -> dict[str, Any]:
         }
 
     installable = hmz.installable()
+    clis = {cli: held(cli) for cli in hmz.installed()}
+    profiles = hmz.backends()
     return {
-        "clis": {cli: held(cli) for cli in hmz.installed()},
+        "clis": clis,
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
             for cli, found in installable.items()
         },
-        "adding": {
-            profile.name: hmz.adding(profile.name) for profile in hmz.backends()
-        },
+        "adding": {profile.name: hmz.adding(profile.name) for profile in profiles},
         "envs": hmz.runtimes.kinds(),
+        # Whose turns run wide: of every model and account alike, so said once per CLI.
+        "swarms": [
+            one.name
+            for one in profiles
+            if one.swarms and (one.name in clis or one.name in installable)
+        ],
     }
 
 
@@ -404,10 +403,10 @@ def forked(hmz: Any, flow: str) -> dict[str, Any]:
       RpcError: 400, with what refused it.
     """
     try:
-        at = hmz.flows.fork(flow)
+        at, name = hmz.flows.fork(flow)
     except (ValueError, OSError) as why:
         raise _refused(str(why)) from why
-    return {"said": f"copied {flow} to {at}", "at": str(at)}
+    return {"said": f"copied {flow} to {at}", "at": at, "name": name}
 
 
 def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
@@ -431,8 +430,8 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Raises:
       RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
     """
-    from hmz import working_in
     from hmz.model import Refused
+    from hmz.places import working_in
 
     flow: str = said["flow"]
     if flow.startswith("git+"):
@@ -471,6 +470,66 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         "budget": json.loads(runner.budget.model_dump_json()),
         "backup": list(runner.backup),
         "unreadable": unreadable,
+    }
+
+
+def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
+    """Reads `-a` and `-e` as a run in a workspace reads them on this machine, starting nothing.
+
+    This takes no flow and imports none. Each is resolved as `hmz exec` resolves it
+    there: a virtual nous to the agent it starts at, a CLI by its profile, a runtime's
+    saved directory where the spec writes none. Only active drivers are used. A
+    project-only env or harness driver is refused with an install command for its source
+    in the named workspace.
+
+    Args:
+      said: `agents` and `envs`, each a list of what one `-a` or `-e` was given; and
+        `workspace`, the project they are read for, which need not be there, or none for the
+        home directory.
+
+    Returns:
+      Every agent and every environment, in the order written, field by field.
+
+    Raises:
+      RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
+    """
+    from pathlib import Path
+
+    from hmz.model import SpecError
+    from hmz.places import working_in
+    from hmz.runtime.flowing.specs import parse_agents, parse_envs
+
+    agents, envs = _texts(said, "agents"), _texts(said, "envs")
+    workspace = said.get("workspace")
+    try:
+        with working_in(
+            Path.home() if workspace is None else place(workspace, made=True)
+        ):
+            read = parse_agents(agents), parse_envs(envs)
+    except SpecError as why:
+        raise _refused(str(why)) from why
+    return {
+        "agents": [
+            {
+                "role": one.role,
+                "harness": str(one.harness),
+                "provider": one.provider,
+                "model": one.model,
+                "effort": one.effort,
+                "cli": one.cli,
+                "nous": one.nous,
+            }
+            for one in read[0]
+        ],
+        "envs": [
+            {
+                "role": one.role,
+                "driver": str(one.driver),
+                "provider": one.provider,
+                "workdir": str(one.workdir),
+            }
+            for one in read[1]
+        ],
     }
 
 
@@ -528,6 +587,18 @@ def _specs(said: Mapping[str, Any], name: str) -> dict[str, str]:
     if not all(isinstance(one, str) for one in given.values()):
         raise _refused(f"{name} is each role's spec, as text.")
     return cast("dict[str, str]", given)
+
+
+def _texts(said: Mapping[str, Any], name: str) -> list[str]:
+    """What each `-a` or `-e` was given, in order.
+
+    Raises:
+      RpcError: 400, for one that is not text.
+    """
+    given = cast("list[object]", said.get(name) or [])
+    if not all(isinstance(one, str) for one in given):
+        raise _refused(f"{name} is what each -{name[0]} was given, as text.")
+    return cast("list[str]", given)
 
 
 def _targets(backup: object) -> list[str] | None:
@@ -655,5 +726,6 @@ METHODS: Mapping[str, Handler] = {
     "flows.setup": _setup,
     "flows.fork": lambda call: forked(_hmz(call), call.params["flow"]),
     "flows.check": lambda call: checked(_holding(call), call.params),
+    "flows.parse": lambda call: parsed(call.params),
     "flows.params": _params,
 }

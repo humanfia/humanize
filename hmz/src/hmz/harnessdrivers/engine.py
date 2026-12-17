@@ -37,7 +37,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, litellm_params, models, prices, providers, settings
+from hmz import settings
+from hmz.coganchor import backends, litellm_params, models, prices, providers
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
     _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode
@@ -132,12 +133,12 @@ from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence, inside, natives
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
     Action,

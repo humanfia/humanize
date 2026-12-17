@@ -106,6 +106,24 @@ def _line(tmp_path: Path, script: str) -> list[str]:
     )
 
 
+@supervised
+def test_spawnable_preserves_the_working_directory_without_importing_from_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "hmz.py").touch()
+    ran = subprocess.run(
+        launch.spawnable(_line(tmp_path, "pwd")),
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=PATIENCE,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert Path(ran.stdout.strip()).samefile(tmp_path)
+
+
 def _running(pid: int) -> bool:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")

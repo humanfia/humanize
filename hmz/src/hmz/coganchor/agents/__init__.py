@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.model.accounts import SWARM
 from hmz.model.board import ANYONE, FLOW, USER, WHOSE
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
 from .allowance import (
@@ -83,7 +83,7 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
     packaged = harnessed.driven(backend, prepare=True)
     if packaged is not None:
         return (packaged.agent, packaged.config)
-    if backend in backends.speaking():
+    if backend in backends.unclaimed():
         return (AcpAgent, AcpAgentConfig)
     why = backends.broken(backend)
     if why is not None:

@@ -18,6 +18,7 @@ purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import difflib
 import ipaddress
@@ -68,6 +69,7 @@ __all__ = [
     "installing",
     "journalled",
     "named",
+    "names",
     "profiles",
     "program",
     "reachable",
@@ -76,6 +78,7 @@ __all__ = [
     "serves",
     "speaking",
     "trouble",
+    "unclaimed",
 ]
 
 
@@ -519,7 +522,11 @@ def _fault(entry: object) -> str | None:
         return f"unknown key {unknown[0]!r}; expected command, hosts and state"
     argv = said.get("command")
     if isinstance(argv, str):
-        return f"command must be a list, such as {shlex.split(argv)!r}"
+        try:
+            return f"command must be a list, such as {shlex.split(argv)!r}"
+        except ValueError:
+            # A quote left open or a backslash at the end: no list to suggest it as.
+            return "command must be a list"
     if not isinstance(argv, list) or not argv:
         return "command must be a non-empty list"
     for key in ("hosts", "state"):
@@ -538,7 +545,7 @@ def broken(name: str) -> str | None:
       What is wrong with it, naming the settings file, or None where nothing is or nothing
       was written down under that name.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     speaking()
     why = _broken.get(name)
@@ -553,7 +560,7 @@ def speaking() -> dict[str, tuple[str, ...]]:
       at all where none has been added or where what was written cannot be read back -- a
       file nobody can read is a list to fill rather than a reason to refuse to start.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     global _added, _added_at, _declared, _broken
     at = settings.where()
@@ -653,7 +660,7 @@ def _write(name: str, argv: Sequence[str] | None) -> bool:
     Returns:
       Whether it was there already.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     found: list[bool] = []
 
@@ -719,7 +726,7 @@ def remember(name: str, command: Sequence[str]) -> str:
     # Against what it runs rather than against what it was called, and before the name is: a
     # CLI Humanize already drives is one this cannot add under any name, and saying which name
     # to use instead would be sending somebody round to the same refusal.
-    if any(runs in one.aliases for one in harnesses()):
+    if runs in _claimed():
         raise ValueError(f"{runs} is already a backend Humanize drives")
     named_as = named_as or runs
     if named_as != runs:
@@ -768,6 +775,41 @@ UNKNOWN = Profile(
 )
 
 
+def unclaimed() -> dict[str, tuple[str, ...]]:
+    """Every CLI somebody added that no harness driver here answers to, and its command.
+
+    A CLI added under a name a harness driver here answers to -- its id, though it will not
+    load, or one of its aliases -- is that driver's here, and kept for wherever it is not: a
+    harness driver of a workspace's own may come to claim it. So what the settings hold is
+    :func:`speaking`, and what is offered, run and looked for on this machine is this.
+
+    Returns:
+      What :func:`speaking` does, less every CLI a harness driver here answers to.
+    """
+    added = speaking()
+    if not added:
+        return added
+    claimed = _claimed()
+    return {name: argv for name, argv in added.items() if name not in claimed}
+
+
+def _claimed() -> set[str]:
+    """Every name a harness driver here answers to, its id and its aliases.
+
+    A driver that will not load answers to them still, as its `hmz.toml` says them; one that
+    loads, to its profile's aliases too.
+    """
+    from hmz.coganchor import harnessed
+
+    claimed = {alias for one in harnesses() for alias in one.aliases}
+    # As :func:`harnesses` reads them, which says in the log where they cannot be.
+    with contextlib.suppress(Exception):
+        claimed |= {
+            name for one in harnessed.described().values() for name in one.names
+        }
+    return claimed
+
+
 def profiles() -> tuple[Profile, ...]:
     """Every backend there is: the ones Humanize drives, and the ones somebody added.
 
@@ -779,10 +821,10 @@ def profiles() -> tuple[Profile, ...]:
     :mod:`hmz.harnessdrivers.builtin` -- in the order their `hmz.toml` files give them.
 
     Returns:
-      The drivers' profiles, as :func:`harnesses` orders them, and then the added ones in
-      the order they were written down.
+      The drivers' profiles, as :func:`harnesses` orders them, and then those of the CLIs
+      added that no driver claims (:func:`unclaimed`), in the order they were written down.
     """
-    return (*harnesses(), *(_speaks(name) for name in speaking()))
+    return (*harnesses(), *(_speaks(name) for name in unclaimed()))
 
 
 #: What :func:`harnesses` last made, and of what: the drivers found and the registry that
@@ -912,6 +954,30 @@ def named(backend: str) -> Profile | None:
       Its profile, or None for a name no backend answers to.
     """
     return next((one for one in profiles() if backend in one.aliases), None)
+
+
+def names(word: str) -> bool:
+    """Whether a word is a backend's name or one of its aliases, read without writing anything.
+
+    What :func:`named` finds, but with the CLIs somebody added read as the file holds them,
+    never mended as :func:`speaking` mends them: whether a word is a harness's is asked where
+    nothing may be written, as where a saved agent is read back or a request is checked.
+
+    Args:
+      word: The word.
+    """
+    from hmz import settings
+
+    if any(word in one.aliases for one in harnesses()):
+        return True
+    added = settings.read().get(_SPOKEN)
+    if not isinstance(added, dict) or word not in added:
+        return False
+    # Read as :func:`speaking` reads it, mended in a copy no one writes: an entry that is
+    # still no added CLI is no backend.
+    held = copy.deepcopy(cast("dict[str, object]", added))
+    _mend(held)
+    return _fault(held[word]) is None
 
 
 #: The endings of the variables, among a backend's `ambient`, whose value says where it goes:
@@ -1061,6 +1127,14 @@ _CANNOT_RUN = (126, 127)
 _SIGNALLED = 128
 _SIGNALS = 64
 
+#: What coganchor exits with where it could not put a fence up, as a shell does for a command
+#: it could not run; the line it says why on, a plain turn's or a native one's (coganchor.1,
+#: EXIT STATUS); and what it says where bubblewrap left the fence capabilities, or the fence
+#: could not tell: the machine's sandbox, not a CLI that is missing.
+_UNFENCED = 126
+_UNFENCED_WHY = re.compile(r"^(?:coganchor cog|hmz internal fence): ", re.MULTILINE)
+_UNCAPPED = re.compile(r"the fence's capabilities")
+
 #: How much of the end of a stream is read for what a turn failed with. Long enough for the
 #: last few lines of a protocol, and short enough that the transcript in front of them cannot
 #: supply a word the failure did not: an agent asked to write a rate limiter says `rate limit`
@@ -1093,11 +1167,6 @@ def trouble(
       One of :data:`FAULTS`, or "" for a failure nothing here recognises -- which is a turn
       tried again exactly as it always was, rather than one guessed at.
     """
-    if status in _CANNOT_RUN:
-        return "missing"
-    if status < 0 or _SIGNALLED < status <= _SIGNALLED + _SIGNALS:
-        return "killed"
-    profile = named(backend)
     # The end of each: what a turn failed with is the last thing it said, and the megabyte of
     # transcript in front of that is where a false reading would come from -- an agent asked
     # to write a rate limiter says `rate limit` in prose.
@@ -1107,6 +1176,15 @@ def trouble(
         ]
         for one in (*said, journal)
     ]
+    if status == _UNFENCED and any(
+        _UNFENCED_WHY.search(held) or _UNCAPPED.search(held) for held in streams
+    ):
+        return "sandboxed"
+    if status in _CANNOT_RUN:
+        return "missing"
+    if status < 0 or _SIGNALLED < status <= _SIGNALLED + _SIGNALS:
+        return "killed"
+    profile = named(backend)
     # This backend's own signatures across every stream before any of the shared ones, rather
     # than both together: a CLI that has a sentence of its own for a failure knows better than
     # a word that happens to be in the same line -- dsh says `needs a DeepSeek API key`, and a
@@ -1338,6 +1416,10 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
         why = broken(backend)
         if why is not None:
             raise ValueError(why)
+        from hmz.coganchor import harnessed
+
+        if hint := harnessed.registry().uninstalled(backend):
+            raise ValueError(hint)
         raise ValueError(
             f"unknown CLI {backend!r}; see the CLI reference for supported names"
         )

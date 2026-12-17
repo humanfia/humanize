@@ -9,6 +9,8 @@
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
+# Only user, flowverse and built-in drivers are imported. Discovery in a workspace's
+# .hmz/{envdrivers,harnessdrivers}/ reads manifests only. Install copies the source.
 # Env drivers are imported into this process and its flow runners, each process opening
 # environments of a driver importing it: what prot/envdriver/effects.yaml declares of
 # hmz.envdrivers and of Humanize's own drivers is declared here too, as this unit's own.
@@ -26,6 +28,9 @@ filesystem:
     - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
     - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
+    - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
+    - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
     - ${TMPDIR}/hmz-????????/
     - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -43,6 +48,7 @@ filesystem:
     - "{harness:home}/**"  # each harness's real home, where its driver's profile says (prot/harnessdriver/effects.yaml names each built-in one's) or its variable moves it: copied into a virtual home, a session forked or carried on
     - "{workspace}/**"
     - "{flow:dir}/**"
+    - "{env:path}"  # a file named whole to a local env, links followed: by a flow's absolute or ~ path, or by any path a person opens in its panels, out of the workspace too
     - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
@@ -62,9 +68,13 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env, and <workspace>/.hmz/flows/
+    - "{env:path}"  # such a file, replaced whole
+    - "{env:path:parent}/.*.hmz-tmp"  # what it is written as first, beside it, then renamed over it
+    - "{env:path}.part.gone.*/**"  # the directories of a tree a person removes in its panels, made writable where one is in the way
     - ${XDG_CACHE_HOME}/hmz/archives/**  # a flow archive unpacked, by its SHA-256
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**  # an env driver's dependencies, by `uv`, and an archive downloaded
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
   create:
@@ -81,13 +91,21 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # the ssh env driver's ControlPath directory, where XDG_RUNTIME_DIR leaves too short a socket path
     - "{workspace}/**"
+    - "{env:path}"  # that file, where it is new; a directory a person makes, or a path one moves something to, in its panels
+    - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
+    - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
+    - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
   delete:
     - "{route:tmpdir}/hmz-login.*"
+    - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
+    - "{env:path}"  # a file, link or directory a person removes, or moves elsewhere, in its panels
+    - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # an env driver's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a harness driver's dependencies half installed
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
+    - ${XDG_CACHE_HOME}/hmz/files/hmz.*/  # a file carried over a session, with its directory, once its handle ends or the method it was given to has taken it
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
     - ~/.local/state/hmz/envs/mirrors/**  # the slurm env driver's sweep, where XDG_STATE_HOME names no absolute path
@@ -110,45 +128,20 @@ network:
     - "{ref:url}"  # git+<repository> (ls-remote --tags, clone of the version installed) or an https:// archive
     - git+{flow:repository}
     - "{env-driver:source}"  # git+<repository> (ls-remote, clone) or an https:// archive, downloaded through no proxy
+    - "{harness-driver:source}"  # the same, for `harnessdrivers.install`
     - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "{uv:index}"  # by `uv`: an index its own configuration names
     - git+{settings:backup}  # each backup target
     - ssh://{settings:runtimes}:*  # ssh runtimes and targets, docker ssh endpoints, swarm nodes
     - docker+{settings:runtimes}  # tcp://{host}:{port}, ssh://..., a context, a Unix socket
-    - stun:stun.l.google.com:19302
-    - stun:stun1.l.google.com:19302
-    - stun:stun.cloudflare.com:3478
-    - stun:global.stun.twilio.com:3478
-    - "{settings:ice_servers}"  # STUN and TURN
-    - mqtts://broker.emqx.io:8883
-    - mqtts://broker.hivemq.com:8883
-    - mqtts://test.mosquitto.org:8886
-    - mqtts://broker-cn.emqx.io:8883
-    - udp://router.bittorrent.com:6881
-    - udp://dht.transmissionbt.com:6881
-    - udp://router.utorrent.com:6881
-    - udp://dht.libtorrent.org:25401
-    - udp://{dht:node}:*  # the Mainline DHT nodes the bootstrap nodes lead to
-    - https://delegated-ipfs.dev:443/routing/v1
-    - wss://tracker.openwebtorrent.com:443
-    - wss://tracker.webtorrent.dev:443
-    - wss://tracker.novage.com.ua:443
-    - wss://tracker.peerweb.site:443
-    - wss://relay.damus.io:443
-    - wss://nos.lol:443
-    - wss://relay.primal.net:443
-    - wss://nostr.mom:443
-    - wss://relay.snort.social:443
-    - wss://offchain.pub:443
-    - wss://relay.nostr.net:443
-    - wss://relay.nos.social:443
-    - wss://relay.coinos.io:443
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
-    - tcp://{settings:listen}  # TLS-PSK, only while a named secret exists
-    - udp://*:*  # p2p: ICE, DTLS, SCTP, only while a named secret exists
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # the clients the network connector carries, whose TLS-PSK the daemon completes (asyncapi.yaml `ingress`); its network is prot/connector/effects.yaml's
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
+    - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
 
 env:
   read:
@@ -200,6 +193,8 @@ env:
     - GIT_AUTHOR_EMAIL
     - GIT_COMMITTER_NAME
     - GIT_COMMITTER_EMAIL
+    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
+    - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
     - DOCKER_HOST  # removed, for an endpoint other than the default
     - DOCKER_CONTEXT
     - DOCKER_TLS
@@ -217,7 +212,7 @@ subprocess:
     - mktemp  # the private file for the csh/tcsh stdio carrier
     - rm  # unlink that file on its destination
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
-    - "{python}"  # the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json)
+    - "{python}"  # the installed version check (`-Pc`), the daemon itself and its flow runners (`-Pm hmz.daemon.detached runner`, each in a session of its own, which writes and locks ${XDG_RUNTIME_DIR}/hmz/hosts/<key>.json); and under serve, the network connector, serve's child (prot/connector/effects.yaml)
     - coganchor
     - "{harness:program}"  # each harness's CLI, as its driver's profile names it (prot/harnessdriver/effects.yaml names each built-in one's): started for a turn by the engine, and asked its version
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
@@ -237,9 +232,9 @@ subprocess:
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
-    - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not
+    - "pipe:{python}"  # a flow runner says on a pipe that it runs, or why it could not; serve holds the network connector's standard input, which ends as serve does
     - signal:0  # an env driver's sharing.stale, to a machine's humanize.pid label: whether that process still exists, nothing sent
-    - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed
+    - signal:SIGTERM  # to a flow runner's process group, not gone 20 s after it was closed; to serve's network connector, as serve ends
     - signal:SIGKILL  # to a flow runner's process group, not gone 20 s after that
     - signal:SIGHUP  # ignored
 

@@ -126,7 +126,7 @@ async def test_notes_go_back_until_approved() -> None:
     )
 
     approved = await fakes.run_fake(
-        "review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
+        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
     )
 
     assert approved is True
@@ -138,7 +138,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
     reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
 
     approved = await fakes.run_fake(
-        "review_loop",
+        "@local/review_loop",
         "add a coupon",
         agents={"reviewer": reviewer},
         params={"rounds": 2},

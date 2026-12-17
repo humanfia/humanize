@@ -1,15 +1,14 @@
 """Where harness drivers are, and which one a name is.
 
-Four places hold them, each searched as :func:`manifest.scan` searches -- every directory
+Three places hold active drivers, each searched as :func:`manifest.scan` searches -- every directory
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
 `type = "harness-driver"`:
 
-1. `local`: this project's, `.hmz/harnessdrivers/` in the workspace;
-2. `user`: the user's, `harnessdrivers/` in Humanize's data directory, where
+1. `user`: the user's, `harnessdrivers/` in Humanize's data directory, where
    `hmz harness-drivers install` puts one given by a path or a URL;
-3. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
+2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
    data directory;
-4. `builtin`: Humanize's own, `harnessdrivers/builtin/` inside the package.
+3. `builtin`: Humanize's own, `harnessdrivers/builtin/` inside the package.
 
 One id is answered by the nearest place in that order, and what a nearer one hides is kept
 apart as shadowed. Within one place, the first entry of an id in the order searched is taken
@@ -17,7 +16,7 @@ and any later one skipped; so is one naming, as its id or an alias, a name a nea
 harness already answers to. An entry that cannot be read, is of another type, cannot be
 unpacked or does not run on this Python is skipped too, with why.
 
-Nothing here imports a harness, and nothing but unpacking an archive writes anything.
+Project manifests are listed separately as skipped. Nothing here imports a harness.
 """
 
 from __future__ import annotations
@@ -25,37 +24,37 @@ from __future__ import annotations
 import platform
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import NamedTuple
 
-from hmz import data, here
-from hmz.runtime.envdriving.finding import Installed, record, verses
+from hmz.runtime.envdriving.finding import (
+    DIRECTORIES,
+    Installed,
+    Origin,
+    package_root,
+    record,
+    verses,
+)
+from hmz.runtime.envdriving.finding import places as driver_places
+from hmz.runtime.envdriving.finding import user as driver_user
 from hmz.runtime.flowing.manifest import (
     FILE,
     HarnessDriver,
     ManifestError,
     Skipped,
-    opened,
     scan,
 )
 
 __all__ = [
-    "ORIGINS",
     "Found",
     "Package",
     "builtin",
     "harnesses",
     "installed",
-    "local",
     "named",
     "places",
     "stamp",
     "user",
 ]
-
-#: Every place a harness is found in, nearest first: the one an id is answered by.
-ORIGINS = ("local", "user", "flowverse", "builtin")
-
-type Origin = Literal["local", "user", "flowverse", "builtin"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,13 +63,13 @@ class Package:
 
     Attributes:
       id: What it is called by, the harness of `-a <role>=<id>/...`.
-      origin: The place it was found in: `local`, `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user`, `flowverse` or `builtin`.
       at: Its directory, or the archive holding it, where it was found.
       root: The directory holding its `hmz.toml`: `at`, or the archive unpacked.
       manifest: What its `hmz.toml` says.
       verse: The flowverse it was installed out of, "" for any other place.
       installed: What its record says it was installed from, or None for one that was put
-        there by hand -- and for every one of `local` and `builtin`.
+        there by hand -- and for every `builtin`.
     """
 
     id: str
@@ -100,40 +99,19 @@ class Found(NamedTuple):
         return next((one for one in self.harnesses if name in one.manifest.names), None)
 
 
-def local() -> Path:
-    """This project's harnesses: `.hmz/harnessdrivers/` of the workspace, as a whole path."""
-    return (here() / "harnessdrivers").absolute()
-
-
 def user() -> Path:
     """The user's harnesses, and where one given by a path or a URL is installed."""
-    return data() / "harnessdrivers"
+    return driver_user("harness-driver")
 
 
 def builtin() -> Path:
     """Humanize's own harness drivers, shipped in the package: one not there holds none."""
-    import hmz
-
-    return Path(hmz.__file__).parent / "harnessdrivers" / "builtin"
+    return Path(__file__).parents[2] / "harnessdrivers" / "builtin"
 
 
 def places() -> list[tuple[Origin, Path, str]]:
     """Every directory searched, nearest first, each with its place and flowverse."""
-    found: list[tuple[Origin, Path, str]] = [
-        ("local", local(), ""),
-        ("user", user(), ""),
-    ]
-    try:
-        held = sorted(
-            one
-            for one in verses().iterdir()
-            if one.is_dir() and not one.name.startswith(".")
-        )
-    except OSError:
-        held = []
-    found.extend(("flowverse", one / "harnessdrivers", one.name) for one in held)
-    found.append(("builtin", builtin(), ""))
-    return found
+    return driver_places("harness-driver", builtin())
 
 
 def stamp() -> tuple[object, ...]:
@@ -192,8 +170,8 @@ def harnesses() -> Found:
                 )
                 continue
             try:
-                root = opened(entry.at)
-            except ManifestError as why:
+                root = package_root(entry.at, origin)
+            except (ManifestError, OSError) as why:
                 skipped.append(Skipped(entry.at, str(why)))
                 continue
             one = Package(
@@ -203,7 +181,7 @@ def harnesses() -> Found:
                 root,
                 said,
                 verse,
-                record(entry.at) if origin in ("user", "flowverse") else None,
+                None if origin == "builtin" else record(entry.at),
             )
             if said.id in chosen:
                 seen.update(dict.fromkeys(said.names, entry.at))
@@ -249,7 +227,7 @@ def installed(id_: str, verse: str = "") -> list[Path]:
     found = [] if verse else [user() / id_]
     try:
         held = sorted(
-            one / "harnessdrivers" / id_
+            one / DIRECTORIES["harness-driver"] / id_
             for one in verses().iterdir()
             if one.is_dir()
             and not one.name.startswith(".")

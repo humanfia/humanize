@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.pick import Confirms
+from hmz.tui.pick.form import Confirms
 from tests.integration.doubles_tui import on, screen, shows, until
 
 if TYPE_CHECKING:

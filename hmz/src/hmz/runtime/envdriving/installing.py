@@ -27,9 +27,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz import cache
+from hmz.places import cache
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
+    HarnessDriver,
     ManifestError,
     Ref,
     Source,
@@ -40,11 +41,15 @@ from hmz.runtime.flowing.manifest import (
 )
 
 from .finding import (
+    DIRECTORIES,
     RECORD,
     Driver,
     Installed,
+    check_copy,
+    check_storage,
     drivers,
     installed,
+    project,
     user,
     verses,
 )
@@ -89,7 +94,7 @@ def install(said: str, version: str = "") -> Driver:
             url=got.listed.url,
             path=got.path,
         )
-        root = verses() / verse / "envdrivers"
+        root = verses() / verse / DIRECTORIES["env-driver"]
         at = got.at
     else:
         if version:
@@ -100,8 +105,7 @@ def install(said: str, version: str = "") -> Driver:
         at, commit, manifest = _fetched(said)
         kept = Installed(id=manifest.id, commit=commit, url=said)
         root = user()
-    prepared(manifest)
-    put(root, manifest.id, kept, at)
+    put(root, manifest, kept, at)
     there = root / manifest.id
     return Driver(
         manifest.id,
@@ -164,6 +168,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
             raise ValueError(f"{where.path} climbs out of {where.url}")
         commit = checkout.name
     elif where.kind == "archive":
+        from hmz.model.verses import downloaded
         from hmz.runtime.flowing import verses as fetching
 
         held = (
@@ -171,7 +176,7 @@ def got(where: Source, base: Path) -> tuple[Path, str]:
             / "envdrivers"
             / ".downloads"
             / hashlib.blake2b(where.url.encode(), digest_size=8).hexdigest()
-            / fetching.downloaded(where.url)
+            / downloaded(where.url)
         )
         fetching.download(where.url, held)
     else:
@@ -216,12 +221,17 @@ def _runs(said: EnvDriver) -> None:
         )
 
 
-def put(root: Path, id_: str, kept: Installed, source: Path) -> None:
+def put(
+    root: Path, manifest: EnvDriver | HarnessDriver, kept: Installed, source: Path
+) -> None:
     """Copies a driver into `<root>/<id>`, its record in it, moving aside what was there.
 
     Raises:
-      OSError: If it cannot be copied, or something stays in the way.
+      ValueError: For links in the copy or a manifest changed while copying.
+      OSError: If copying or preparing dependencies fails, or something stays in the way.
     """
+    id_ = manifest.id
+    check_storage(root)
     root.mkdir(parents=True, exist_ok=True)
     holding = Path(tempfile.mkdtemp(dir=root, prefix=f".{id_}."))
     try:
@@ -230,8 +240,13 @@ def put(root: Path, id_: str, kept: Installed, source: Path) -> None:
             source,
             held,
             symlinks=True,
-            ignore=shutil.ignore_patterns(".git", "__pycache__", RECORD),
+            ignore=shutil.ignore_patterns(".git", ".venv", "__pycache__", RECORD),
         )
+        # Inspect the private copy, not a workspace that can change under the copier.
+        check_copy(held)
+        if read(held) != manifest:
+            raise ValueError(f"{source}/hmz.toml changed during installation")
+        prepared(manifest)
         (held / RECORD).write_text(kept.model_dump_json(indent=2), encoding="utf-8")
         at = root / id_
         for tries in range(_TRIES):
@@ -264,7 +279,7 @@ def remove(said: str) -> bool:
       Whether there was one to take away.
 
     Raises:
-      ValueError: For one that is this project's or built in, which is not installed.
+      ValueError: For a project source or a driver without an install record.
       OSError: If it will not go.
     """
     verse, id_ = "", said
@@ -275,6 +290,10 @@ def remove(said: str) -> bool:
     copies = installed(id_, verse)
     if not copies:
         found = drivers().find(id_)
+        if found is None and not verse and project("env-driver", id_):
+            raise ValueError(
+                f"{id_} has no installed copy to remove. Project sources stay in place."
+            )
         if found is not None and found.installed is None and not verse:
             raise ValueError(
                 f"{id_} is {_whose(found)}, not installed: it cannot be removed here"
@@ -294,8 +313,6 @@ def remove(said: str) -> bool:
 
 def _whose(one: Driver) -> str:
     """Whose a driver no install put there is, in words."""
-    if one.origin == "local":
-        return f"this project's, in {one.at}"
     if one.origin == "builtin":
         return "built into Humanize"
     return f"put in {one.at} by hand"

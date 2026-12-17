@@ -171,7 +171,8 @@ class Host:
             loop.close()
             with self._lock:
                 left = self._pending.pop(loop, set())
-            for outcome in left:
+            # A snapshot: settling an outcome takes it out of the set.
+            for outcome in tuple(left):
                 _settled(outcome, error=self._let_go())
 
     def _let_go(self) -> EnvUnavailable:
@@ -202,6 +203,9 @@ class Host:
         """
         driver, loop = await asyncio.to_thread(self._held)
         outcome: concurrent.futures.Future[T] = concurrent.futures.Future()
+        # Running, so that awaiting it cancels nothing of it: the driver's task settles it, and
+        # a caller that gave the call up leaves no future with an error nobody reads.
+        outcome.set_running_or_notify_cancel()
         started: list[asyncio.Task[T]] = []
         with self._lock:
             held = self._pending.setdefault(loop, set())
@@ -233,8 +237,7 @@ class Host:
         except RuntimeError:
             raise self._let_go() from None
         try:
-            # Shielded: the outcome is settled by the driver's task, never cancelled here.
-            return await asyncio.shield(asyncio.wrap_future(outcome))
+            return await asyncio.wrap_future(outcome)
         except asyncio.CancelledError:
 
             def given_up() -> None:

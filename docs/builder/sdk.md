@@ -268,13 +268,13 @@ from hmz.sdk import Hmz, fakes
 
 worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
 )
 print(run.run())
 print(worker.sessions[0].prompts)
 ```
 
-Here `tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
+Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
 
 ## Good to know
 

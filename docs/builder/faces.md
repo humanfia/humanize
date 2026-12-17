@@ -240,7 +240,7 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
     coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
     result = asyncio.run(
         fakes.run_fake(
-            "gate", "add a discount code", agents={"coder": coder}, outworlder=you
+            "@local/gate", "add a discount code", agents={"coder": coder}, outworlder=you
         )
     )
     assert result == "approved"

@@ -25,7 +25,7 @@ pub trait Outbox: Send + Sync {
     fn send(&self, frame: Frame) -> Result<(), ProtocolError>;
 }
 
-/// A long-lived exchange the client feeds: a file being written, a command, a tunnel.
+/// A long-lived exchange the client feeds: a command, a tunnel.
 pub trait Sink: Send {
     /// A `CHUNK` the client sent on this exchange.
     fn feed(&mut self, stream: Stream, body: &[u8]) -> Result<(), RemoteError>;

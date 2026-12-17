@@ -33,7 +33,6 @@ import json
 import logging
 import math
 import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Mapping
@@ -1632,15 +1631,18 @@ class Run:
         """Where a session a flow's state keeps is copied, beside the sessions of its CLI.
 
         The run's own sessions beside its journal, for a run picking it up to carry it on
-        from; for a run that keeps none, a temporary directory that goes with the run.
+        from; for a run that keeps none, a directory of the run's own in `sessions/` of the
+        state directory, which goes with the run.
         """
+        from hmz.places import scratch, state
+
         conversing = self.conversing
         if conversing is None:
             journal = self.journal
             if journal is not None:
                 conversing = (journal.path.parent / SESSIONS, False)
             else:
-                conversing = (Path(tempfile.mkdtemp(prefix="hmz.")), True)
+                conversing = (scratch(state() / SESSIONS), True)
             self.conversing = conversing
         return conversing[0]
 

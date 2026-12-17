@@ -1170,6 +1170,5 @@
    "where": "meaning of an exit code, lower case start, no full stop",
    "text": "the command ran and exited with a status other than 0, or was stopped at its time limit"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

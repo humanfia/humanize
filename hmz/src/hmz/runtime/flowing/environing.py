@@ -9,7 +9,7 @@ ssh. Everything a driver derives -- a subdirectory, a worktree, a temporary copy
 directory -- is another driver on the same machine object, so they share its connection.
 
 Where what a driver makes lives, on the machine it makes it on, under Humanize's own home
-there (`hmz.state()` here, `humanize` in the XDG state directory over ssh)::
+there (`hmz.places.state()` here, `humanize` in the XDG state directory over ssh)::
 
     envs/<name>-<digest>/            one per workdir things are derived from
         clones/<id>-<digest>/        a temporary copy, kept until destroyed
@@ -426,8 +426,23 @@ def gpus_of(said: Iterable[str], visible: str | None) -> tuple[int, int]:
 # --------------------------------------------------------------------------------- errors
 
 
+def _left(doing: str, workspace: PurePosixPath) -> EnvPermissionDenied:
+    """What a file call that would lead out of the workspace it stays beneath comes to.
+
+    Args:
+      doing: What was being done, which the message begins with.
+      workspace: The directory it was to stay beneath.
+    """
+    return EnvPermissionDenied(f"{doing}: it leads out of {workspace}")
+
+
 def env_error(
-    error: OSError, doing: str, *, missing: bool = False, reported: bool = False
+    error: OSError,
+    doing: str,
+    *,
+    missing: bool = False,
+    reported: bool = False,
+    beneath: PurePosixPath | None = None,
 ) -> EnvError:
     """The environment error an `OSError` comes to.
 
@@ -439,6 +454,8 @@ def env_error(
       reported: Whether the machine reported it over a connection that therefore works, so
         that an errno of a broken connection is about something there -- a stale network
         mount, say -- rather than about the way there.
+      beneath: The workspace the path was walked beneath, if it was: `EXDEV` is then the
+        walk refusing to lead out of it, here as on an anchor.
 
     Returns:
       `EnvConnectionError` for a broken connection, `EnvFileNotFound` for a missing path,
@@ -446,6 +463,8 @@ def env_error(
     """
     said = f"{doing}: {error.strerror or error}"
     number = error.errno
+    if beneath is not None and number == errno.EXDEV:
+        return _left(doing, beneath)
     if not reported and (isinstance(error, ConnectionError) or number in _CONNECTION):
         return EnvConnectionError(said)
     if number == errno.ENOENT or (missing and number == errno.ENOTDIR):
@@ -553,6 +572,11 @@ def worktree_dir(
 def _normal(path: PurePosixPath) -> PurePosixPath:
     """A path with its `.` and `..` taken out, as written rather than as the disk has it."""
     return PurePosixPath(posixpath.normpath(str(path)))
+
+
+def _whole(path: PurePosixPath) -> bool:
+    """Whether a path given to a driver names its place whole: absolute, or `~/...`."""
+    return path.is_absolute() or path.parts[:1] == ("~",)
 
 
 def tidy_workdir(workdir: PurePosixPath) -> PurePosixPath:
@@ -664,7 +688,10 @@ class Machine(ABC):
     One per driver made by :func:`~hmz.runtime.flowing.environments.open_env` or
     :func:`~hmz.runtime.flowing.environments.local_env`, and shared by everything derived
     from it. Paths handed to its methods are absolute on the machine, less a leading `~`
-    that :meth:`absolute` resolves.
+    that :meth:`absolute` resolves. A file a flow names relative to its workdir is read,
+    written or made `beneath` the workspace: reached from the workspace held open, one name
+    at a time, a link on the way followed only while it stays beneath it, and refused with
+    `EnvPermissionDenied` where one would lead out.
 
     Attributes:
       driver: Which kind of machine.
@@ -754,29 +781,51 @@ class Machine(ABC):
         """
 
     @abstractmethod
-    async def read(self, path: PurePosixPath) -> bytes:
+    async def read(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> bytes:
         """What a file holds.
+
+        Args:
+          path: The file.
+          beneath: The workspace it is under as written and is read beneath, or None.
 
         Raises:
           EnvFileNotFound: If it is not there.
-          EnvPermissionDenied: If it may not be read.
+          EnvPermissionDenied: If it may not be read, or it leads out of `beneath`.
           EnvError: For anything else, like a directory.
         """
 
     @abstractmethod
-    async def write(self, path: PurePosixPath, data: bytes) -> None:
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, beneath: PurePosixPath | None = None
+    ) -> None:
         """Replaces a file whole, atomically, making the directories above it.
 
+        A link at the path is followed, and what it leads to replaced.
+
+        Args:
+          path: The file.
+          data: What it holds afterwards.
+          beneath: The workspace it is under as written and is written beneath, or None.
+
         Raises:
-          EnvPermissionDenied: If it may not be written.
+          EnvPermissionDenied: If it may not be written, or it leads out of `beneath`.
           EnvError: For anything else.
         """
 
     @abstractmethod
-    async def mkdir(self, path: PurePosixPath) -> None:
+    async def mkdir(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> None:
         """Makes a directory and those above it; one already there is left as it is.
 
+        Args:
+          path: The directory.
+          beneath: The workspace it is under as written and is made beneath, or None.
+
         Raises:
+          EnvPermissionDenied: If it leads out of `beneath`.
           EnvError: The leaf for why it could not be made.
         """
 
@@ -905,7 +954,9 @@ class Machine(ABC):
         """
         with contextlib.suppress(EnvError):
             await self.mkdir(target.parent)
-        argv = ["git", "-C", str(source), "worktree", "add", "--quiet", "--detach"]
+        # The hooks and the file system monitor are turned off while the worktree is added.
+        argv = ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+        argv += ["-C", str(source), "worktree", "add", "--quiet", "--detach"]
         argv += [str(target), *([ref] if ref is not None else [])]
         try:
             status, out, err = await self.run(argv, PurePosixPath("/"))
@@ -913,6 +964,15 @@ class Machine(ABC):
             raise WorktreeError(f"git is not installed: {missing}") from None
         if status:
             raise WorktreeError(f"git worktree add {target}: {_said(status, out, err)}")
+
+    async def let_go_of(self, under: PurePosixPath) -> None:  # noqa: B027 -- none held
+        """Lets go of what is held open for the workspaces in a directory, by default nothing.
+
+        What is let go of is held again as a relative path under one of them is next asked.
+
+        Args:
+          under: The directory, absolute.
+        """
 
     async def close(self) -> None:  # noqa: B027 -- nothing to let go of, by default
         """Lets go of the connection, if there is one. Idempotent."""
@@ -1044,9 +1104,22 @@ class MachineEnvDriver:
     from it shares its machine. Closing the root closes everything under it: the commands
     of every driver derived from it, the holds taken through them, and the connection.
     Closing a derived one stops its own commands.
+
+    A file a flow reads or writes by a path relative to the workdir stays beneath the
+    workspace: the workdir, or for a subdirectory derived from a driver, that driver's
+    workspace. An absolute or `~/...` path is the flow's own choice, and stays beneath
+    nothing.
     """
 
-    __slots__ = ("_machine", "_root", "_running", "_seen", "_workdir")
+    __slots__ = (
+        "_machine",
+        "_own",
+        "_root",
+        "_running",
+        "_seen",
+        "_workdir",
+        "_workspace",
+    )
 
     def __init__(
         self,
@@ -1055,6 +1128,7 @@ class MachineEnvDriver:
         *,
         root: bool = True,
         seen: bool | None = None,
+        workspace: PurePosixPath | None = None,
     ) -> None:
         """Initializes a driver at a workdir, doing nothing on the machine.
 
@@ -1063,9 +1137,15 @@ class MachineEnvDriver:
           workdir: The directory: absolute, or `~/...` under the home directory there.
           root: Whether this driver is the one the others are derived from.
           seen: Whether the workdir is known to be there.
+          workspace: The directory the workdir is under, written as it is, that a relative
+            path stays beneath; the workdir itself where None.
         """
         self._machine = machine
         self._workdir = workdir
+        self._workspace = workdir if workspace is None else workspace
+        #: Whether the workspace is this driver's own, rather than one it shares with the
+        #: driver a subdirectory was derived from -- whatever their paths say.
+        self._own = workspace is None
         self._root = root
         self._running: set[_Command] = set()
         self._seen = seen
@@ -1270,9 +1350,28 @@ class MachineEnvDriver:
     def _at(self, path: str | PurePosixPath) -> PurePosixPath:
         """A path as given to a driver: relative to the workdir, absolute, or `~/...`."""
         at = PurePosixPath(path)
-        if at.is_absolute() or (at.parts and at.parts[0] == "~"):
-            return at
-        return self._workdir / at
+        return at if _whole(at) else self._workdir / at
+
+    async def _beneath(
+        self, machine: Machine, path: str, doing: str
+    ) -> tuple[PurePosixPath, PurePosixPath | None]:
+        """Where a file a flow names is on the machine, and the workspace it stays beneath.
+
+        A path relative to the workdir, its `.` and `..` taken as written, may not climb out
+        of the workspace, and is walked beneath it. An absolute or `~/...` one stays beneath
+        nothing.
+
+        Raises:
+          EnvPermissionDenied: For a relative path that climbs out of the workspace.
+        """
+        at = PurePosixPath(path)
+        if _whole(at):
+            return await machine.absolute(at), None
+        workspace = _normal(await machine.absolute(self._workspace))
+        landing = _normal(await machine.absolute(self._workdir) / at)
+        if not landing.is_relative_to(workspace):
+            raise _left(f"could not {doing} {path}", workspace)
+        return landing, workspace
 
     async def read(self, path: str) -> bytes:
         """What a file holds.
@@ -1282,11 +1381,13 @@ class MachineEnvDriver:
 
         Raises:
           EnvFileNotFound: If it is not there.
-          EnvPermissionDenied: If it may not be read.
+          EnvPermissionDenied: If it may not be read, or a relative path leads out of the
+            workspace.
           EnvError: For anything else, like a directory.
         """
         machine = self._open()
-        return await machine.read(await machine.absolute(self._at(path)))
+        at, beneath = await self._beneath(machine, path, "read")
+        return await machine.read(at, beneath=beneath)
 
     async def write(self, path: str, data: bytes) -> None:
         """Replaces a file whole, atomically, making the directories above it.
@@ -1296,11 +1397,13 @@ class MachineEnvDriver:
           data: What it holds afterwards.
 
         Raises:
-          EnvPermissionDenied: If it may not be written.
+          EnvPermissionDenied: If it may not be written, or a relative path leads out of
+            the workspace.
           EnvError: For anything else, like a directory in its place.
         """
         machine = self._open()
-        await machine.write(await machine.absolute(self._at(path)), bytes(data))
+        at, beneath = await self._beneath(machine, path, "write")
+        await machine.write(at, bytes(data), beneath=beneath)
 
     # --- what a person looking around it asks, which flows never do
 
@@ -1450,18 +1553,27 @@ class MachineEnvDriver:
 
     # --- deriving
 
-    def _derived(self, workdir: PurePosixPath) -> MachineEnvDriver:
-        """A driver at another workdir on this machine, known to be there."""
-        return MachineEnvDriver(self._machine, workdir, root=False, seen=True)
+    def _derived(
+        self, workdir: PurePosixPath, workspace: PurePosixPath | None = None
+    ) -> MachineEnvDriver:
+        """A driver at another workdir on this machine, known to be there.
+
+        Its workspace is `workspace`, or the workdir itself where None.
+        """
+        return MachineEnvDriver(
+            self._machine, workdir, root=False, seen=True, workspace=workspace
+        )
 
     async def derive_subdir(self, subdir: PurePosixPath | str) -> MachineEnvDriver:
-        """A driver at a directory under this workdir, made if missing.
+        """A driver at a directory under this workdir, made if missing, in this workspace.
 
         Args:
-          subdir: Where, relative to the workdir; `.` and `..` are taken as written.
+          subdir: Where, relative to the workdir; `.` and `..` are taken as written. It is
+            made beneath the workspace, as a flow's relative path is written.
 
         Raises:
           ValueError: If `subdir` is absolute or climbs out of the workdir.
+          EnvPermissionDenied: If a link on the way leads out of the workspace.
           EnvError: If it could not be made.
         """
         under = _normal(PurePosixPath(subdir))
@@ -1471,8 +1583,11 @@ class MachineEnvDriver:
             )
         workdir = self._workdir / under
         machine = self._open()
-        await machine.mkdir(await machine.absolute(workdir))
-        return self._derived(workdir)
+        await machine.mkdir(
+            _normal(await machine.absolute(workdir)),
+            beneath=_normal(await machine.absolute(self._workspace)),
+        )
+        return self._derived(workdir, self._workspace)
 
     async def derive_worktree(
         self,
@@ -1682,6 +1797,19 @@ class MachineEnvDriver:
 
     # --- letting go
 
+    async def released(self) -> None:
+        """Lets go of what is held open for its own workspace, where it has one of its own.
+
+        A worktree, a temporary copy or a scratch directory derived from a driver has one,
+        never a subdirectory; a machine reached through an anchor holds it open from its
+        first relative path on, closes it as the calls in flight through it end, and holds
+        it again at the next one. Its commands go on.
+        """
+        machine = self._machine
+        if self._root or machine.closed or not self._own:
+            return
+        await machine.let_go_of(_normal(await machine.absolute(self._workspace)))
+
     async def close(self) -> None:
         """Stops this driver's commands; the root's also lets go of the machine. Idempotent.
 
@@ -1691,7 +1819,8 @@ class MachineEnvDriver:
         can take them again -- once the copying and removing in flight is stopped, so that
         nobody else takes a copy half made. A command stopped this way raises `EnvError` to
         whoever was waiting on it. Closing the root is final: every driver of its machine
-        refuses what it is asked afterwards, and is not `available`.
+        refuses what it is asked afterwards, and is not `available`. A derived one also lets
+        go of what is held open for its own workspace (:meth:`released`).
         """
         machine = self._machine
         if self._root:
@@ -1704,3 +1833,5 @@ class MachineEnvDriver:
         if self._root:
             _let_go(machine)
             await machine.close()
+        else:
+            await self.released()

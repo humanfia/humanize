@@ -599,6 +599,5 @@
    "where": "quiet hint beside a button, lower-case start, no full stop",
    "text": "send nothing"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

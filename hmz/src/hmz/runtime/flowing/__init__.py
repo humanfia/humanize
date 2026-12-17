@@ -37,6 +37,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from hmz.model.asks import Ask
+    from hmz.model.kinds import AgentSpec, EnvSpec
+
     from .declaring import AgentRole, Declaration, EnvRole, Grant, serves
     from .engine import (
         Call,
@@ -79,18 +82,12 @@ if TYPE_CHECKING:
     from .journaling import FlowStateImpl, Journal
     from .loading import FlowModule, Remote, forget
     from .skills import brought
-    from .specs import (
-        AgentSpec,
-        EnvSpec,
-        parse_agents,
-        parse_envs,
-    )
+    from .specs import parse_agents, parse_envs
     from .spi import (
         AGENT_CAPABILITIES,
         ENV_CAPABILITIES,
         HARNESS_CAPABILITIES,
         AgentDriver,
-        Ask,
         BoundHook,
         EnvDriver,
         HookBridge,
@@ -200,9 +197,9 @@ __all__ = [
 _WRITTEN = {
     "AGENT_CAPABILITIES": "hmz.runtime.flowing.spi",
     "AgentDriver": "hmz.runtime.flowing.spi",
-    "Ask": "hmz.runtime.flowing.spi",
+    "Ask": "hmz.model.asks",
     "AgentRole": "hmz.runtime.flowing.declaring",
-    "AgentSpec": "hmz.runtime.flowing.specs",
+    "AgentSpec": "hmz.model.kinds",
     "AgentView": "hmz.runtime.flowing.viewing",
     "BoundHook": "hmz.runtime.flowing.spi",
     "Call": "hmz.runtime.flowing.engine",
@@ -211,7 +208,7 @@ _WRITTEN = {
     "ENV_CAPABILITIES": "hmz.runtime.flowing.spi",
     "EnvDriver": "hmz.runtime.flowing.spi",
     "EnvRole": "hmz.runtime.flowing.declaring",
-    "EnvSpec": "hmz.runtime.flowing.specs",
+    "EnvSpec": "hmz.model.kinds",
     "EnvView": "hmz.runtime.flowing.viewing",
     "FakeAgentDriver": "hmz.runtime.flowing.fakes",
     "FakeEnvDriver": "hmz.runtime.flowing.fakes",

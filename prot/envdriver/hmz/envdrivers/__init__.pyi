@@ -1,6 +1,10 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The env driver API: the module an env driver is written against.
 
+Only user, flowverse and built-in packages are active, in that order. Sources under
+`.hmz/envdrivers/` are metadata only. Use `hmz driver env install PATH` to
+install an independent copy and reinstall after edits.
+
 An env driver is the object an `hmz.toml` of `type = "env-driver"` names by its
 `[driver] object = "MODULE:ATTR"`, the module a dotted path from the package's root: an
 instance satisfying `EnvDriver`, or a class whose instance made with no arguments does.
@@ -157,7 +161,7 @@ class Sandbox(pydantic.BaseModel):
     driver. `target`: how coganchor reaches it, one of its target spellings -- `local`
     (this machine, reached without coganchor), `ssh://`, `docker://`, `apple-container://`,
     `slurm://`, `exec://` -- or, from a driver that is a `CanExec`, `exec` alone: the machine
-    reached through `python -m hmz.envdrivers.bridge`, whose `exec://` target hmz spells and
+    reached through `python -Pm hmz.envdrivers.bridge`, whose `exec://` target hmz spells and
     answers in its place. `workdir`: absolute or `~/...` on the machine; an absolute one
     answering a `~/...` request says where `~` is, every path under the request's taken to be
     under it. `resources`: what it was given (default `Resources()`); an amount the driver
@@ -275,7 +279,7 @@ class CanAddress[C: Config](Protocol):
 class CanExec(Protocol):
     """A driver whose machines hmz runs commands on through it, its `Sandbox.target` `exec`.
 
-    Each command is run by `python -m hmz.envdrivers.bridge`, which loads the driver into
+    Each command is run by `python -Pm hmz.envdrivers.bridge`, which loads the driver into
     a process of its own and calls `exec` there.
     """
 

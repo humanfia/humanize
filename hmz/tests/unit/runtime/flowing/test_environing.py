@@ -622,28 +622,11 @@ async def test_a_worktree_goes_where_it_is_told_or_under_humanize_home() -> None
 
     assert told.workdir == PurePosixPath("/work/tree")
     assert fresh.workdir.parent == home_of(STATE, WORK) / "worktrees"
+    git = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+    added = (*git, "-C", "/work", "worktree", "add", "--quiet", "--detach")
     assert [argv for argv, _ in machine.started] == [
-        (
-            "git",
-            "-C",
-            "/work",
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            "/work/tree",
-            "main",
-        ),
-        (
-            "git",
-            "-C",
-            "/work",
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            str(fresh.workdir),
-        ),
+        (*added, "/work/tree", "main"),
+        (*added, str(fresh.workdir)),
     ]
 
 

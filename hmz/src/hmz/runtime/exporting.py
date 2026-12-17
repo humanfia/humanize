@@ -12,7 +12,7 @@ executable that actually took the turns. One archive. An epic written before ses
 kept holds links instead, and those are followed to the files behind them.
 
 **What it carries is the user's. What it never carries is a credential.**
-:mod:`hmz.runtime.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
+:mod:`hmz.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
 out of any file leaves the machine on Humanize's initiative. A bundle is the opposite errand --
 somebody is sending their run on purpose, prompts and output and all, because a report of a bug
 without the run in it is a report nobody can develop against -- so the contents are theirs to send.
@@ -20,7 +20,7 @@ Credentials are nobody's to send. Every byte written here goes through :func:`pl
 values of every account's variables struck out literally, the shapes the vendors mint keys in struck
 out by pattern, and anything signed into a URL taken out the way a flowverse's own URL is taken
 apart before it is shown. A token in a bundle is a token in an issue tracker, forever. The
-patterns are :func:`hmz.runtime.telemetry.scrubbed`'s, so that what a report never carries and
+patterns are :func:`hmz.telemetry.scrubbed`'s, so that what a report never carries and
 what a bundle never carries are one list of credentials rather than two that drift apart.
 
 Less what the run is read by. `input_tokens` is how these backends write down what a turn
@@ -56,16 +56,18 @@ import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz import telemetry
 from hmz.coganchor import backends
 from hmz.model.epics import BUNDLE
-from hmz.runtime import telemetry
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
+    MANIFEST,
     RESUME,
     SESSIONS,
     TRACES,
     chatted,
+    checked_event_paths,
     journal,
     logs,
     note,
@@ -74,6 +76,7 @@ from hmz.runtime.epic import (
     sessions,
     tree,
     under,
+    where,
 )
 
 if TYPE_CHECKING:
@@ -95,9 +98,6 @@ __all__ = [
     "unpacked",
 ]
 
-
-#: What the archive says about itself.
-MANIFEST = "manifest.json"
 
 #: What a transcript goes in, for the caller that has one to hand in. There is none in a
 #: bundle asked for of a run out of `/epics` or from a command line: a run in that list may be
@@ -193,7 +193,7 @@ def bundle(
                 ran,
                 transcript,
                 lambda name, source, struck: _copies(
-                    writing, f"{epic.name}/{name}", source, struck
+                    writing, f"{epic.name}/{name}", source, struck, landed.parent
                 ),
                 lambda name, data: _puts(writing, f"{epic.name}/{name}", data),
             )
@@ -218,16 +218,24 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
       The manifest, as it was written there.
 
     Raises:
-      ValueError: For a directory holding no run.
+      ValueError: For a directory holding no run, or a destination outside the backup.
       OSError: Where what is under `into` cannot be written.
     """
     ran = read(epic)
     if ran is None:
         raise ValueError(f"{epic} is not a run")
 
-    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
-        to = into / name
+    root = into.resolve()
+
+    def destination(name: str) -> Path:
+        to = (root / name).resolve()
+        if not to.is_relative_to(root):
+            raise ValueError(f"{name!r} is outside the backup directory {into}")
         to.parent.mkdir(parents=True, exist_ok=True)
+        return to
+
+    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
+        to = destination(name)
         # A line at a time, for the reason an archive is: a nine-hour run's log is big. One
         # that goes while it is read is left out, as an archive leaves it.
         try:
@@ -243,8 +251,7 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
         return True
 
     def puts(name: str, data: bytes) -> None:
-        (into / name).parent.mkdir(parents=True, exist_ok=True)
-        (into / name).write_bytes(data)
+        destination(name).write_bytes(data)
 
     return cast("dict[str, Any]", json.loads(_writes(epic, ran, None, copies, puts)))
 
@@ -455,6 +462,7 @@ def _places(
     try:
         fills(beside)
         epic = beside / name
+        _rehomed(epic)
         _settle(epic, beside)
         if not chat and chatted(epic):
             # A chat an earlier hmz kept as an epic is a chat here, its record as it was
@@ -555,14 +563,16 @@ def _settle(epic: Path, beside: Path) -> None:
       epic: The epic, read out of the bundle.
       beside: Somewhere to put what the bundle filed while it is being moved.
     """
+    staged = epic / SESSIONS
+    if not staged.is_dir():
+        return
     filed = beside / f".{SESSIONS}"
-    if (epic / SESSIONS).is_dir():
-        (epic / SESSIONS).rename(filed)
-    _rehomed(epic)
+    staged.rename(filed)
+    root = epic.resolve()
     for one in sessions(epic):
         source = filed / one.name
-        target = (epic / (one.where or f"{SESSIONS}/{one.name}")).resolve()
-        if not source.is_dir() or not target.is_relative_to(epic.resolve()):
+        target = where(epic, one).resolve()
+        if not source.is_dir() or not target.is_relative_to(root):
             continue
         for found in sorted(source.rglob("*")):
             if found.is_file():
@@ -572,7 +582,7 @@ def _settle(epic: Path, beside: Path) -> None:
 
 
 def _rehomed(epic: Path) -> None:
-    """Rewrites each line saying a session stayed in another machine's home to say the epic.
+    """Checks all staged records, rehoming absolute session paths before any files move.
 
     Args:
       epic: The epic, read out of the bundle.
@@ -580,12 +590,16 @@ def _rehomed(epic: Path) -> None:
     for record in records(epic):
         lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
         record.write_text(
-            "".join(f"{_rehome(one)}\n" for one in lines), encoding="utf-8"
+            "".join(f"{_rehome(record, one)}\n" for one in lines), encoding="utf-8"
         )
 
 
-def _rehome(line: str) -> str:
-    """One line of a record, rewritten where it says a session stayed in a CLI's own home."""
+def _rehome(record: Path, line: str) -> str:
+    """One line of a record, rewritten where it says a session stayed in a CLI's own home.
+
+    Raises:
+      ValueError: If the event contains an invalid path field.
+    """
     try:
         said = json.loads(line)
     except ValueError:
@@ -593,12 +607,10 @@ def _rehome(line: str) -> str:
     if not isinstance(said, dict):
         return line
     held = cast("dict[str, Any]", said)
-    if (
-        held.get("event") != "opened"
-        or not Path(str(held.get("where") or "")).is_absolute()
-    ):
+    session = checked_event_paths(record, held, imported=True)
+    if session is None or session.where == held.get("where", ""):
         return line
-    return json.dumps(held | {"where": f"{SESSIONS}/{held.get('backend') or ''}"})
+    return json.dumps(held | {"where": session.where})
 
 
 def logged(epic: Path) -> dict[str, dict[str, Path]]:
@@ -705,7 +717,11 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
 
 
 def _copies(
-    writing: tarfile.TarFile, name: str, source: Path, struck: Sequence[str]
+    writing: tarfile.TarFile,
+    name: str,
+    source: Path,
+    struck: Sequence[str],
+    spill: Path,
 ) -> bool:
     """Puts one file in the archive with every credential in it taken out.
 
@@ -718,21 +734,34 @@ def _copies(
       name: What to call it inside it.
       source: The file to read.
       struck: The values to strike out as well as the patterns.
+      spill: Where it spills to: the directory the archive is written in.
 
     Returns:
       Whether it went in. A file that went while it was being read is a bundle without it,
       and what the manifest says the bundle holds is what actually went in it.
+
+    Raises:
+      OSError: If what it spills to could not be written: a bundle without a file it could
+        read is no bundle of the run.
     """
-    with tempfile.SpooledTemporaryFile(max_size=_SPOOL) as holder:
+    with tempfile.SpooledTemporaryFile(max_size=_SPOOL, dir=os.fspath(spill)) as holder:
         size = 0
         try:
-            with source.open("r", encoding="utf-8", errors="replace") as reading:
-                for line in reading:
-                    said = plain(line, struck).encode("utf-8")
-                    holder.write(said)
-                    size += len(said)
+            reading = source.open("r", encoding="utf-8", errors="replace")
         except OSError:
             return False
+        with reading:
+            lines = iter(reading)
+            while True:
+                try:
+                    line = next(lines, None)
+                except OSError:
+                    return False
+                if line is None:
+                    break
+                said = plain(line, struck).encode("utf-8")
+                holder.write(said)
+                size += len(said)
         holder.seek(0)
         writing.addfile(_about(name, size), holder)
     return True

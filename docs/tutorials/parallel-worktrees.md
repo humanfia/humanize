@@ -180,7 +180,7 @@ def test_the_smallest_passing_attempt_is_kept() -> None:
 
     kept = asyncio.run(
         fakes.run_fake(
-            "best_of", "add a discount code", agents={"coder": coder}, local=project
+            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
         )
     )
 

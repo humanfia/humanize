@@ -41,26 +41,11 @@ from hmz.model.watching import Shape, tallied
 from hmz.words import t
 
 from . import humanfia
-from .pick import (
-    _DOT,
-    _FIELD,
-    _HERE,
-    _IDLE,
-    _INDENT,
-    _LABEL,
-    _LIVE,
-    _WORKING,
-    Action,
-    Key,
-    Popup,
-    Sheet,
-    _popup,
-    _shade,
-    chatting,
-    named_as,
-    reads,
-    setting,
-)
+from .pick.agents import _IDLE, _WORKING, reads
+from .pick.flowsetup import named_as, setting
+from .pick.marks import _DOT, _HERE, _INDENT, _LABEL, _shade
+from .pick.runs import chatting
+from .pick.sheet import Action, Key, Popup, Sheet, _popup
 from .selecting import Choices
 
 if TYPE_CHECKING:
@@ -112,6 +97,16 @@ _LANES = 6
 #: that the diagram still reads in a terminal somebody has left half the width of.
 _WIDEST = 72
 _NARROWEST = 24
+
+#: How wide the column of field names under the diagram is, so the values line up beside
+#: them.
+_FIELD = 18
+
+#: How often the monitor is redrawn, in seconds. It is read while a flow is running, which is
+#: the whole point of it: a sheet that froze what it said the moment it opened would be a
+#: snapshot of a run, and the run is what is being watched. Twice a second because the clocks
+#: on it count in seconds, and a second hand that stutters reads as a run that has stalled.
+_LIVE = 0.5
 
 #: What stands in front of the clock on an agent that is not working, so that the two halves
 #: of a box are never read as the same kind of thing: one says how long a turn has been going
@@ -454,7 +449,7 @@ def declared_places(flow: str) -> tuple[EnvRole, ...]:
       environments are drawn for where they are, with nothing said of what the flow declared
       of them.
     """
-    from .pick import declared_soon
+    from .pick.flowsetup import declared_soon
 
     said = declared_soon(flow)
     return () if said is None or isinstance(said, str) else said.envs
@@ -1835,7 +1830,8 @@ class Monitoring(Screen[str | None]):
     def compose(self) -> ComposeResult:
         """The graph, what it cannot say, and the log's own prompt and status line under it."""
         # Here rather than at the top: the interface imports this screen to open it.
-        from .app import _YOURS, Editor
+        from .interface.prompt import Editor
+        from .interface.state import _YOURS
 
         # A switch across the top, the way it is drawn now lit: clicked, as `ctrl+t` turns it.
         yield Horizontal(
@@ -2459,7 +2455,7 @@ class Monitoring(Screen[str | None]):
         screen this is and how its nodes are drawn, and the keys that do something now --
         space among them only where the cursor is on something it opens or shuts.
         """
-        from .app import _RULE
+        from .interface.state import _RULE
 
         width = self.size.width
         for ruled in self.query(".rule").results(Static):

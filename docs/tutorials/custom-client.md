@@ -91,7 +91,7 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const hello = await call('session.hello', {
-  protocol: '4.1.0',
+  protocol: '4.3.0',
   client: { name: 'shop-client', kind: 'sdk' },
 })
 console.log(`hello: hmz ${hello.version}, protocol ${hello.protocol}, device ${hello.device}`)
@@ -112,6 +112,12 @@ and its errors. The same document is
 [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json)
 in the repository. Parameters go by name. `runs.list` reads the epics written down in a
 workspace, which is a folder on the daemon's machine.
+
+To parse `-a` and `-e` values, call `flows.parse` with `agents` and `envs` arrays and
+an optional `workspace`. It takes no flow name and loads no flow. To check a flow,
+use `flows.check`. Bare names search user and installed flows. A workspace flow
+needs `@local/<id>` or a path. A read-only Ai-chan session cannot use `flows.get`,
+`flows.check` or `flows.params` with `@local/` flows, paths or repository refs.
 
 Add to `client.mjs`:
 
@@ -160,8 +166,8 @@ node client.mjs
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.1.0, device local
-discover: 153 methods
+hello: hmz 0.0.0, protocol 4.3.0, device local
+discover: 154 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
 event: clients
@@ -209,8 +215,8 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.1.0, device shop-client
-discover: 153 methods
+hello: hmz 0.0.0, protocol 4.3.0, device shop-client
+discover: 154 methods
 runs: 0 epics in /home/alex/shop
 event: welcome
 event: clients

@@ -8,7 +8,7 @@ granted what it declared -- with the drivers underneath swapped for these::
     async def test_fix_stops_when_the_tests_pass():
         coder = FakeAgentDriver(reply=["patched", "patched again"])
         repo = FakeEnvDriver({"README.md": b"hi"}, run={("make", "test"): (0, "ok", "")})
-        result = await run_fake("fix", "make it green", agents={"coder": coder},
+        result = await run_fake("@local/fix", "make it green", agents={"coder": coder},
                                 envs={"repo": repo}, params={"rounds": 3})
         assert coder.prompts == ["make it green", ...]
 
@@ -57,6 +57,7 @@ import inspect
 import itertools
 import json
 import math
+import posixpath
 import threading
 import time
 from collections import deque
@@ -76,6 +77,7 @@ from hmz.flows import (
     EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
     ForkAgentMixin,
     ForkInPlaceAgentMixin,
     HarnessKind,
@@ -989,6 +991,19 @@ def _moved[T](
 #: The control character that ends what is typed at a :class:`FakePty`, as at a shell.
 _EOT = b"\x04"
 
+#: Where a path under `~` is on a fake machine, for every environment on it.
+_HOME = PurePosixPath("/home")
+
+
+def _placed(path: PurePosixPath) -> PurePosixPath:
+    """Where a path is on a fake machine: under `_HOME` where under `~`, written plainly.
+
+    No links are there, so a path's `..` taken as written is where it leads.
+    """
+    if path.parts[:1] == ("~",):
+        path = _HOME.joinpath(*path.parts[1:])
+    return PurePosixPath(posixpath.normpath(path))
+
 
 class FakePty:
     """A terminal a :class:`FakeEnvDriver` opened: it echoes back whatever is typed at it.
@@ -1072,6 +1087,9 @@ class FakeEnvDriver:
       repo: Whether the workdir is a git repository, as `git rev-parse` answers.
       variables: The fake machine's own environment variables, as `env -0` answers them.
 
+    A path under `~` is under `/home` on the fake machine, for every environment on it; a
+    relative one a flow reads or writes stays inside the workspace, as on a real machine.
+
     Closing one lets go of the holds on the temporary copies taken through it, leaving the
     copies where they are, as a real driver does: a copy's own as the run that derived it
     closes it, and every copy's on the machine as the fake they were made from is closed.
@@ -1098,8 +1116,14 @@ class FakeEnvDriver:
         variables: Mapping[str, str] | None = None,
         _disk: _Disk | None = None,
         _clone: tuple[PurePosixPath, str] | None = None,
+        _workspace: PurePosixPath | None = None,
     ) -> None:
-        self.workdir = PurePosixPath(workdir)
+        # Written plainly, as a real driver's workdir is: one place, one name.
+        self.workdir = PurePosixPath(posixpath.normpath(workdir))
+        #: Where the workdir is on the fake machine.
+        self._here = _placed(self.workdir)
+        #: What a relative path stays inside: the workdir, or a subdirectory's parent's.
+        self._workspace = self._here if _workspace is None else _workspace
         self.driver = EnvDriverKind(driver)
         self.provider = provider
         self.capabilities = (
@@ -1169,7 +1193,21 @@ class FakeEnvDriver:
         return Placement(self.driver, self.provider, self.workdir)
 
     def _at(self, path: str | PurePosixPath) -> PurePosixPath:
-        return self.workdir / path
+        named = PurePosixPath(path)
+        return _placed(named if named.parts[:1] == ("~",) else self._here / named)
+
+    def _inside(self, path: str, doing: str) -> PurePosixPath:
+        """Where a file a flow names is, as a real driver finds it.
+
+        A relative path that leads out of the workspace is refused.
+        """
+        at, named = self._at(path), PurePosixPath(path)
+        mine = named.is_absolute() or named.parts[:1] == ("~",)
+        if not mine and not at.is_relative_to(self._workspace):
+            raise EnvPermissionDenied(
+                f"could not {doing} {path}: it leads out of {self._workspace}"
+            )
+        return at
 
     def _there(
         self,
@@ -1177,14 +1215,13 @@ class FakeEnvDriver:
         *,
         copy: bool,
         clone: tuple[PurePosixPath, str] | None = None,
+        workspace: PurePosixPath | None = None,
     ) -> FakeEnvDriver:
         if copy:
             files = self._disk.files
             for path, data in list(files.items()):
-                if path.is_relative_to(self.workdir) and not path.is_relative_to(
-                    workdir
-                ):
-                    files[workdir / path.relative_to(self.workdir)] = data
+                if path.is_relative_to(self._here) and not path.is_relative_to(workdir):
+                    files[workdir / path.relative_to(self._here)] = data
         return FakeEnvDriver(
             workdir=workdir,
             driver=self.driver,
@@ -1199,6 +1236,7 @@ class FakeEnvDriver:
             repo=self.repo,
             _disk=self._disk,
             _clone=clone,
+            _workspace=workspace,
         )
 
     def _gone(self, workdir: PurePosixPath) -> None:
@@ -1207,10 +1245,10 @@ class FakeEnvDriver:
             del files[path]
 
     async def derive_subdir(self, subdir: PurePosixPath | str) -> FakeEnvDriver:
-        under = PurePosixPath(subdir)
-        if under.is_absolute() or ".." in under.parts:
+        under = PurePosixPath(posixpath.normpath(subdir))
+        if under.is_absolute() or under.parts[:1] == ("..",):
             raise ValueError(f"{subdir} is not under {self.workdir}")
-        return self._there(self.workdir / under, copy=False)
+        return self._there(self.workdir / under, copy=False, workspace=self._workspace)
 
     async def exec(
         self,
@@ -1270,7 +1308,7 @@ class FakeEnvDriver:
                 out.append(data.decode(errors="replace"))
             return 0, "".join(out), ""
         if name == "ls":
-            under = self._at(argv[1]) if len(argv) > 1 else self.workdir
+            under = self._at(argv[1]) if len(argv) > 1 else self._here
             names = sorted(
                 {
                     path.relative_to(under).parts[0]
@@ -1288,13 +1326,14 @@ class FakeEnvDriver:
         return 127, "", f"fake: {name}: command not found\n"
 
     async def read(self, path: str) -> bytes:
+        at = self._inside(path, "read")
         try:
-            return self._disk.files[self._at(path)]
+            return self._disk.files[at]
         except KeyError:
-            raise EnvFileNotFound(f"{self._at(path)}: no such file") from None
+            raise EnvFileNotFound(f"{at}: no such file") from None
 
     async def write(self, path: str, data: bytes) -> None:
-        at = self._at(path)
+        at = self._inside(path, "write")
         self._disk.files[at] = bytes(data)
         self._disk.stamps[at] = time.time()
 
@@ -1305,7 +1344,7 @@ class FakeEnvDriver:
         if data is not None:
             return EnvEntry(at.name, "file", len(data), disk.stamps.get(at, 0.0))
         if (
-            at == self.workdir
+            at == self._here
             or at in disk.dirs
             or any(one.is_relative_to(at) for one in (*disk.files, *disk.dirs))
         ):
@@ -1357,7 +1396,7 @@ class FakeEnvDriver:
 
     async def remove(self, path: str) -> None:
         at = self._at(path)
-        if self.workdir.is_relative_to(at):
+        if self._here.is_relative_to(at):
             raise EnvError(f"will not remove {at}: the workdir {self.workdir} is in it")
         self._there_now(at)
         disk = self._disk
@@ -1394,9 +1433,9 @@ class FakeEnvDriver:
 
     def _relative(self) -> dict[PurePosixPath, bytes]:
         return {
-            path.relative_to(self.workdir): data
+            path.relative_to(self._here): data
             for path, data in self._disk.files.items()
-            if path.is_relative_to(self.workdir) and path != self.workdir
+            if path.is_relative_to(self._here) and path != self._here
         }
 
     async def snapshot(self, name: str | None) -> str:
@@ -1421,10 +1460,10 @@ class FakeEnvDriver:
             raise RewindError(f"no ref called {ref!r}")
         for path in self._relative():
             if path.parts[0] not in _UNTOUCHED:
-                del disk.files[self.workdir / path]
+                del disk.files[self._here / path]
         for path, data in (disk.committed if kept is None else kept).items():
             if path.parts[0] not in _UNTOUCHED:
-                disk.files[self.workdir / path] = data
+                disk.files[self._here / path] = data
 
     async def snapshots(self) -> list[str]:
         if not self.repo:
@@ -1487,6 +1526,9 @@ class FakeEnvDriver:
     def scratches(self) -> list[str]:
         """The ids of the scratch directories made here and not yet removed."""
         return sorted(self._scratch)
+
+    async def released(self) -> None:
+        """Holds nothing open for one environment alone: nothing to let go of."""
 
     async def close(self) -> None:
         self.closed += 1

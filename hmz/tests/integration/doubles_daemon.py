@@ -75,7 +75,9 @@ async def asks(task, *, agents, envs, params, ctx):
     reviewer = await agents["reviewer"].spawn()
     plan = await agents["planner"].run(f"plan {task}?", session=planner)
     review = await agents["reviewer"].run(f"is {plan!r} good?", session=reviewer)
-    Path("result.json").write_text(json.dumps({"plan": plan, "review": review}))
+    # Written beside it and renamed into place: a test reads it as soon as it is there.
+    Path("result.json.part").write_text(json.dumps({"plan": plan, "review": review}))
+    Path("result.json.part").replace("result.json")
 """
 
 #: Runs until it is stopped.
@@ -140,7 +142,9 @@ async def reviews(task, *, agents, envs, params, ctx):
         output_schema=Review,
         context=[Diff(patch="--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-old\\n+new\\n")],
     )
-    Path("result.json").write_text(review.model_dump_json())
+    # Written beside it and renamed into place, as the asks flow writes its own.
+    Path("result.json.part").write_text(review.model_dump_json())
+    Path("result.json.part").replace("result.json")
 """
 
 #: A frontend in a process of its own: claims one role and answers what it is asked for it.
@@ -271,6 +275,7 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
             "agent": "NeiKos496",
             "backend": "claude",
             "session": "old",
+            "name": "NeiKos496-claude@local-old",
             "where": f"{SESSIONS}/claude",
         },
         {"event": "ended", "at": "2025-01-01T00:00:02.000Z", "how": "stopped"},

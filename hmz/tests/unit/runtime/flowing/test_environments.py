@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines import store
 from hmz.flows import (
     EnvConnectionError,
@@ -163,8 +163,7 @@ def test_the_workspace_is_humanizes_own_local_whatever_the_project_puts_there(
     local_env(tmp_path)
     open_env(_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path)))
 
-    # The workspace is Humanize's own; an `-e` naming `local` is the project's.
-    assert hosts == ["builtin", "local"]
+    assert hosts == ["builtin", "builtin"]
 
 
 async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alone(

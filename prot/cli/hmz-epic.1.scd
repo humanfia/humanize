@@ -2,7 +2,7 @@ hmz-epic(1)
 
 # NAME
 
-hmz-epic - start, follow and steer an epic held by this daemon
+hmz-epic - start, follow and steer epics, and list, read back, export and import them
 
 # SYNOPSIS
 
@@ -33,22 +33,45 @@ hmz-epic - start, follow and steer an epic held by this daemon
 
 *hmz epic status*
 
-Every form also takes *-w* _DIR_, *--slot* _SLOT_, *--json*, *--daemon* _NAME_
-and *--no-color*.
+*hmz epic list* [*--workspace* _PATH_] [*--status* _STATUS_] [*--flow* _NAME_]
+\[*-q* _TEXT_] [*--offset* _N_] [*--limit* _N_]
+
+*hmz epic show* _NAME_
+
+*hmz epic trace* _NAME_
+
+*hmz epic timeline* _NAME_ [*--spans*]
+
+*hmz epic span* _NAME_ _ID_ [*--layout* _LAYOUT_]
+
+*hmz epic export* _NAME_ [*-o* _FILE_]
+
+*hmz epic import* _FILE_ [*--there*]
+
+*hmz epic usage* [*--days* _N_] [*--workspace* _PATH_]
+
+Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; every form
+from *start* to *status* also takes *-w* _DIR_ and *--slot* _SLOT_.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on the host *-w* and *--slot* name.
-Every command but *status* attaches to the host as one more interface and lets
-go of it before it exits; only *start* starts a host, and every other command
-is refused where the daemon holds none. Refusals of the daemon or host are
-written in the words they were refused with.
+A group of declared commands (see *hmz*(1)) on epics. The commands from *start*
+to *status* act on one host, the one *-w* and *--slot* name, whether an epic is
+going on it or not; the commands from *list* to *usage* act on the epics the
+daemon keeps, each named by _NAME_, an epic's name as *list* writes it.
+
+## On a host
+
+Each command below but *status* attaches to the host as one more interface and
+lets go of it before it exits; only *start* starts a host, and each of the
+others is refused where the daemon holds none. Refusals of the daemon or host are written
+in the words they were refused with.
 
 *start*
 	Starts an epic of _FLOW_ with _TASK_, what no option gives left to the
 	daemon's defaults, writes a line naming the epic, its workspace and slot,
 	and exits; with *--follow* it then follows as *attach*. *-a*, *-e* and *-p*
-	are read as *hmz exec*(1) reads them.
+	are read as *hmz-run*(1) reads them.
 
 *attach*
 	Writes each message of the host as it comes, the history kept first. Under
@@ -90,7 +113,34 @@ written in the words they were refused with.
 *status*
 	The host's state, flow, epic and task, then each waiting question.
 
+## Kept by the daemon
+
+*list*
+	The epics that match, newest first: name, how it ended, flow, start and
+	task.
+
+*show*, *trace*, *timeline*, *span*
+	The epic's fields; its trace by session; its timeline by process and track
+	(with *--spans*, each span); one span of the timeline.
+
+*export*
+	Has the daemon export the epic as one archive, copies it to this machine,
+	and writes its absolute path. The file is replaced atomically, and left as
+	it was where the export fails.
+
+*import*
+	Copies _FILE_ to the daemon and has it import the epic; an epic already
+	there is refused. Writes *Imported* _NAME_.
+
+*usage*
+	Totals what the epics and chats spent over the last *--days* days, today
+	included, by flow (chats as the flow *chat*), by day and in all.
+
+A file of this machine that cannot be read or written is refused with status 1.
+
 # OPTIONS
+
+## On a host
 
 *-a*, *--agents* _ROLE_=_SPEC_
 	*start*: what an agent role runs. Repeatable.
@@ -114,7 +164,7 @@ written in the words they were refused with.
 	*start*: back up to no target.
 
 *--profile-flow*, *--profile-environment*
-	*start*: profile as *hmz exec*(1) does.
+	*start*: profile as *hmz-run*(1) does.
 
 *--remember*
 	*start*: have the workspace remember the roles, params and budget.
@@ -164,14 +214,64 @@ written in the words they were refused with.
 *-h*, *--help*
 	Write the help and exit 0.
 
+## Kept by the daemon
+
+*--workspace* _PATH_
+	*list*, *usage*: only this workspace, sent as an absolute path made on this
+	machine: *~* expanded, made absolute, normalised by its text. Every
+	workspace by default.
+
+*--status* _STATUS_
+	*list*: *running*, *done*, *failed*, *stopped* or *unfinished*.
+
+*--flow* _NAME_
+	*list*: only epics of this flow.
+
+*-q*, *--query* _TEXT_
+	*list*: only epics whose task, flow or name contains _TEXT_.
+
+*--offset* _N_
+	*list*: the number of newest matching epics skipped.
+
+*--limit* _N_
+	*list*: the most listed, 1 to 200, 50 by default.
+
+*--spans*
+	*timeline*: also each span.
+
+*--layout* _LAYOUT_
+	*span*: the layout the id was read from; refused where the epic was laid out
+	again since.
+
+*-o*, *--output* _FILE_
+	*export*: the file, or a directory (made where missing) where it exists or
+	ends in a separator, read as written with no *~* expansion. The working
+	directory and the daemon's file name by default.
+
+*--there*
+	*import*: import _FILE_ from the daemon's own machine, copying nothing.
+
+*--days* _N_
+	*usage*: days counted back, 1 to 365, 30 by default.
+
+*--json*, *--daemon* _NAME_, *--no-color*
+	As every declared command takes them (see *hmz*(1)).
+
+*-h*, *--help*
+	Write the help and exit 0.
+
 # EXIT STATUS
 
 *0* done; of a command that follows, the epic ended neither *failed*, *crashed*
-nor *refused*, or none was going; *1* the daemon or host refused, or the
-followed epic failed or its host or connection went; *2* usage error; *3* the
-daemon cannot be reached; *130* interrupted, the epic going on.
+nor *refused*, or none was going; *1* the daemon or host refused, the followed
+epic failed or its host or connection went, or a file of this machine cannot
+be read or written; *2* usage error; *3* the daemon cannot be reached; *130*
+interrupted; an epic going on a host goes on.
 
 # ENVIRONMENT
+
+*HOME*
+	What a leading *~* of *--workspace* _PATH_ stands for.
 
 *NO_COLOR*, *FORCE_COLOR*, *TERM*
 	Whether escapes are written.
@@ -181,10 +281,19 @@ daemon cannot be reached; *130* interrupted, the epic going on.
 _MDIR_/daemon.sock
 	The socket of this machine's daemon.
 
+_DESTINATION_/_EPIC_.hmzepic, or the file *-o* names
+	Written by *export*.
+
+_FILE_
+	Read by *import* without *--there*.
+
 # EXAMPLES
 
 ```
 hmz epic start ralph_loop "fix the flaky test" -a coder=claude/claude-opus-5:high -p budget.cost=5 --follow
 hmz epic answer -q 2 yes
 hmz epic stop --force
+hmz epic list --status failed --limit 10
+hmz epic export 20261117T100000.000Z-ab12cd -o ~/archives/
+hmz epic usage --days 7
 ```

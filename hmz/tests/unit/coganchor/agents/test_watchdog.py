@@ -7,17 +7,23 @@ suite's to watch; here is everything about the clock a turn can be asked without
 from __future__ import annotations
 
 import contextlib
+import threading
+import types
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor import backends
+from hmz.coganchor.agents.event import Question
 from hmz.coganchor.agents.watchdog import WATCHDOG, Watchdog, held, silence
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+    from hmz.coganchor.agents.base import AgentBase, SessionBase
+    from hmz.coganchor.agents.event import Event
 
 
 def test_silence_is_what_the_backend_wrote_down(
@@ -83,3 +89,43 @@ def test_held_stops_every_running_clock_of_an_agent(
     with held(Scripted()):
         pass
     assert stopped == [ticking]
+
+
+def test_a_backend_that_speaks_while_a_person_is_asked_is_timed_from_the_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 0.0
+    monkeypatch.setattr(
+        "hmz.coganchor.agents.watchdog.time",
+        types.SimpleNamespace(monotonic=lambda: now),
+    )
+    monkeypatch.setattr("hmz.coganchor.agents.watchdog._TICK", 0.01)
+    agent = Scripted()
+    session = agent.new()
+    noticed: list[str] = []
+    looked = threading.Event()
+
+    def told(_agent: AgentBase, _session: SessionBase | None, event: Event) -> None:
+        if event.kind == "notice":
+            noticed.append(event.text)
+            looked.set()
+
+    agent.watch(told)
+    with Watchdog(session, window=10.0) as watch:
+
+        def ask(question: Question) -> str:
+            nonlocal now
+            del question
+            now += 10.0  # the person takes ten seconds over it,
+            watch.saw()  # the backend says something meanwhile,
+            now += 5.0  # and the person answers five seconds after that
+            return "blue"
+
+        agent.ask = ask
+        assert agent.asked(Question("which?")) == "blue"
+        # The five seconds after it spoke were the person's, so its window runs from the
+        # answer, at 15, and is out by 25 -- not by 35, which is where it would be with the
+        # ten seconds before it spoke counted a second time.
+        now = 30.0
+        assert looked.wait(5)
+    assert noticed == ["double has said nothing for 15s"]

@@ -819,7 +819,7 @@ class Asked:
 def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -858,7 +858,7 @@ def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
 def test_an_unwatched_run_is_not_timed(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -972,7 +972,7 @@ class Live:
 def test_a_report_made_during_a_run_says_what_was_running_and_on_what(
     engine_: Flowing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     top = Live("official/ralph")
     calls = (top, Live("official/inner", 1, top))

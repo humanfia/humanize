@@ -219,14 +219,10 @@ def _hmz() -> Any:
 
 
 def _within(workspace: str | None) -> AbstractContextManager[None]:
-    """A block in which `.hmz/envdrivers` is the one of the workspace a call names.
-
-    So that a driver of that project's own is found, beside the machine's, as
-    `envdrivers.list` finds it; the home directory's for a call that names none.
-    """
+    """Use the workspace requested by the client, or the home directory by default."""
     from pathlib import Path
 
-    from hmz import working_in
+    from hmz.places import working_in
 
     from .workspaces import place
 
@@ -234,7 +230,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
 
 
 def _found_in(said: Callable[[Call], dict[str, Any]]) -> Handler:
-    """A method that finds the driver it asks under the workspace the call names."""
+    """A runtime method in the workspace the call names."""
 
     def handler(call: Call) -> dict[str, Any]:
         with _within(call.params.get("workspace")):

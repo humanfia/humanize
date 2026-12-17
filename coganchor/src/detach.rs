@@ -90,6 +90,19 @@ fn bind_long(path: &Path) -> io::Result<UnixListener> {
     bound
 }
 
+/// `stream`, connected to `socket`, where the process at the other end is this user's:
+/// `PermissionDenied` where it is another user's, or the system names none -- a listener
+/// another user put where this user's own was looked for.
+pub(crate) fn mine<S: AsFd>(stream: S, socket: &Path) -> std::io::Result<S> {
+    if peer_uid(&stream) == Some(nix::unistd::getuid().as_raw()) {
+        return Ok(stream);
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("{} is another user's", socket.display()),
+    ))
+}
+
 /// The user id of the process at the other end of a Unix-domain stream.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn peer_uid(stream: &impl AsFd) -> Option<u32> {

@@ -10,7 +10,7 @@ import stat
 import subprocess
 import tarfile
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 
@@ -18,15 +18,18 @@ from hmz.coganchor import backends, providers
 from hmz.model.epics import Drove
 from hmz.runtime import exporting
 from hmz.runtime.epic import (
+    JOURNAL,
     RESUME,
     SESSIONS,
     TRACES,
     Epic,
     foreign,
     logs,
+    note,
     picks_up,
     read,
     sessions,
+    under,
 )
 from hmz.runtime.exporting import (
     MANIFEST,
@@ -302,6 +305,53 @@ def test_a_directory_not_made_yet_is_one_to_write_into(
     assert landed.is_file()
 
 
+def _past_a_megabyte(ran: Path) -> bytes:
+    """Makes the run's one log longer than an archive member is held in memory, and says it."""
+    said = ('{"said": "' + "word " * 200 + '"}\n') * 2048
+    (ran / SESSIONS / "claude" / "projects" / "p" / "s1.jsonl").write_text(said)
+    return said.encode()
+
+
+def test_a_log_past_a_megabyte_goes_in_whole_spilling_only_beside_the_archive(
+    world: World, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tempfile
+
+    said = _past_a_megabyte(ran)
+    # No temporary directory to spill into.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "nowhere"))
+
+    landed, _ = bundle(ran, tmp_path / "out.hmzepic")
+
+    name = f"{ran.name}/{SESSIONS}/NeiKos496-claude@work-s1/projects/p/s1.jsonl"
+    assert _members(landed)[name] == said
+
+
+def test_an_export_that_cannot_spill_fails_and_leaves_the_last_archive_as_it_was(
+    world: World, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import errno
+    import tempfile
+
+    landed, _ = bundle(ran, tmp_path / "out.hmzepic")
+    before = landed.read_bytes()
+    _past_a_megabyte(ran)
+
+    def full(*args: object, **kwargs: object) -> NoReturn:
+        del args, kwargs
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    # Room for the archive, and none for a member spilled to disk on its way in.
+    monkeypatch.setattr(tempfile, "TemporaryFile", full)
+    with pytest.raises(OSError, match="No space left on device"):
+        bundle(ran, tmp_path / "out.hmzepic")
+
+    assert landed.read_bytes() == before
+    assert [
+        one.name for one in tmp_path.iterdir() if one.name.startswith(".out.")
+    ] == []
+
+
 def test_exporting_twice_replaces_the_first(
     world: World, ran: Path, tmp_path: Path
 ) -> None:
@@ -416,7 +466,9 @@ def test_a_session_kept_in_another_machines_home_is_kept_in_the_epic(
     back = unbundle(_away(one.path, tmp_path))
 
     (session,) = sessions(back)
-    assert session.where == f"{SESSIONS}/claude"
+    events = map(json.loads, (back / session.record).read_bytes().splitlines())
+    (written_home,) = (row["where"] for row in events if row["event"] == "opened")
+    assert written_home == session.where == f"{SESSIONS}/claude"
     assert (back / SESSIONS / "claude" / "projects" / "p" / "s9.jsonl").is_file()
 
 
@@ -493,6 +545,46 @@ def test_a_run_not_imported_is_foreign_to_nothing(world: World, ran: Path) -> No
     assert world.ran == []
 
 
+def test_a_resumed_import_exports_its_kept_logs_and_the_new_local_session(
+    world: World, tmp_path: Path
+) -> None:
+    home = tmp_path / "cli-home"
+    with Epic("", "before", tmp_path, kind="chat") as chat:
+        chat.session("a", "claude", "", "kept")
+
+    kept = chat.keeps / "claude" / "projects" / "p" / "kept.jsonl"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("kept")
+    project = home / "projects" / "other"
+    project.mkdir(parents=True)
+    (project / "new.jsonl").write_text("opened here")
+    linked = kept.parent.parent / "linked"
+    linked.mkdir()
+    (linked / "kept.jsonl").symlink_to(project / "new.jsonl")
+    assert (
+        "projects/linked/kept.jsonl"
+        in exporting.logged(chat.path)["a-claude@local-kept"]
+    )
+
+    (chat.path / MANIFEST).write_text("{}")
+    note(chat.path, "imported")
+    with Epic(
+        "", "again", tmp_path, kind="chat", picked_up=chat.path, reopened=True
+    ) as resumed:
+        resumed.session("a", "claude", "", "new", where=home)
+
+    archive, _ = bundle(chat.path, tmp_path)
+    prefix = f"{chat.path.name}/{SESSIONS}/"
+    assert {
+        path: data
+        for path, data in _members(archive).items()
+        if path.startswith(prefix)
+    } == {
+        f"{prefix}a-claude@local-kept/projects/p/kept.jsonl": b"kept",
+        f"{prefix}a-claude@local-new/projects/other/new.jsonl": b"opened here",
+    }
+
+
 def _archive(at: Path, *members: tuple[str, bytes | None]) -> Path:
     """A gzipped tar holding each of `members`, a file or -- for None -- a link."""
     with tarfile.open(at, "w:gz") as writing:
@@ -509,6 +601,52 @@ def _archive(at: Path, *members: tuple[str, bytes | None]) -> Path:
 
 _BEGAN = b'{"event": "began", "workspace": "/somewhere"}\n'
 _MANIFEST = ("e/manifest.json", b"{}")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("name", None),  # The absolute path of the test's outside directory.
+        ("name", "../outside"),
+        ("where", "../outside"),
+        ("where", JOURNAL),
+        ("where", "."),
+        ("session", "s[12]"),
+        ("backend", "cli/subdir"),
+        ("epic", "../child"),
+    ],
+)
+def test_an_invalid_path_in_a_child_record_refuses_the_whole_import(
+    tmp_path: Path, field: str, value: str | None
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    marker = outside / "keep"
+    marker.write_bytes(b"unchanged")
+    record = "epic.child_1.jsonl"
+    event = (
+        {"event": "called"}
+        if field == "epic"
+        else {"event": "opened", "name": "local", "backend": "claude", "session": "s1"}
+    )
+    event[field] = str(outside) if value is None else value
+    archive = _archive(
+        tmp_path / "run.hmzepic",
+        (
+            f"e/{JOURNAL}",
+            json.dumps({"event": "began", "workspace": str(tmp_path)}).encode(),
+        ),
+        _MANIFEST,
+        (f"e/{record}", json.dumps(event).encode()),
+    )
+
+    with pytest.raises(ValueError, match=rf"\b{event['event']}\.{field}\b") as refused:
+        unbundle(archive)
+
+    assert record in str(refused.value)
+    assert not under(tmp_path).exists()
+    assert list(outside.iterdir()) == [marker]
+    assert marker.read_bytes() == b"unchanged"
 
 
 @pytest.mark.parametrize(

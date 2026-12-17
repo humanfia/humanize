@@ -163,8 +163,11 @@ def answer(said):
     if schema:
         return json.dumps({"done": True, "notes": "reviewed"})
     if "Write" not in flags.get("--disallowedTools", "").split(","):
-        with pathlib.Path("landed.txt").open("a") as landed:
-            landed.write(said + "\n")
+        # Renamed into place whole: a test may read it as soon as it is there.
+        landed = pathlib.Path("landed.txt")
+        kept = landed.read_text() if landed.exists() else ""
+        pathlib.Path("landed.txt.part").write_text(kept + said + "\n")
+        pathlib.Path("landed.txt.part").replace(landed)
     return "did: " + said
 
 

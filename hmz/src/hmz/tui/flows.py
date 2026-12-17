@@ -1,6 +1,6 @@
 """`/flow`: the flows there are to run, where more come from, and what each one runs on.
 
-Drawn and worked as every menu is (:class:`hmz.tui.pick.Sheet`), `/settings` among them: a
+Drawn and worked as every menu is (:class:`hmz.tui.pick.sheet.Sheet`), `/settings` among them: a
 screen of its own, the way here across the top with each step of it a way back, a list in a box
 with a block cursor, and what is done about the list rather than to one row of it --
 installing, updating, searching, saving -- a bar of buttons under it. What is here is what is
@@ -25,9 +25,6 @@ another one's. Nothing reaches a network to draw a page: a flowverse lists what 
 left of it, and fetching one is a button.
 """
 
-# The chrome is every sheet's own, and so are the pieces it is drawn with.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
@@ -49,10 +46,25 @@ from hmz.model.agents import Runs, read_back, written
 from hmz.words import t
 
 from . import humanfia
-from .pick import (
-    _ACT_ADD,
-    _ACT_REMOVE,
-    _ACT_SAVE,
+from .pick.agents import Agent, complete, settled
+from .pick.backups import Targets
+from .pick.calls import LOCAL_DAEMON, _rpc
+from .pick.flowsetup import (
+    Budgeted,
+    Chosen,
+    Configures,
+    Declared,
+    declared_of,
+    forget_declared,
+    params_model,
+    params_of,
+    params_refused,
+    setting,
+    spent,
+    why_not,
+)
+from .pick.form import Drafts, Form, Question
+from .pick.marks import (
     _APART_MARK,
     _DOT,
     _DROPS,
@@ -60,41 +72,24 @@ from .pick import (
     _NO,
     _OPENS,
     _YES,
-    LOCAL_DAEMON,
-    Action,
-    Agent,
-    Budgeted,
-    Chosen,
-    Configures,
-    Declared,
-    Drafts,
     Drop,
-    Form,
-    Key,
-    Placing,
-    Popup,
-    Question,
-    Sheet,
-    Targets,
     _chip,
-    _popup,
-    _rpc,
     _shade,
     bad,
-    complete,
-    declared_of,
-    forget_declared,
     iffy,
-    params_model,
-    params_of,
-    params_refused,
-    read_drivers,
-    read_machines,
-    setting,
-    settled,
-    spent,
     switched,
-    why_not,
+)
+from .pick.placing import Placing
+from .pick.runtimes import read_drivers, read_machines
+from .pick.sheet import (
+    _ACT_ADD,
+    _ACT_REMOVE,
+    _ACT_SAVE,
+    Action,
+    Key,
+    Popup,
+    Sheet,
+    _popup,
 )
 
 if TYPE_CHECKING:
@@ -798,8 +793,8 @@ class Shelf:
         self.asks("flowverses.remove", {"name": name, **self._here()}, writes=True)
         return t("{name} is removed.", name=name)
 
-    def fork(self, flow: str) -> str:
-        """Copies a flow into the workspace's own flows, and answers the directory written.
+    def fork(self, flow: str) -> tuple[str, str]:
+        """Copies a flow and returns its directory and qualified name.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If it could not be copied, saying
@@ -808,7 +803,7 @@ class Shelf:
         said = self.asks(
             "flows.fork", {"flow": flow, "workspace": self.workspace}, writes=True
         )
-        return _text(said, "at")
+        return _text(said, "at"), _text(said, "name")
 
     def setup(self, flow: str, set_up: Mapping[str, Any]) -> None:
         """Writes what the workspace runs a flow with, starting nothing (`flows.setup`).
@@ -1171,10 +1166,10 @@ class Fetches(Form[tuple[str, str]]):
             self._fill()
             return
         if name:
-            from hmz.runtime.flowing.verses import where
+            from hmz.model.verses import kept_at
 
             try:
-                where(name)
+                kept_at(name)
             except ValueError as why:
                 self._wrong = str(why)
                 self._fill()
@@ -1839,8 +1834,7 @@ class Flows(Drafts[Chosen]):
         """Copies the flow under the cursor into this project's own, to be changed.
 
         A flow is a directory, so a copy of one is a flow of yours: the entry point, what it
-        imports and the skills it brings all come across, under the name it already had --
-        and your own flows are looked in first, so from then on that name means your copy.
+        imports and the skills it brings all come across under the same id.
         Which is the way to change one at all: an installed flow is somebody else's version,
         installed again over whatever was written into it.
         """
@@ -1849,16 +1843,19 @@ class Flows(Drafts[Chosen]):
             return
         named = one.name
         try:
-            at = self._shelf.fork(named)
+            at, name = self._shelf.fork(named)
         except FAILS as why:
             self._said = bad(escape(str(why)))
             self._fill()
             return
         self._forgets()
+        copy = Path(at)
+        if copy.is_relative_to(self._shelf.workspace):
+            copy = copy.relative_to(self._shelf.workspace)
         self._said = t(
             "Copied to {path}; edit it there, and {name} now names the copy.",
-            path=escape(at),
-            name=escape(named.rpartition("/")[2]),
+            path=escape(str(copy)),
+            name=escape(name),
         )
         self._told.append(f"[dim]{self._said}[/dim]")
         self._fill()

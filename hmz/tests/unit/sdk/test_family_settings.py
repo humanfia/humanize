@@ -48,11 +48,13 @@ ACCOUNTS: dict[str, Any] = {
             "models": ["opus"],
             "asked": "2026-01-02T00:00:00Z",
             "serves": ["pi"],
+            "usable": True,
         }
     ],
     "backends": [
         {
             "cli": "claude",
+            "accounting": {"local": "", "unaccounted": ""},
             "ways": [
                 {
                     "name": "key",
@@ -228,6 +230,7 @@ def test_accounts_are_listed_with_the_ways_in(client: mock.Mock) -> None:
         ("opus",),
         "2026-01-02T00:00:00Z",
         ("pi",),
+        usable=True,
     )
     key = Way(
         "key",
@@ -236,7 +239,7 @@ def test_accounts_are_listed_with_the_ways_in(client: mock.Mock) -> None:
         asks=(Ask("ANTHROPIC_API_KEY", "the API key", secret=True, fixed=""),),
     )
     assert listing.accounts == (work,)
-    assert listing.backends == (Backend("claude", (key,)),)
+    assert listing.backends == (Backend("claude", (key,), local="", unaccounted=""),)
     assert listing.account("claude", "work") == work
     assert listing.account("claude", "home") is None
     assert listing.backend("codex") is None

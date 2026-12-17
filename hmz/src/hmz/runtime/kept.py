@@ -28,8 +28,9 @@ def read_back(said: object) -> Runs | None:
 
     Returns:
       The agent, as :func:`hmz.model.agents.read_back` reads it, where a bare word that is a
-      harness's name is no virtual nous; or None.
+      harness's name is no virtual nous -- asked of :func:`hmz.coganchor.backends.names`,
+      which writes nothing; or None.
     """
     from hmz.coganchor import backends
 
-    return _read_back(said, harness=backends.named)
+    return _read_back(said, harness=backends.names)

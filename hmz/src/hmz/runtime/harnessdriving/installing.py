@@ -22,9 +22,8 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from hmz.runtime.envdriving.finding import RECORD, Installed
+from hmz.runtime.envdriving.finding import RECORD, Installed, project
 from hmz.runtime.envdriving.installing import got, put
-from hmz.runtime.envdriving.sites import prepared
 from hmz.runtime.flowing.manifest import (
     HarnessDriver,
     ManifestError,
@@ -82,9 +81,8 @@ def install(said: str) -> Package:
             f"{held.id} runs on Python {held.requires_python}, and Humanize runs on "
             f"{python}"
         )
-    prepared(held, "harnessdrivers")
     kept = Installed(id=held.id, commit=commit, url=said)
-    put(user(), held.id, kept, at)
+    put(user(), held, kept, at)
     unfound()
     there = user() / held.id
     return Package(held.id, "user", there, there, held, "", kept)
@@ -115,13 +113,21 @@ def remove(said: str) -> bool:
       Whether there was one to take away.
 
     Raises:
-      ValueError: For one that is this project's or built in, which is not installed.
+      ValueError: For a project source or a driver without an install record.
       OSError: If it will not go.
     """
-    copies = installed(said)
+    copies = [at for at in installed(said) if at.parent == user()]
     if not copies:
         found = harnesses().find(said)
-        if found is not None and found.installed is None:
+        if found is None and project("harness-driver", said):
+            raise ValueError(
+                f"{said} has no installed copy to remove. Project sources stay in place."
+            )
+        if (
+            found is not None
+            and found.installed is None
+            and found.origin != "flowverse"
+        ):
             raise ValueError(
                 f"{said} is {_whose(found)}, not installed: it cannot be removed here"
             )
@@ -141,8 +147,6 @@ def remove(said: str) -> bool:
 
 def _whose(one: Package) -> str:
     """Whose a harness no install put there is, in words."""
-    if one.origin == "local":
-        return f"this project's, in {one.at}"
     if one.origin == "builtin":
         return "built into Humanize"
     return f"put in {one.at} by hand"

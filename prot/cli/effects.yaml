@@ -32,8 +32,8 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
-    - "{harness:skills}/**"  # `hmz skills`
-    - "{arg:dir}/**"  # `hmz skills --dir`
+    - "{harness:skills}/**"  # `hmz skill`
+    - "{arg:dir}/**"  # `hmz skill --dir`
     - "{arg:file}"  # a file a command names, e.g. a .hmzepic to import
   write:
     - ${XDG_STATE_HOME}/hmz/migration.json
@@ -41,13 +41,13 @@ filesystem:
     - "{migration:target}/**"  # verified copy at its destination
     - "{migration:target-parent}/.hmz-migrate-*/**"  # private staging beside the destination
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, under its lock
-    - "{harness:skills}/hmz/SKILL.md"  # `hmz skills add`, renamed over from `.*.new` beside it
+    - "{harness:skills}/hmz/SKILL.md"  # `hmz skill add`, renamed over from `.*.new` beside it
     - "{harness:skills}/hmz/reference.md"
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by a daemon the command starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - "{arg:destination}"  # the archive `hmz runs export` writes, mode 0600
+    - "{arg:destination}"  # the archive `hmz epic export` writes, mode 0600
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
   create:
@@ -61,8 +61,9 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - "{arg:destination-dir}/.*.new"  # an export in progress, renamed over the destination
-    - "{harness:skills}/hmz/"  # `hmz skills add`, and the folders above it
+    - "{harness:skills}/hmz/"  # `hmz skill add`, and the folders above it
     - "{harness:skills}/hmz/.*.new"
     - "{arg:dir}/hmz/"
     - "{arg:dir}/hmz/.*.new"
@@ -73,8 +74,8 @@ filesystem:
     - "{migration:target-parent}/.hmz-migrate-*/**"
     - "{migration:eligible-source}/**"  # only after the separate cleanup consent
     - "{arg:destination-dir}/.*.new"
-    - "{harness:skills}/hmz/SKILL.md"  # `hmz skills remove`, and the folder hmz once empty
-    - "{harness:skills}/hmz/reference.md"  # and by `hmz skills add` where it is not needed
+    - "{harness:skills}/hmz/SKILL.md"  # `hmz skill rm`, and the folder hmz once empty
+    - "{harness:skills}/hmz/reference.md"  # and by `hmz skill add` where it is not needed
     - "{harness:skills}/hmz/"
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
@@ -139,6 +140,7 @@ env:
     - TMUX
     - TERM_PROGRAM
     - LC_TERMINAL
+    - "{arg:var}"  # the variable `--env NAME[=VAR]` of `hmz account add` and `correct` names
   write:
     # The installation snapshot, including unsets, passed to the daemon by its service manager.
     - HUMANIZE_HOME
@@ -152,7 +154,7 @@ env:
 
 subprocess:
   exec:
-    - "{python}"  # this machine's daemon, where none is present; `-m pip` for `hmz update`
+    - "{python}"  # this machine's daemon, where none is present; `-Pm pip` and the `-Pc` version check for `hmz update`
     - ssh
     - wsl.exe
     - launchctl

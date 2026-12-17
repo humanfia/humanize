@@ -6,7 +6,7 @@ import types
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
-import hmz
+import hmz.places
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.envdrivers import OpenRequest, Resources, Sandbox
 from hmz.runtime.envdriving import hosting
@@ -76,7 +76,7 @@ async def test_an_amount_the_driver_leaves_unset_is_what_the_machine_has(
 async def test_an_unmanaged_machine_said_mirrored_is_mirrored_here_and_that_goes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(hmz, "state", lambda: tmp_path)
+    monkeypatch.setattr(hmz.places, "state", lambda: tmp_path)
     mirrored = Sandbox(
         handle="h",
         target="docker://box",

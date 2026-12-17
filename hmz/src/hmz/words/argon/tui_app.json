@@ -822,6 +822,5 @@
    "where": "one lower-case word after a middle dot on a line above the prompt of the terminal interface, beside the marks `reading` and `unread` of the agents' lines",
    "text": "asking"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

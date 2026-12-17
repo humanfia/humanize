@@ -13,10 +13,6 @@ the list is grouped and which groups are folded are one person's way of looking,
 beside the prompt history and asked of no daemon.
 """
 
-# The views are part of one interface laid out over several files, and the names borrowed
-# from the sheets are what would be private names within one of them.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
@@ -36,10 +32,10 @@ from textual.containers import Vertical
 from textual.content import Content
 from textual.widgets import OptionList, Static
 
-from hmz import state
+from hmz.places import state
 from hmz.tui import humanfia
 from hmz.tui.chats import Deletes, Renames
-from hmz.tui.pick import Action, Acts, Popup, _popup
+from hmz.tui.pick.sheet import Action, Acts, Popup, _popup
 from hmz.tui.shell import View
 from hmz.words import t
 

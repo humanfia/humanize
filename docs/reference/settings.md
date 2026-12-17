@@ -243,6 +243,8 @@ Located under `workspaces.<path>.flows.<flow>`.
 
 Saving a flow setup updates `flow` and replaces that flow's entry, carrying over any omitted keys from the existing file.
 
+A client of the daemon reads one entry with `settings.get`, given the workspace and the flow by the exact key it is kept under, which answers it as `remembered` without finding or loading the flow. A flow on offer is set up with `flows.setup`, which checks it against what it declares; a flow given by its path or a repository ref, which nothing offers, is set up with `settings.set`, given the workspace, the flow and `remembered`, which checks each agent, the budget and each backup target's name.
+
 The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz exec` and the SDK ignore `workspaces`.
 
 See [Start an epic](/user/epics), [Budgets](/user/budgets), and [Trace a run with Exomyth](/user/tracing).

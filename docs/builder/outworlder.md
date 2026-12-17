@@ -178,7 +178,7 @@ While the role is away, `show` does nothing. If the person goes away while a que
 Give every field a safe default for unattended runs. In `approve`, `keep` defaults to `False`, so an unattended run undoes the change:
 
 ```sh
-hmz exec -f approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz exec -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
 ![hmz exec of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
@@ -292,7 +292,7 @@ function = "__init__:judged"
 :::
 
 ```sh
-hmz exec -f judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
+hmz exec -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
     -p budget.duration=10m "Add a discount code"
 ```
 
@@ -302,7 +302,7 @@ Even under `hmz exec`, where the epic's person is away, the judge answers the fo
 
 ## Test and drive from code
 
-In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](/builder/testing).
+In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("@local/approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](/builder/testing).
 
 Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. See [The Python SDK](/builder/sdk). Both receive the same prompt, context, and schema as a person.
 

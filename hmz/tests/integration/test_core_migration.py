@@ -14,8 +14,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import atomic, config, data, state
+from hmz import atomic
 from hmz.cli import main
+from hmz.places import config, data, state
 from hmz.runtime import epic
 
 if TYPE_CHECKING:
@@ -294,6 +295,22 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
     assert workspace.read_text() == "working files"
     assert old.read_text() == "old prompt\n"
     assert current.read_text() == "current prompt\n"
+
+
+def test_empty_fence_reservations_do_not_offer_a_migration(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = home / "earlier"
+    monkeypatch.setenv("HUMANIZE_HOME", str(old))
+    legacy = home / ".cache/humanize"
+    for path in (old, home / ".hmz", legacy / "litellm", legacy / "shadows"):
+        path.mkdir(parents=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["migrate"]) == 0
+    assert "Earlier Humanize paths" not in capsys.readouterr().err
+    assert migration(monkeypatch, "yes\nyes\n")[0] == 0
+    assert not (state() / "litellm").exists()
+    assert (legacy / "shadows").is_dir()
 
 
 def test_no_earlier_paths_are_checked_once(

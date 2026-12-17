@@ -371,6 +371,11 @@
    "text": "the env drivers an environment can be put on, as `-e` writes each"
   },
   {
+   "wants": "JSON field swarms: the harnesses, installed or not, whose turns can run wide, as a fleet",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the harnesses, installed or not, whose turns can run wide, as a fleet"
+  },
+  {
    "wants": "summary of `hmz flows check FLOW`: check that an epic of a flow would start, without starting it",
    "where": "command summary in a --help listing",
    "text": "check that an epic of a flow would start, without starting it"
@@ -516,9 +521,9 @@
    "text": "copy a flow into a workspace to change it there"
   },
   {
-   "wants": "paragraph for `hmz flows fork`: copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name (keep the backticks)",
+   "wants": "paragraph for `hmz flows fork`: copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy (keep the backticks)",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name."
+   "text": "Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy."
   },
   {
    "wants": "the FLOW argument of `hmz flows fork`: the name of the flow to copy, as `hmz flows list` prints it; keep the backticks",
@@ -1255,6 +1260,5 @@
    "where": "heading line in `hmz flowverses show`, no full stop",
    "text": "Entry points"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

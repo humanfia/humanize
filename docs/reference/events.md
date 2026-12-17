@@ -162,6 +162,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `flow` | The flow as it was named. |
 | `task` | The task. |
 | `workspace` | The absolute path of the workspace. |
+| `ai` | `true` only for an Ai-chan conversation. Omitted otherwise. |
 | `resumable` | Whether the flow can be picked up. |
 | `ref` | The flow's canonical reference. Only where known. |
 | `picked_up` | The name of the epic this one resumes. Only for an epic that resumes another. |
@@ -221,6 +222,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ### Reading a record
 
+- An absent `ai` reads as `false`. A run is also hers where a conversation's `record` names it ([Ai-chan's files](/reference/files#ai-chan)).
 - A record has ended when an `ended` follows its last `reopened`. An epic record never has `reopened`.
 - A record with no such `ended` is running or unfinished. It is running while a shared lock on `.held` in its directory cannot be taken.
 - Total spend for an epic or chat is the sum of its `usage` events.

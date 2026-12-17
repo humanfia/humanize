@@ -157,8 +157,8 @@ class Loaded:
       name: What it is called, which is the directory it is in -- and the name the CLI will
         know it by once it is lodged.
       at: Where it is now: inside the flow, or inside the clone of a repository the flow
-        named. It is copied from there rather than pointed at, so that a session on another
-        machine carries it too.
+        named. Where a CLI is given the flow's skills in a virtual home, a native turn copies it
+        from there to the target, and a harness on another machine links to it at this path.
       whose: What brought it, for whoever is being shown what a flow works by: the flow
         itself, or the repository it was named in.
     """

@@ -107,12 +107,12 @@ The harness is the agent's CLI process. When a turn works in an environment on t
 | `harness_runtime=` | The harness | Limits |
 | --- | --- | --- |
 | `None`, the default | The CLI installed in the turn's environment, where it is installed and the turn can be held there; otherwise Humanize's own, on this machine. | A missing CLI does not fail the turn. Humanize's own harness on this machine works in a mirror, which needs Linux here: on a Mac, such a turn fails. |
-| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](/builder/resumable). |
+| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked or does not answer within five minutes, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](/builder/resumable). |
 | A `Machine`, such as `envs["box"].machine` | Humanize carries its own harness to that machine and runs it there. It works in a mirror of the environment when the environment is on another machine. | On a machine other than this one: that machine's own sign-in, and no fence, so `HarnessSandboxed` if the role's permission fences anything. |
 
 A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](/builder/tools).
 
-`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions.
+`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions. One hook is the exception: on `claude` and `qwen`, `on_pre_tool_use` needs an environment with no anchor, whose driver's [target](/builder/env-drivers#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn with that hook attached fails wherever its harness runs: `UnsupportedOperation` for the CLI installed there, and `HarnessUnrecoverable` before the CLI starts for Humanize's own.
 
 ::: code-group
 
@@ -310,7 +310,7 @@ async def test_both_turns_go_to_one_session() -> None:
         reply=["Added it.", "checkout: takes a coupon code."], output_tokens=40
     )
 
-    said = await fakes.run_fake("finish", "add a coupon", agents={"coder": coder})
+    said = await fakes.run_fake("@local/finish", "add a coupon", agents={"coder": coder})
 
     assert said == "checkout: takes a coupon code. (80 tokens written)"
     assert len(coder.sessions) == 1

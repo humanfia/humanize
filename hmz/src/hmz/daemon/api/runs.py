@@ -260,9 +260,7 @@ class Runs:
           The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
           and the manifest written into it.
         """
-        from hmz import scratch as made
-
-        scratch = made()
+        scratch = files.scratch()
         try:
             return self.hmz(ran).epics.bundled(ran.at, output=scratch)
         except Exception:
@@ -288,9 +286,7 @@ class Runs:
         Raises:
           RpcError: 400 for a time that cannot be read.
         """
-        from hmz import scratch as made
-
-        scratch = made()
+        scratch = files.scratch()
         try:
             try:
                 at, _ = self.hmz(ran).epics.traced(
@@ -621,8 +617,10 @@ def listed(
         every = [ran for ran in every if kept(ran.name, ran.workspace)]
     # One her host has named and no file has yet is hers as much.
     hers = {*hers, *(one["epic"] for one in going if one["slot"].startswith("ai:"))}
-    every = [ran for ran in every if ran.name not in hers]
-    held = held_by(every, going)
+    # One whose first event says so is hers as much, whatever names her conversations.
+    every = [ran for ran in every if not ran.ai and ran.name not in hers]
+    # Her hosts hold none of those left: one that has not named its epic is none of theirs.
+    held = held_by(every, [one for one in going if not one["slot"].startswith("ai:")])
     went = [
         (
             ran,

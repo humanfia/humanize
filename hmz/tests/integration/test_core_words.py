@@ -44,7 +44,8 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/asking.py",
     "hmz/src/hmz/tui/epic.py",
     "hmz/src/hmz/tui/app.py",
-    "hmz/src/hmz/tui/pick.py",
+    "hmz/src/hmz/tui/interface",
+    "hmz/src/hmz/tui/pick",
     "hmz/src/hmz/tui/envs.py",
     "hmz/src/hmz/tui/monitoring.py",
     "hmz/src/hmz/tui/exomyth.py",
@@ -52,7 +53,7 @@ SAID_THROUGH_T = (
 
 #: What is held to more than that: no literal text reaches the screen of these but through
 #: `t`. A file is added here once every text of it is said so.
-WRITTEN_NOWHERE = ("hmz/src/hmz/tui/pick.py",)
+WRITTEN_NOWHERE = ("hmz/src/hmz/tui/pick",)
 
 #: The literals that are data and no text: a command's name, the prefix a failure is told
 #: with, the start of a name made of an id.
@@ -155,10 +156,15 @@ def test_every_text_a_command_or_a_view_declares_is_one_of_the_words() -> None:
     )
 
 
+def _files(under: str) -> list[Path]:
+    """The Python files a path of the tree names: itself, or every one under a directory."""
+    at = ROOT / under
+    return sorted(at.rglob("*.py")) if at.is_dir() else [at]
+
+
 def _through_t() -> Iterator[tuple[str, int, str]]:
     for under in SAID_THROUGH_T:
-        at = ROOT / under
-        for source in sorted(at.rglob("*.py")) if at.is_dir() else [at]:
+        for source in _files(under):
             for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
                 if (
                     isinstance(node, ast.Call)
@@ -244,11 +250,10 @@ def _shown(tree: ast.AST) -> Iterator[tuple[int, str]]:
 def test_no_text_is_written_where_it_is_shown() -> None:
     written = sorted(
         {
-            f"{under}:{line}: {said!r}"
+            f"{source.relative_to(ROOT)}:{line}: {said!r}"
             for under in WRITTEN_NOWHERE
-            for line, text in _shown(
-                ast.parse((ROOT / under).read_text(encoding="utf-8"))
-            )
+            for source in _files(under)
+            for line, text in _shown(ast.parse(source.read_text(encoding="utf-8")))
             if _WORD.search(said := _MARKUP.sub("", text).strip()) and said not in PLAIN
         }
     )
@@ -272,9 +277,10 @@ def test_every_text_of_the_page_is_said_in_each_of_its_languages(language: str) 
 #: The part of the terminal interface every text of which is said in each language: the
 #: runtimes and env drivers of `/settings`, drawn from each driver's schema.
 _SAID_IN_EVERY_LANGUAGE = (
-    "hmz/src/hmz/tui/pick.py",
-    "# -------------------------------------------------------------------------------- runtimes",
-    "#: The modes a daemon is added or edited in",
+    "hmz/src/hmz/tui/pick/runtimes.py",
+    "hmz/src/hmz/tui/pick/placing.py",
+    "hmz/src/hmz/tui/pick/envdrivers.py",
+    "hmz/src/hmz/tui/pick/machines.py",
 )
 
 #: The languages besides English, as an area's text carries each beside it.
@@ -304,9 +310,6 @@ def test_an_areas_text_said_in_another_language_is_said_in_each() -> None:
 def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
     import json
 
-    under, start, end = _SAID_IN_EVERY_LANGUAGE
-    source = (ROOT / under).read_text(encoding="utf-8")
-    part = source[source.index(start) : source.index(end)]
     page = {
         lang: json.loads(
             (ROOT / "web/static/i18n" / f"{lang}.json").read_text(encoding="utf-8")
@@ -316,7 +319,8 @@ def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
     areas = _areas()
     english = sorted(
         f"{lang}: {text!r}"
-        for node in ast.walk(ast.parse(part))
+        for under in _SAID_IN_EVERY_LANGUAGE
+        for node in ast.walk(ast.parse((ROOT / under).read_text(encoding="utf-8")))
         if isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
         and node.func.id == "t"

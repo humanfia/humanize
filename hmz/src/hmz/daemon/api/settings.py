@@ -1,7 +1,9 @@
 """`settings.*`: what Humanize remembers, read and changed by any client of the daemon.
 
 The same settings the terminal interface's `/settings` reads and writes, through the same
-object: what a workspace was last set up to run, which agent a side question goes to,
+object: what a workspace was last set up to run, and what it runs one flow with, asked by the
+flow's key -- written here only for a flow given by its path or a repository, which nothing
+offers to `flows.setup` --, which agent a side question goes to,
 whether a turn's working is shown, whether Humanize reports its own failures, which notices
 the terminal interface tells of and how it looks, the git
 repositories epics are backed up to, the listeners the daemon opens and the STUN and TURN
@@ -27,33 +29,47 @@ if TYPE_CHECKING:
 
     from hmz.rpc import Call, Handler
 
-__all__ = ["METHODS", "forget", "listening", "looks", "read", "write"]
+__all__ = ["METHODS", "forget", "listening", "looks", "read", "remembered", "write"]
 
 #: The schemes a STUN or TURN server's URL is written with.
 _ICE = ("stun:", "turn:", "turns:")
+
+#: What a workspace runs one flow with, as `remembered` says it and `settings.set` takes it.
+_REMEMBERED = (
+    "agents",
+    "envs",
+    "params",
+    "budget",
+    "profile_flow",
+    "profile_environment",
+    "backup",
+)
 
 #: Where in `settings.toml` the terminal interface's look is kept, and the keys of it.
 _LOOK = "tui"
 _LOOKS = ("theme", "appearance", "language")
 
 
-def read(hmz: Any) -> dict[str, Any]:
+def read(hmz: Any, flow: str | None = None) -> dict[str, Any]:
     """What a client is shown of Humanize's own settings and of one workspace's.
 
     Args:
       hmz: Humanize, for the workspace.
+      flow: A flow, by the key the workspace keeps it under, whose setup is answered too; or
+        None.
 
     Returns:
       `workspace`, `flow`, `chat` (the chat agent remembered there, or ""), `prefer`, `ai_chan`,
       `details`, `harness_sessions`, `every_epic`, `reports`, `notifications`, `look`,
-      `flows`, `backup`, `listen` and `ice_servers`, with nothing signed in.
+      `flows`, `backup`, `listen` and `ice_servers`, with nothing signed in; and, for a flow
+      named, `remembered`, as :func:`remembered` reads it.
     """
-    from hmz.coganchor import settings as kept
+    from hmz import settings as kept
     from hmz.runtime.kept import written
 
     settings, held = hmz.settings, kept.read()
     chat = settings.chat_agent
-    return {
+    answer = {
         "workspace": str(hmz.workspace),
         "flow": settings.flow,
         "chat": written(chat) if chat is not None else "",
@@ -87,6 +103,36 @@ def read(hmz: Any) -> dict[str, Any]:
             for one in _ice_servers(held)
         ],
     }
+    if flow is not None:
+        answer["remembered"] = remembered(settings, flow)
+    return answer
+
+
+def remembered(settings: Any, flow: str) -> dict[str, Any]:
+    """What a workspace runs one flow with, as its settings keep it under the flow's key.
+
+    Read without finding or loading the flow: one never set up there is every field empty.
+
+    Args:
+      settings: The workspace's settings.
+      flow: The flow, exactly as the workspace keeps it: a name, a path or a repository ref.
+
+    Returns:
+      `agents` as `-a` spells each, `envs` as `-e` does, `params`, `budget` as settings keeps
+      it, `profile_flow`, `profile_environment`, and `backup`, the targets by name or None
+      for the defaults.
+    """
+    from hmz.runtime.kept import written
+
+    return {
+        "agents": {role: written(runs) for role, runs in settings.agents(flow).items()},
+        "envs": settings.envs(flow),
+        "params": settings.params(flow),
+        "budget": settings.budget(flow),
+        "profile_flow": settings.profile_flow(flow),
+        "profile_environment": settings.profile_environment(flow),
+        "backup": settings.backup(flow),
+    }
 
 
 def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
@@ -95,21 +141,23 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Args:
       hmz: Humanize, for the workspace.
       said: Any of `chat`, `prefer`, `ai_chan`, `details`, `harness_sessions`, `every_epic`,
-        `reports`, `notifications`, `look`, `backup`, `listen` and `ice_servers`; anything
-        else is not read. `notifications` and `look` change only what they name.
+        `reports`, `notifications`, `look`, `backup`, `listen` and `ice_servers`, and `flow`
+        with `remembered`; anything else is not read. `notifications` and `look` change only
+        what they name.
 
     Returns:
-      What :func:`read` answers afterwards.
+      What :func:`read` answers afterwards, for the flow set up where one was.
 
     Raises:
       RpcError: 400 for a value of another type, a chat agent, a nous, a kind of notice, a
-        side or a listener that is not one, a backup target that is not one, or a credential
-        still struck.
+        side or a listener that is not one, a backup target that is not one, a credential
+        still struck, or a flow's setup :func:`_keyed` refuses.
     """
-    from hmz.coganchor import settings as kept
+    from hmz import settings as kept
     from hmz.runtime.doing.hosting import assistant
 
     # All of it read before any of it is written: a request refused changes nothing.
+    keyed = _keyed(said)
     chat = None
     if "chat" in said:
         try:
@@ -166,7 +214,130 @@ def write(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         hmz.settings.answers(enable_sentry=said["reports"])
     if "every_epic" in said:
         hmz.settings.every_epic = said["every_epic"]
-    return read(hmz)
+    if keyed is None:
+        return read(hmz)
+    flow, set_up = keyed
+    hmz.settings.remember(flow, **set_up)
+    return read(hmz, flow)
+
+
+def _keyed(said: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """The flow a write sets up and what with, as `Settings.remember` takes it; else None.
+
+    Only a flow given by where it is -- its path, or a repository -- which nothing offers to
+    `flows.setup`, and which is neither found nor loaded here: the key is kept as it is said.
+    What is checked is what can be without the flow: each agent as the settings read one
+    back -- a word no harness answers to is a virtual nous, one since removed among them --, a
+    budget as settings keeps one, a backup target's name; not its roles, params or targets
+    still there. Checking writes nothing.
+
+    Raises:
+      RpcError: 400 for one of `flow` and `remembered` without the other, a flow that is no
+        ref or is offered by its name, and a setup with a field it does not hold or of
+        another type, an agent, a budget or a backup target's name that is not one.
+    """
+    import json
+    import math
+
+    from hmz.model.budget import Budget
+    from hmz.model.verses import placed
+    from hmz.runtime.flowing.loading import parse
+    from hmz.runtime.kept import read_back
+    from hmz.runtime.settings import TARGET_NAMED
+
+    if "flow" not in said and "remembered" not in said:
+        return None
+    if "flow" not in said or "remembered" not in said:
+        raise _refused("flow and remembered are sent together.")
+    flow = _key(said["flow"])
+    try:
+        parse(flow)
+    except ValueError as why:
+        raise _refused(f"{why}.") from why
+    if not placed(flow):
+        raise _refused(
+            f"{flow} is set up with flows.setup, which knows what it declares."
+        )
+    sent: object = said["remembered"]
+    if not isinstance(sent, dict):
+        raise _refused("remembered is an object.")
+    given = cast("dict[str, Any]", sent)
+    if extra := sorted(set(given) - set(_REMEMBERED)):
+        raise _refused(f"remembered holds no {', '.join(extra)}.")
+    agents: object = given.get("agents")
+    if not isinstance(agents, dict):
+        raise _refused("remembered needs agents, an agent as -a spells one by role.")
+    set_up: dict[str, Any] = {"agents": {}}
+    # As the settings read them back: a word that is a harness's name is no virtual nous.
+    for role, spec in cast("dict[str, object]", agents).items():
+        runs = read_back(spec)
+        if runs is None:
+            raise _refused(f"{role} is not given an agent as -a spells one: {spec}.")
+        set_up["agents"][str(role)] = runs
+    for under in ("envs", "params"):
+        if under in given:
+            held: object = given[under]
+            if not isinstance(held, dict) or (
+                under == "envs"
+                and not all(
+                    isinstance(one, str)
+                    for one in cast("dict[str, object]", held).values()
+                )
+            ):
+                raise _refused(f"remembered's {under} is an object of {under} by name.")
+            set_up[under] = dict(cast("dict[str, Any]", held))
+    if "budget" in given:
+        budget: object = given["budget"]
+        if not isinstance(budget, dict):
+            raise _refused("remembered's budget is an object.")
+        # As settings keeps one, and nothing coerced into it: a duration in ISO 8601, a cost
+        # a number or `Infinity`, output tokens a whole number.
+        limits = cast("dict[str, Any]", budget)
+        duration: object = limits.get("duration")
+        if duration is not None and not (
+            isinstance(duration, str) and duration.startswith("P")
+        ):
+            raise _refused("remembered's budget's duration is in ISO 8601, as PT1H is.")
+        if limits.get("cost") == "Infinity":
+            limits = limits | {"cost": math.inf}
+        try:
+            set_up["budget"] = (
+                json.loads(
+                    Budget.model_validate_json(
+                        json.dumps(limits), strict=True
+                    ).model_dump_json(exclude_none=True)
+                )
+                if limits
+                else {}
+            )
+        except ValueError as why:
+            raise _refused(f"remembered's budget is not one: {why}") from why
+    for under in ("profile_flow", "profile_environment"):
+        if under in given:
+            if not isinstance(given[under], bool):
+                raise _refused(f"remembered's {under} is true or false.")
+            set_up[under] = given[under]
+    backup: object = given.get("backup")
+    if backup is not None:
+        if not isinstance(backup, list) or not all(
+            isinstance(one, str) and TARGET_NAMED.fullmatch(one)
+            for one in cast("list[object]", backup)
+        ):
+            raise _refused("remembered's backup is a list of backup target names.")
+        set_up["backup"] = cast("list[str]", backup)
+    return flow, set_up
+
+
+def _key(said: object) -> str:
+    """The key a call names a flow by, kept exactly as it is said.
+
+    Raises:
+      RpcError: 400 for a key that is blank.
+    """
+    flow = str(said)
+    if not flow.strip():
+        raise _refused("flow names a flow.")
+    return flow
 
 
 def forget(hmz: Any) -> dict[str, Any]:
@@ -182,7 +353,7 @@ def listening(held: Mapping[str, Any]) -> list[str]:
     """The listeners one reading of the settings file names, as it names them.
 
     Args:
-      held: The file, as `hmz.coganchor.settings.read` reads it.
+      held: The file, as `hmz.settings.read` reads it.
     """
     said: object = held.get("listen")
     if not isinstance(said, list):
@@ -194,7 +365,7 @@ def looks(held: Mapping[str, Any]) -> dict[str, str]:
     """How the terminal interface looks, as one reading of the settings file keeps it.
 
     Args:
-      held: The file, as `hmz.coganchor.settings.read` reads it.
+      held: The file, as `hmz.settings.read` reads it.
 
     Returns:
       `theme`, "" where none is kept; `appearance`, `auto` where none is kept or what is
@@ -389,6 +560,8 @@ def _hmz(call: Call, *, made: bool) -> Any:
     """
     from hmz.runtime import Hmz
 
+    if "flow" in call.params and "workspace" not in call.params:
+        raise _refused("A flow is set up in a workspace: say which.")
     said = str(call.params.get("workspace", "~"))
     at = Path(said).expanduser()
     if not at.is_absolute():
@@ -400,7 +573,10 @@ def _hmz(call: Call, *, made: bool) -> Any:
 
 #: Every method of `settings.*`, by name.
 METHODS: Mapping[str, Handler] = {
-    "settings.get": lambda call: read(_hmz(call, made=True)),
+    "settings.get": lambda call: read(
+        _hmz(call, made=True),
+        None if call.params.get("flow") is None else _key(call.params["flow"]),
+    ),
     "settings.set": lambda call: write(_hmz(call, made=False), call.params),
     "settings.forget": lambda call: forget(_hmz(call, made=True)),
 }

@@ -40,10 +40,10 @@ import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz import machine
 from hmz.coganchor import launch, providers
-from hmz.coganchor.backends import elsewhere, named, speaking
-from hmz.model.accounts import Model
+from hmz.coganchor.backends import elsewhere, named, unclaimed
+from hmz.model.accounts import Model, overdue
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -52,17 +52,12 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["STALE", "ask", "asked", "offered", "overdue", "stale", "where"]
+__all__ = ["ask", "asked", "offered", "stale", "where"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
 #: this at a prompt, so the cost of waiting too long is a spinner rather than a lost answer.
 WAITING = 180.0
-
-#: How long what a backend said it runs is taken as what it runs. Vendors move their lists
-#: under a kept one -- `grok-4.5` was offered, and a fortnight later was an `unknown model id`
-#: -- and every id in a list nobody asked again is offered as if it were not.
-STALE = datetime.timedelta(days=7)
 
 #: Where every catalogue is kept, under Humanize's directory for this machine: one directory
 #: per backend, and one file in it per account.
@@ -141,7 +136,7 @@ def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
     """
     found = _written(cli, provider)
     profile = named(cli)
-    if not found and profile is not None and profile.name in speaking():
+    if not found and profile is not None and profile.name in unclaimed():
         # The protocol says nothing about which models an agent runs: that is the agent's own
         # to know, and it runs as whoever installed it configured it. One row so that an
         # agent can be configured at all.
@@ -175,27 +170,9 @@ def stale(cli: str, provider: str = "") -> bool:
       provider: The account, or "" for the CLI as it already runs.
 
     Returns:
-      True for one never asked, or asked longer than :data:`STALE` ago.
+      True for one never asked, or asked longer than :data:`hmz.model.accounts.STALE` ago.
     """
     return overdue(asked(cli, provider))
-
-
-def overdue(when: str) -> bool:
-    """Whether an account last asked then is too old to go on offering unasked.
-
-    Args:
-      when: The moment it was last asked, as :func:`asked` answers it, "" for never.
-
-    Returns:
-      True for one never asked, or asked longer than :data:`STALE` ago.
-    """
-    try:
-        at = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=datetime.UTC
-        )
-    except ValueError:
-        return True
-    return datetime.datetime.now(datetime.UTC) - at > STALE
 
 
 def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, ...]:

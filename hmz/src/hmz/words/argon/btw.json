@@ -780,6 +780,5 @@
    "where": "meaning of an exit code in the Exit codes section of --help, lower case start, no full stop",
    "text": "interrupted with ctrl+c"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

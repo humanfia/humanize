@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import tempfile
 import webbrowser
 from typing import TYPE_CHECKING, Any
 
@@ -361,9 +360,9 @@ async def test_with_no_session_open_there_is_nobody_to_ask() -> None:
         assert len(app.screen_stack) == 1
 
 
-def _written(temporary: Path, hashed: str) -> list[Path]:
-    """The faces of one hash written under a temporary directory."""
-    return list(temporary.glob(f"hmz.*/{hashed}.html"))
+def _written(cached: Path, hashed: str) -> list[Path]:
+    """The faces of one hash written in the cache directory under a base directory."""
+    return list((cached / "hmz" / "faces").glob(f"hmz.*/{hashed}.html"))
 
 
 def _note(side: Side) -> str:
@@ -373,7 +372,7 @@ def _note(side: Side) -> str:
 async def test_details_list_the_faces_and_enter_opens_one_in_the_browser(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
     opened: list[str] = []
     browsers = [True, False]
 

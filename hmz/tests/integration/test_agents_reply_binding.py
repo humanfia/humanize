@@ -96,12 +96,17 @@ for line in sys.stdin:
 """
 
 #: A Claude that runs a turn of its own before the first prompt, under a name hmz never gave.
+#: It writes its totals down as it ends and goes on from them when it resumes, as 2.1.345 does.
 CLAUDE = r"""
 note()
-session = flags["--session-id"]
+session = flags.get("--session-id") or flags["--resume"]
 model = flags["--model"]
+kept = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "here" / f"{session}.jsonl"
 out({"type": "system", "subtype": "init", "session_id": session, "model": model})
 inputs = outputs = requests = 0
+if "--resume" in flags:
+    saved = json.loads(kept.read_text().splitlines()[-1])["modelUsage"][model]
+    inputs, outputs = saved["inputTokens"], saved["outputTokens"]
 
 
 def lifecycle(ticket, state="started"):
@@ -133,6 +138,10 @@ for line in sys.stdin:
     lifecycle(ticket)
     lifecycle("background", "completed")
     answer(f"OWN {requests}", 7)
+kept.parent.mkdir(parents=True, exist_ok=True)
+with kept.open("a") as written:
+    usage = {model: {"inputTokens": inputs, "outputTokens": outputs}}
+    written.write(json.dumps({"type": "cost-state", "modelUsage": usage}) + "\n")
 """
 
 
@@ -210,6 +219,27 @@ def test_a_prompt_claude_merges_into_a_turn_of_its_own_is_retried_as_contended(
     try:
         assert session("merge") == "OWN 2"
         assert cli.said() == ["merge", "merge"]
+    finally:
+        session.close()
+        agent.stop()
+
+
+def test_a_prompt_tried_again_in_the_process_that_merged_it_counts_only_its_own_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = standins(tmp_path, monkeypatch)
+    cli.install("claude", CLAUDE)
+    agent = ClaudeCodeAgent(ClaudeCodeAgentConfig(model="test", effort=""))
+    session = agent.new()
+    try:
+        session("owned")
+        session.effort = "low"  # a process resuming the conversation, from its totals
+        # Which merges the prompt into a turn of its own, newer than those totals, and is
+        # asked again: the retry is charged its own turn and no more.
+        result = list(session.stream("merge"))[-1]
+        assert result.text == "OWN 2"
+        assert (result.spent.input, result.spent.output) == (1, 7)
+        assert (session.spent().input, session.spent().output) == (4, 20)
     finally:
         session.close()
         agent.stop()

@@ -125,7 +125,7 @@ class _World:
         raise PackageNotFoundError(name)
 
     def _run(self, line: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        if line[0] == sys.executable and line[1] == "-c":
+        if line[0] == sys.executable and line[1] == "-Pc":
             return subprocess.CompletedProcess(line, 0, f"{self.after}\n", "")
         self.ran.append(line)
         return subprocess.CompletedProcess(line, self.exits)
@@ -159,7 +159,7 @@ def test_an_environment_is_upgraded_with_the_extras_it_has(
     monkeypatch.setattr(importlib.util, "find_spec", _pip)
     assert main(["update"]) == 0
     assert world.ran == [
-        [sys.executable, "-m", "pip", "install", "--upgrade", "hmz[kimi]"]
+        [sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz[kimi]"]
     ]
 
 

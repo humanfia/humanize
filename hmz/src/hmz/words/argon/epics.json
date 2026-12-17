@@ -1067,6 +1067,5 @@
    "where": "a line the command prints",
    "text": "Claimed."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

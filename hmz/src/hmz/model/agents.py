@@ -111,16 +111,20 @@ def read_back(
     Returns:
       The agent, or None for an entry written by hand and not the way these are written.
     """
-    if not isinstance(said, str):
+    if not isinstance(said, str) or said.splitlines() != [said]:
+        # One line: the settings file's schema has an agent on one.
         return None
     if "/" not in said:
         # A word with no `/` is a virtual nous by name.
         named = bool(_WORD.fullmatch(said)) and not (harness and harness(said))
         return Runs(said) if named else None
     head, slash, rest = said.partition("/")
-    cli, _, provider = head.partition("@")
+    cli, at, provider = head.partition("@")
     model, effort = parted(rest)
-    if not (slash and cli and model.strip()):
+    if not (slash and cli and model.strip()) or (at and not provider):
+        return None
+    if any(one.isspace() for one in head):
+        # `<harness>[@<account>]` is one word each, as the settings file's schema has it.
         return None
     # No effort is written `auto`, as a line writes it: see `hmz.model.accounts.AUTO`.
     return Runs(f"{cli}/{model}:{effort.strip() or 'auto'}", provider)

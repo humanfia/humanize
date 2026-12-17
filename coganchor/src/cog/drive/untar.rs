@@ -8,13 +8,33 @@
 //! least `0600`; a directory's and a link's mode, and every owner, are ignored. The first
 //! member refused, or that cannot be written, stops the unpacking with what came before it
 //! left in place, as `extractall` at its default `errorlevel` does.
+//!
+//! A fenced program may write where a turn brings its sessions back, so everything lands
+//! relative to `into` held open, reached from it one name at a time through no link, and a
+//! member whose way leads through a link is refused. A directory is made in place (`mkdirat`,
+//! `0700`) and given its times once everything is unpacked. A file, a symbolic link or a hard
+//! link is made whole under a short name of its own in the directory it lands in (a file
+//! `O_EXCL`) and renamed over what was there, never written through it, which stays as it was
+//! where the member cannot be made; a file or a hard link is given its mode and times through a
+//! descriptor first, and a symbolic link neither. A hard link is made only to a regular file
+//! reached the same way, and one whose name already holds that file leaves nothing beside it.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::local::{resolved, within};
+use nix::errno::Errno;
+use nix::fcntl::{AtFlags, OFlag, openat};
+use nix::sys::stat::{Mode, UtimensatFlags, fstatat, futimens, mkdirat, utimensat};
+use nix::sys::time::TimeSpec;
+use nix::unistd::{UnlinkatFlags, linkat, symlinkat, unlinkat};
+
+use super::local::{normpath, placed, regular, resolved, within};
+use crate::beneath::{Root, Stat};
+use crate::proto::json::to_os;
 
 const BLOCK: usize = 512;
 
@@ -72,12 +92,29 @@ impl Kind {
     }
 }
 
-/// Sets a path's access and modification times to `mtime` seconds.
-fn utime(path: &Path, mtime: f64) -> io::Result<()> {
+/// `mtime` seconds, as a time is set.
+fn when(mtime: f64) -> TimeSpec {
     let seconds = mtime.floor();
-    let micros = ((mtime - seconds) * 1e6) as i64;
-    let when = nix::sys::time::TimeVal::new(seconds as _, micros as _);
-    nix::sys::stat::utimes(path, &when, &when).map_err(io::Error::from)
+    let nanos = ((mtime - seconds) * 1e9) as i64;
+    TimeSpec::new(seconds as _, nanos as _)
+}
+
+/// The directory a member named `name` lands in, reached from `root` through no link and,
+/// where `make`, made where it is missing; and its last name there.
+fn landing(root: &Root, name: &str, make: bool) -> io::Result<(OwnedFd, OsString)> {
+    let (upper, last) = name.rsplit_once('/').unwrap_or(("", name));
+    if matches!(last, "" | "." | "..") {
+        return Err(refused(format!("{name:?} names nothing to unpack")));
+    }
+    Ok((root.unlinked(upper, &|_, _| make)?, to_os(last)))
+}
+
+/// Gives the file a member made its mode and its time.
+fn settled(file: &fs::File, mode: u32, mtime: f64) -> io::Result<()> {
+    file.set_permissions(fs::Permissions::from_mode(mode))?;
+    let at = when(mtime);
+    futimens(file, &at, &at)?;
+    Ok(())
 }
 
 /// Unpacks `archive` into `into` under the `data` filter. Reading the archive (ustar, GNU long
@@ -88,6 +125,9 @@ pub(super) fn extract(archive: &[u8], into: &Path) -> io::Result<()> {
     }
     let into = std::path::absolute(into)?;
     let dest = resolved(&into);
+    // Humanize's own directory, held as this machine reaches it.
+    fs::create_dir_all(&into)?;
+    let root = Root::reach(&into)?;
     // A pax global header's records, which hold for every member after it.
     let mut global: Vec<(String, String)> = Vec::new();
     let mut directories: Vec<(String, f64)> = Vec::new();
@@ -141,13 +181,13 @@ pub(super) fn extract(archive: &[u8], into: &Path) -> io::Result<()> {
         if kind == Kind::Directory {
             name = name.trim_end_matches('/').to_owned();
         }
-        let name = filtered(&name, &link, kind, &dest)?;
-        let target = into.join(&name);
-        if let Some(upper) = target.parent()
-            && !upper.exists()
-        {
-            fs::create_dir_all(upper)?;
+        let name = normpath(&filtered(&name, &link, kind, &dest)?);
+        if kind == Kind::Directory && name == "." {
+            // The root itself, there already.
+            continue;
         }
+        let (dir, last) = landing(&root, &name, true)?;
+        let last = last.as_os_str();
         // Its owner's read and write, and execute only where its owner has it.
         let mut mode = mode & 0o755;
         if mode & 0o100 == 0 {
@@ -156,47 +196,69 @@ pub(super) fn extract(archive: &[u8], into: &Path) -> io::Result<()> {
         mode |= 0o600;
         match kind {
             Kind::Directory => {
-                if let Err(why) = fs::DirBuilder::new().mode(0o700).create(&target)
-                    && !target.is_dir()
-                {
-                    return Err(why);
+                match mkdirat(&dir, last, Mode::from_bits_truncate(0o700)) {
+                    Ok(()) => {}
+                    Err(Errno::EEXIST)
+                        if fstatat(&dir, last, AtFlags::AT_SYMLINK_NOFOLLOW)
+                            .is_ok_and(|seen| Stat(seen).is_dir()) => {}
+                    Err(errno) => return Err(errno.into()),
                 }
                 directories.push((name, mtime));
-                continue;
             }
             Kind::File => {
-                let mut file = fs::File::create(&target)?;
-                file.write_all(&data)?;
+                placed(&dir, last, |beside| {
+                    let flags = OFlag::O_WRONLY
+                        | OFlag::O_CREAT
+                        | OFlag::O_EXCL
+                        | OFlag::O_NOFOLLOW
+                        | OFlag::O_CLOEXEC;
+                    let made = openat(&dir, beside, flags, Mode::from_bits_truncate(0o600))?;
+                    let mut file = fs::File::from(made);
+                    file.write_all(&data)?;
+                    settled(&file, mode, mtime)
+                })?;
             }
             Kind::Symbolic => {
-                if fs::symlink_metadata(&target).is_ok() {
-                    fs::remove_file(&target)?;
-                }
-                std::os::unix::fs::symlink(&link, &target)?;
-                continue;
+                placed(&dir, last, |beside| {
+                    Ok(symlinkat(link.as_str(), &dir, beside)?)
+                })?;
             }
             Kind::Hard => {
                 // Where what it links to was not unpacked, tarfile unpacks the member it names
-                // again; nothing here packs a hard link, so that is refused instead.
-                let source = into.join(&link);
-                if !source.exists() {
-                    return Err(refused(format!(
-                        "{name:?} links to {link:?}, which is not there"
-                    )));
+                // again; nothing here packs a hard link, so that is refused instead. What it
+                // links to is reached as what lands is, and must be a regular file.
+                let missing = || refused(format!("{name:?} links to {link:?}, which is not there"));
+                let (from, source) = match landing(&root, &normpath(&link), false) {
+                    Err(why) if why.raw_os_error() == Some(libc::ENOENT) => return Err(missing()),
+                    reached => reached?,
+                };
+                let beside = placed(&dir, last, |beside| {
+                    match linkat(&from, source.as_os_str(), &dir, beside, AtFlags::empty()) {
+                        Err(Errno::ENOENT) => return Err(missing()),
+                        linked => linked?,
+                    }
+                    settled(&regular(&dir, beside)?.0, mode, mtime)
+                })?;
+                // Over another name of the same file the rename changed nothing, and left both.
+                match unlinkat(&dir, beside.as_os_str(), UnlinkatFlags::NoRemoveDir) {
+                    Ok(()) | Err(Errno::ENOENT) => {}
+                    Err(errno) => return Err(errno.into()),
                 }
-                if fs::symlink_metadata(&target).is_ok() {
-                    fs::remove_file(&target)?;
-                }
-                fs::hard_link(source, &target)?;
             }
             Kind::Special => unreachable!("refused by the filter"),
         }
-        fs::set_permissions(&target, fs::Permissions::from_mode(mode))?;
-        utime(&target, mtime)?;
     }
     directories.sort_by(|one, other| other.0.cmp(&one.0));
     for (name, mtime) in directories {
-        utime(&into.join(name), mtime)?;
+        let (dir, last) = landing(&root, &name, false)?;
+        let at = when(mtime);
+        utimensat(
+            &dir,
+            last.as_os_str(),
+            &at,
+            &at,
+            UtimensatFlags::NoFollowSymlink,
+        )?;
     }
     Ok(())
 }
@@ -234,6 +296,7 @@ fn filtered(name: &str, link: &str, kind: Kind, dest: &Path) -> io::Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{MetadataExt, symlink};
 
     /// A ustar header block and its data, padded.
     fn member(name: &str, flag: u8, data: &[u8], link: &str, mode: u32) -> Vec<u8> {
@@ -302,6 +365,129 @@ mod tests {
             assert!(extract(&archive(&[bad]), &into).is_err());
         }
         assert!(!dir.path().join("out").exists());
+    }
+
+    /// What lands is reached from the root through no link: a member whose way leads through
+    /// one, as a component swapped for a link while the archive is unpacked would have it, is
+    /// refused, and nothing is written where the link leads, in the root or out of it.
+    #[test]
+    fn a_member_whose_way_leads_through_a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (into, outside) = (dir.path().join("into"), dir.path().join("outside"));
+        fs::create_dir_all(into.join("real")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        symlink(into.join("real"), into.join("sub")).unwrap();
+        symlink(&outside, into.join("out")).unwrap();
+        for (name, there) in [("sub/f", into.join("real/f")), ("out/f", outside.join("f"))] {
+            let packed = archive(&[member(name, b'0', b"x", "", 0o644)]);
+            assert!(extract(&packed, &into).is_err(), "{name}");
+            assert!(!there.exists(), "{name}");
+        }
+    }
+
+    /// A member at a name that is a link takes the link's place rather than being written where
+    /// it leads.
+    #[test]
+    fn a_member_at_a_links_name_takes_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("into");
+        fs::create_dir_all(into.join("real")).unwrap();
+        fs::write(into.join("real/y"), "kept").unwrap();
+        symlink(into.join("real/y"), into.join("x")).unwrap();
+        extract(&archive(&[member("x", b'0', b"new", "", 0o644)]), &into).unwrap();
+        assert_eq!(fs::read(into.join("real/y")).unwrap(), b"kept");
+        assert!(fs::symlink_metadata(into.join("x")).unwrap().is_file());
+        assert_eq!(fs::read(into.join("x")).unwrap(), b"new");
+    }
+
+    /// A member that cannot be put in place leaves what was at its name as it was, and nothing
+    /// beside it: a hard link to what is not there, or to what is no regular file.
+    #[test]
+    fn a_member_refused_leaves_what_was_at_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("into");
+        fs::create_dir_all(&into).unwrap();
+        fs::write(into.join("h"), "kept").unwrap();
+        symlink("y", into.join("l")).unwrap();
+        for link in ["missing", "l"] {
+            let packed = archive(&[member("h", b'1', b"", link, 0o644)]);
+            assert!(extract(&packed, &into).is_err(), "{link}");
+            assert_eq!(fs::read(into.join("h")).unwrap(), b"kept", "{link}");
+            let mut left: Vec<_> = fs::read_dir(&into)
+                .unwrap()
+                .map(|one| one.unwrap().file_name())
+                .collect();
+            left.sort();
+            assert_eq!(left, ["h", "l"], "{link}");
+        }
+    }
+
+    /// A hard link unpacked again, its name already the same file, leaves nothing beside it.
+    #[test]
+    fn the_same_hard_link_unpacked_again_leaves_nothing_beside() {
+        let dir = tempfile::tempdir().unwrap();
+        let into = dir.path().join("into");
+        extract(&archive(&[member("f", b'0', b"f", "", 0o644)]), &into).unwrap();
+        let identity = |name: &str| {
+            let seen = fs::symlink_metadata(into.join(name)).unwrap();
+            (seen.dev(), seen.ino())
+        };
+        for _ in 0..2 {
+            extract(&archive(&[member("h", b'1', b"", "f", 0o644)]), &into).unwrap();
+            let mut left: Vec<_> = fs::read_dir(&into)
+                .unwrap()
+                .map(|one| one.unwrap().file_name())
+                .collect();
+            left.sort();
+            assert_eq!(left, ["f", "h"]);
+            assert_eq!(identity("h"), identity("f"));
+        }
+        assert_eq!(fs::read(into.join("h")).unwrap(), b"f");
+    }
+
+    /// A member is unpacked whatever the length of its name, up to the longest a name may be.
+    #[test]
+    fn a_member_of_the_longest_name_is_unpacked() {
+        let dir = tempfile::tempdir().unwrap();
+        let long = "n".repeat(255);
+        let packed = archive(&[
+            member(
+                "././@LongLink",
+                b'L',
+                format!("{long}\0").as_bytes(),
+                "",
+                0o644,
+            ),
+            member("truncated", b'0', b"long", "", 0o644),
+        ]);
+        extract(&packed, dir.path()).unwrap();
+        assert_eq!(fs::read(dir.path().join(&long)).unwrap(), b"long");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// A hard link is made only to a file reached from the root through no link: never to one
+    /// a link leads to, in the root or out of it. A dummy file stands in for one outside.
+    #[test]
+    fn a_hard_link_is_made_only_to_a_file_reached_through_no_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let (into, outside) = (dir.path().join("into"), dir.path().join("outside"));
+        fs::create_dir_all(into.join("real")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(into.join("real/f"), "in").unwrap();
+        fs::write(outside.join("secret"), "a dummy secret").unwrap();
+        symlink(into.join("real"), into.join("sub")).unwrap();
+        symlink(&outside, into.join("out")).unwrap();
+        for link in ["sub/f", "out/secret"] {
+            let packed = archive(&[member("h", b'1', b"", link, 0o644)]);
+            assert!(extract(&packed, &into).is_err(), "{link}");
+            assert!(fs::symlink_metadata(into.join("h")).is_err(), "{link}");
+        }
+        let packed = archive(&[
+            member("f", b'0', b"f", "", 0o644),
+            member("h", b'1', b"", "f", 0o644),
+        ]);
+        extract(&packed, &into).unwrap();
+        assert_eq!(fs::read(into.join("h")).unwrap(), b"f");
     }
 
     #[test]

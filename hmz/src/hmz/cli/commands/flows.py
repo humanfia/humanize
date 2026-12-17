@@ -795,6 +795,12 @@ COMMANDS = (
                         "the env drivers an environment can be put on, as `-e` writes "
                         "each",
                     ),
+                    Field(
+                        "swarms",
+                        "list",
+                        "the harnesses, installed or not, whose turns can run wide, "
+                        "as a fleet",
+                    ),
                 ),
                 methods=("flows.backends",),
                 see=("flows show", "flows check"),
@@ -912,8 +918,7 @@ COMMANDS = (
                 "fork",
                 "copy a flow into a workspace to change it there",
                 says="Copies a flow into the workspace's own flows, where it can "
-                "be edited. The copy is offered in that workspace as a "
-                "`local` flow under the same name.",
+                "be edited. Use `@local/ID` to run the copy.",
                 args=(
                     Arg(
                         ("flow",),

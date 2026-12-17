@@ -17,6 +17,14 @@ common set (a mixin whose only bases are other mixins).
 Importing `hmz.flows` imports no other hmz module, save those defining
 `ReflectiveTool` and `ReflectiveCommand`. The message of an exception hmz raises is informative
 unless a docstring here quotes it.
+
+A flow engine does what this module cannot: defining or loading a flow, `current_env`,
+`Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
+it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
+need none). Where none is registered, the first of them imports hmz's own,
+`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
+is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
+knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -1026,10 +1034,39 @@ class Permission:
     `preset` expands to `read_only("/")`; `read_only("/"), allow(".")`; or
     `allow("/")`. `network` governs all network access, the harness's own web tools
     included, independently of the rules. On top of the rules, hmz always grants the
-    harness its own state, sign-in and temporary files, and where `.` is writable also
-    `/tmp`, `/var/tmp` and `$TMPDIR`; between such a grant and a rule the deeper path
-    decides, and for one path the more permissive. A session never runs wider than
-    its permission: one that cannot be held to it raises `HarnessSandboxed`.
+    harness its own state, sign-in and temporary files. A writable `.` also grants
+    writes to `/tmp`, `/var/tmp` and `$TMPDIR` subject to the exclusions below.
+    The deeper path decides, and for one path the more permissive. On each
+    machine a fence excludes Humanize's credential stores, daemon secrets, web
+    admission page, client registry, macOS desktop stores, run records and cache.
+    The selected sign-in and session's own paths remain available, including a
+    directory needed for token replacement or locking. These exclusions do not
+    apply when `sandbox.native` replaces the fence with the harness's sandbox.
+
+    Landlock requires ABI 3 or later to protect file contents against truncation.
+    Even on read-only or denied paths, a session can read metadata and change
+    mode, owner, times and extended attributes where the harness user can.
+    Bubblewrap requires a private PID namespace and a fresh `/proc` mount.
+
+    A network cut or path restriction also fences Full access. Linux `auto`
+    prefers bubblewrap when a requested write (including `.`, `~` or `/`) would
+    be withdrawn or Landlock cannot list a required directory. If bubblewrap
+    cannot hold the fence or Landlock is pinned, hmz names lost writes and their
+    stores once per session and suggests a narrower rule, a different workdir
+    or bubblewrap. An unlistable directory then causes refusal with its path.
+
+    Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
+    each write grant containing a protected path, including a temporary directory
+    holding any existing machine directory of the user. The agent's own
+    `TMPDIR`, unaffected temporary directories and independent grants below
+    the withdrawn write stay writable.
+    Landlock grants existing siblings along each path to an exclusion. The program
+    can traverse those ancestors but cannot list them, add entries there or reach
+    entries added there after launch, including later automounts. With the
+    default stores these can include `/`, `~`, `~/.config`, `~/.cache`, `~/.local`,
+    `~/.local/share`, `~/.local/state` and the parent of the machine directory.
+    A session never runs wider than its permission. If the fence cannot be
+    enforced, hmz raises `HarnessSandboxed`.
 
     Raises:
         ValueError: `preset` is not in `PRESETS`.
@@ -1663,8 +1700,14 @@ class SubdirEnvMixin(Protocol):
     def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Deriving[Self]:
         """An environment at `subdir` under this workdir, made where missing.
 
+        It is made, with the directories missing above it, inside this environment's
+        workspace, which is the new environment's workspace too: a link on the way is
+        followed as `FilesEnvMixin` says, and a link at `subdir` itself only to a directory
+        that is there.
+
         Raises:
             ValueError: `subdir` is absolute or climbs out of the workdir.
+            EnvPermissionDenied: A link on the way leads out of the workspace.
             EnvError: The directory cannot be made.
         """
 
@@ -1751,19 +1794,34 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
     ) -> ExecResult: ...
 
 class FilesEnvMixin(Protocol):
+    """`path` is relative to the workdir, absolute, or `~/...` under the home directory there.
+
+    A relative path stays inside the environment's workspace: its workdir, or the workspace
+    of the environment `derive_subdir` made it from. Its `.` and `..` are taken as written,
+    a link on the way is followed only while it stays inside -- one with an absolute target
+    only where that names the workspace as its path is written -- and a path that would
+    lead out raises `EnvPermissionDenied`, nothing read or written outside. The workspace is
+    the directory at its path at each call; on a runtime, the one there at the first such
+    call, held open until the environment it is the workspace of -- never one
+    `derive_subdir` made, which shares it -- is released or destroyed and the calls in
+    flight through it have ended, or until that environment is closed or the connection
+    made again; the next such call finds it again. An absolute or `~/...` path is the
+    flow's own choice, followed wherever it leads.
+    """
+
     async def read(self, path: str) -> bytes:
-        """The bytes of the file at `path`, relative to the workdir or absolute.
+        """The bytes of the file at `path`.
 
         Raises:
             EnvFileNotFound: The file is missing.
-            EnvPermissionDenied: It cannot be read.
+            EnvPermissionDenied: It cannot be read, or it leads out of the workspace.
         """
 
     async def write(self, path: str, data: bytes) -> None:
         """Replace the file at `path` whole with `data`, making the directories above it.
 
         Raises:
-            EnvPermissionDenied: It cannot be written.
+            EnvPermissionDenied: It cannot be written, or it leads out of the workspace.
         """
 
 class RewindableEnvMixin(Protocol):
@@ -2047,9 +2105,11 @@ def load(ref: str) -> Flow:
     - `:KEY` -- the entry point `KEY` of the calling flow; in a module no `hmz.toml`
       describes, the flow `KEY` defined beside the caller.
     - `[@verse/]id[:KEY]` -- a bare `id` is looked up in the calling flow's flowverse
-      (`local`, `user`, or the one it was installed from), else in `local`
-      (`.hmz/flows/`), `user`, `official`, then other flowverses alphabetically;
-      `@verse/` in that flowverse alone. Only installed or local flows are found.
+      (`local`, `user`, or the one it was installed from), then in `user`, then in
+      flows installed from `official`, then in flows installed from other flowverses.
+      Among these other flowverses, those named by a ref come before those without a
+      ref. Each group is sorted by flowverse name. Use `@verse/` for that flowverse
+      alone. Only a project flow can find a sibling in `local` by bare name.
     - `.../`, `/...` or `~...` `[:KEY]` -- the flow directory at that path, or the
       archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
     - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
@@ -2065,7 +2125,9 @@ def load(ref: str) -> Flow:
     flow must declare exactly one, else `FlowNotFound` lists its keys. `MODULE` is a
     dotted path from the flow's directory, `__init__` being its own `__init__.py`; the
     directory is imported as a package so its modules import one another relatively, and
-    is also on `sys.path`, a module reached both ways being one module. `ATTR` must be a
+    is on `sys.path` during package import. Afterwards, plain names remain available
+    for sibling `.py` files and packages with `__init__.py` present at load time whose
+    names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
 
     Raises:

@@ -43,6 +43,7 @@ import traceback
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import where
+from hmz.coganchor import __version__
 
 if TYPE_CHECKING:
     import socket
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HOST_LOG",
+    "RELEASE",
     "Carrier",
     "Printed",
     "keeps",
@@ -60,6 +62,10 @@ __all__ = [
     "serves",
     "settles",
 ]
+
+#: The release at process start, even on a later dial after an update. A source tree
+#: without package metadata says 0.0.0 as in the daemon's session.hello.
+RELEASE = "0.0.0" if __version__ == "unknown" else __version__
 
 #: What a host process wrote while it held a run, in that run's epic: what the CLIs it
 #: started wrote straight to a descriptor, and every line :func:`logged` wrote.
@@ -361,7 +367,9 @@ class _Dialing:
 
         Waits a tick at most where it is not yet time to dial again.
         """
-        from hmz.rpc import Closed, Peer, RpcError, hello
+        from semver import Version
+
+        from hmz.rpc import Closed, Code, Peer, RpcError, hello
         from hmz.rpc.pipe import SocketPipe
 
         wait = self._next - time.monotonic()
@@ -370,6 +378,13 @@ class _Dialing:
             return None
         try:
             one = where.connects(where.at(), _DIALING)
+        except where.NotOurs as why:
+            # Another user's listener, where this user's daemon was: said once, and asked
+            # again only long after, as a daemon refusing the runner is.
+            if not self._refused:
+                logged(f"the daemon's socket is refused: {why.strerror}")
+            self._refused = True
+            return self._again(refused=True)
         except OSError:
             # Nobody is there: the runs wait for the next daemon.
             return self._again()
@@ -387,24 +402,36 @@ class _Dialing:
                     "pid": said["pid"],
                     "started": said["started"],
                     "protocol": said["protocol"],
+                    "version": RELEASE,
                 },
                 timeout=_DIALING,
             )
         except RpcError as why:
             peer.close()
-            # A daemon that refuses it -- of another protocol, or holding this slot already --
-            # is asked again long after, rather than every moment.
-            if not self._refused:
-                logged(f"the daemon refused this runner: {why.message}")
-            self._refused = True
-            return self._again(refused=True)
+            refused = why
         except (Closed, TimeoutError, OSError):
             peer.close()
             return self._again()
-        self._pause = _REDIALING
-        self._next = 0.0
-        self._refused = False
-        return peer
+        else:
+            self._pause = _REDIALING
+            self._next = 0.0
+            self._refused = False
+            return peer
+
+        # A refusal is an expected reply. Log it once, without a traceback.
+        if not self._refused:
+            message = f"the daemon refused this runner: {refused.message}"
+            if refused.code == Code.PROTOCOL_MISMATCH:
+                theirs = str((refused.data or {}).get("protocol", ""))
+                with contextlib.suppress(ValueError):
+                    if Version.parse(theirs) < Version.parse(said["protocol"]):
+                        message = (
+                            f"The daemon runs an earlier release of hmz (protocol {theirs}) "
+                            "and must be restarted to accept this runner."
+                        )
+            logged(message)
+        self._refused = True
+        return self._again(refused=True)
 
     def _again(self, *, refused: bool = False) -> None:
         """Puts the next dial off: longer each time a daemon is not there, up to a second."""

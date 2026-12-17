@@ -149,6 +149,5 @@
    "where": "dim line in the log of the terminal interface, one short sentence without a full stop, starts with a capital, keeps {path} and {name}",
    "text": "Saved {path} back into {name}"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

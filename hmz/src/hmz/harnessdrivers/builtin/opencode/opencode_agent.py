@@ -637,7 +637,8 @@ class OpencodeSession(CommandSessionBase):
         Added to whatever that variable already says rather than in place of it: a gateway
         account says its provider there, and a person may have exported one of their own. A
         run is one process, so what is offered is said afresh every turn and nothing has to
-        notice it changing. The skills go after any paths it already names.
+        notice it changing. The skills go after any paths it already names. Read as the CLI
+        reads it, comments and all, and written as strict JSON, which it reads as well.
 
         Args:
           environment: What this turn sets on top of this process's own.
@@ -647,16 +648,22 @@ class OpencodeSession(CommandSessionBase):
           The config, as the JSON the variable holds.
 
         Raises:
-          ValueError: If what the variable already says is not a JSON object to add to -- a
-            config with comments in it, say, which the CLI reads and this cannot. Refused
-            rather than replaced: the turn would otherwise run without what that config said.
+          ValueError: If what the variable already says is not an object to add to, or holds
+            a number JSON cannot write. Refused rather than replaced: the turn would otherwise
+            run without what that config said.
         """
+        import json5
+
         named = type(self).configures
         held = environment.get(named)
         if held is None and named not in self._agent.hushed():
             held = os.environ.get(named)
         try:
-            config: dict[str, Any] = json.loads(held) if held else {}
+            said: object = json5.loads(held) if held else {}
+            if not isinstance(said, dict):
+                # Named by its kind alone: what it holds may be a key.
+                raise TypeError(type(said).__name__)  # noqa: TRY301 -- refused as below
+            config = cast("dict[str, Any]", said)
             if self._agent.toolbox.offered():
                 server = {
                     "type": "local",
@@ -670,12 +677,12 @@ class OpencodeSession(CommandSessionBase):
                     **skills,
                     "paths": [*skills.get("paths", []), *lodged],
                 }
+            return json.dumps(config, separators=(",", ":"), allow_nan=False)
         except (ValueError, TypeError, AttributeError) as why:
             raise ValueError(
                 f"{named} is not a JSON object the flow's callbacks and skills can be "
                 "added to"
             ) from why
-        return json.dumps(config, separators=(",", ":"))
 
     def _fenced(
         self, fence: Fence, granted: dict[str, str]

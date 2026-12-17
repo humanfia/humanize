@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.1.0",
-    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method; list answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
+    "version": "4.3.0",
+    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -12,7 +12,7 @@
     {
       "name": "session.hello",
       "summary": "Open the session: say the client's protocol and name.",
-      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403); kind `runner` only on the daemon's own socket (403 `Only a runner on this daemon's own socket says hello as a runner.`). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
+      "description": "MUST be the first call of a session (else -32600 `A client says session.hello first.`); a second one is refused -32600. `protocol` is a SemVer; the daemon admits the same major and a minor no greater than its own, else 426 with data {protocol}; a refused client calls nothing more and starts no daemon beside it. kind `ai-chan` only on a scoped link, which admits no other kind (403); kind `runner` only on the daemon's own socket, `daemon.sock` (403 `Only a runner on this daemon's own socket says hello as a runner.`). Result: version, protocol, machine (host name to its first `.`), wsl (distro or null), newer (a newer hmz release or ``, answered at once from what the daemon learned; with newest true, where it never learned the newest release, it asks once for its life and that hello waits on the asking at most 5 s), device (`local` on a trusted carrier, else the secret's name).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -189,7 +189,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
-      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (last session admitted, or null); never its value.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret, in name order: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -317,7 +317,7 @@
     {
       "name": "secrets.rotate",
       "summary": "Give a secret a new value and close the sessions it authenticated.",
-      "description": "Answers the new text, then closes every session admitted under the old one without waiting; other sessions stay open. Unknown name 404.",
+      "description": "Replaces its value and closes every session admitted under the old one, one being admitted included, before it answers the new text: none of them is served another call, and the answer does not wait for their connections to end. Other sessions stay open. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -386,7 +386,7 @@
     {
       "name": "secrets.revoke",
       "summary": "Remove a secret and close the sessions it authenticated.",
-      "description": "Answers {}, then closes every session admitted under it without waiting. Unknown name 404.",
+      "description": "Removes it and closes every session admitted under it, one being admitted included, before it answers {}: none of them is served another call, and the answer does not wait for their connections to end. Unknown name 404.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -810,7 +810,7 @@
     {
       "name": "runners.hello",
       "summary": "Turn this session into the link of one of the daemon's own flow runners.",
-      "description": "Internal: said only by a flow runner the daemon started (`python -Pm hmz.daemon.detached runner`), right after `session.hello` with kind `runner`, on the daemon's own socket; any other session is refused 403 `Only a runner on this daemon's own socket says hello as a runner.`. A runner whose protocol major differs from the daemon's is refused 409; so is one whose workspace and slot another runner holds there already. Answered {}, after which the session is no client session: it is that host's link, over which the daemon calls the runner (`attach` {tag, name, kind, replay, since} answering {client}; `ask` {client, said}; `chat` {said}; `env` {said}; `detach` {client}; `status`; `detach_all` answering {let_go}; the notification `close`) and the runner notifies `told` {tag, message} and, last, `went` (its status as it goes), none of which any other session may send or is sent. The host is then held, listed by hosts.list, until the link closes; a runner left running by an earlier daemon dials the next one and says this again.",
+      "description": "Internal: said only by a flow runner the daemon started (`python -Pm hmz.daemon.detached runner`), right after `session.hello` with kind `runner`, on the daemon's own socket, `daemon.sock`; any other session is refused 403 `Only a runner on this daemon's own socket says hello as a runner.`. A runner whose protocol major differs from the daemon's is refused 409; so is one whose workspace and slot another runner holds there already. Answered {}, after which the session is no client session: it is that host's link, over which the daemon calls the runner (`attach` {tag, name, kind, replay, since} answering {client}; `ask` {client, said}; `chat` {said}; `env` {said}; `detach` {client}; `status`; `detach_all` answering {let_go}; the notification `close`) and the runner notifies `told` {tag, message} and, last, `went` (its status as it goes), none of which any other session may send or is sent. The host is then held, listed by hosts.list, until the link closes; a runner left running by an earlier daemon dials the next one and says this again.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -845,6 +845,13 @@
         {
           "name": "protocol",
           "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "description": "The hmz release the runner started with (PEP 440). A missing version (before 0.4.1) or an unreadable one counts as an earlier release.",
           "schema": {
             "type": "string"
           }
@@ -993,7 +1000,7 @@
     {
       "name": "epic.start",
       "summary": "Start an epic on the host.",
-      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
+      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1742,7 +1749,7 @@
     {
       "name": "epic.aside",
       "summary": "Open or ask a side conversation of this frontend.",
-      "description": "Without side: opens a side conversation (on session key, forked where fork and the harness can; or a new session of agent runs) and answers {side: `s<n>`, forked}. With side and prompt: one turn, answering {answer}. A side conversation writes nothing, is seen by no epic, is answered only to this client, and closes with epic.unaside, its client leaving, a new epic starting, or the host closing. Carried out apart from this client's call order.",
+      "description": "Without side: opens a side conversation (on session key, forked where fork and the harness can; or a new session of agent runs) and answers {side: `s<n>`, forked}. 409 with `runs` on a host whose runner reported an earlier release or omitted `version` in `runners.hello`. With side and prompt: one turn, answering {answer}. A side conversation writes nothing, is seen by no epic, is answered only to this client, and closes with epic.unaside, its client leaving, a new epic starting, or the host closing. Carried out apart from this client's call order.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4096,7 +4103,7 @@
     {
       "name": "btw.ask",
       "summary": "Ask a side question.",
-      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open. 409 also for a session in a run or chat that hmz migrate copied as history.",
+      "description": "The first question to aside opens a side conversation on to (`<agent>/<n>`, else 400) about epic/chat; later ones go on in it. Never reaches the epic or chat. Answers aside, to, question, answer. 409 while it is still answering or after a new epic closed it; 502 for an empty answer; 404 for a session the epic did not open. 409 also for a session in a run or chat that hmz migrate copied as history, or when opening a new agent session on a host whose runner reported an earlier release or omitted `version` in `runners.hello`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4252,7 +4259,7 @@
     {
       "name": "aichan.create",
       "summary": "Make an Ai-chan conversation and start its host.",
-      "description": "scope daemon|workspace|epic, with workspace (not for daemon) and epic (scope epic only); preset read-only (default) or danger-full-access; nous `` = the ai_chan setting; task not empty. Answers id (one more than the greatest recorded), workspace and slot `ai:<hex>`; title is task's first line cut at 80. Writes ai_chan only once the host took the start. Its host's session comes over a scoped link held to that reach.",
+      "description": "scope daemon|workspace|epic, with workspace (not for daemon) and epic (scope epic only); preset read-only (default) or danger-full-access; nous `` = the ai_chan setting; task not empty. Answers id (one more than the greatest recorded), workspace and slot `ai:<hex>`; title is task's first line cut at 80. Writes ai_chan only once the host took the start. Its host's session comes over a scoped link held to that reach. Starting or resuming the host is refused with 409 on macOS, and on Linux unless its harness runs under bubblewrap.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5686,7 +5693,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name is the nearest flow on offer of that id, as hmz exec finds it; a name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name searches user flows first, then flows installed from `official`, then flows installed from other flowverses. Among these other flowverses, those named by a ref come before those without a ref. Each group is sorted by flowverse name. Workspace flows require `@local/<id>`. A name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5741,7 +5748,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first). Every CLI clis or installable names is one a harness driver here drives, ACP for one added by hand. swarms: the unique canonical CLI names in clis or installable whose turns can run wide, as a fleet, in harness listing order, those with no models listed included.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5759,13 +5766,21 @@
             "clis",
             "installable",
             "adding",
-            "envs"
+            "envs",
+            "swarms"
           ],
           "properties": {
             "clis": {},
             "installable": {},
             "adding": {},
-            "envs": {}
+            "envs": {},
+            "swarms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
           }
         }
       },
@@ -6092,9 +6107,141 @@
       "x-hmz-writes": false
     },
     {
+      "name": "flows.parse",
+      "summary": "Read -a and -e as a run reads them, starting nothing.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz run` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz run` prints after `hmz run: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "workspace",
+          "schema": {
+            "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "agents",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "envs",
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "result": {
+        "name": "parsed",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agents",
+            "envs"
+          ],
+          "properties": {
+            "agents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "harness",
+                  "provider",
+                  "model",
+                  "effort",
+                  "cli",
+                  "nous"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "harness": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "cli": {
+                    "type": "string"
+                  },
+                  "nous": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "envs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "role",
+                  "driver",
+                  "provider",
+                  "workdir"
+                ],
+                "properties": {
+                  "role": {
+                    "type": "string"
+                  },
+                  "driver": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "workdir": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "any"
+      },
+      "x-hmz-writes": false
+    },
+    {
       "name": "flows.params",
       "summary": "Check what a flow is set up with against its own params class.",
-      "description": "Reads params through the flow's own params class, its validators and all, as hmz exec -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
+      "description": "Reads params through the flow's own params class, its validators and all, as hmz run -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6167,7 +6314,7 @@
     {
       "name": "flows.fork",
       "summary": "Copy a flow into the workspace.",
-      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` (an archive lands unpacked). If that workspace's .hmz is the earlier installation's home, copies to the user's flows instead. Answers said and at. 400 for no such flow, one already there, or a failed copy.",
+      "description": "Copies the flow's whole directory, hmz.toml, imported files and skills included, into the workspace's `.hmz/flows/<id>` as `@local/<id>` (an archive lands unpacked). If that workspace's .hmz is the earlier installation's home, copies to the user's flows as `@user/<id>` instead. Answers said, at and name (the qualified name of the copy, including any requested entry key). 400 for no such flow, one already there, or a failed copy.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6197,11 +6344,15 @@
           "type": "object",
           "required": [
             "said",
-            "at"
+            "at",
+            "name"
           ],
           "properties": {
             "said": {},
-            "at": {}
+            "at": {},
+            "name": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6410,7 +6561,7 @@
     {
       "name": "flowverses.list",
       "summary": "Every flowverse and installed flow.",
-      "description": "verses (name, url without credentials, source, origin, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose ref's repository tags a newer one, a prerelease only for one on a prerelease; skipped [{at, why}]: every ref to a flowverse in the user's flows or the workspace's `.hmz/flows` passed over because its directory's name is taken (by official, local or user, or by a ref read before it, the workspace's first and the shallowest first) or is no flowverse name. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no ref names any more; origin: `builtin` for official, `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, `user` for any other -- a ref to a flowverse in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "verses (name, url without credentials, source, origin, fetched, fixed, edited, installed, error: why it lists no flow, `` for none), installed (flow, verse, id, version: a tag, a ref or `current`, commit, url without credentials, path, skills), updates (flow, from, to): an installed flow at a `v<semver>` or `<id>-v<semver>` tag whose ref still names its installed source and whose repository tags a newer one, a prerelease only for one on a prerelease; skipped [{at, why}]: every ref to a flowverse in the user's flows or the workspace's `.hmz/flows` passed over because its directory's name is taken (by official, local or user, or by a ref read before it, the user's before the workspace's and the shallowest first within each) or is no flowverse name. Source: `git` (a repository), `archive` (an https:// archive) or `local` (a directory or archive on the daemon's machine), `` for one no ref names any more; origin: `builtin` for official, `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, `user` for any other -- a ref to a flowverse in the user's flows, whether flowverses.add wrote it or a hand did, which are not told apart, and one nothing names any more; `` for local and user. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6602,7 +6753,7 @@
     {
       "name": "flowverses.fetch",
       "summary": "Fetch a flowverse's index.",
-      "description": "Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "Each Git source has its own clone, including the ref and subdirectory in its identity. Fetches the flowverse again -- a repository cloned or reset to its remote, discarding local changes; an archive downloaded again; a path read in place -- and forgets the tags its refs' repositories were asked for; changes no installed flow. 400 for local, user, or one nothing names. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6745,7 +6896,7 @@
     {
       "name": "flowverses.install",
       "summary": "Install a release of a flow.",
-      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
+      "description": "Installs a version of a flow (version `` = the default: the newest `v<semver>` tag that is not a prerelease, else the newest prerelease, else the one version there is) into the flowverse's installed flows, switching one installed. A change of source requires uninstalling first (400, naming both sources without login details). Sources are compared by resolved path or URL without userinfo, including any Git ref and subdirectory. A relative install record with no original base requires reinstalling. Answers said, touched (the flow installed, as installed lists it) and what flowverses.list answers. 409 while an epic is going; 400 for an unknown or unfetched flowverse, flow or version, a version with no hmz.toml of type flow and that id, or a fetch that fails. A workspace, as a whole path, adds the flowverses its `.hmz/flows` refs to flowverses name; none, the machine's alone.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6904,7 +7055,7 @@
     {
       "name": "envdrivers.list",
       "summary": "Every env driver.",
-      "description": "env_drivers (the driver each id is answered by, by id: the nearest of local, user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `local` (.hmz/envdrivers of the workspace), `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "env_drivers (the driver each id is answered by, by id: the nearest of user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (shipped in hmz), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6945,7 +7096,7 @@
     {
       "name": "envdrivers.get",
       "summary": "One env driver.",
-      "description": "The driver the id is answered by, as envdrivers.list lists it, and shadowed: every one of that id a nearer place hides. No driver of that id 404. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "The driver the id is answered by, as envdrivers.list lists it, and shadowed: every one of that id a nearer place hides. No driver of that id 404. A matching project source gets an install hint.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7034,7 +7185,7 @@
     {
       "name": "envdrivers.install",
       "summary": "Install an env driver.",
-      "description": "Installs the driver source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/envdrivers/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/envdrivers/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the driver installed, as envdrivers.list lists it) and what envdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, driver or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "Installs the driver source names, and what its dependencies name, in place of one installed. source `@<verse>/<id>` is one the fetched flowverse lists (version `` = the default, as flowverses.install takes it), copied into `${XDG_DATA_HOME}/hmz/flowverses/<verse>/envdrivers/<id>/`; any other source is a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/envdrivers/<id>/`, version then being ``. A ref to an env driver there is followed once. Each copy holds an .installed.json. The copy must contain no symbolic links or local dependency references. Dependencies are installed by `uv pip install --target` for the daemon's Python before the copy is moved into place. Answers said, touched (the driver installed, as envdrivers.list lists it) and what envdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no env-driver, a version for a source that is no flowverse's, an unknown or unfetched flowverse, driver or version, a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7117,7 +7268,7 @@
     {
       "name": "envdrivers.remove",
       "summary": "Remove an installed env driver.",
-      "description": "Removes the nearest installed copy of the driver id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what envdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the drivers of its `.hmz/envdrivers`; none, those of `.hmz/envdrivers` in the home directory.",
+      "description": "Removes the nearest installed copy of the driver id names -- the user's, else a flowverse's -- or, for id `@<verse>/<id>`, the one installed out of that flowverse; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what envdrivers.list answers. 409 while an epic is going; 400 for a project source or a driver without an install record. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7390,7 +7541,7 @@
     {
       "name": "harnessdrivers.list",
       "summary": "Every harness driver.",
-      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of local, user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `local` (.hmz/harnessdrivers of the workspace), `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (shipped in hmz, every harness of hmz's own), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing imports each package's object, as running it would. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (shipped in hmz, every harness of hmz's own), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing attempts to load active and shadowed packages, including in install and remove responses. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7431,7 +7582,7 @@
     {
       "name": "harnessdrivers.get",
       "summary": "One harness driver.",
-      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "The driver id names -- its id or any alias -- as harnessdrivers.list lists it, and shadowed: every package of its id a nearer place hides. No driver of that name 404. A matching project source gets an install hint.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7526,7 +7677,7 @@
     {
       "name": "harnessdrivers.install",
       "summary": "Install a harness driver package.",
-      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "Installs the harness driver package source names, and what its dependencies name, in place of one installed: a directory or archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, copied into `${XDG_DATA_HOME}/hmz/harnessdrivers/<id>/` with an .installed.json. The copy must contain no symbolic links or local dependency references. Dependencies are installed by `uv pip install --target` for the daemon's Python into `${XDG_CACHE_HOME}/hmz/harnessdrivers/` before the copy is moved into place. Answers said, touched (the driver installed, as harnessdrivers.list lists it) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a source that is none of those or holds no harness-driver, `@<verse>/<id>` (flowverses list no harness drivers), a requires-python that excludes the daemon's Python, uv not on PATH, or a fetch or install that fails. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7603,7 +7754,7 @@
     {
       "name": "harnessdrivers.remove",
       "summary": "Remove an installed harness driver package.",
-      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for one that is the workspace's or built in, which is not installed. A workspace, as a whole path, adds the harness driver packages of its `.hmz/harnessdrivers`; none, those of `.hmz/harnessdrivers` in the home directory.",
+      "description": "Removes the user's installed copy of the harness driver package id names; the dependencies installed for it stay in the cache. Answers said, removed (whether there was one to remove) and what harnessdrivers.list answers. 409 while an epic is going; 400 for a project source or a driver without an install record. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7680,13 +7831,19 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
-      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true). workspace may name no directory. flow, a flow by the exact key the workspace keeps it under (a name, a path or a repository ref), also answers remembered: what the workspace runs it with, read without finding or loading the flow, every field empty for one never set up there; the answer's flow is still the flow last set up there. It needs workspace, and a blank flow is 400.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "workspace",
           "schema": {
             "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "flow",
+          "schema": {
+            "type": "string"
           }
         }
       ],
@@ -7725,13 +7882,25 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
-      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen changes open and close listeners without restart. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen is the network connector's: while `hmz daemon serve` runs it, it opens and closes listeners as listen changes, without restart; the daemon itself opens none. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get. flow with remembered writes what the workspace runs a flow given by its path (starting with ., / or ~, an optional :key after it) or a repository ref (git+) with, under that exact key, without finding or loading it, as flows.setup writes a flow on offer, which is refused here: agents is every role's agent as -a spells one, a word no active harness or added CLI answers to being a virtual nous by name, written or not; envs, params, budget (as Remembered says it: duration in ISO 8601, cost in US dollars or Infinity, output_tokens, graceful, at least one limit, nothing coerced), profile_flow, profile_environment and backup (target names, the first of a name written twice kept) replace what is written where sent, {}, false or [] emptying it, and keep it where left out (backup also where null); a target's name is checked, not that the target is still there. It needs workspace, a directory (404), and makes the flow the workspace's flow; the answer holds remembered. One of flow and remembered without the other, a flow that is no ref or is offered by name, and a setup that is not one are 400, and write nothing.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "workspace",
           "schema": {
             "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "flow",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "remembered",
+          "schema": {
+            "$ref": "#/components/schemas/RememberedInput"
           }
         },
         {
@@ -7976,7 +8145,7 @@
     {
       "name": "accounts.list",
       "summary": "Every account, by its names.",
-      "description": "accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
+      "description": "accounts (cli, name, way, sets, made, models, asked, serves, usable: whether a turn of its CLI runs under it, as its harness driver says, true for the account nobody made; one that is not is still listed) and backends (cli, ways, accounting {local: what the account nobody made is where it is not a sign-in outside Humanize, `` for that; unaccounted: what is said where a CLI has no account a turn runs under, `` for one that runs on the account nobody made}). No answer carries the value of an account's variable.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -8318,7 +8487,7 @@
     {
       "name": "accounts.models",
       "summary": "Ask a CLI what it runs as an account.",
-      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer.",
+      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer. Answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8906,7 +9075,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {
@@ -9001,7 +9170,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         },
         {
           "name": "idem",
@@ -9149,7 +9318,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {
@@ -9210,7 +9379,7 @@
           "schema": {
             "$ref": "#/components/schemas/Workspace"
           },
-          "description": "The workspace whose .hmz/envdrivers is searched beside the machine's drivers, as envdrivers.list searches it; the home directory where absent."
+          "description": "Workspace for this call (default home). Only active env drivers are used."
         }
       ],
       "result": {
@@ -9977,7 +10146,7 @@
     {
       "name": "chat.start",
       "summary": "Start a chat on a chat host, or carry one on.",
-      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 slot already holding a chat.",
+      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 if the slot already holds a chat or the chat would start on a host whose runner reported an earlier release or omitted `version` in `runners.hello`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11471,7 +11640,191 @@
             "type": "integer"
           }
         },
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "ended"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/components/schemas/Ending"
+            }
+          }
+        ],
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+      },
+      "Ending": {
+        "type": "object",
+        "required": [
+          "how",
+          "why"
+        ],
+        "properties": {
+          "how": {
+            "enum": [
+              "done",
+              "stopped",
+              "budget",
+              "refused",
+              "failed",
+              "crashed"
+            ]
+          },
+          "why": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "properties": {
+              "own": {
+                "type": "boolean"
+              },
+              "returncode": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "dependencies": {
+          "error": [
+            "fields"
+          ],
+          "fields": [
+            "error"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "how": {
+                  "enum": [
+                    "done",
+                    "stopped",
+                    "crashed"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "error": {
+                  "const": ""
+                },
+                "fields": {
+                  "maxProperties": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "how": {
+                  "const": "budget"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "error": {
+                  "enum": [
+                    "",
+                    "BudgetExceeded",
+                    "DurationExceeded",
+                    "CostExceeded",
+                    "OutputTokensExceeded"
+                  ]
+                },
+                "fields": {
+                  "propertyNames": {
+                    "const": "own"
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "error": {
+                  "not": {
+                    "enum": [
+                      "BudgetExceeded",
+                      "DurationExceeded",
+                      "CostExceeded",
+                      "OutputTokensExceeded"
+                    ]
+                  }
+                },
+                "fields": {
+                  "propertyNames": {
+                    "const": "returncode"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "fields"
+              ],
+              "properties": {
+                "fields": {
+                  "required": [
+                    "returncode"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "const": "EnvCommandFailed"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "fields"
+              ],
+              "properties": {
+                "fields": {
+                  "required": [
+                    "own"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "enum": [
+                    "BudgetExceeded",
+                    "DurationExceeded",
+                    "CostExceeded",
+                    "OutputTokensExceeded"
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "description": "How an epic ended, as its ended message and a host's status say it. how done where it returned, else the first of these the exception that ended it is: stopped (cancelled, interrupted or stopped from outside), refused, budget, failed (any other exception of hmz.flows), crashed (anything else); why its words, `` for done and stopped. error the exception class of hmz.flows (prot/flow) it ended with, by name: the most derived class of hmz.flows of its branch that the exception is an instance of, a flow's own exception read as the class it comes from -- for budget a BudgetExceeded, for failed any other, for refused the class outside BudgetExceeded the refusal was raised from, where it was one -- what refused the epic before its flow was called, or what a flow refused it for; `` where none is named. fields what that class adds to its message, each of exactly the type the class gives it: own of a BudgetExceeded, returncode of an EnvCommandFailed; {} for none, a field a flow's own exception hides or makes another type left out. The two come together: a runner of protocol 4.2 or earlier, still going under a newer daemon, sends neither, and the daemon relays its end as it was sent: read them absent as `` and {}."
       },
       "Notice": {
         "type": "object",
@@ -11563,13 +11916,22 @@
           "chat": {},
           "task": {},
           "pending": {},
-          "ended": {},
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ending"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "budget": {},
           "usage": {},
           "flows": {},
           "calls": {}
         },
-        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
+        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
       },
       "EpicRow": {
         "type": "object",
@@ -11583,6 +11945,7 @@
           "began",
           "ended",
           "how",
+          "error",
           "agents",
           "sessions",
           "resumable",
@@ -11609,6 +11972,9 @@
           "began": {},
           "ended": {},
           "how": {},
+          "error": {
+            "type": "string"
+          },
           "agents": {},
           "sessions": {},
           "resumable": {},
@@ -11619,7 +11985,7 @@
           "backup": {},
           "backed": {}
         },
-        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
+        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
       },
       "Declared": {
         "type": "object",
@@ -11643,8 +12009,101 @@
           "agents": {},
           "envs": {},
           "params": {},
-          "remembered": {}
+          "remembered": {
+            "$ref": "#/components/schemas/Remembered"
+          }
         }
+      },
+      "Remembered": {
+        "type": "object",
+        "required": [
+          "agents",
+          "envs",
+          "params",
+          "budget",
+          "profile_flow",
+          "profile_environment",
+          "backup"
+        ],
+        "properties": {
+          "agents": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "envs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          },
+          "budget": {
+            "type": "object"
+          },
+          "profile_flow": {
+            "type": "boolean"
+          },
+          "profile_environment": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "What a workspace runs a flow with: agents and envs by role as -a and -e spell them, params, budget as settings keeps it ({} for none), profile_flow, profile_environment, and backup, the targets by name (null for the defaults, [] for none)."
+      },
+      "RememberedInput": {
+        "type": "object",
+        "required": [
+          "agents"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "envs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          },
+          "budget": {
+            "type": "object"
+          },
+          "profile_flow": {
+            "type": "boolean"
+          },
+          "profile_environment": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "As Remembered, agents required and every other field left out to keep what is written, backup also null."
       },
       "Settings": {
         "type": "object",
@@ -11692,6 +12151,9 @@
           },
           "look": {
             "$ref": "#/components/schemas/Look"
+          },
+          "remembered": {
+            "$ref": "#/components/schemas/Remembered"
           }
         }
       },
@@ -11702,8 +12164,141 @@
           "backends"
         ],
         "properties": {
-          "accounts": {},
-          "backends": {}
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "name",
+                "way",
+                "sets",
+                "made",
+                "models",
+                "asked",
+                "serves",
+                "usable"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "way": {
+                  "type": "string"
+                },
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "made": {
+                  "type": "string"
+                },
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "asked": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "usable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "backends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "ways",
+                "accounting"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "ways": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "about",
+                      "terminal",
+                      "asks"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "about": {
+                        "type": "string"
+                      },
+                      "terminal": {
+                        "type": "boolean"
+                      },
+                      "asks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "env",
+                            "about",
+                            "secret",
+                            "fixed"
+                          ],
+                          "properties": {
+                            "env": {
+                              "type": "string"
+                            },
+                            "about": {
+                              "type": "string"
+                            },
+                            "secret": {
+                              "type": "boolean"
+                            },
+                            "fixed": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "accounting": {
+                  "type": "object",
+                  "required": [
+                    "local",
+                    "unaccounted"
+                  ],
+                  "properties": {
+                    "local": {
+                      "type": "string"
+                    },
+                    "unaccounted": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "Runtimes": {

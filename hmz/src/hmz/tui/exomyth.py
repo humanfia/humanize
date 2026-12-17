@@ -16,9 +16,6 @@ are merged into the cell they share -- fifty thousand spans are a screen of rows
 thousand bars.
 """
 
-# Read through the daemon as every sheet of `pick` reads, with what that module keeps to itself.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import bisect
@@ -48,7 +45,9 @@ from hmz.model.figures import thousands
 from hmz.words import t
 
 from . import humanfia
-from .pick import _READING, LOCAL_DAEMON, Crumbed, Key, _rpc, bad
+from .pick.calls import _READING, LOCAL_DAEMON, _rpc
+from .pick.marks import bad
+from .pick.sheet import Crumbed, Key
 
 if TYPE_CHECKING:
     from rich.color import Color as RichColor

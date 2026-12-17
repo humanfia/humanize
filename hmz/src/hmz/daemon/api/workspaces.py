@@ -188,7 +188,7 @@ def _answer(call: Call) -> dict[str, Any]:
         [
             one
             for at in reversed(lists())
-            if at.name not in hers and (one := read(at)) is not None
+            if at.name not in hers and (one := read(at)) is not None and not one.ai
         ]
         for lists in (every, chats)
     )

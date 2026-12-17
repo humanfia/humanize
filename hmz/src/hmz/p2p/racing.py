@@ -205,9 +205,12 @@ class Serving:
         self._serving = self._loop.submit(self._serve())
 
     def close(self) -> None:
-        """Stops serving every room; the data channels already handed over stay open."""
+        """Stops serving every room, waiting for none of it; channels handed over stay open.
+
+        Its loop stops on its own once the rooms are let go of, as a pipe's does.
+        """
         self._serving.cancel()
-        self._loop.stop()
+        self._loop.ends(asyncio.sleep(0))
 
     async def _serve(self) -> None:
         running: dict[tuple[bytes, str], asyncio.Task[None]] = {}

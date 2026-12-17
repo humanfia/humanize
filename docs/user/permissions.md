@@ -17,11 +17,31 @@ Agents do not wait for your approval before editing a file or running a command.
 
 | In the app | In a flow | Reads | Changes |
 | --- | --- | --- | --- |
-| **Read only** | `read-only` | everything | nothing |
-| **Edit this folder** | `workspace-write` | everything | the folder it works in, and the temporary directories |
-| **Full access** | `danger-full-access` | everything | anything your user account may change |
+| **Read only** | `read-only` | user-readable files except the stores below | no project files |
+| **Edit this folder** | `workspace-write` | user-readable files except the stores below | the working folder and temporary directories, subject to the Landlock limits below |
+| **Full access** | `danger-full-access` | everything your user can read unless fenced | anything your user can change unless fenced |
 
-**Edit this folder** is the default for every chat and role. At **Read only**, the agent can still run commands, but every write to a file is refused, so a command that has to write files, such as a build, fails.
+**Full access** runs unfenced when the network is on and no path is restricted. A network cut or a narrower path rule puts the fence back. Its exclusions apply, and Landlock can withdraw the write to `/`, leaving only independent grants such as the workdir and scratch.
+
+**Edit this folder** is the default for every chat and role. At **Read only**, the agent can still run commands. A build that needs to write project files fails. Both restricted presets let the CLI use its sign-in, refresh tokens and write its own state, session files and scratch directory.
+
+**Landlock protects file contents and directory entries.** Even for a read-only or denied path, the agent can still read metadata and change the mode, owner, times and extended attributes wherever your user account can. An agent under Landlock can loosen permissions even on files it cannot write. This can expose Humanize's files to other users on a shared machine or cause Humanize to refuse its machine directory until you fix the permissions. See [What the fence holds](/user/sandbox#what-the-fence-holds).
+
+On each machine, the [Humanize fence](/user/sandbox) blocks access to the contents of stored accounts, daemon secrets, the web sign-in page, saved daemon connections and other runs' records. It also hides Humanize's cache directory and the entire state directory, including environment clones, worktrees and scratch under `$XDG_STATE_HOME/hmz/envs`. An agent can still use its own workdir there. It keeps access to its selected credentials and session files. The agent can still read the rest of the filesystem your user can read, including other CLIs' home directories, unless a flow restricts it further.
+
+Changes to an account's writable files can carry over to later turns using that account, including turns that run without a fence. [Account limits in this release](/user/accounts#what-a-turn-can-change) include writable parent directories for refreshable file credentials, writable Claude subscription and Pi account `home/` directories, Claude's writable `home/.claude.json`, the whole `config/anthropic/` directory where granted, and read access to Cursor's stored `cli-config.json`. A later change will isolate CLI homes.
+
+OpenCode and MiMo Code get read-only access to a stored `auth.json` containing only API keys.
+An OAuth entry makes the whole file writable for token refresh. OpenCode cannot save
+DigitalOcean router cache updates in a read-only file.
+
+**Any requested write above a protected store**, including one whose symbolic link leads above it, can be affected. Examples include starting in your home, granting `~` or granting `/`. On Linux, `auto` prefers bubblewrap when it can keep those paths writable. If only Landlock can hold the fence or you pin `landlock`, Humanize names the lost writes and the stores responsible once per session. Start in a project subfolder, narrow the write rules or use bubblewrap. Landlock must list every directory above each exclusion. If it cannot, `auto` checks bubblewrap before refusing the fence. A refusal names the directory and explains why the fallback failed. If you pinned Landlock, try bubblewrap.
+
+**On Linux with Landlock**, the agent can walk through the directories above an exclusion to reach existing files, but it cannot list those directories, add entries there or reach entries added there after the agent starts, including entries mounted on demand. With the default locations this can affect `/`, your home (`~`), `~/.config`, `~/.cache`, `~/.local`, `~/.local/share`, `~/.local/state` and the parent of the machine directory. Landlock also withdraws the write grant on **each directory containing a protected path**, so existing siblings lose writes inherited from that grant. Separate grants, including a working folder below it, still apply.
+
+For example, an existing `/tmp/hmz-<uid>` owned by your user costs the agent the shared `/tmp` write grant on Landlock, even if this instance uses `$XDG_RUNTIME_DIR/hmz`. The same rule applies separately to each temporary directory, including a custom `TMPDIR`. The agent keeps its private `$TMPDIR` and writes to unaffected directories such as `/var/tmp`. An implicit temporary grant alone does not change the backend choice. Bubblewrap and Seatbelt keep the containing directory writable.
+
+On macOS the fence also protects the desktop configuration and web view storage. Browser profiles and Windows desktop stores accessible from WSL are [outside this protection](/user/sandbox#how-exclusions-affect-directories).
 
 ## Set a chat's permission
 
@@ -71,7 +91,7 @@ class Reviewer(Agent):
     permission = Permission("read-only", network=False, granular=(deny("~/.ssh"),))
 ```
 
-- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access. Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
+- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access, except that under Landlock on Linux its metadata can still be read and changed: see [What the fence holds](/user/sandbox#what-the-fence-holds). Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
 - **`network=False`.** The agent can reach only its model and sign-in hosts. Its built-in web search is also disabled when the CLI supports it.
 
 In the app, point at a role's name on the **New epic** page to see what the flow grants it, for example `read-only · goes online`. The flow's page under **Flows** shows the same line under each role.
@@ -84,13 +104,13 @@ To change a role's permission, edit a local copy of the flow. See [Find and inst
 
 ## How permissions are enforced
 
-Humanize runs every agent inside an OS fence that enforces the permission on the CLI and every command it spawns. See [The sandbox](/user/sandbox). Humanize also configures each CLI's own flags:
+Humanize normally enforces a restricted permission with an OS fence around the CLI and every command it spawns. When `sandbox.native` replaces the fence with [Codex's own sandbox](/user/sandbox#let-codex-use-its-own-sandbox), these protections for Humanize's files do not apply. Humanize also configures each CLI's own flags:
 
 | What | How it is held |
 | --- | --- |
 | Approvals | Every CLI runs without prompts: `bypassPermissions` on Claude Code and approval `never` on Codex. If a managed policy forbids those modes, Claude Code uses `acceptEdits` and Humanize approves every request. Codex reports its enterprise requirements (`requirements.toml`, MDM or cloud) before any turn. Humanize then picks the allowed sandbox and approval policy nearest what the permission needs, such as approval `on-request`, and approves every request. When Codex's own sandbox is the only limit, Humanize refuses requests that would leave it. If no allowed combination fits the permission, the session fails before its first turn with an error that names the allowed values. Kimi Code runs at `auto`, or `yolo` while a hook listens. If Kimi Code refuses the mode, for example because its managed policy (`/Library/Application Support/Kimi/Code` or `/etc/kimi/code`) does not allow it, the turn fails before the prompt is sent and names the mode. If a `requirements.toml` locks Grok Build's always-approve off, Grok Build runs every turn asking, with its write tools kept, and Humanize approves every request; a role with `network=False`, web search off or a Grok Build setting only `grok -p` takes fails to open, and its chats cannot be forked. Qwen Code runs at `yolo`. If its folder trust is on and the working folder is not trusted, it runs at `default` with the shell, `monitor`, `edit` and `write_file` allowed unless the role withholds them, and Humanize approves every other request. |
 | Antigravity admin settings | Before it starts a fenced `agy` agent, Humanize reads the organization's `admin_settings.json` without changing it. If the file holds every command for review, or confines commands to agy's own sandbox on a Linux machine that withholds user namespaces, the session fails to open and names the setting. If it confines commands to that sandbox elsewhere, or keeps file tools inside the workspace, the agent runs and says so once. If it turns off plugins or MCP servers, offering the agent flow tools fails. Actions agy still refuses are reported in the chat. |
-| Read-only roles | File-writing tools are disabled when the CLI supports it. The shell stays enabled, and the fence blocks any file writes it attempts. |
+| Read-only roles | File-writing tools are disabled when the CLI supports it. The shell stays enabled, and the fence blocks writes to the project. |
 | `network=False` | The fence cuts the network, and Humanize disables the CLI's web search where supported. `cursor-agent` and `mcode` run searches on vendor servers, so they are refused for offline roles. Any CLI added over ACP must declare its hosts. |
 | Hooks | A flow can attach a hook to approve or reject each tool call. Claude Code, Codex and Kimi Code are then configured to ask, and the hook answers. See [Hooks](/builder/hooks). |
 

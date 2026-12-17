@@ -102,7 +102,7 @@ jobs:
 
       - name: Install Humanize and the agent's CLI
         run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/hmz"
+          uv venv --python 3.13 "$RUNNER_TEMP/hmz"
           uv pip install --python "$RUNNER_TEMP/hmz/bin/python" hmz
           echo "$RUNNER_TEMP/hmz/bin" >> "$GITHUB_PATH"
           npm install -g @anthropic-ai/claude-code

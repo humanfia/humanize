@@ -11,9 +11,6 @@ the same things and say the same of them. Both are this machine's daemon's to an
 (`settings.get`, `backups.epics`, `backups.pull`), as they are the web's.
 """
 
-# The sheet is one of `pick`'s, and what it shares is that module's own.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Protocol, cast
@@ -27,20 +24,10 @@ from hmz.model.verses import plain
 from hmz.words import t
 
 from .dropdown import Dropdown, Value
-from .pick import (
-    _ACT_AGAIN,
-    _DOT,
-    LOCAL_DAEMON,
-    Action,
-    Key,
-    Sheet,
-    _act,
-    _asked_for,
-    _homed,
-    _rpc,
-    _when,
-    bad,
-)
+from .pick.calls import LOCAL_DAEMON, _rpc
+from .pick.marks import _DOT, bad
+from .pick.runs import _asked_for, _homed, _when
+from .pick.sheet import _ACT_AGAIN, Action, Key, Sheet, _act
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

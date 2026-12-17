@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from hmz.model.accounts import Model
-from hmz.tui.pick import agents_here, kept_here
+from hmz.tui.pick.calls import agents_here, kept_here
 
 if TYPE_CHECKING:
     from collections.abc import Generator

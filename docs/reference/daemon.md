@@ -26,7 +26,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
 
-A trusted carrier sends lines directly, and its session is the device `local`. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
+A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](/user/ai-chan) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
 Grammar rules:
 
@@ -125,6 +125,9 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Key exchange | `psk_dhe_ke`, so each session also has its own ephemeral key |
 | Ciphers | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256` |
 | ALPN | `hmz` |
+| Resumption | None: no early data and no session ticket, so every session runs the whole handshake |
+| Time | 30 seconds from the daemon taking the connection to a complete handshake, or it is closed |
+| At once | At most 64 handshakes; a connection beyond them is closed |
 
 A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
 
@@ -139,9 +142,15 @@ Every message of a session travels as one line of NDJSON.
 
 A line longer than 33 554 432 bytes closes the session. A line that is not JSON gets the JSON-RPC error `-32700`.
 
+## Parsing options and loading flows
+
+`flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
+
+`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](/user/flows#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+
 ## Versions
 
-A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.1.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.3.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

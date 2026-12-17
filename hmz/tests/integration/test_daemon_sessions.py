@@ -1,16 +1,19 @@
-"""The daemon as one JSON-RPC endpoint: on its socket, on a TCP listener, and over ssh.
+"""The daemon as one JSON-RPC endpoint: on its sockets, on a TCP listener, and over ssh.
 
 A real daemon, started as the first client starts one, and clients of this test's own: lines
-and JSON-RPC of `hmz.rpc` over a socket, the TLS of a secret of `hmz.trust` over a TCP
-listener, and `hmz daemon connect --stdio` run through the stand-in `ssh`.
+and JSON-RPC of `hmz.rpc` over a socket, the TLS of a secret of `hmz.trust` carried to the
+ingress socket as a connector carries it, and over a TCP listener, and
+`hmz daemon connect --stdio` run through the stand-in `ssh`.
 """
 
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import queue
 import socket
+import stat
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,9 +21,9 @@ import pytest
 from hmz import where
 from hmz.reach import SocketPipe, dial
 from hmz.reach.local import running, start
-from hmz.rpc import PROTOCOL, Code, Peer, RpcError, hello
+from hmz.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
 from hmz.trust import psk
-from hmz.trust.secrets import Secret
+from hmz.trust.secrets import Secret, generate
 from tests.integration import doubles_ssh
 from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
 
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from hmz.daemon.private import Private
     from hmz.rpc import Call
 
 pytestmark = [
@@ -45,7 +49,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def listens(*specs: str) -> None:
     """Writes the setting `listen`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     settings.changes(lambda held: held.__setitem__("listen", list(specs)))
 
@@ -106,6 +110,54 @@ def secured(port: int, secret: str) -> Client:
     return client
 
 
+def handshake(**instead: object) -> bytes:
+    """The line a connector writes first on the ingress socket, as asyncapi.yaml states it."""
+    said: dict[str, object] = {"hmz": "ingress/1", "carrier": "tcp"}
+    said.update(instead)
+    return json.dumps(said, separators=(",", ":")).encode() + b"\n"
+
+
+def ingress() -> socket.socket:
+    """A connection to the daemon's ingress socket, as a connector makes one."""
+    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    one.settimeout(10)
+    with where.reached(where.at(), where.INGRESS) as reaching:
+        one.connect(reaching)
+    return one
+
+
+def carried(secret: Secret) -> psk.Secured:
+    """A client's TLS under a secret, carried to the ingress socket after the handshake."""
+    one = ingress()
+    one.sendall(handshake())
+    return psk.dial(SocketPipe(one, trusted=False), secret, "there")
+
+
+def handed(secret: str) -> Client:
+    """A session carried to the ingress socket under a secret, hello said."""
+    client = Client(carried(Secret.read(secret)))
+    said = hello(client.peer, "afar", "cli", timeout=10)
+    assert said["device"] == "laptop"
+    return client
+
+
+def refused(line: bytes) -> bool:
+    """Whether the daemon closes an ingress connection opening with a line, answering nothing.
+
+    A handshake it takes waits for the client's TLS instead, which none follows here.
+    """
+    one = ingress()
+    try:
+        one.sendall(line)
+        return one.recv(1) == b""
+    except ConnectionResetError:
+        return True
+    except TimeoutError:
+        return False
+    finally:
+        one.close()
+
+
 def test_a_session_says_hello_first_and_is_local_on_the_socket(
     workspace: Path,
 ) -> None:
@@ -123,6 +175,24 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
         peer.call("runs.nothing", timeout=10)
     assert missing.value.code == Code.METHOD_NOT_FOUND
     peer.close()
+
+
+def test_a_connection_from_another_user_is_closed_unanswered(
+    daemon: Private, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def another(_: socket.socket) -> int:
+        return os.getuid() + 1
+
+    # Whoever connects is told to be another user, as the system would say of one: closed
+    # before a byte of theirs is read, rather than waited on for its hello.
+    monkeypatch.setattr(where, "peer", another)
+    with (
+        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as one,
+        where.reached(where.at()) as reaching,
+    ):
+        one.settimeout(10)
+        one.connect(reaching)
+        assert one.recv(1) == b""
 
 
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:
@@ -217,6 +287,83 @@ def test_a_tcp_listener_opens_once_a_secret_exists_and_admits_under_its_name(
     assert again.peer.wait(10)
     assert until(lambda: not opens(port))
     near.call("hosts.stop", workspace=str(workspace))
+
+
+def test_the_daemon_secures_a_client_carried_to_its_ingress_socket_as_its_secrets_device(
+    workspace: Path,
+) -> None:
+    del workspace
+    start()
+    near = local()
+    made = near.call("secrets.generate", name="laptop")
+    taken = where.at() / where.INGRESS
+    assert stat.S_IMODE(taken.stat().st_mode) == 0o600
+
+    afar = handed(made["secret"])
+
+    with pytest.raises(RpcError) as untrusted:
+        afar.call("secrets.list")
+    assert (untrusted.value.code, untrusted.value.message) == (
+        Code.FORBIDDEN,
+        "Secrets are managed over a trusted route.",
+    )
+    with pytest.raises(RpcError) as not_own:
+        hello(Peer(carried(Secret.read(made["secret"]))), "r", "runner", timeout=10)
+    assert not_own.value.code == Code.FORBIDDEN
+    # The daemon writes down the secret's use as it takes the session on.
+    assert near.call("secrets.list")[0]["used"] is not None
+
+
+def test_the_ingress_socket_takes_on_nothing_but_a_handshake_and_a_secret_held(
+    workspace: Path,
+) -> None:
+    del workspace
+    start()
+    secret = local().call("secrets.generate", name="laptop")["secret"]
+
+    # Each but one member as a connector writes it, so that each is what is refused; a
+    # device a line names is no part of it.
+    for line in [
+        handshake(hmz="ingress/2"),
+        handshake(carrier="TCP"),
+        handshake(identity=Secret.read(secret).identity()),
+        b'{"hmz":"ingress/1"}\n',
+        b'{"hmz": "ingress/1", "carrier": "tcp"}\n',
+        b'{"hmz":"ingress/1","carrier":"tcp","carrier":"tcp"}\n',
+        b'{"jsonrpc":"2.0","id":0,"method":"session.hello"}\n',
+        b"not json\n",
+    ]:
+        assert refused(line), line
+    # A handshake admits nothing by itself: the TLS that follows proves a secret held.
+    with pytest.raises(psk.RefusedError):
+        carried(generate())
+    handed(secret)
+
+
+def test_rotating_or_revoking_a_secret_closes_its_sessions_before_it_answers(
+    workspace: Path,
+) -> None:
+    del workspace
+    start()
+    near = local()
+    made = near.call("secrets.generate", name="laptop")
+    afar = handed(made["secret"])
+
+    rotated = near.call("secrets.rotate", name="laptop")
+
+    # Closed before the rotation answered: nothing it says is served any more.
+    with pytest.raises(Closed):
+        afar.call("rpc.discover")
+    with pytest.raises(psk.RefusedError):
+        carried(Secret.read(made["secret"]))
+    again = handed(rotated["secret"])
+
+    assert near.call("secrets.revoke", name="laptop") == {}
+
+    with pytest.raises(Closed):
+        again.call("rpc.discover")
+    with pytest.raises(psk.RefusedError):
+        carried(Secret.read(rotated["secret"]))
 
 
 def test_a_secret_call_is_refused_with_why(workspace: Path) -> None:

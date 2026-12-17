@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 import pydantic
 
-from hmz import machine
 from hmz.flows import (
     Permission,
     ReflectiveCommand,
@@ -35,9 +34,10 @@ from hmz.flows import (
     deny,
     read_only,
 )
+from hmz.places import machine
+from hmz.reach.unix import LINK, linked
 
 if TYPE_CHECKING:
-    import socket
     from collections.abc import AsyncGenerator, Awaitable, Callable
     from pathlib import Path
 
@@ -45,18 +45,13 @@ if TYPE_CHECKING:
     from hmz.runtime.chatting import Role
 
 __all__ = [
-    "LINK",
     "Link",
     "Reach",
     "briefing",
-    "linked",
     "offered",
     "permission",
     "role",
 ]
-
-#: The variable naming the socket of her conversation's scoped link.
-LINK = "HUMANIZE_AICHAN_LINK"
 
 #: The most of one answer she reads back, in characters: a transcript can be far longer than
 #: anything a turn could hold, and what is cut says so.
@@ -65,36 +60,8 @@ MOST = 200_000
 #: What a call is refused with whose session ended under it.
 _WENT = 503
 
-#: How long the daemon is given to take her session.
-_PATIENCE = 10.0
-
 #: A mapping, as a tool is given one and as a command line is typed one: JSON text.
 type Mapping = dict[str, Any] | pydantic.Json[dict[str, Any]]
-
-
-def linked() -> socket.socket:
-    """A connection to the daemon over the scoped link `HUMANIZE_AICHAN_LINK` names.
-
-    Raises:
-      OSError: Where the variable is unset, or nothing listens there.
-    """
-    import socket
-
-    from hmz.coganchor import unix
-
-    at = os.environ.get(LINK, "")
-    if not at:
-        raise OSError(f"{LINK} is unset: no scoped link to speak over")
-    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        one.settimeout(_PATIENCE)
-        with unix.reached(at) as reaching:
-            one.connect(reaching)
-    except OSError:
-        one.close()
-        raise
-    one.settimeout(None)
-    return one
 
 
 def _session() -> Client:
@@ -772,6 +739,8 @@ def permission(params: Reach) -> Permission:
     `/` denied; the scope's root read-only or writable; the workdir -- her scratch directory
     -- writable, which is what leaves her harness every tool, nothing asked; and, beneath every
     one of them, the machine directory denied, the daemon's socket and every scoped link in it.
+    The directories of the shared ssh connections are kept from her as from every fence that
+    bubblewrap holds.
     """
     root = "/" if params.scope == "daemon" else params.workspace
     reach = allow if params.preset == "danger-full-access" else read_only
@@ -812,7 +781,11 @@ def _unheld() -> str:
 
     Landlock keeps a process from paths and not from connecting to a Unix socket, so it
     cannot keep her harness from the daemon's: on Linux, only bubblewrap holds her.
+
+    On a Mac she is refused until Seatbelt is shown to hold her.
     """
+    if sys.platform == "darwin":
+        return "Ai-chan runs on Linux, under bubblewrap, and not yet on macOS"
     if not sys.platform.startswith("linux"):
         return ""
     from hmz.coganchor import fence

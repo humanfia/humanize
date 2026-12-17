@@ -1434,11 +1434,6 @@
    "text": "Python"
   },
   {
-   "wants": "a Python 3.12 or newer on its nodes, as /abs or ~/path; blank for the nodes' own",
-   "where": "quiet hint beside a row of a form in the terminal interface, lower-case start, no full stop",
-   "text": "a Python 3.12 or newer on its nodes, as /abs or ~/path; blank for the nodes' own"
-  },
-  {
    "wants": "the row for how a Slurm job is reached, srun or tcp: Via",
    "where": "label of a row of a form, as the page writes a field's name: sentence case, a word or two, no full stop",
    "text": "Via"
@@ -2700,6 +2695,5 @@
    "zh-Hans": "未安装",
    "zh-Hant": "未安裝"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

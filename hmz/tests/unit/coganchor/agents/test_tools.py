@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from hmz.coganchor import __version__
 from hmz.coganchor.agents.tools import PROTOCOL, Toolbox, serve
-from hmz.coganchor.faking import ReflectiveTool
+from hmz.model.reflective import ReflectiveTool
 
 
 class _Task(BaseModel):
@@ -49,33 +49,6 @@ _TOOLS = (
 
 def _offered() -> tuple[ReflectiveTool, ...]:
     return _TOOLS
-
-
-def test_schema_of_a_tool_that_takes_nothing() -> None:
-    assert _TOOLS[0].schema() == {"type": "object", "properties": {}}
-
-
-def test_schema_of_a_tool_is_its_models() -> None:
-    assert _TOOLS[1].schema() == _Task.model_json_schema()
-
-
-@pytest.mark.parametrize(
-    ("tool", "given", "said"),
-    [
-        (_TOOLS[0], {}, "done"),
-        (_TOOLS[1], {"name": "ab", "times": 2}, "abab"),
-        (_TOOLS[2], {}, '{"a": [1, 2]}'),
-    ],
-)
-def test_called_says_what_the_callback_answered(
-    tool: ReflectiveTool, given: dict[str, Any], said: str
-) -> None:
-    assert tool.called(given) == said
-
-
-def test_called_lets_the_callbacks_failure_through() -> None:
-    with pytest.raises(KeyError):
-        _TOOLS[3].called({})
 
 
 def _call(method: str, params: dict[str, Any] | None = None) -> dict[str, Any] | None:

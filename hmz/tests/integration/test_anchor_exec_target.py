@@ -14,6 +14,8 @@ import shlex
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+import pytest
+
 from hmz.coganchor import binary
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.tailing import road
@@ -96,6 +98,63 @@ def test_an_anchor_opened_through_an_exec_prefix_serves_files_and_commands(
     assert [one.name for one in landed.iterdir()] == [f"coganchor-{digest}"]
     # Probed, shipped to, then started: everything reached it through the prefix.
     assert len(log.read_text().splitlines()) >= 3
+
+
+@pytest.mark.parametrize(
+    ("custom", "shared"),
+    [(False, False), (True, False), (True, True)],
+    ids=["default", "private", "shared"],
+)
+def test_a_fenced_target_runs_its_build_and_hides_only_a_private_cache(
+    tmp_path: Path, custom: bool, shared: bool
+) -> None:
+    prefix, far, _ = _prefix(tmp_path)
+    target = f"exec://t-{tmp_path.name}?argv={quote(str(prefix), safe='/')}"
+    cache = far / ".cache" / "hmz"
+    if custom:
+        cache = far / "tools" / "builds"
+        target += f"&cache={quote(str(cache), safe='/')}"
+    cache.mkdir(parents=True)
+    cache.chmod(0o770 if shared else 0o700)
+    note = cache / "note"
+    note.write_text("original\n")
+    # Grant a shared directory itself, or a directory containing the private store.
+    work = cache if shared else cache.parent
+    with controlled() as control:
+        if not control.call("targets.check", target=target)["fence"]["fs"]:
+            pytest.skip("this target cannot fence a command")
+        opened = control.call(
+            "anchors.open",
+            target=target,
+            exports=[{"virtual": VIRTUAL, "real": str(work.resolve())}],
+        )
+        (build,) = cache.glob("coganchor-*")
+        started = control.call(
+            "exec.start",
+            anchor=opened["anchor"],
+            argv=[
+                "/bin/sh",
+                "-c",
+                '"$1" --version || exit 1; cat "$2" || echo hidden; echo changed > "$2" || :',
+                "check",
+                str(build),
+                str(note),
+            ],
+            cwd=VIRTUAL,
+            env={},
+            tty=False,
+            fence={"rules": [["/", "read"], [".", "write"]], "online": True},
+        )
+        control.call("exec.stdin", exec=started["exec"], data="", eof=True)
+        exited = control.until("exec.exited", started["sub"], timeout=PATIENCE)
+        said = control.said("exec.output", started["sub"])
+        control.call("anchors.close", anchor=opened["anchor"])
+
+    assert exited.get("exit_code") == 0, said.get(2)
+    version, contents = said[1].splitlines()
+    assert version.startswith(b"coganchor ")
+    assert contents == (b"original" if shared else b"hidden")
+    assert note.read_text() == ("changed\n" if shared else "original\n")
 
 
 def test_the_python_half_reads_an_exec_target_and_runs_down_its_road(

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from hmz.model.agents import NativeCommand
 
     from .app import Humanize
+    from .interface.prompt import _Prompt
 
 __all__ = ["VIEWS", "Command", "flow_names", "hinted", "offered", "paths", "tagged"]
 
@@ -83,15 +84,15 @@ class Command:
     #: before a sent line is carried out, so that a command is offered exactly while it would
     #: do something and is turned down, saying why, the rest of the time. None for one that
     #: works whatever is happening.
-    refuses: Callable[[Humanize], str] | None = None
+    refuses: Callable[[_Prompt], str] | None = None
     #: Whether it is left out of the list though a line naming it is still carried out: for
     #: one whose having nothing to do is only known as of a while ago, and which looks again
     #: for itself when it is run. None for one listed whenever it is not refused.
-    unlisted: Callable[[Humanize], bool] | None = None
+    unlisted: Callable[[_Prompt], bool] | None = None
     #: What it is for as things stand, where that changes with them, or "" for `about`: the
     #: flow menu opened during a run sets up that run's agents rather than switching flows.
     #: None for one whose line never changes.
-    now: Callable[[Humanize], str] | None = None
+    now: Callable[[_Prompt], str] | None = None
 
 
 #: A command and the word being typed after it -- `/flow` and a flow, `/settings` and a
@@ -252,7 +253,7 @@ def _read(where: str, moment: int) -> tuple[str, ...]:
       moment too, so that it is asked again once that has passed rather than at every
       keystroke, the last names read standing meanwhile.
     """
-    from .pick import flows_here
+    from .pick.calls import flows_here
 
     names = flows_here(where)
     if names is None:

@@ -14,12 +14,11 @@ is read by :mod:`hmz.model.budget`.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.model import AgentSpecError, EnvSpecError, flag_items
-from hmz.model.kinds import EnvDriverKind, HarnessKind
+from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -33,68 +32,7 @@ __all__ = [
     "parse_agents",
     "parse_envs",
     "spelled",
-    "where",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class AgentSpec:
-    """One agent, as `-a` names it.
-
-    Attributes:
-      role: The role it fills.
-      harness: Which CLI it is; `ACP` for one added by hand.
-      provider: The account its turns run as, or "" for whoever the CLI is logged in as.
-      model: The model.
-      effort: The effort in the CLI's own words, or "" for the CLI's default.
-      cli: The name the CLI is known by: the harness's own, or the name one added by hand
-        was added under.
-      nous: The virtual nous it was named by, or "" for one named by its concrete nous. The
-        rest is then the concrete nous that virtual one starts at.
-    """
-
-    role: str
-    harness: HarnessKind
-    provider: str
-    model: str
-    effort: str
-    cli: str
-    nous: str = ""
-
-    def __str__(self) -> str:
-        """The spec written back as `-a` takes it."""
-        from hmz.model.accounts import AUTO
-
-        if self.nous:
-            return f"{self.role}={self.nous}"
-        account = f"@{self.provider}" if self.provider else ""
-        return f"{self.role}={self.cli}{account}/{self.model}:{self.effort or AUTO}"
-
-
-@dataclass(frozen=True, slots=True)
-class EnvSpec:
-    """One environment, as `-e` names it.
-
-    Attributes:
-      role: The role it fills.
-      driver: Which kind of machine.
-      provider: The runtime saved under this name for that driver; for ssh alone, a host
-        nobody saved, in the brackets `-e` writes one in -- `[me@gpu-box:2222]`; or "" for
-        this machine: a directory here, docker's default here, the swarm this machine
-        manages, this Mac's Apple containers.
-      workdir: The directory there: absolute, or `~/...` under the home of whoever ssh
-        logs in as. A docker one is a directory of the daemon's host, and a swarm one a
-        directory of whichever node its task lands on.
-    """
-
-    role: str
-    driver: EnvDriverKind
-    provider: str
-    workdir: PurePosixPath
-
-    def __str__(self) -> str:
-        """The spec written back as `-e` takes it."""
-        return f"{self.role}={where(self.driver, self.provider, self.workdir)}"
 
 
 #: `-e` read whole: the role, the driver, the provider after an `@` -- a name, or a host in
@@ -119,6 +57,10 @@ def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind
     named = written.strip()
     if named in there:
         return EnvDriverKind(named)
+    from hmz.runtime.envdriving.finding import project
+
+    if sources := project("env-driver", named):
+        raise EnvSpecError(f"-e {said!r}: {sources[0].why}")
     raise EnvSpecError(
         f"-e {said!r}: {written!r} is not a driver; one of {', '.join(there)}"
     )
@@ -364,23 +306,6 @@ def _workdir_of(driver: str, provider: str) -> str | None:
     if not saved:
         return None
     return saved if saved.startswith("/") else f"/{saved}"
-
-
-def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
-    """Where an environment is, as `-e` spells it after `<role>=`.
-
-    Args:
-      driver: Which kind of machine.
-      provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
-        machine.
-      workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
-
-    Returns:
-      `<driver>[@<provider>][/<workdir>]`.
-    """
-    named = f"@{provider}" if provider else ""
-    at = str(workdir).lstrip("/")
-    return f"{driver}{named}/{at}" if workdir else f"{driver}{named}"
 
 
 def spelled(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:

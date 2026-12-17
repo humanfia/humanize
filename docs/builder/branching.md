@@ -167,7 +167,7 @@ from hmz.sdk import fakes
 
 def test_both_ways_carry_the_reading() -> None:
     coder = fakes.FakeAgentDriver()
-    asyncio.run(fakes.run_fake("two_ways", "Add a discount", agents={"coder": coder}))
+    asyncio.run(fakes.run_fake("@local/two_ways", "Add a discount", agents={"coder": coder}))
 
     reading, *branches = coder.sessions
     assert [branch.forked_from for branch in branches] == [reading, reading]

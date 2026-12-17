@@ -34,7 +34,8 @@ from textual.widgets import Label, OptionList
 
 from hmz.words import t
 
-from .pick import Action, Form, Key, Question
+from .pick.form import Form, Question
+from .pick.sheet import Action, Key
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Asks", "Field", "blocks", "fields", "summary", "valued"]
 
-#: The kinds of row a form has, as :class:`hmz.tui.pick.Form` names them.
+#: The kinds of row a form has, as :class:`hmz.tui.pick.form.Form` names them.
 _WRITES, _STEPS, _OPENS = "writes", "steps", "opens"
 
 #: The row the fields with a value already are folded under, and the row a schema that is not

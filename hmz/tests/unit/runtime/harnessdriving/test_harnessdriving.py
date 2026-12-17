@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import data
 from hmz.coganchor import harnessed
+from hmz.places import cache, data
 from hmz.runtime import harnessdriving
 from hmz.runtime.envdriving import site
 from hmz.runtime.flowing.manifest import (
@@ -126,16 +126,16 @@ def test_a_manifest_refuses_what_is_no_driver(toml: str, says: str) -> None:
 
 
 def test_drivers_are_found_nearest_first(home: Path) -> None:
-    _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
-    _package(data() / "harnessdrivers" / "toy", "toy")
+    _package(finding.user() / "toy", "toy")
+    _package(data() / "flowverses" / "team" / "harnessdrivers" / "toy", "toy")
     _package(finding.builtin() / "other", "other", aliases=("o",))
 
     held = found()
     assert [(one.id, one.origin) for one in held.harnesses] == [
         ("other", "builtin"),
-        ("toy", "local"),
+        ("toy", "user"),
     ]
-    assert [(one.id, one.origin) for one in held.shadowed] == [("toy", "user")]
+    assert [(one.id, one.origin) for one in held.shadowed] == [("toy", "flowverse")]
     assert held.find("o") is not None
     assert named("o") is not None
     assert set(described()) == {"other", "toy"}
@@ -145,9 +145,13 @@ def test_drivers_are_found_nearest_first(home: Path) -> None:
 
 
 def test_a_name_taken_by_a_nearer_driver_is_skipped(home: Path) -> None:
-    _package(home / ".hmz" / "harnessdrivers" / "toy", "toy", aliases=("same",))
-    _package(data() / "harnessdrivers" / "else", "else", aliases=("same",))
-    _package(home / ".hmz" / "harnessdrivers" / "worse", "worse", aliases=("toy",))
+    _package(finding.user() / "toy", "toy", aliases=("same",))
+    _package(
+        data() / "flowverses" / "team" / "harnessdrivers" / "else",
+        "else",
+        aliases=("same",),
+    )
+    _package(finding.user() / "worse", "worse", aliases=("toy",))
 
     held = found()
     assert [one.id for one in held.harnesses] == ["toy"]
@@ -155,12 +159,10 @@ def test_a_name_taken_by_a_nearer_driver_is_skipped(home: Path) -> None:
 
 
 def test_an_entry_that_cannot_be_read_is_skipped_with_why(home: Path) -> None:
-    broken = home / ".hmz" / "harnessdrivers" / "broken"
+    broken = finding.user() / "broken"
     broken.mkdir(parents=True)
     (broken / "hmz.toml").write_text('format = "0"\ntype = "harness-driver"\n')
-    _package(
-        home / ".hmz" / "harnessdrivers" / "old", "old", extra='requires-python = "<3"'
-    )
+    _package(finding.user() / "old", "old", extra='requires-python = "<3"')
 
     held = found()
     assert held.harnesses == ()
@@ -168,7 +170,7 @@ def test_an_entry_that_cannot_be_read_is_skipped_with_why(home: Path) -> None:
 
 
 def test_a_driver_is_loaded_made_and_kept(home: Path) -> None:
-    _package(home / ".hmz" / "harnessdrivers" / "toy", "toy", aliases=("t",))
+    _package(finding.user() / "toy", "toy", aliases=("t",))
 
     one = driven("toy")
     assert isinstance(one, harnessed.HarnessDriver)
@@ -179,9 +181,7 @@ def test_a_driver_is_loaded_made_and_kept(home: Path) -> None:
 
 
 def test_a_driver_saying_another_id_is_refused(home: Path) -> None:
-    _package(
-        home / ".hmz" / "harnessdrivers" / "toy", "toy", profile=("other", ("other",))
-    )
+    _package(finding.user() / "toy", "toy", profile=("other", ("other",)))
     with pytest.raises(ValueError, match="profile is called other"):
         driven("toy")
     assert harnessed.capable("toy", harnessed.HarnessDriver) is None
@@ -189,7 +189,7 @@ def test_a_driver_saying_another_id_is_refused(home: Path) -> None:
 
 def test_a_driver_leaving_out_a_name_is_refused(home: Path) -> None:
     _package(
-        home / ".hmz" / "harnessdrivers" / "toy",
+        finding.user() / "toy",
         "toy",
         aliases=("t",),
         profile=("toy", ("toy",)),
@@ -199,7 +199,7 @@ def test_a_driver_leaving_out_a_name_is_refused(home: Path) -> None:
 
 
 def test_what_is_no_driver_is_refused(home: Path) -> None:
-    at = home / ".hmz" / "harnessdrivers" / "toy"
+    at = finding.user() / "toy"
     _package(at, "toy")
     (at / "toy_driver.py").write_text("class Toy:\n    pass\n")
     with pytest.raises(ValueError, match="no harness driver"):
@@ -283,24 +283,44 @@ def test_a_flowverse_driver_is_not_installed(home: Path) -> None:
 
 def test_a_project_driver_is_not_removed(home: Path) -> None:
     _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
-    with pytest.raises(ValueError, match="this project's"):
+    with pytest.raises(ValueError, match="no installed copy"):
         remove("toy")
+
+
+def test_only_the_users_own_copy_is_removed(home: Path, tmp_path: Path) -> None:
+    del home
+    theirs = _package(data() / "flowverses" / "verse" / "harnessdrivers" / "toy", "toy")
+    (theirs / RECORD).write_text('{"id": "toy", "verse": "verse"}')
+    assert remove("toy") is False
+    assert theirs.is_dir()
+
+    install(str(_package(tmp_path / "elsewhere" / "toy", "toy")))
+    assert remove("toy") is True
+    assert remove("toy") is False
+    assert theirs.is_dir()
+
+
+def test_a_flowverses_copy_with_no_record_is_not_an_error_to_remove(home: Path) -> None:
+    del home
+    bare = _package(data() / "flowverses" / "verse" / "harnessdrivers" / "bare", "bare")
+    assert remove("bare") is False
+    assert bare.is_dir()
 
 
 def test_what_a_driver_depends_on_is_installed_only_when_it_is_to_drive(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _package(
-        home / ".hmz" / "harnessdrivers" / "toy",
+        finding.user() / "toy",
         "toy",
         extra='dependencies = ["toy-sdk>=1"]',
     )
-    installed: list[str] = []
+    installed: list[Path] = []
 
-    def prepared(said: HarnessDriver, under: str) -> Path:
-        installed.append(f"{said.id} {under}")
-        held = site(said, under)
+    def prepared(said: HarnessDriver) -> Path:
+        held = site(said)
         assert held is not None
+        installed.append(held)
         held.mkdir(parents=True)
         return held
 
@@ -313,7 +333,8 @@ def test_what_a_driver_depends_on_is_installed_only_when_it_is_to_drive(
     assert installed == []
 
     assert isinstance(driven("toy", prepare=True), harnessed.HarnessDriver)
-    assert installed == ["toy harnessdrivers"]
+    (directory,) = installed
+    assert directory.is_relative_to(cache() / "harnessdrivers" / "toy")
     assert isinstance(driven("toy"), harnessed.HarnessDriver)
 
 
@@ -328,7 +349,7 @@ def _touched(at: Path) -> None:
 def test_a_driver_edited_after_it_loaded_is_driven_as_it_was_until_a_restart(
     home: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    at = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    at = _package(finding.user() / "toy", "toy")
     first = driven("toy")
     made = first.agent
     (at / "toy_driver.py").write_text(
@@ -367,9 +388,9 @@ def test_a_driver_that_will_not_load_hides_none_of_its_id_behind_it(
     home: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     _package(tmp_path / "builtin" / "toy", "toy")
-    near = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    near = _package(finding.user() / "toy", "toy")
     (near / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
-    assert described()["toy"].origin == "local"
+    assert described()["toy"].origin == "user"
 
     with caplog.at_level("WARNING"):
         one = driven("toy")
@@ -393,29 +414,29 @@ def test_a_driver_whose_dependencies_are_not_installed_is_not_passed_over(
 ) -> None:
     _package(tmp_path / "builtin" / "toy", "toy")
     _package(
-        home / ".hmz" / "harnessdrivers" / "toy",
+        finding.user() / "toy",
         "toy",
         extra='dependencies = ["six"]',
     )
 
     with pytest.raises(OSError, match="not installed"):
         driven("toy")
-    assert described()["toy"].origin == "local"
+    assert described()["toy"].origin == "user"
 
 
 def test_a_driver_that_will_not_load_with_none_behind_it_says_why(home: Path) -> None:
-    near = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    near = _package(finding.user() / "toy", "toy")
     (near / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
 
     with pytest.raises(ValueError, match="RuntimeError: broken"):
         driven("toy")
-    assert described()["toy"].origin == "local"
+    assert described()["toy"].origin == "user"
 
 
 def test_a_driver_that_will_not_load_is_not_tried_again_until_edited(
     home: Path,
 ) -> None:
-    at = _package(home / ".hmz" / "harnessdrivers" / "toy", "toy")
+    at = _package(finding.user() / "toy", "toy")
     (at / "toy_driver.py").write_text("raise RuntimeError('broken')\n")
     with pytest.raises(ValueError, match="RuntimeError: broken"):
         driven("toy")

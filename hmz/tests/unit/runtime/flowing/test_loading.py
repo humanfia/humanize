@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
 import zipfile
 from typing import TYPE_CHECKING, Any
@@ -155,13 +156,6 @@ def test_a_path_with_no_manifest_says_so(mine: Path) -> None:
         load("./.hmz/flows/zz_bare", {})
 
 
-def test_a_name_loads_the_nearest_flow(mine: Path) -> None:
-    flow_dir(mine, "zz_beta")
-    flow_file(mine / "deeper", "zz_gamma")
-    assert loaded("zz_beta").name == "zz_beta"
-    assert loaded("@local/zz_gamma").name == "zz_gamma"
-
-
 @pytest.mark.parametrize(
     ("ref", "says"),
     [
@@ -193,13 +187,13 @@ def test_an_entry_point_is_named_by_its_key(mine: Path) -> None:
         .replace('"__init__:main"', '"__init__:zz_multi"')
         .replace('"__init__:other_one"', '"__init__:zz_other"')
     )
-    assert loaded("zz_multi:main").name == "zz_multi"
-    other = loaded("zz_multi:other-one")
+    assert loaded("@local/zz_multi:main").name == "zz_multi"
+    other = loaded("@local/zz_multi:other-one")
     assert (other.name, other.ref) == ("zz_other", "zz_multi:other-one")
     with pytest.raises(FlowNotFound, match="it has main, other-one"):
-        load("zz_multi:zz_third", {})
+        load("@local/zz_multi:zz_third", {})
     with pytest.raises(FlowNotFound, match="2 entry points, main, other-one"):
-        load("zz_multi", {})
+        load("@local/zz_multi", {})
 
 
 def test_an_entry_point_may_be_in_any_module(mine: Path) -> None:
@@ -215,7 +209,7 @@ def test_an_entry_point_may_be_in_any_module(mine: Path) -> None:
     (at / "hmz.toml").write_text(
         (at / "hmz.toml").read_text().replace("pkg.loop:x", "pkg.loop:zz_loop")
     )
-    flow = loaded("zz_mods")
+    flow = loaded("@local/zz_mods")
     assert flow.globals["ANSWER"] == 42
     assert flow.globals["top"].NAME == "top"
     import top  # pyright: ignore[reportMissingImports]
@@ -241,7 +235,7 @@ def test_an_entry_point_that_names_no_flow_is_a_definition_error(
         manifest("zz_e").replace('"__init__:zz_e"', f'"{function}"')
     )
     with pytest.raises(FlowDefinitionError, match=says):
-        load("zz_e", {})
+        load("@local/zz_e", {})
 
 
 def test_a_flow_finds_its_neighbours(mine: Path) -> None:
@@ -250,7 +244,7 @@ def test_a_flow_finds_its_neighbours(mine: Path) -> None:
     )
     flow_dir(mine / "apart", "zz_right")
     flow_dir(mine / "apart", "zz_close")
-    left = loaded("zz_left:zz_left")
+    left = loaded("@local/zz_left:zz_left")
     right = loaded("./.hmz/flows/apart/zz_right")
     asking = dict(left.globals)
     assert loaded(":zz_inner", asking).name == "zz_inner"
@@ -270,17 +264,20 @@ def test_a_flow_named_by_its_path_finds_a_flow_beside_it(mine: Path) -> None:
 def test_a_flow_installed_out_of_an_index_finds_what_was_installed_beside_it(
     mine: Path,
 ) -> None:
-    del mine
+    flow_file(mine / "deeper", "zz_gamma")
     flow_dir(kept("theirs") / "alice", "zz_kernel")
     flow_dir(kept("theirs"), "zz_base")
     kernel = loaded(str(kept("theirs") / "alice" / "zz_kernel"))
     assert loaded("zz_base", dict(kernel.globals)).name == "zz_base"
+    with pytest.raises(FlowNotFound, match="@local/zz_gamma"):
+        load("zz_gamma", dict(kernel.globals))
+    assert loaded("@local/zz_gamma", dict(kernel.globals)).name == "zz_gamma"
 
 
 def test_a_module_that_will_not_import_is_a_definition_error(mine: Path) -> None:
     flow_dir(mine, "zz_broken", "raise RuntimeError('broken')\n")
     with pytest.raises(FlowDefinitionError, match="broken"):
-        load("zz_broken", {})
+        load("@local/zz_broken", {})
     assert "zz_broken" not in sys.modules
 
 
@@ -291,14 +288,14 @@ def test_a_flow_exception_at_import_is_raised_as_it_is(mine: Path) -> None:
         "from hmz.flows import ParamsError\nraise ParamsError('no')\n",
     )
     with pytest.raises(ParamsError, match="no"):
-        load("zz_raises", {})
+        load("@local/zz_raises", {})
 
 
 def test_a_module_that_would_replace_another_is_refused(mine: Path) -> None:
     entry = flow_dir(mine, "zz_shadow")
     (entry.parent / "json.py").write_text("x = 1\n")
     with pytest.raises(FlowLoadConflict, match="'json'"):
-        load("zz_shadow", {})
+        load("@local/zz_shadow", {})
 
 
 def test_what_a_flow_keeps_beside_it_is_one_module_by_either_name(mine: Path) -> None:
@@ -309,10 +306,17 @@ def test_what_a_flow_keeps_beside_it_is_one_module_by_either_name(mine: Path) ->
         + source("zz_parent"),
     )
     (entry.parent / "zz_helper.py").write_text("ANSWER = 42\n")
-    flow = loaded("zz_parent")
+    (entry.parent / "zz_lazy.py").write_text("from . import zz_helper\n")
+    flow = loaded("@local/zz_parent")
     assert flow.globals["ANSWER"] == 42
     assert sys.modules["zz_helper"] is flow.globals["RELATIVE"]
     assert sys.modules["zz_helper"] is sys.modules["zz_parent.zz_helper"]
+    assert importlib.import_module("zz_lazy").zz_helper is flow.globals["RELATIVE"]
+    # A new file must not answer unrelated imports in the daemon after the load.
+    (entry.parent / "zz_later.py").touch()
+    importlib.invalidate_caches()
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("zz_later")
     forget()
     assert "zz_helper" not in sys.modules
     assert "zz_parent" not in sys.modules
@@ -354,7 +358,7 @@ def test_a_flow_whose_entry_point_is_a_link_is_still_its_directory(mine: Path) -
     (at / "skills").mkdir(parents=True)
     (at / "__init__.py").symlink_to(kept_)
     (at / "hmz.toml").write_text(manifest("zz_linked"))
-    flow = loaded("zz_linked")
+    flow = loaded("@local/zz_linked")
     assert flow.ref == "zz_linked:zz_linked"
     assert flow.home is not None
     assert flow.home.at == at.resolve()

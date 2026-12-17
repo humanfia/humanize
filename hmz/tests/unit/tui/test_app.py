@@ -11,9 +11,10 @@ from textual.app import App
 from textual.binding import Binding
 
 from hmz.model.flows import Declaration
-from hmz.tui import app
-from hmz.tui.app import Editor, Humanize
+from hmz.tui.app import Humanize
 from hmz.tui.history import History
+from hmz.tui.interface import state
+from hmz.tui.interface.prompt import Editor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,20 +52,20 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> _Opened:
     hmz = mock.MagicMock()
     hmz.installed.return_value = {}
     hmz.installable.return_value = {}
-    monkeypatch.setattr(app, "Hmz", lambda: hmz)
-    monkeypatch.setattr(app, "declared_of", declared_of)
+    monkeypatch.setattr(state, "Hmz", lambda: hmz)
+    monkeypatch.setattr(state, "declared_of", declared_of)
 
     def kept_here(workspace: str) -> dict[str, Any]:
         del workspace
         return dict(held.kept)
 
-    monkeypatch.setattr(app, "kept_here", kept_here)
-    monkeypatch.setattr(app, "declaration", declaration)
+    monkeypatch.setattr(state, "kept_here", kept_here)
+    monkeypatch.setattr(state, "declaration", declaration)
 
     def nothing(*_: object) -> None:
         """No params, as a flow that takes none has."""
 
-    monkeypatch.setattr(app, "params_of", nothing)
+    monkeypatch.setattr(state, "params_of", nothing)
     monkeypatch.delenv("TEXTUAL_THEME", raising=False)
     return held
 

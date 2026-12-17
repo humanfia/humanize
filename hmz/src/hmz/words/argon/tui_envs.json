@@ -20,6 +20,5 @@
    "where": "key hint in the terminal interface, two words, capitalised like the page's button names",
    "text": "Next environment"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }
