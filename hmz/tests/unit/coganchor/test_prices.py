@@ -347,6 +347,21 @@ def test_refresh_is_tried_at_most_once_an_hour(
     assert not prices.refresh(wait=True)
 
 
+def test_a_source_the_setting_was_changed_to_is_fetched_within_the_hour(
+    listed: Path, tmp_path: Path
+) -> None:
+    newer = _listing()
+    newer["versions"][1]["models"] = [_model("brand-new", "Brand New", input=1)]
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    at = elsewhere / "prices-source.json"
+    at.write_text(json.dumps(newer), encoding="utf-8")
+    setting(prices.WHENCE, value=str(at))
+
+    assert prices.refresh(wait=True)
+    assert prices.price("brand-new") is not None
+
+
 def test_refresh_without_waiting_leaves_a_fresh_list_alone(listed: Path) -> None:
     assert not prices.refresh()
 

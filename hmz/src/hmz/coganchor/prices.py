@@ -58,6 +58,7 @@ __all__ = [
     "PriceError",
     "Quote",
     "cost",
+    "due",
     "price",
     "read",
     "ready",
@@ -176,10 +177,12 @@ _read_from: tuple[str, float] | None = None
 #: kept before it as though nothing had happened would hide that. Another home, or another
 #: source -- `prices = false` among them -- is another list, which this says nothing of.
 _refused: dict[tuple[str, str], str] = {}
-#: Whether a fetch is already running, and when one was last attempted: a source that is down
-#: must not be asked again on every redraw of a screen.
+#: Whether a fetch is already running, and when one was last attempted, by where it would be
+#: kept and where it is fetched from: a source that is down must not be asked again on every
+#: redraw of a screen, and another source -- one the setting was changed to -- is another
+#: list, asked the next time anybody asks.
 _fetching = False
-_tried = 0.0
+_tried: dict[tuple[str, str], float] = {}
 #: Set whenever no fetch is running, so that a caller who needs what one brings can wait on
 #: one somebody else already started rather than starting a second.
 _idle = threading.Event()
@@ -586,22 +589,19 @@ def refresh(*, wait: bool = False) -> bool:
       Whether the list was fetched and kept, which is only ever answered for a caller that
       waited: one left running answers False because it has not happened yet.
     """
-    global _fetching, _tried  # noqa: PLW0603 -- one list per process, held beside it
+    global _fetching  # noqa: PLW0603 -- one list per process, held beside it
     whence = _whence()
     if not whence:
         return False  # somebody has said not to reach for it at all
     now = time.monotonic()
+    asked = _asked(whence)
     with _lock:
-        # Not held to the hour while the source is refused: what is to be done about that is
-        # to fix it, and a source fixed is to be read the next time anybody asks.
-        if _fetching or (
-            _tried and now - _tried < STALE / 24 and not _refusing(whence)
-        ):
+        if _fetching or _waiting(asked, now):
             return False
         if not wait and _fresh():
             return False  # what is kept is new enough to go on serving
         _fetching = True
-        _tried = now
+        _tried[asked] = now
         _idle.clear()
     if wait:
         try:
@@ -651,7 +651,7 @@ def ready(*, stopped: Callable[[], bool] | None = None) -> bool:
       PriceError: If the list fetched, or the one kept, gives a price that is not a finite
         number.
     """
-    if not _fresh() and _whence():
+    if due():
         refresh()
         until = time.monotonic() + _WAITING
         while not _idle.wait(_GLANCE):
@@ -660,12 +660,33 @@ def ready(*, stopped: Callable[[], bool] | None = None) -> bool:
     return bool(_index())
 
 
-def _refusing(whence: str) -> bool:
-    """Whether the list last fetched from `whence` into this home was refused."""
+def due() -> bool:
+    """Whether a run held to a cost cap asks for the list before its first turn (:func:`ready`).
+
+    It does where what is kept is stale or missing and fetching is not turned off: what a
+    check that fetches nothing can answer of the kept list is then not what the run is
+    priced by. Whether the fetch is made is :func:`refresh`'s to say, a source asked at most
+    once an hour in a process -- the run's own, which may not be the one asking this.
+    """
+    return not _fresh() and bool(_whence())
+
+
+def _asked(whence: str) -> tuple[str, str]:
+    """What a fetch is held to the hour by: where it would be kept, and where it is from."""
     try:
-        return (str(where()), whence) in _refused
+        return (str(where()), whence)
     except OSError:
-        return False
+        return ("", whence)
+
+
+def _waiting(asked: tuple[str, str], now: float) -> bool:
+    """Whether a fetch of what `asked` names was tried within the hour, and must wait.
+
+    Not while the source is refused: what is to be done about that is to fix it, and a source
+    fixed is to be read the next time anybody asks. Under the lock.
+    """
+    tried = _tried.get(asked)
+    return tried is not None and now - tried < STALE / 24 and asked not in _refused
 
 
 def _whence() -> str:

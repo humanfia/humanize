@@ -180,6 +180,27 @@ class Run:
         """
         return self._runner.unreadable(self._stopped)
 
+    def admit(self) -> None:
+        """Refuses the run where strict cost caps cannot hold its cost cap, before it starts.
+
+        What a host asks before it says the run started
+        (:meth:`hmz.runtime.runner.Runner.admit`): a stale or missing price list is fetched
+        first, waited on for no longer than the fetch takes. A run refused here has started
+        nothing, and what it was given goes.
+
+        Raises:
+          Refused: Under strict cost caps, for a cost cap that cannot stop what the run
+            spends.
+        """
+        import contextlib
+
+        try:
+            self._runner.admit(self._stopped)
+        except BaseException:
+            with contextlib.suppress(Exception):
+                asyncio.run(self._runner.aclose())
+            raise
+
     def _stopped(self) -> bool:
         with self._lock:
             return self._stopping

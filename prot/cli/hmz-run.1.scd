@@ -88,6 +88,18 @@ required role unfilled; a harness or capability the role does not allow; an
 unknown account; params the flow refuses; an unsatisfiable *--resume*; an
 unknown backup target; an env that cannot be reached or lacks the resources
 its role declares; a skill that cannot be fetched; the daemon's own refusal.
+Under strict cost caps (*strict_cost_caps* in the settings) with a finite
+*budget.cost*, that includes a route an agent's turns can be taken at, its own or
+one its nous can fall back to, that has no price for its tokens in the price
+list, a stale or missing one fetched first, or whose harness cannot say what
+each model it runs spends; and a *--resume* of an epic whose line was written
+before Humanize counted unknown spend as unknown. Without them, a route with no
+price is said once on standard error and the epic runs.
+
+Under strict cost caps, an epic whose *budget.cost* is finite ends *refused*
+once one of its turns spends what cannot be counted, and so does any epic its
+flow lets such a turn's refusal end, written to standard error as *hmz run:
+error:* _REASON_, with status 2.
 
 ## Output
 
@@ -158,7 +170,8 @@ process within 5 seconds.
 	of another protocol version.
 
 *2*
-	Usage error, or a refusal before the epic started.
+	Usage error, a refusal before the epic started, or the epic ended
+	*refused*.
 
 *129*, *130*, *143*
 	*SIGHUP*, *SIGINT* or *SIGTERM* stopped the epic. 130 also where

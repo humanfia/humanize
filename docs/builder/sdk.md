@@ -110,6 +110,17 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
+| `strict_cost_caps` | Whether [strict cost caps](/user/budgets#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+
+A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
+
+```python
+run = Hmz().run("ralph_loop", task, agents={"coder": "claude/claude-opus-5"}, budget={"cost": 5})
+caps = run.strict_cost_caps
+if caps is None or not caps.on:
+    raise SystemExit("this machine does not hold cost limits strictly")
+run.run()
+```
 
 `run.run()` responds to how the epic ended:
 
@@ -118,7 +129,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | finished | returns the flow's return value |
 | was stopped | raises `asyncio.CancelledError` |
 | ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
-| was refused, at the start or by the flow as it ran | raises `Refused` with code 409 |
+| was refused, at the start or as it ran | raises `Refused` with code 409; under strict cost caps, its `__cause__` is `CostUnknown` where a turn spent what could not be counted |
 | failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
 | failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
 

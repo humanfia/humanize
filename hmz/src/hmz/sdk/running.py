@@ -191,6 +191,20 @@ def private() -> Fakes:
     return cast("Fakes", made.Fakes())
 
 
+@dataclass(frozen=True, slots=True)
+class StrictCostCaps:
+    """Whether strict cost caps are in effect, and which layer of the settings decided it.
+
+    Attributes:
+      on: The machine's `strict_cost_caps` setting, as a run reads it.
+      by: `settings` where `settings.toml` says `true` or `false`, `default` where it says
+        neither; or whatever names the layer a distribution of hmz decided it in instead.
+    """
+
+    on: bool
+    by: str
+
+
 class Runner:
     """An epic as the daemon checked it, and what it is to be started with.
 
@@ -937,6 +951,19 @@ class Run:
     def result(self) -> Any:
         """What it returned, once its `ended` record has come."""
         return self._result
+
+    @property
+    def strict_cost_caps(self) -> StrictCostCaps | None:
+        """Whether strict cost caps hold the epic, as the daemon's check read them.
+
+        None where no check answered: a flow fetched from another machine, checked only as it
+        starts, or a daemon too old to say.
+        """
+        said = self._runner.checked.get("strict_cost_caps")
+        if not isinstance(said, dict):
+            return None
+        held = cast("dict[str, Any]", said)
+        return StrictCostCaps(on=held.get("on") is True, by=str(held.get("by") or ""))
 
     def unreadable(self) -> str:
         """Every limit of the budget nothing the epic drives can enforce, in words, or ""."""
