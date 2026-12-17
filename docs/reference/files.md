@@ -279,7 +279,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 ## The machine directory
 
-`<mdir>` has mode `0700`. Humanize refuses to use it if you do not own it or if others can write to it. A cleaner of temporary files, or the end of your last login session where it is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` and what the rows below give its agent in `homes/` ([What the fence holds](/user/sandbox#what-the-fence-holds)).
+Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owned by you, must not be writable by anyone else, and must not be symbolic links; Humanize refuses to use them otherwise. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` and what the rows below give its agent in `homes/` ([What the fence holds](/user/sandbox#what-the-fence-holds)).
 
 | Path | Holds | Removed |
 | --- | --- | --- |
