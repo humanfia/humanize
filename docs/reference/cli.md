@@ -6112,7 +6112,8 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
-| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries loopback across the network namespace. Requires `--report`. |
+| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries the fence's proxy out across the network namespace, through the socket in `DIR`. Requires `--report`. |
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
+| `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

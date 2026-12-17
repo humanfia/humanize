@@ -9,6 +9,7 @@ as in a container, holds no capability.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import select
@@ -17,6 +18,8 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -448,6 +451,118 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     finally:
         held.kill()
         held.wait()
+
+
+def test_a_name_the_program_changes_beside_the_relay_sends_the_wrapper_nowhere(
+    tmp_path: Path,
+) -> None:
+    """A connection to the program's port reaches the program, whatever it names beside the relay.
+
+    The program can change every name in the directory the relay carries loopback through. None
+    it points at a socket its fence keeps from it -- among them the name each connection to its
+    port was once dialled through outside -- is followed by the wrapper outside the wall; and
+    the program holds no descriptor but its standard streams.
+    """
+    _fenced_here(net=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    port = _free()
+    fence = Fence.of(
+        rules=[(".", READ)], online=False, workdir=work, home=tmp_path / "nobody"
+    ).granting(listen=[port])
+    with contextlib.ExitStack() as held_open:
+        beyond = Path(
+            tempfile.mkdtemp(prefix="d", dir=os.environ.get("TMPDIR", "/tmp"))
+        )
+        held_open.callback(shutil.rmtree, beyond)
+        decoy = held_open.enter_context(
+            socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        )
+        decoy.bind(str(beyond / "s"))
+        decoy.listen()
+        decoy.settimeout(30)
+        # A socket outside the fence, which says so to whatever reaches it.
+        reached: list[bytes] = []
+
+        def answer() -> None:
+            with contextlib.suppress(OSError):
+                one, _ = decoy.accept()
+                with one:
+                    reached.append(one.recv(4))
+                    one.sendall(b"decoy")
+
+        def unblock() -> None:
+            # Its accept woken, where nothing reached it.
+            with (
+                contextlib.suppress(OSError),
+                socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as wake,
+            ):
+                wake.connect(str(beyond / "s"))
+
+        answering = threading.Thread(target=answer, daemon=True)
+        answering.start()
+        held_open.callback(answering.join, 5)
+        held_open.callback(unblock)
+        serve = (
+            "import os, socket\n"
+            "said = open('/proc/1/cmdline', 'rb').read().split(b'\\0')\n"
+            "through = said[said.index(b'--relay') + 1].decode()\n"
+            f"for name in {{*os.listdir(through), 'in-{port}.sock'}}:\n"
+            "    at = os.path.join(through, name)\n"
+            "    if os.path.lexists(at): os.unlink(at)\n"
+            f"    os.symlink({str(beyond / 's')!r}, at)\n"
+            "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+            f"s.bind(('127.0.0.1', {port})); s.listen()\n"
+            "print('planted', flush=True)\n"
+            "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
+        )
+        held = subprocess.Popen(
+            [
+                str(binary.here()),
+                "internal",
+                "fence",
+                f"--policy={fence.dumps()}",
+                "--sandbox=bwrap",
+                "--",
+                "/bin/sh",
+                "-ec",
+                'ls -1 /proc/$$/fd; exec "$@"',
+                "sh",
+                sys.executable,
+                "-I",
+                "-c",
+                serve,
+            ],
+            cwd=work,
+            env=os.environ,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        held_open.callback(held.wait)
+        held_open.callback(held.kill)
+        # A program that never says it planted is ended, and its silence fails the test.
+        ending = threading.Timer(60, held.kill)
+        ending.start()
+        held_open.callback(ending.cancel)
+
+        def why() -> str:
+            held.kill()
+            return held.communicate()[1]
+
+        assert held.stdout is not None
+        said: list[str] = []
+        for line in held.stdout:
+            said.append(line.strip())
+            if said[-1] == "planted":
+                break
+        *fds, planted = said or [""]
+        assert planted == "planted", why()
+        assert fds == ["0", "1", "2"]
+        answered = _echoed(socket.create_connection(("127.0.0.1", port)))
+        assert reached == []
+        assert answered == b"ping"
+        assert held.wait(30) == 0, why()
 
 
 def test_a_program_past_a_cut_network_goes_when_its_wrapper_is_killed(
