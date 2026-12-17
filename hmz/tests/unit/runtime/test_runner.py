@@ -579,12 +579,17 @@ def test_resuming_with_nothing_to_resume_is_refused(
 ) -> None:
     engine_.impl.resumable = True
 
-    with pytest.raises(Refused, match="has no run to resume here"):
+    with pytest.raises(Refused, match="has no run to resume here") as nothing:
         _runner(resume=True, workspace=tmp_path)
-    with pytest.raises(Refused, match="has no saved progress"):
+    with pytest.raises(Refused, match="has no saved progress") as unsaved:
         _runner(resume=_picked_up(tmp_path, saved=False), workspace=tmp_path)
-    with pytest.raises(Refused, match="no epic is kept at"):
+    with pytest.raises(Refused, match="no epic is kept at") as missing:
         _runner(resume=tmp_path / "empty", workspace=tmp_path)
+    # Refused where it was looked for, leaving nothing behind there.
+    assert not (tmp_path / ".picking").exists()
+    # Only the one that saved no progress says so, apart from every other refusal.
+    assert unsaved.value.data == {"unsaved": True}
+    assert "unsaved" not in nothing.value.data | missing.value.data
     # The newest of a line still going is passed over, and nothing older of it is picked
     # up in its place: said as such, never as nothing saved.
     first = _picked_up(tmp_path)
@@ -600,6 +605,19 @@ def test_resuming_with_nothing_to_resume_is_refused(
             f"has no run to resume here: {going.path.name}, the newest epic of its "
             "line, is still going"
         )
+
+
+def test_an_epic_whose_pick_up_lock_cannot_be_held_is_refused_as_such(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    unsaved = _picked_up(tmp_path, saved=False)
+    (unsaved.parent / ".picking").mkdir()
+
+    # Read as `runs.get` reads it: what stands in the way, never as saving nothing.
+    with pytest.raises(Refused, match="cannot be resumed") as refused:
+        _runner(resume=unsaved, workspace=tmp_path)
+    assert "unsaved" not in refused.value.data
 
 
 def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(

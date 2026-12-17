@@ -468,7 +468,8 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     except Refused as why:
         if why.code == Code.UNAVAILABLE and why.data.get("unreadable") is True:
             raise RpcError(Code.UNAVAILABLE, str(why), {"unreadable": True}) from why
-        raise _refused(str(why)) from why
+        # With what it was refused with: an epic that saved no progress said apart.
+        raise RpcError(Code.REFUSED, str(why), why.data or None) from why
     return {
         "flow": flow,
         "ref": runner.impl.ref,

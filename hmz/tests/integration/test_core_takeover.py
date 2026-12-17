@@ -21,6 +21,8 @@ from hmz.runtime.epic import Epic
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hmz.model.epics import Liveness
+
 #: How many runs race.
 RUNS = 4
 
@@ -168,3 +170,57 @@ def test_a_pick_up_whose_process_goes_leaves_its_epic_in_place_or_none(
         successor,
     ]
     assert epic.picks_up(epic.under(workspace) / successor)
+
+
+def test_an_epic_is_read_still_while_another_would_pick_it_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whether it goes, whether it can be picked up and its line are of one moment."""
+    import threading
+    from pathlib import Path
+
+    from hmz.daemon.api import runs
+    from hmz.runtime import Hmz
+    from hmz.runtime.epic import lines
+
+    workspace = tmp_path / "w"
+    workspace.mkdir()
+    first = _saved(workspace)
+    picked = threading.Event()
+
+    def picks_it_up() -> None:
+        with (
+            epic.taking(first.path, workspace) as took,
+            Epic("f", "t", workspace, resumable=True, taken=took),
+        ):
+            pass
+        picked.set()
+
+    read_liveness = lines.liveness
+    tried = threading.Event()
+
+    def liveness_once_another_tried(at: Path) -> Liveness:
+        # Another run picks it up as the reading begins: held off until the reading is
+        # done, it changes nothing of what is read. Its own looks are looks alone.
+        if not tried.is_set():
+            tried.set()
+            threading.Thread(target=picks_it_up, daemon=True).start()
+            picked.wait(1.0)
+        return read_liveness(at)
+
+    monkeypatch.setattr(lines, "liveness", liveness_once_another_tried)
+    epics = runs.Runs(
+        lambda workspace: Hmz(Path(workspace)),
+        lambda: [one for one in epic.under(workspace).iterdir() if one.is_dir()],
+    )
+
+    said = runs.one(epics, [], first.path.name)
+
+    assert (said["liveness"], said["picks_up"], said["barred"], said["line"]) == (
+        "stopped",
+        True,
+        "",
+        [first.path.name],
+    )
+    # And then it was picked up, as the next reading says.
+    assert picked.wait(5.0)

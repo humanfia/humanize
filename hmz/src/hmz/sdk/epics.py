@@ -21,7 +21,7 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hmz.model import Refused
 from hmz.model.epics import Called, Drove, Ran, Session
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from hmz.sdk.client import Client
     from hmz.sdk.families.backups import Stored, Target
 
-__all__ = ["Backups", "Epics", "Timeline"]
+__all__ = ["Backups", "Epics", "Standing", "Timeline"]
 
 #: How many epics one page of `runs.list` is asked for: as many as it holds.
 _PAGE = 200
@@ -116,6 +116,30 @@ def _called(said: dict[str, Any]) -> Called:
         how=str(said.get("how") or ""),
         calls=tuple(_called(one) for one in said.get("calls") or ()),
     )
+
+
+class Standing(NamedTuple):
+    """Whether one epic can be picked up now, as one reading of it says (`Epics.standing`).
+
+    Attributes:
+      picks_up: Whether a run can pick it up now: nothing stands in its way and its run
+        saved progress.
+      barred: What stands in the way of picking it up, in words, or "" -- "" also for one
+        whose run only saved no progress, which a run started afresh is not stood in the way
+        of, and which `picks_up` tells apart.
+      line: The epics of its line, oldest first, each picked up by the next: the last is
+        the one to pick up.
+      liveness: `running`, `stopped` or `unknown`, whether its run is going.
+    """
+
+    picks_up: bool
+    barred: str
+    line: tuple[str, ...]
+    liveness: str
+
+
+class _UnreadError(OSError):
+    """An epic whose record cannot be read now, as `runs.get` refuses one: not known."""
 
 
 def _ran(said: dict[str, Any]) -> Ran:
@@ -355,41 +379,47 @@ class Epics:
             said = client.runs.attempt(self._here(), attempt)
         return str(said.get("state") or "unknown"), str(said.get("epic") or "")
 
+    def standing(self, epic: str) -> Standing:
+        """Whether one epic can be picked up now, every part of it from one reading.
+
+        Raises:
+          OSError: Where its record cannot be read now.
+        """
+        try:
+            said = self._get(epic)
+        except Refused as why:
+            if _unreadable(why):
+                raise _UnreadError(str(why)) from why
+            raise
+        return Standing(
+            picks_up=bool(said.get("picks_up")),
+            barred=str(said.get("barred") or ""),
+            line=tuple(str(one) for one in said.get("line") or ()),
+            liveness=str(said.get("liveness") or "unknown"),
+        )
+
     def picks_up(self, epic: str) -> bool:
-        """Whether a run can pick an epic up now: `barred` is "" and its run saved progress."""
-        return bool(self._get(epic).get("picks_up"))
+        """Whether a run can pick an epic up now, as its `standing` says.
+
+        Raises:
+          OSError: Where its record cannot be read now.
+        """
+        return self.standing(epic).picks_up
 
     def foreign(self, epic: str) -> str:
         """Why an epic imported from another machine cannot be picked up here, or ""."""
         return str(self._get(epic).get("foreign") or "")
 
     def going(self, epic: str) -> bool:
-        """Whether one epic may still be going: it is, or nothing can say it is not."""
-        return self.liveness(epic) != "stopped"
+        """Whether one epic may still be going: it is, or nothing can say it is not.
 
-    def liveness(self, epic: str) -> str:
-        """Whether one epic's run is `running`, `stopped`, or `unknown`: nothing can say.
-
-        `unknown` too for one whose record cannot be read now.
+        Going too for one whose record cannot be read now.
         """
         try:
-            return str(self._get(epic)["liveness"])
-        except Refused as why:
-            if _unreadable(why):
-                return "unknown"
-            raise
-
-    def line(self, epic: str) -> list[str]:
-        """The epics of the line one epic is of, oldest first: the last is the one to pick up."""
-        return [str(one) for one in self._get(epic).get("line") or ()]
-
-    def barred(self, epic: str) -> str:
-        """What stands in the way of picking one epic up now, in words, or "".
-
-        "" also for one that only saved no progress, which a run started afresh is not
-        stood in the way of: `picks_up` tells the two apart.
-        """
-        return str(self._get(epic).get("barred") or "")
+            return self.standing(epic).liveness != "stopped"
+        except _UnreadError:
+            # Its record alone: a daemon that cannot be reached is raised, as it always was.
+            return True
 
     def ending(self, epic: str) -> str:
         """How one epic went: `done`, `failed`, `stopped`, `running` or `unfinished`."""

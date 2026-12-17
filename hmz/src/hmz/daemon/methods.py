@@ -810,7 +810,7 @@ class _Methods:
             # A record that cannot be read now is said as such: unknown, not refused.
             if why.code == Code.UNAVAILABLE:
                 raise
-            raise _refused(409, why.message) from why
+            raise _refused(409, why.message, why.data) from why
         return None
 
     def subscription(self, call: Call) -> Subscription:

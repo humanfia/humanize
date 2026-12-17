@@ -174,9 +174,7 @@ print("returned:", run.run())
 | --- | --- |
 | `hmz.flows.resumes(name)` | Whether the flow is resumable. |
 | `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`, for a flow on offer. |
-| `hmz.epics.picks_up(epic)` | Whether that epic can be picked up now. |
-| `hmz.epics.barred(epic)` | Why it cannot be picked up now, or `""`. |
-| `hmz.epics.line(epic)` | The epics of its line, oldest first: the last is the one to pick up. |
+| `hmz.epics.standing(epic)` | From one reading: whether that epic can be picked up now (`picks_up`), why not or `""` (`barred`), the epics of its line, oldest first, the last the one to pick up (`line`), and whether its run is going (`liveness`). |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 
 See [The Python SDK](/builder/sdk).
