@@ -6,9 +6,8 @@ workspace's -- the accounts agents run as, where flows come from -- are still re
 here, because there is one of each and one place to ask for it.
 
 The front door of :mod:`hmz.runtime` and reached by its name: a daemon's host holds a workspace
-as :class:`Holding`, which runs its epics in that process, and :mod:`hmz.sdk` hands whoever is
-calling Humanize from outside the same workspace with its epics run through a daemon instead.
-One list of what Humanize can do rather than one per way in.
+as :class:`Holding`, which runs its epics in that process. A program outside Humanize holds a
+workspace of the SDK's own instead, :class:`hmz.sdk.Hmz`, a client of this machine's daemon.
 
 Each of them is fetched when it is asked for and not before. A command line that only lists the
 places flows come from must not load the tracer, the sandbox and every coding agent driver
