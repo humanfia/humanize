@@ -19,7 +19,7 @@ Set run-related variables in the daemon's environment. Flows and agents run insi
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |
 
-See [The daemon](/user/daemon).
+See [The daemon](../user/daemon.md).
 
 ## Humanize's own
 
@@ -27,8 +27,8 @@ An empty value counts as unset.
 
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
-| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](/reference/files). |
-| `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
+| `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](files.md). |
+| `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
@@ -44,7 +44,7 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 | `HUMANIZE_SSH_REUSE` | `ssh_reuse` |
 | `HUMANIZE_COGANCHOR` | `coganchor` |
 
-`HUMANIZE_SHADOWS`, `HUMANIZE_LOG`, `HUMANIZE_EASYTIER`, `HUMANIZE_EASYTIER_NODES` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the options of `coganchor cog` take their defaults from nothing but its command line. Humanize no longer runs EasyTier. `HUMANIZE_RENDEZVOUS` and `HUMANIZE_RENDEZVOUS_PORT`, and the settings `rendezvous.host` and `rendezvous.port` after them, are gone with the meeting point they named: two parts of `coganchor` that cannot dial each other are joined by the controller, over WebRTC or through a third part. See [Settings](/reference/settings).
+`HUMANIZE_SHADOWS`, `HUMANIZE_LOG`, `HUMANIZE_EASYTIER`, `HUMANIZE_EASYTIER_NODES` and the variables that gave `hmz internal anchor` its defaults are gone too: mirror records are always in `$XDG_STATE_HOME/hmz/shadows`, else `~/.local/state/hmz/shadows`, and the options of `coganchor cog` take their defaults from nothing but its command line. Humanize no longer runs EasyTier. `HUMANIZE_RENDEZVOUS` and `HUMANIZE_RENDEZVOUS_PORT`, and the settings `rendezvous.host` and `rendezvous.port` after them, are gone with the meeting point they named: two parts of `coganchor` that cannot dial each other are joined by the controller, over WebRTC or through a third part. See [Settings](settings.md).
 
 ## Desktop
 
@@ -53,7 +53,7 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 | `SHELL` | The login shell the app queries for its environment. Default `/bin/zsh`; on Windows, the shell of your WSL account. If the shell does not answer within 5 seconds, the app uses its own environment. |
 | `PATH` | On macOS, where the app finds `hmz` when its `config.json` names none. The app adds `~/.local/bin`, `UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin` to it. On Windows, the app runs the `hmz` it installs in WSL instead. |
 
-The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](/reference/desktop#the-hmz-to-run).
+The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](desktop.md#the-hmz-to-run).
 
 ## Terminal and display
 
@@ -81,11 +81,11 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
-| `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](/user/export) with `wslpath -u`. No other path is translated. |
+| `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](../user/export.md) with `wslpath -u`. No other path is translated. |
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `hmz/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](/builder/harness-drivers) of your own names its own.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `hmz/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |
@@ -106,7 +106,7 @@ Humanize reads each harness's home variable to find its sessions, state, and cre
 
 For `qwen`, Humanize also watches the settings files `QWEN_CODE_SYSTEM_SETTINGS_PATH` and `QWEN_CODE_SYSTEM_DEFAULTS_PATH` name, so a change to them reaches the next turn.
 
-See [Agents and harnesses](/reference/agents) for harness names.
+See [Agents and harnesses](agents.md) for harness names.
 
 ## Account variables
 
@@ -148,11 +148,11 @@ When the network is closed, a turn can still reach its harness's model and sign-
 
 For `opencode` and `mimo`, Humanize also allows the `baseURL` of the model's provider in the CLI's own configuration: the files under `XDG_CONFIG_HOME`, the file `OPENCODE_CONFIG` or `MIMOCODE_CONFIG` names, and the text in `OPENCODE_CONFIG_CONTENT` or `MIMOCODE_CONFIG_CONTENT`.
 
-See [The sandbox](/user/sandbox).
+See [The sandbox](../user/sandbox.md).
 
 ### Removed under an account
 
-When a turn runs under an [account](/user/accounts), Humanize strips the variables below before applying the account's own variables. A key exported in your shell profile never overrides the account. A turn without an account keeps your shell's variables.
+When a turn runs under an [account](../user/accounts.md), Humanize strips the variables below before applying the account's own variables. A key exported in your shell profile never overrides the account. A turn without an account keeps your shell's variables.
 
 ```text
 claude
@@ -303,10 +303,10 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HUMANIZE` | a harness started through `coganchor cog` | Humanize's version |
 | `HUMANIZE_TARGET` | the same | the target |
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
-| `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
+| `HUMANIZE_AICHAN_LINK` | [Ai-chan](../user/ai-chan.md)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
-| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | every `claude` turn | `1` unless the account or, if unset there, the daemon sets `0`, `false`, `no` or `off` (case-insensitive). These enable [background tasks](/reference/agents#claude-background-tasks). |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | every `claude` turn | `1` unless the account or, if unset there, the daemon sets `0`, `false`, `no` or `off` (case-insensitive). These enable [background tasks](agents.md#claude-background-tasks). |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL` | every `claude` turn sent to an `ANTHROPIC_BASE_URL` (not a cloud) on a model that is not Anthropic's (`opusplan` is left alone), when `claude` starts on this machine (not under a native placement or a harness on another machine, which start in an environment of that machine's own); given in the turn's `--settings`, which outranks the user's own settings | what the turn's environment sets for each, and otherwise the agent's model (`ANTHROPIC_SMALL_FAST_MODEL`: the Haiku family's), so subagents and Claude Code's own small requests run on it; a family whose alias the environment names as `CLAUDE_CODE_SUBAGENT_MODEL`, such as `sonnet`, is left as Claude Code makes it |
 | `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | the same turns, unless the turn's environment sets `CLAUDE_CODE_SUBAGENT_MODEL` itself | `1`, so a subagent definition or an `Agent` call that names another model runs on the agent's |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
@@ -340,4 +340,4 @@ Commands run on another machine receive your environment laid over that machine'
 - variables starting with `Apple`, `DYLD_`, `HUMANIZE_`, `LD_`, `SSH_`, `XDG_`, `XPC_`, or `__CF`
 - variables named with `--private`
 
-See [Runtimes: servers, containers and clusters](/user/runtimes).
+See [Runtimes: servers, containers and clusters](../user/runtimes.md).

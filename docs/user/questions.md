@@ -173,7 +173,7 @@ hmz epic answer -q q2 --value '{"verdict": "approve"}'
 | `hmz epic claim ROLE` | Holds the role while the command runs and answers its questions with the lines typed into it. `--take` takes the role from another window. |
 | `hmz epic release ROLE` | Frees a role another window holds, so anyone can answer for it. |
 
-To answer questions from code, use the [Python SDK](/builder/sdk).
+To answer questions from code, use the [Python SDK](../builder/sdk.md).
 
 ## What the flow receives when you are away
 
@@ -193,4 +193,4 @@ To answer questions from code, use the [Python SDK](/builder/sdk).
 - The terminal cannot take a role from another window: `/claim` and `/afk` are refused on a role somebody else holds. Use **Take over** in the app.
 - Custom faces appear only in the app. The terminal notes that a richer view is available on the web page and displays the plain form.
 - Ending or stopping an epic withdraws its waiting questions.
-- To write flows that ask questions, see [The person as an agent](/builder/outworlder), [Faces](/builder/faces), and [Build a flow that asks you](/tutorials/ask-the-person).
+- To write flows that ask questions, see [The person as an agent](../builder/outworlder.md), [Faces](../builder/faces.md), and [Build a flow that asks you](../tutorials/ask-the-person.md).

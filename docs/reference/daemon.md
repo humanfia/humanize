@@ -5,13 +5,13 @@ description: Look up the routes, listeners, named secrets and NDJSON lines of th
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`prot/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/prot/daemon/asyncapi.yaml). From Python, use the [SDK](/reference/sdk) instead. To write a client in another language, see [Write a client in another language](/tutorials/custom-client).
+Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`prot/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/prot/daemon/asyncapi.yaml). From Python, use the [SDK](sdk.md) instead. To write a client in another language, see [Write a client in another language](../tutorials/custom-client.md).
 
 ![A session in layers: a carrier, its security layer, then NDJSON lines that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 
 *A carrier, its security layer, and the lines and methods shared across every carrier.*
 
-For task guides, see [The daemon](/user/daemon) and [Connect to other machines](/user/daemons).
+For task guides, see [The daemon](../user/daemon.md) and [Connect to other machines](../user/daemons.md).
 
 ## Routes
 
@@ -26,7 +26,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
 
-A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](/user/ai-chan) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
+A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](../user/ai-chan.md) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
 Grammar rules:
 
@@ -79,7 +79,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 
 ## Listeners
 
-The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](/reference/settings) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](settings.md) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
@@ -112,7 +112,7 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | --- | --- |
 | Secret | 20 random bytes, written as 8 groups of 4 lowercase base32 characters joined by `-`. Spaces and `-` are ignored when it is typed, and case does not matter. |
 | Name | A lowercase letter or digit, then up to 31 lowercase letters, digits or `-` |
-| Where kept | `secrets.json` in the [data directory](/reference/files), mode 0600 |
+| Where kept | `secrets.json` in the [data directory](files.md), mode 0600 |
 | Managed over | A trusted session only. Elsewhere: `Secrets are managed over a trusted route.` |
 | Unknown name | `There is no secret <name>.` |
 | Bad name | `<name> is not a secret name.` |
@@ -147,7 +147,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 `flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
 
-`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](/user/flows#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](../user/flows.md#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
 
 ## Versions
 

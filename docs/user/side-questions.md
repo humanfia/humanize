@@ -9,7 +9,7 @@ A side question asks one conversation of a chat or an epic about itself. A read-
 
 ![A side question goes to a read-only copy of a session, and the answer comes back to you; nothing goes back to the session](/diagrams/user-side-questions-1.svg)
 
-Use a side question to ask what an agent is doing or why it did something. To tell the agent something instead, see [Talk to a running flow](/user/steering). To ask about an epic as a whole, or about several epics, ask [Ai-chan](/user/ai-chan).
+Use a side question to ask what an agent is doing or why it did something. To tell the agent something instead, see [Talk to a running flow](steering.md). To ask about an epic as a whole, or about several epics, ask [Ai-chan](ai-chan.md).
 
 ## In the app
 
@@ -53,7 +53,7 @@ The daemon holds your asides while it runs, so they are still there after a page
 
 ## In the terminal
 
-Run `/btw` where you view a single agent: in a chat, on an agent's transcript, or on one of its conversations. On an agent's transcript, the agent's newest conversation answers; to ask another conversation, open it first. In a flow, press <kbd>shift+tab</kbd> to step through the views; see [Watch a run](/user/watch-a-run).
+Run `/btw` where you view a single agent: in a chat, on an agent's transcript, or on one of its conversations. On an agent's transcript, the agent's newest conversation answers; to ask another conversation, open it first. In a flow, press <kbd>shift+tab</kbd> to step through the views; see [Watch a run](watch-a-run.md).
 
 ```text
 /btw What are you changing right now?
@@ -111,7 +111,7 @@ hmz aside ask "And after that?" --aside 3f9c2a1b --epic 20261117T100000.000Z-ab1
 
 `list` and `show` take the same `--epic` or `--chat` as the question; without them, they are about the epic in view in the folder.
 
-These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz aside](/reference/cli#hmz-aside).
+These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz aside](../reference/cli.md#hmz-aside).
 
 ## What the copy knows and can do
 

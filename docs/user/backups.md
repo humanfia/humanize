@@ -121,7 +121,7 @@ Add `--json` to any of them for one JSON document, and run `hmz backup COMMAND -
 | 2 | The command line could not be read. |
 | 3 | The daemon could not be reached, or the uploads did not finish within `--timeout` seconds. They carry on in the daemon. |
 
-You can also configure targets in `~/.config/hmz/settings.toml`. See [settings.toml](/reference/settings) for all keys.
+You can also configure targets in `~/.config/hmz/settings.toml`. See [settings.toml](../reference/settings.md) for all keys.
 
 ```toml
 [backup]
@@ -137,18 +137,18 @@ every = 30
 
 ## Repository layout
 
-Each epic is stored as plain files at `<machine>/<workspace>/<epic>/` on the target's branch. `<machine>` is the short hostname, and `<workspace>` is the flattened path of the folder where the epic ran. The directory contains the same files as an [exported run](/user/export): `epic.jsonl`, `manifest.json`, and `sessions/`. A chat is stored the same way under its chat id, with `chat.jsonl` as its record.
+Each epic is stored as plain files at `<machine>/<workspace>/<epic>/` on the target's branch. `<machine>` is the short hostname, and `<workspace>` is the flattened path of the folder where the epic ran. The directory contains the same files as an [exported run](export.md): `epic.jsonl`, `manifest.json`, and `sessions/`. A chat is stored the same way under its chat id, with `chat.jsonl` as its record.
 
 Each backup creates one commit naming the epic and the trigger: `session`, `interval`, `end`, or `manual`. If the epic has not changed since the last backup, Humanize skips the commit. If git has no author identity configured, Humanize commits as `hmz <hmz@localhost>`.
 
-Humanize replaces secrets with `[redacted]` before committing, matching the behavior of an export. See [Security](/user/security).
+Humanize replaces secrets with `[redacted]` before committing, matching the behavior of an export. See [Security](security.md).
 
 ## Good to know
 
-- A downloaded epic is treated as an import. It lands under the folder path where it originally ran, and its record notes which target it came from. You can [resume](/user/resuming) it only if that folder exists at the same path on this machine and, for a git repository, holds the commit the epic was on.
+- A downloaded epic is treated as an import. It lands under the folder path where it originally ran, and its record notes which target it came from. You can [resume](resuming.md) it only if that folder exists at the same path on this machine and, for a git repository, holds the commit the epic was on.
 - Downloading an epic that already exists locally fails with `is already here`.
 - A downloaded chat lands in this machine's chat list. Continue it with `/resume` in a chat.
 - Starting an epic with an unknown target name fails immediately before the epic runs.
-- Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](/user/security#good-to-know).
+- Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](security.md#good-to-know).
 - Every git command times out after 120 seconds and never prompts. An error like `Permission denied (publickey)` means git could not authenticate; check that `git ls-remote` succeeds on the URL without prompting.
 - If a backup is still running on exit, `hmz run` waits up to 60 seconds and `hmz` waits up to 15 seconds. Run `hmz backup run EPIC` to retry an interrupted backup.

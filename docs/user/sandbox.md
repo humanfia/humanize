@@ -5,7 +5,7 @@ description: Know how Humanize holds an agent to its permission, see a refusal, 
 
 # The sandbox
 
-Agents never ask for approval. Instead, the sandbox enforces the agent's [permission](/user/permissions) by putting an operating system fence around the agent and every command it runs.
+Agents never ask for approval. Instead, the sandbox enforces the agent's [permission](permissions.md) by putting an operating system fence around the agent and every command it runs.
 
 ![The fence surrounds the agent CLI and the commands it runs: it writes the workdir, reads other files, can neither read nor write denied paths, and reaches the network through one proxy that passes the model's host and refuses other hosts](/diagrams/user-sandbox-1.svg)
 
@@ -19,8 +19,8 @@ Humanize normally fences restricted agents in both chats and flows. **Full acces
 - For each path, the permission allows reading and writing, reading alone or neither. Landlock protects file contents and directory entries. Wherever your user account has permission, a process can still read metadata such as size and times, and change the mode, owner, times and extended attributes (`chmod`, `chown`, `utime`, `setxattr`), even on read-only or denied paths. Bubblewrap blocks these changes to the underlying files.
 - Each machine excludes its own Humanize data, settings, cache and machine directories, old Humanize home, prompt history, saved LiteLLM conversations and mirror records from broader grants. This includes the daemon's `secrets.json`, the saved secrets in `settings.toml` and the web sign-in page `web-<port>.html`. The CLI gets access to the selected sign-in and the paths needed for this session. The default fence still lets the agent read other CLIs' homes and the rest of the filesystem your user can read.
 - Humanize judges each grant and carve-out where its symbolic links lead, because that is where the fence applies it. It refuses a grant of a private store itself, a grant that leads to one and a grant that leads into one from outside it. A deeper grant named inside a store can open a path inside it. A read-only rule on a symbolic link inside a writable grant applies to the link's target too, and grants no access by itself. Check the workdir and any extra path rules you give a role, including links an agent could have left in a directory it could write.
-- Humanize also reads and writes a few files for an agent outside its fence: the copies a CLI process's configuration home is built with and what is written back from it, and the files an [agent added over ACP](/user/gateways#add-a-cli-that-speaks-acp) asks it to read or write. It judges each path by the agent's fence where its symbolic links lead. If a path reaches one of Humanize's stores under another name, such as in a different case on a Mac's volume, Humanize judges it as that store. This covers each store that exists when Humanize judges the path and that the judging Humanize process can locate. Through a hard link, it covers only the store files Humanize names one by one, such as `secrets.json` and `settings.toml`.
-- The agent can always read files needed to start programs (system programs, libraries, certificates). It can write its own state, sessions, devices and private scratch directory (`TMPDIR`). A [named account](/user/accounts#what-a-turn-can-change) grants access to its sign-in files for the turn.
+- Humanize also reads and writes a few files for an agent outside its fence: the copies a CLI process's configuration home is built with and what is written back from it, and the files an [agent added over ACP](gateways.md#add-a-cli-that-speaks-acp) asks it to read or write. It judges each path by the agent's fence where its symbolic links lead. If a path reaches one of Humanize's stores under another name, such as in a different case on a Mac's volume, Humanize judges it as that store. This covers each store that exists when Humanize judges the path and that the judging Humanize process can locate. Through a hard link, it covers only the store files Humanize names one by one, such as `secrets.json` and `settings.toml`.
+- The agent can always read files needed to start programs (system programs, libraries, certificates). It can write its own state, sessions, devices and private scratch directory (`TMPDIR`). A [named account](accounts.md#what-a-turn-can-change) grants access to its sign-in files for the turn.
 - A writable workdir also grants writes to `/tmp`, `/var/tmp` and the original `TMPDIR`, subject to [Landlock's limits](#how-exclusions-affect-directories).
 - Humanize never runs an agent with wider access than its permission. If the machine cannot put the fence up, Humanize refuses the session before its first turn.
 
@@ -87,7 +87,7 @@ other user, bubblewrap does not start on such a machine at all.
 
 ## Cut the network
 
-Give a role no network in a flow to restrict its connections (`network=False`, see [Skills and permissions](/builder/skills)). You cannot set this for a chat. The agent can then reach only its model and sign-in hosts, plus what its account points it at: a gateway endpoint, or the cloud hosts of an account on Bedrock, Vertex or Foundry. The fence refuses all other connections, including package indexes, web pages, and hosts named in commands.
+Give a role no network in a flow to restrict its connections (`network=False`, see [Skills and permissions](../builder/skills.md)). You cannot set this for a chat. The agent can then reach only its model and sign-in hosts, plus what its account points it at: a gateway endpoint, or the cloud hosts of an account on Bedrock, Vertex or Foundry. The fence refuses all other connections, including package indexes, web pages, and hosts named in commands.
 
 - A local proxy passes only the allowed hosts, and `HTTPS_PROXY` inside the fence points to it. If your machine uses an upstream proxy, Humanize reaches the model through it.
 - Humanize switches off the agent's built-in web search when its CLI supports it.
@@ -135,7 +135,7 @@ Work in a container or on an SSH host follows the same permission. Each machine 
 
 ![With the CLI installed on the other machine, the agent CLI and its commands are fenced there; with the harness on this machine, the agent CLI is fenced on this machine and its commands on the other](/diagrams/user-sandbox-2.svg)
 
-Where the agent's CLI runs decides where the fences run. The flow chooses it for each session; see [Runtimes](/user/runtimes#where-the-agent-s-cli-runs).
+Where the agent's CLI runs decides where the fences run. The flow chooses it for each session; see [Runtimes](runtimes.md#where-the-agent-s-cli-runs).
 
 | The CLI | Fenced |
 | --- | --- |
@@ -153,7 +153,7 @@ When the CLI runs on a different machine from the work, Humanize refuses session
 settings that could act on the CLI's machine. Which settings count depends on the CLI: hooks,
 plugins, key helpers and an MCP server's command or headers helper, for example, but not a
 network MCP server's address alone. Programs the CLI starts normally run on the work's machine,
-but some stay with the CLI (see [Runtimes](/user/runtimes#what-the-cli-has-in-each-place)).
+but some stay with the CLI (see [Runtimes](runtimes.md#what-the-cli-has-in-each-place)).
 Code that a plugin loads into the CLI also runs on the CLI's machine, and by default the CLI
 sends requests to HTTP hooks and network MCP servers from there. Permission to act on the
 project's machine does not extend to the CLI's machine. For Claude Code, Humanize also refuses
@@ -165,7 +165,7 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 
 ## Good to know
 
-- Until a later change isolates CLI homes, a [named account](/user/accounts#what-a-turn-can-change) can expose settings to later turns. Replacing a refreshable credential can grant its whole parent directory. Claude subscription and Pi accounts grant writes to `home/`, including Claude's `home/.claude.json` and Pi's `home/auth.json`. Claude's `config/anthropic/` is writable in full where granted. Cursor's stored `cli-config.json` is readable.
+- Until a later change isolates CLI homes, a [named account](accounts.md#what-a-turn-can-change) can expose settings to later turns. Replacing a refreshable credential can grant its whole parent directory. Claude subscription and Pi accounts grant writes to `home/`, including Claude's `home/.claude.json` and Pi's `home/auth.json`. Claude's `config/anthropic/` is writable in full where granted. Cursor's stored `cli-config.json` is readable.
 - OpenCode and MiMo Code get read-only access to a stored `auth.json` containing only API keys.
   With OAuth, a turn can write the whole file to refresh tokens. OpenCode cannot persist
   DigitalOcean router cache updates in a read-only `auth.json`.
@@ -186,6 +186,6 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - Bubblewrap refuses a carve-out inside its private `/proc`, including a path that resolves there through a link. A rule on `/proc` itself applies to the private mount.
 - Bubblewrap before 0.5.0 opens whatever it mounts a file over, unless that is a regular file: a socket, a device where devices are off or that you may not write, and a terminal the program does not hold refuse, and a FIFO leaves it waiting. On such a machine Humanize refuses a fence that would mount over a socket, a FIFO, or a device where devices are off, naming the version it needs: one that reads the whole filesystem, which mounts the devices it grants over the machine's; one that writes `/` but keeps `/dev` to reading; or one that carves out a socket or a FIFO. A fence that mounts over none of those, such as one that writes `/` or reads only some paths, can still run there.
 - Inside a container that forbids process tracing, or when Yama's `ptrace_scope` is 2 or 3, Landlock cannot cut the network. Bubblewrap can if it can create the required namespaces and mount its own `/proc`.
-- [Ai-chan](/user/ai-chan) requires bubblewrap on Linux. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`. On macOS it refuses her.
+- [Ai-chan](ai-chan.md) requires bubblewrap on Linux. If Humanize selects Landlock, it refuses her with a message to set `sandbox.backend` to `bwrap`. On macOS it refuses her.
 - Calling a model directly through `litellm` uses no CLI, so nothing is fenced.
-- For unexplained refusals, see [Troubleshooting](/user/troubleshooting).
+- For unexplained refusals, see [Troubleshooting](troubleshooting.md).

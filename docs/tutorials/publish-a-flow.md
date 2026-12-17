@@ -13,7 +13,7 @@ A flowverse is a directory with an `hmz.toml` at its root, here a git repository
 
 ## What you need
 
-- Humanize with one coding agent signed in. See [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- Humanize with one coding agent signed in. See [Finish your first task in the terminal](first-task-terminal.md).
 - `git` and a GitHub account with two empty repositories: `review-flow` and `flowverse`.
 - Replace the example GitHub user `alex` with your own username.
 
@@ -74,7 +74,7 @@ description = "Review the current diff and write the findings to REVIEW.md."
 function = "review:review"
 ```
 
-Humanize installs only the `review` directory, so you can keep tests and a README alongside it. To write your own flow, see [Write your first flow](/tutorials/first-flow).
+Humanize installs only the `review` directory, so you can keep tests and a README alongside it. To write your own flow, see [Write your first flow](first-flow.md).
 
 ## 2. Tag a version
 
@@ -140,7 +140,7 @@ git remote add origin git@github.com:alex/flowverse.git
 git push -u origin main
 ```
 
-Your flow is now published. See [Publish and version a flow](/builder/publishing) for flows a flowverse holds itself, tags of a repository of several flows, and the official flowverse.
+Your flow is now published. See [Publish and version a flow](../builder/publishing.md) for flows a flowverse holds itself, tags of a repository of several flows, and the official flowverse.
 
 ## 4. Add the flowverse and install the flow
 
@@ -217,7 +217,7 @@ hmz flow install @team/review --version v0.1.0
 
 ## Next
 
-- [Publish and version a flow](/builder/publishing): every key of a flowverse's `hmz.toml`, how tags are versions, and the official flowverse.
-- [Find and install flows](/user/flows): full reference for the Flows page and `/flow`.
-- [Test a flow](/builder/testing): verify a flow before tagging a release.
+- [Publish and version a flow](../builder/publishing.md): every key of a flowverse's `hmz.toml`, how tags are versions, and the official flowverse.
+- [Find and install flows](../user/flows.md): full reference for the Flows page and `/flow`.
+- [Test a flow](../builder/testing.md): verify a flow before tagging a release.
 - [The catalogue of official flows](https://humanfia.ai/flows/).

@@ -7,20 +7,20 @@ description: Find the part of the repository and the layer of hmz/src/hmz a chan
 
 Where a change goes: the parts of the repository, the layers of `hmz/src/hmz` and what each may
 import, and the files to visit for the two changes that cross many layers, a backend and a
-command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/checks) have the rest.
+command. [Set up a checkout](setup.md) and [the checks](checks.md) have the rest.
 
 ## The parts
 
 | Path | Holds |
 | --- | --- |
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
-| `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](/maintainer/tests)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
+| `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](tests.md)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
 | `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
 | `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; both shared, one per machine and user. The cog runs every turn of its machine at once, each held inside its own fence and answered its own credentials; a turn with no target is a plain one, and `procs.run` runs under a plain cog of its own, `coganchor cog --plain` ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/envdrivers/` holds the two env drivers the [builder guide](/builder/env-drivers) prints, which `e2e/test_env_drivers.py` installs and runs; `e2e/harnessdrivers/` the harness driver the [harness driver guide](/builder/harness-drivers) prints, which `hmz/tests/integration/test_agents_harness_driver.py` drives |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](tests.md)). `e2e/envdrivers/` holds the two env drivers the [builder guide](../builder/env-drivers.md) prints, which `e2e/test_env_drivers.py` installs and runs; `e2e/harnessdrivers/` the harness driver the [harness driver guide](../builder/harness-drivers.md) prints, which `hmz/tests/integration/test_agents_harness_driver.py` drives |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
@@ -321,7 +321,7 @@ rather than an import, which the test does not see.
 ## Adding a backend
 
 A backend is one coding agent CLI Humanize drives, and every one is a harness driver
-([Harness drivers](/builder/harness-drivers)). A CLI that speaks the Agent Client Protocol
+([Harness drivers](../builder/harness-drivers.md)). A CLI that speaks the Agent Client Protocol
 needs no code: it is added from the Accounts page of the settings. A driver of somebody else's
 needs no change to hmz: it is installed with `hmz driver harness install`. One shipped with hmz
 is such a package under `harnessdrivers/builtin/<pkg>/`, `<pkg>` its id with `-` written `_`,
@@ -362,7 +362,7 @@ uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 
 An env driver is a kind of machine an environment is brought up on, and needs no change to hmz
 at all: it is a package written against `hmz.envdrivers` and installed with
-`hmz driver env install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
+`hmz driver env install` ([Env drivers](../builder/env-drivers.md)). One shipped with hmz is such a
 package under `envdrivers/builtin/<module>/`, found as `builtin`:
 
 1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its
@@ -376,7 +376,7 @@ package under `envdrivers/builtin/<module>/`, found as `builtin`:
    `e2e/test_machines_<id>.py` on the real one.
 4. **Say so** in the docs pages that list the drivers: [Environments and
    runtimes](/reference/environments#drivers) and the user guide's
-   [Environments](/user/environments).
+   [Environments](../user/environments.md).
 
 ## Adding a command
 

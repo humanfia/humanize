@@ -213,7 +213,7 @@ On `cursor-agent`, `mcp`-mode tools reach the agent as an MCP server in its user
 
 A custom ACP CLI that says in its handshake that it starts no MCP server over stdio fails the turn with `HarnessUnrecoverable` while the role offers `mcp`-mode tools.
 
-A role typed as one harness's protocol with a mode that harness lacks raises `FlowDefinitionError` when the flow loads. Any other unsupported harness is rejected before the first turn. See [Agent roles](/builder/agents) for the harness protocols.
+A role typed as one harness's protocol with a mode that harness lacks raises `FlowDefinitionError` when the flow loads. Any other unsupported harness is rejected before the first turn. See [Agent roles](agents.md) for the harness protocols.
 
 ## Test without an agent
 
@@ -242,13 +242,13 @@ async def test_the_ticket_names_the_owner() -> None:
 
 To test a program outside a flow, call `ReflectiveTool.run(argv)` on a `cli`-mode tool with the arguments after the program name. It returns `(status, stdout, stderr)`, and its functions must be synchronous `def` functions.
 
-Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema given to the agent. See [Test a flow](/builder/testing) for more on scripted agents.
+Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema given to the agent. See [Test a flow](testing.md) for more on scripted agents.
 
 ## Good to know
 
 - Every session of a role gets its reflective tools, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
 - Tool and command functions live at module scope, so state like `tickets` persists across runs in the same process. Clear module state at the start of the flow.
 - Reusing a tool name on the same role raises `FlowDefinitionError` when the flow loads. So does setting `clis`, `_clis` or `_tools`, the names before `tools` took every reflective tool: put a command line in `tools` as `ReflectiveTool(..., mode="cli")`.
-- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. Wherever the CLI runs, the agent reaches it through the `coganchor` program the turn's cog puts first on the CLI's `PATH`, beside one program per `cli`-mode tool, and the cog carries each call back to the flow. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. Wherever the CLI runs, the agent reaches it through the `coganchor` program the turn's cog puts first on the CLI's `PATH`, beside one program per `cli`-mode tool, and the cog carries each call back to the flow. See [Where the harness runs](turns.md#where-the-harness-runs).
 - On `grok`, a role with `mcp`-mode tools cannot run the first turn of a fork, a turn with the network off, or an agent set up with web search off or another setting only `grok -p` takes, because `grok -p` takes no MCP server. Each raises `HarnessUnrecoverable` naming which. A turn with an `output_schema` or a read-only permission runs with the tools: the schema is asked for in the prompt, and the fence holds the permission.
-- To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a reflective tool. See [Hooks](/builder/hooks).
+- To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a reflective tool. See [Hooks](hooks.md).

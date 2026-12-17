@@ -62,7 +62,7 @@ that once by itself, as below.
 A red nightly is fixed forward, by a pull request of its own on `main`. A new `release/X.Y`
 branch starts at the newest commit of `main` whose full run passed, and a release needs the full
 run that a push to its branch started on the commit it tags, not one on `main`
-([Releasing](/maintainer/releasing)). To see how the latest full runs on `main` ended:
+([Releasing](releasing.md)). To see how the latest full runs on `main` ended:
 `gh run list --workflow check.yml --branch main`.
 
 `alert.yml` opens an issue when the newest `check.yml` run on `main` fails, is cancelled (such as

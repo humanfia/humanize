@@ -5,7 +5,7 @@ description: Point a coding CLI at your own endpoint, use a bare model through L
 
 # Gateways, LiteLLM and custom CLIs
 
-Go beyond a CLI's built-in sign-in in three ways: point it at your own endpoint, run a bare model with no CLI, or add a custom CLI. The first is an [account](/user/accounts) type, and the last two are harnesses.
+Go beyond a CLI's built-in sign-in in three ways: point it at your own endpoint, run a bare model with no CLI, or add a custom CLI. The first is an [account](accounts.md) type, and the last two are harnesses.
 
 ![A gateway account sends the CLI to your endpoint with your URL and key, and the endpoint serves its models](/diagrams/user-gateways-1.svg)
 
@@ -67,7 +67,7 @@ The `litellm` harness runs a bare model without a coding CLI. Each turn sends th
 
 Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variable, such as `ANTHROPIC_API_KEY`. With an account, write `litellm@NAME/MODEL`. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
 
-See [Agent roles](/builder/agents) to declare a bare-model role in a flow.
+See [Agent roles](../builder/agents.md) to declare a bare-model role in a flow.
 
 ## Add a CLI that speaks ACP
 
@@ -100,7 +100,7 @@ state = ["~/.my-agent"]
 | `hosts` | Hosts it may reach when a flow cuts the network, each a host name, an IP address or a URL. With none declared, such a flow refuses to run it. |
 | `state` | Paths it writes its own state to, which stay writable under any permission. |
 
-An entry with only a command can be written as a list, `my-agent: [my-agent, --acp]`, which is what the terminal form saves. To remove a custom CLI, delete its entry under `clis`. A mistyped key such as `host`, and a `hosts` or `state` written as one string, are read fixed, and fixed in the file by its next write. Other mistakes are not fixed: choosing that CLI fails with an error naming the entry and what is wrong (see [`clis`](/reference/settings#clis)).
+An entry with only a command can be written as a list, `my-agent: [my-agent, --acp]`, which is what the terminal form saves. To remove a custom CLI, delete its entry under `clis`. A mistyped key such as `host`, and a `hosts` or `state` written as one string, are read fixed, and fixed in the file by its next write. Other mistakes are not fixed: choosing that CLI fails with an error naming the entry and what is wrong (see [`clis`](../reference/settings.md#clis)).
 
 ### Use it
 
@@ -123,4 +123,4 @@ ACP does not set a model or effort, so the CLI uses its own configuration. The a
 - A custom CLI cannot use the name of a built-in CLI, so `claude --acp` is refused.
 - A custom CLI started through a launcher is named after the launcher: `npx my-agent` is added as `npx`.
 - Humanize approves all permission requests from a custom CLI while keeping the outer sandbox active. Custom CLIs cannot be steered mid-turn, report no usage, and in chat receive every line as plain text.
-- See [Coding agents](/user/agents) for supported CLIs and [Nous](/user/nous) for models, retries and fallback.
+- See [Coding agents](agents.md) for supported CLIs and [Nous](nous.md) for models, retries and fallback.

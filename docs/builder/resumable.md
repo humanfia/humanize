@@ -86,7 +86,7 @@ Keys must be strings. Values must be JSON-serializable or sessions; anything els
 
 ### In the app and the terminal
 
-Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow is on the screen. Both are offered only when an epic can be resumed. See [Resume a run](/user/resuming).
+Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow is on the screen. Both are offered only when an epic can be resumed. See [Resume a run](../user/resuming.md).
 
 ### From the command line
 
@@ -125,7 +125,7 @@ Writing a session raises `StateNotSerializable` if the session:
 - has taken no turn, is in the middle of a turn, or is closed;
 - belongs to another flow call, or to an outworlder;
 - runs on a harness that cannot fork a conversation, or that stores conversations in a database (`opencode`, `mimo`);
-- took its last turn with its harness on another machine: the CLI installed in the turn's environment, or Humanize's own carried to another machine. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+- took its last turn with its harness on another machine: the CLI installed in the turn's environment, or Humanize's own carried to another machine. See [Where the harness runs](turns.md#where-the-harness-runs).
 
 Keep the same harness for the role when you resume. Running the first turn of a saved session on a different harness raises `UnsupportedOperation`.
 
@@ -135,15 +135,15 @@ Humanize writes state changes to `resume.jsonl` in the epic's directory, with on
 
 ![The journal of the first epic printed with cat: a call line, a session line, and a set line for each write of session and done](/shots/builder-resumable-journal.svg)
 
-A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: a resume checks it and puts the new epic in place under a lock, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](/reference/files).
+A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: a resume checks it and puts the new epic in place under a lock, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](../reference/files.md).
 
 ## Resume subflows
 
-The flow at the top always picks up the earlier epic's state, even if you change the task, agents, or params on resume. When a resumed flow [calls another flow](/builder/calling-flows), Humanize matches the call to one from the earlier epic. Two calls match when they have the identical caller, flow, task, agents (same harness, account, model, effort, permission, and skills), environments (derived the same way from the same place), and params. Multiple identical calls are matched in the order they were made. Unmatched calls start with an empty state.
+The flow at the top always picks up the earlier epic's state, even if you change the task, agents, or params on resume. When a resumed flow [calls another flow](calling-flows.md), Humanize matches the call to one from the earlier epic. Two calls match when they have the identical caller, flow, task, agents (same harness, account, model, effort, permission, and skills), environments (derived the same way from the same place), and params. Multiple identical calls are matched in the order they were made. Unmatched calls start with an empty state.
 
 Each flow call has its own state, and a subflow must set `resumable=True` to use it.
 
-Humanize keeps the temporary clones and scratch directories of a resumable epic when it ends. Deriving one with the same id in the resumed epic returns the same directory. See [Worktrees, clones and scratch](/builder/worktrees).
+Humanize keeps the temporary clones and scratch directories of a resumable epic when it ends. Deriving one with the same id in the resumed epic returns the same directory. See [Worktrees, clones and scratch](worktrees.md).
 
 ## Resume from Python
 
@@ -177,7 +177,7 @@ print("returned:", run.run())
 | `hmz.epics.standing(epic)` | From one reading: whether that epic can be picked up now (`picks_up`), why not or `""` (`barred`), the epics of its line, oldest first, the last the one to pick up (`line`), and whether its run is going (`liveness`). |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 
-See [The Python SDK](/builder/sdk).
+See [The Python SDK](sdk.md).
 
 ## Test a resumable flow
 
@@ -216,7 +216,7 @@ async def test_in_rounds_picks_up_at_round_three(tmp_path: Path) -> None:
     assert asked[3:] == ["This is round 3 of 4.", "This is round 4 of 4."]
 ```
 
-An `async def` test needs pytest-asyncio with `asyncio_mode = "auto"`. See [Test a flow](/builder/testing).
+An `async def` test needs pytest-asyncio with `asyncio_mode = "auto"`. See [Test a flow](testing.md).
 
 ## Good to know
 

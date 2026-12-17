@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` installed and one coding agent signed in. See [Install and update](/user/install) and [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- A computer with `hmz` installed and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.
@@ -139,6 +139,6 @@ The computer running `hmz web` connects to `devbox`, not your phone, so `devbox`
 
 ## Next
 
-- [The browser page](/user/web): everything the page does.
-- [Connect to other machines](/user/daemons): SSH, TCP, P2P, secrets and routes.
-- [Notifications](/user/notifications): every kind and where it shows.
+- [The browser page](../user/web.md): everything the page does.
+- [Connect to other machines](../user/daemons.md): SSH, TCP, P2P, secrets and routes.
+- [Notifications](../user/notifications.md): every kind and where it shows.

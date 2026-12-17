@@ -61,7 +61,7 @@ function = "__init__:careful"
 
 :::
 
-`coder` is required; a run without an agent for it is refused before starting. `reviewer` is typed `Agent | None` with the default `None`, so you can omit it; then `agents.reviewer` is `None`. (`NotRequired[Agent]`, as collections declared it before, still works.) A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](/builder/outworlder)).
+`coder` is required; a run without an agent for it is refused before starting. `reviewer` is typed `Agent | None` with the default `None`, so you can omit it; then `agents.reviewer` is `None`. (`NotRequired[Agent]`, as collections declared it before, still works.) A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](outworlder.md)).
 
 Run the flow with one `-a` flag per role:
 
@@ -81,16 +81,16 @@ Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fo
 
 | Mixin | Lets the flow |
 | --- | --- |
-| `GoalCommandAgentMixin` | `run` a prompt that starts with `/goal`. See [Goals](/builder/goals) |
-| `LoopCommandAgentMixin` | `run` a prompt that starts with `/loop`. See [Goals](/builder/goals) |
-| `SteeringAgentMixin` | call `steer` to say something into a running turn. See [Sessions and turns](/builder/turns) |
-| `PermissionRequestHookAgentMixin` | call `on_permission_request`. See [Hooks](/builder/hooks) |
+| `GoalCommandAgentMixin` | `run` a prompt that starts with `/goal`. See [Goals](goals.md) |
+| `LoopCommandAgentMixin` | `run` a prompt that starts with `/loop`. See [Goals](goals.md) |
+| `SteeringAgentMixin` | call `steer` to say something into a running turn. See [Sessions and turns](turns.md) |
+| `PermissionRequestHookAgentMixin` | call `on_permission_request`. See [Hooks](hooks.md) |
 | `SubagentStartHookAgentMixin` | call `on_subagent_start` |
 | `SubagentStopHookAgentMixin` | call `on_subagent_stop` |
 | `AskUserHookAgentMixin` | call `on_ask_user` |
-| `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](/builder/branching) |
+| `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](branching.md) |
 | `ForkAgentMixin` | also fork, or move a session's later turn, into another directory |
-| `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](/builder/hooks) |
+| `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](hooks.md) |
 
 Three mixins bundle ones often needed together: `SubagentHookAgentMixin` (both subagent hooks), `InteractiveAgentMixin` (steering and `on_ask_user`), and `SupervisedAgentMixin` (interactive, `/goal`, and `on_permission_request`). Declaring one declares its parts.
 
@@ -127,7 +127,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 
 `acp` represents any custom CLI added by a user; give it to `-a` by the name it was added under, not as `acp`. It supports forking in place and nothing else, and takes `mcp`-mode tools.
 
-The last column is not a mixin: it is what `REFLECTIVE_MODES` lists for each harness. Every harness but `litellm` also takes `cli`-mode tools. See [Tools the agent can call](/builder/tools#check-which-harnesses-work). See [Coding agents](/user/agents) for the products behind these names, and [Agents and harnesses](/reference/agents) for the full matrix.
+The last column is not a mixin: it is what `REFLECTIVE_MODES` lists for each harness. Every harness but `litellm` also takes `cli`-mode tools. See [Tools the agent can call](tools.md#check-which-harnesses-work). See [Coding agents](../user/agents.md) for the products behind these names, and [Agents and harnesses](../reference/agents.md) for the full matrix.
 
 ## Pin a role to one harness
 
@@ -141,7 +141,7 @@ class Coder(ClaudeCodeAgent):
     permission = Permission(network=False)
 ```
 
-Passing any other harness for this role is refused before the run starts. In a subflow, a mismatch raises `HarnessMismatch` (see [Call another flow](/builder/calling-flows)).
+Passing any other harness for this role is refused before the run starts. In a subflow, a mismatch raises `HarnessMismatch` (see [Call another flow](calling-flows.md)).
 
 Prefer `Agent` with mixins so any compatible harness can fill the role. `HARNESS_AGENTS` maps each `HarnessKind` to its role type.
 
@@ -151,9 +151,9 @@ Set three class variables on a role type to configure its sessions.
 
 | Class variable | Default | Sets |
 | --- | --- | --- |
-| `permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](/builder/skills) |
-| `skills` | `()` | The skills its sessions are given. See [Skills and permissions](/builder/skills) |
-| `tools` | `()` | Functions of the flow the agent reaches, each a `ReflectiveTool`: an `mcp`-mode one offered as a tool, a `cli`-mode one put on its `PATH`. See [Tools the agent can call](/builder/tools) |
+| `permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](skills.md) |
+| `skills` | `()` | The skills its sessions are given. See [Skills and permissions](skills.md) |
+| `tools` | `()` | Functions of the flow the agent reaches, each a `ReflectiveTool`: an `mcp`-mode one offered as a tool, a `cli`-mode one put on its `PATH`. See [Tools the agent can call](tools.md) |
 
 ## Inspect the assigned agent
 
@@ -169,7 +169,7 @@ Read these properties on an agent to see what fills its role:
 
 ## Use a bare model
 
-Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs a chat completion over the session history without a CLI, shell, or files. Use this for roles that only judge text. Its only tools are the role's `mcp`-mode `tools`, which the model calls as functions; see [Tools the agent can call](/builder/tools).
+Type a role as `LiteLLMAgent`, or pass `-a judge=litellm/MODEL` to a plain `Agent` role, to call a model directly. Each turn runs a chat completion over the session history without a CLI, shell, or files. Use this for roles that only judge text. Its only tools are the role's `mcp`-mode `tools`, which the model calls as functions; see [Tools the agent can call](tools.md).
 
 ```python
 class Agents(AgentCollection):
@@ -185,7 +185,7 @@ verdict = await judge.run(
 )
 ```
 
-It ignores the default environment; giving one of its turns an environment raises `UnsupportedOperation`. The person running the flow must install the LiteLLM extra (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
+It ignores the default environment; giving one of its turns an environment raises `UnsupportedOperation`. The person running the flow must install the LiteLLM extra (see [Gateways, LiteLLM and custom CLIs](../user/gateways.md)).
 
 ## Narrow an agent
 
@@ -203,7 +203,7 @@ The derived agent shares sessions and hooks with the original, and retains the r
 
 ### In the app
 
-Open **New epic** and pick the flow in the **Flow** menu under the message box to see one row per role under **Agents**, in the **Flow setup** panel. Optional roles are marked **Optional**. Each row lists only the harnesses that can fill the role. See [Start an epic](/user/epics).
+Open **New epic** and pick the flow in the **Flow** menu under the message box to see one row per role under **Agents**, in the **Flow setup** panel. Optional roles are marked **Optional**. Each row lists only the harnesses that can fill the role. See [Start an epic](../user/epics.md).
 
 ![Humanize Desktop's New epic page for @local/careful: under Agents, a row for coder and a row for reviewer marked Optional](/shots/builder-agents-app.svg)
 
@@ -222,4 +222,4 @@ Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refu
 - A role type cannot inherit from two harnesses, and `Outworlder` accepts no harness, mixin or tool. Violating either raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool named twice, an environment's mixin on an agent role, a tool whose mode the role's harness type does not take (such as `cli` mode on `LiteLLMAgent`), or `clis`, `_clis` or `_tools`, names no longer read.
 - A `grok` agent on a role with `mcp`-mode tools raises `HarnessUnrecoverable` on the first turn of a fork, when `network=False`, and when it is set up with web search off or another setting only `grok -p` takes. Turns with `output_schema` or a read-only permission run with the tools.
 - An agent is refused for a role with a tool whose mode its harness does not take: `litellm` takes none.
-- In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](/builder/testing).
+- In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](testing.md).

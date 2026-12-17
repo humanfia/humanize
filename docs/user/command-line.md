@@ -19,15 +19,15 @@ Pass the flow, a budget, and the task. The task is a single argument; place it a
 
 | Option | What it sets | More |
 | --- | --- | --- |
-| `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz run` never installs a flow. | [Find and install flows](/user/flows) |
-| `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](/user/epics) |
-| `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](/user/environments) |
-| `-p KEY=VALUE` | A flow param. | [Start an epic](/user/epics) |
-| `-p budget.duration=`, `-p budget.cost=`, `-p budget.output_tokens=`, `-p budget.graceful=` | What the run may spend. At least one limit is required. | [Budgets](/user/budgets) |
-| `--resume` | Pick up the newest run of this flow here instead of starting over. | [Resume a run](/user/resuming) |
+| `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz run` never installs a flow. | [Find and install flows](flows.md) |
+| `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](epics.md) |
+| `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](environments.md) |
+| `-p KEY=VALUE` | A flow param. | [Start an epic](epics.md) |
+| `-p budget.duration=`, `-p budget.cost=`, `-p budget.output_tokens=`, `-p budget.graceful=` | What the run may spend. At least one limit is required. | [Budgets](budgets.md) |
+| `--resume` | Pick up the newest run of this flow here instead of starting over. | [Resume a run](resuming.md) |
 | `--json` | Write events to stdout as NDJSON. | Below |
-| `--backup NAME` | A backup target for the epic. Repeatable. `--backup none` disables backups and must be used alone. | [Back up to git](/user/backups) |
-| `--profile-flow`, `--profile-environment` | Sample the flow's Python or the programs the agents start into the run's trace. | [Trace a run with Exomyth](/user/tracing) |
+| `--backup NAME` | A backup target for the epic. Repeatable. `--backup none` disables backups and must be used alone. | [Back up to git](backups.md) |
+| `--profile-flow`, `--profile-environment` | Sample the flow's Python or the programs the agents start into the run's trace. | [Trace a run with Exomyth](tracing.md) |
 
 Invalid commands fail before any agent starts, printing the reason on one line to stderr and exiting with status 2.
 
@@ -63,7 +63,7 @@ hmz chat say --json "$id" "And how is it tested?" | jq -r .answer
 | `hmz chat list` | List this directory's chats, newest first: id, state, title. |
 | `hmz chat show CHAT` | Print one chat. `--json` gives its `state` for a script to poll. |
 | `hmz chat stop CHAT` | Stop the turn a chat is taking. |
-| `hmz chat rename`, `fork`, `archive`, `unarchive`, `rm` | Manage a chat without taking a turn. See [Organise chats](/user/manage-chats). |
+| `hmz chat rename`, `fork`, `archive`, `unarchive`, `rm` | Manage a chat without taking a turn. See [Organise chats](manage-chats.md). |
 
 | Option of `start` and `say` | What it does |
 | --- | --- |
@@ -105,7 +105,7 @@ jq -c '{kind, cli, text}' events.ndjson
 
 ![A terminal: jq prints the kind, cli and text of each event: begins, tool, text, result, ends](/shots/user-command-line-json.svg)
 
-Every object has the keys `at`, `agent`, `cli`, `model`, `session`, `kind`, `text`, `whose`, `tokens`, and `spent`. See [Events and records](/reference/events) for event kinds and their meanings.
+Every object has the keys `at`, `agent`, `cli`, `model`, `session`, `kind`, `text`, `whose`, `tokens`, and `spent`. See [Events and records](../reference/events.md) for event kinds and their meanings.
 
 ## Control colour output
 
@@ -120,7 +120,7 @@ A redirected stderr is plain. Set `FORCE_COLOR=1` for CI logs that render colour
 
 ## Handle prompts without a user
 
-`hmz run` marks you as away for the entire run. If the flow asks a question, Humanize answers immediately with an empty response or the form's defaults, and the run continues. See [Answer a flow's questions](/user/questions).
+`hmz run` marks you as away for the entire run. If the flow asks a question, Humanize answers immediately with an empty response or the form's defaults, and the run continues. See [Answer a flow's questions](questions.md).
 
 `hmz chat start` and `hmz chat say` run one turn, keep the chat, and exit. Run `hmz chat say` to continue it.
 
@@ -147,7 +147,7 @@ Each command reaches the epic of the current directory. Pass `-w DIR` for anothe
 | Let go every app, terminal and command following a host, leaving its epic running | `hmz host detach` |
 | Close the host from one of its own frontends | `hmz epic quit` |
 
-Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](/reference/cli#hmz-epic).
+Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](../reference/cli.md#hmz-epic).
 
 ## Stop a run with a signal
 
@@ -160,7 +160,7 @@ Both commands exit with 128 plus the signal number: 130 for SIGINT, 143 for SIGT
 
 ![A terminal: hmz run is sent SIGTERM while the agent works; it says the turn was cut off and the exit status is 143](/shots/user-command-line-signal.svg)
 
-Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. If `hmz run` dies any other way, the epic keeps running in the daemon. See [Stop a run](/user/stopping).
+Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. If `hmz run` dies any other way, the epic keeps running in the daemon. See [Stop a run](stopping.md).
 
 ## Check the exit status
 
@@ -182,7 +182,7 @@ To teach your coding agents the `hmz` command line, install the hmz skill:
 hmz skill add
 ```
 
-It writes one skill, `hmz`, into the skills folder of each installed CLI. See [Teach an agent to use hmz](/user/skills#teach-an-agent-to-use-hmz).
+It writes one skill, `hmz`, into the skills folder of each installed CLI. See [Teach an agent to use hmz](skills.md#teach-an-agent-to-use-hmz).
 
 ## Find a command
 
@@ -251,8 +251,8 @@ agents learn the new names, and write your shell's completion script again (see
 
 ## Good to know
 
-No option of `hmz run` or `hmz chat` reads from an environment variable; pass everything on the command line. The coding agent's CLI must be installed and signed in on the machine; see [Coding agents](/user/agents).
+No option of `hmz run` or `hmz chat` reads from an environment variable; pass everything on the command line. The coding agent's CLI must be installed and signed in on the machine; see [Coding agents](agents.md).
 
 After the epic ends, `hmz run` waits up to 60 seconds for backups to finish, then leaves a slow one and says so on stderr. Pass `--backup none` to skip them. A cost limit cannot stop a model with no listed price; `hmz run` warns on stderr and continues.
 
-`hmz chat say` rejects messages that match Humanize's `/` commands or a `$` flow name; run flows with `hmz run`. The agent's own `/`, `$`, `!` and `@` lines work as in any chat; see [Commands, skills and files in a chat](/user/chat-input). For all flags, see the [CLI reference](/reference/cli). For a complete example, see [Run a flow every night in CI](/tutorials/nightly-in-ci).
+`hmz chat say` rejects messages that match Humanize's `/` commands or a `$` flow name; run flows with `hmz run`. The agent's own `/`, `$`, `!` and `@` lines work as in any chat; see [Commands, skills and files in a chat](chat-input.md). For all flags, see the [CLI reference](../reference/cli.md). For a complete example, see [Run a flow every night in CI](../tutorials/nightly-in-ci.md).

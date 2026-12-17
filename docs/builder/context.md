@@ -18,7 +18,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | Name | Type | What it is |
 | --- | --- | --- |
 | `ctx.budget` | `Budget` | The limits for this call, taking the tighter of its own limits and its caller's: `duration`, `cost`, `output_tokens`, and `graceful`. Unset limits are `None`; with no budget at all, `cost` is `inf`. |
-| `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything spent, see [Budgets in a flow](/builder/budgets)). |
+| `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything spent, see [Budgets in a flow](budgets.md)). |
 | `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, and `expected_params`. |
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
 | `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
@@ -30,7 +30,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 left = ctx.budget.cost - ctx.usage.cost if ctx.budget.cost is not None else None
 ```
 
-Hooks receive the same context at `params.ctx`. See [Budgets in a flow](/builder/budgets) for budgets and [Resumable flows](/builder/resumable) for `ctx.state`.
+Hooks receive the same context at `params.ctx`. See [Budgets in a flow](budgets.md) for budgets and [Resumable flows](resumable.md) for `ctx.state`.
 
 ## Catch an error
 
@@ -144,7 +144,7 @@ Python builtins catch matching leaf classes: `except TimeoutError` catches both 
 
 `BudgetExceeded` is sticky. Once a flow spends its budget, every later turn raises `BudgetExceeded` again. The flow can continue only when a single turn exceeds its own budget (`error.own` is `True`).
 
-See the [Flow API](/reference/flows) reference for a description of each class.
+See the [Flow API](../reference/flows.md) reference for a description of each class.
 
 ## See how a flow ends
 
@@ -240,15 +240,15 @@ function = "__init__:tidy"
 
 :::
 
-Re-raise `CancelledError` if you catch it, or the flow will not stop. Keep cleanup fast because the user is waiting; Humanize gives its own session and directory cleanup 30 seconds before moving on. A resumable flow keeps its temporary clones and scratch directories for the next run (see [Worktrees, clones and scratch](/builder/worktrees)). Any file an agent was editing when interrupted stays as it was at that moment.
+Re-raise `CancelledError` if you catch it, or the flow will not stop. Keep cleanup fast because the user is waiting; Humanize gives its own session and directory cleanup 30 seconds before moving on. A resumable flow keeps its temporary clones and scratch directories for the next run (see [Worktrees, clones and scratch](worktrees.md)). Any file an agent was editing when interrupted stays as it was at that moment.
 
 When a flow ends, Humanize cancels any background tasks the flow started and never awaited. Any later calls those tasks make to an agent, environment, or flow raise `FlowCancelled`. A non-graceful `duration` limit cancels the flow the same way when time runs out: the flow receives `CancelledError`, and its caller receives `DurationExceeded`.
 
-See [Stop a run](/user/stopping) for how users stop and force-stop runs.
+See [Stop a run](../user/stopping.md) for how users stop and force-stop runs.
 
 ## Replace the board in flows
 
-The board (covered in [Talk to a running flow](/user/steering)) is not part of `hmz.flows`, and flow epics do not display one. To show information to the user, pass context blocks to an `Outworlder` (see [The person as an agent](/builder/outworlder)). To persist values across runs, store them in `ctx.state` (see [Resumable flows](/builder/resumable)).
+The board (covered in [Talk to a running flow](../user/steering.md)) is not part of `hmz.flows`, and flow epics do not display one. To show information to the user, pass context blocks to an `Outworlder` (see [The person as an agent](outworlder.md)). To persist values across runs, store them in `ctx.state` (see [Resumable flows](resumable.md)).
 
 ## Find Humanize directories
 
@@ -269,13 +269,13 @@ import hmz
 flows = hmz.here() / "flows"  # this project's own flows, the @local source
 ```
 
-`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. While private daemons of your process are up (see [The Python SDK](/builder/sdk)), `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` answer the directories of their temporary home, and `hmz.machine()` their machine directory, all removed when the last of them closes; `hmz.state(lasting=True)` answers your own state directory even then, for what must outlive the process. `hmz.scratch()` makes a directory of your process's alone (`hmz.<random>`, mode `0700`) in the temporary directory, or in the directory you pass (made, mode `0700`, where it is not there), and leaves removing it to you. `hmz.former_homes()` names the earlier home (the one `HUMANIZE_HOME` names, and `~/.hmz`). `hmz.location_environment()` maps `HUMANIZE_HOME`, `XDG_RUNTIME_DIR` and the four `XDG_*_HOME` variables to their values in your process, `None` for each it leaves unset, and adds `TMPDIR`, the temporary directory in effect, where `XDG_RUNTIME_DIR` names no absolute directory of yours.
+`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](../reference/files.md#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. While private daemons of your process are up (see [The Python SDK](sdk.md)), `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` answer the directories of their temporary home, and `hmz.machine()` their machine directory, all removed when the last of them closes; `hmz.state(lasting=True)` answers your own state directory even then, for what must outlive the process. `hmz.scratch()` makes a directory of your process's alone (`hmz.<random>`, mode `0700`) in the temporary directory, or in the directory you pass (made, mode `0700`, where it is not there), and leaves removing it to you. `hmz.former_homes()` names the earlier home (the one `HUMANIZE_HOME` names, and `~/.hmz`). `hmz.location_environment()` maps `HUMANIZE_HOME`, `XDG_RUNTIME_DIR` and the four `XDG_*_HOME` variables to their values in your process, `None` for each it leaves unset, and adds `TMPDIR`, the temporary directory in effect, where `XDG_RUNTIME_DIR` names no absolute directory of yours.
 
-These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](/reference/files) for the directory layout.
+These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](../reference/files.md) for the directory layout.
 
 ## Good to know
 
 - `hmz run` prints agent output, not the flow's return value.
 - Humanize raises `RequirementError` and `ParamsError` for the top-level flow before the flow starts, so the flow cannot catch them itself and the epic ends **Refused**. A parent flow can catch them when calling a child flow.
 - Humanize closes a session as soon as no variable references it, so keep the session in a variable while turns remain.
-- To test error handling without a real agent, give a fake agent a `reply` function that raises one of these exceptions. See [Test a flow](/builder/testing).
+- To test error handling without a real agent, give a fake agent a `reply` function that raises one of these exceptions. See [Test a flow](testing.md).

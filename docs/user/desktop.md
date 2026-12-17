@@ -5,7 +5,7 @@ description: Know what the desktop app adds to the page, how its window, menus, 
 
 # Humanize Desktop
 
-Humanize Desktop runs the `hmz web` page in its own window on macOS and Windows. It works the same way as [the browser page](/user/web); this guide covers only what the app adds. To install or update it, see [Install and update](/user/install).
+Humanize Desktop runs the `hmz web` page in its own window on macOS and Windows. It works the same way as [the browser page](web.md); this guide covers only what the app adds. To install or update it, see [Install and update](install.md).
 
 ![Humanize Desktop on macOS: a chat is open, and the window's close, minimize and full-screen lights sit in the page's top row beside the sidebar buttons](/shots/user-desktop-window.svg)
 
@@ -17,7 +17,7 @@ The app bundles the page from its release. It runs no `hmz web` server and holds
 
 **Local** is this machine's daemon. The app connects to it by running `hmz daemon connect --stdio`, which starts the daemon if needed. On macOS, it uses the `hmz` from your login shell. On Windows, it uses the `hmz` installed in the default WSL distribution.
 
-The app connects to daemons on other machines without `hmz web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz daemon connect --stdio --route` with the secret you typed for that daemon. See [Connect to other machines](/user/daemons).
+The app connects to daemons on other machines without `hmz web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz daemon connect --stdio --route` with the secret you typed for that daemon. See [Connect to other machines](daemons.md).
 
 When an SSH machine has no `hmz`, the app installs nothing there until you agree. It asks `hmz is not installed on <name>. Install it?`: **Install** installs `hmz` on that machine and connects; **Not now** leaves the machine untouched and the daemon `failed` until you click **Connect** again. A machine that has another release of `hmz` is not asked about.
 
@@ -39,7 +39,7 @@ The window has no title bar; the page extends to the top edge.
 
 Only one instance and one window run at a time. Opening the app again brings the existing window forward. Closing the window stops nothing: the app, its connections, and all epics keep running. In full screen, the window controls are hidden.
 
-The app remembers its size, position, and maximized state between launches. It first opens at 1280 by 820, and its minimum size is 640 by 480. While loading, the window matches your system's light or dark appearance; once loaded, the page's theme applies. See [Themes and language](/user/themes).
+The app remembers its size, position, and maximized state between launches. It first opens at 1280 by 820, and its minimum size is 640 by 480. While loading, the window matches your system's light or dark appearance; once loaded, the page's theme applies. See [Themes and language](themes.md).
 
 ## Use the menus
 
@@ -62,7 +62,7 @@ Windows has no menu bar. Left-click the tray icon to show the window, or right-c
 | Item | Action |
 | --- | --- |
 | **Show Humanize Desktop** | Brings the window forward |
-| **Check for Updates…** | Checks for a newer release (see [Install and update](/user/install)) |
+| **Check for Updates…** | Checks for a newer release (see [Install and update](install.md)) |
 | **Documentation** | Opens the documentation in your browser |
 | **Quit** | Quits the app |
 
@@ -83,7 +83,7 @@ Zoom resets when you quit. On Windows, use the standard WebView2 shortcuts: <kbd
 
 A link that leads outside the page opens in your default browser, and only if it is an `http`, `https`, or `mailto` link.
 
-Double-click a `.hmzepic` file, choose **Open With**, or drop it onto the window to import and open it in the current daemon. If you open multiple files at once, the app imports only the last one. Opening a file does not modify it. See [Export and import a run](/user/export).
+Double-click a `.hmzepic` file, choose **Open With**, or drop it onto the window to import and open it in the current daemon. If you open multiple files at once, the app imports only the last one. Opening a file does not modify it. See [Export and import a run](export.md).
 
 Files you download from the page, such as exported epics, save to your Downloads folder and are then shown in Finder or File Explorer. Downloads never overwrite existing files: `epic.hmzepic` becomes `epic (1).hmzepic`.
 
@@ -91,7 +91,7 @@ Files you download from the page, such as exported epics, save to your Downloads
 
 Notifications appear as native macOS notifications or Windows toasts. Click a notification to bring the window forward to that chat or epic.
 
-macOS asks once for permission to show notifications. Choose which events notify you in **Settings → Notifications**, where the page displays `Shown by macOS.` or `Shown by Windows.` See [Notifications](/user/notifications).
+macOS asks once for permission to show notifications. Choose which events notify you in **Settings → Notifications**, where the page displays `Shown by macOS.` or `Shown by Windows.` See [Notifications](notifications.md).
 
 ![Settings, Notifications in Humanize Desktop: the kinds Done, Failed, Stopped, Questions and Waiting, and under System the switch On with the line Shown by macOS](/shots/user-desktop-notifications.svg)
 
@@ -102,7 +102,7 @@ macOS asks once for permission to show notifications. Choose which events notify
 | macOS | **Humanize → Quit Humanize**, or <kbd>⌘Q</kbd> |
 | Windows | Right-click the tray icon, then click **Quit** |
 
-Quitting closes all connections and stops any processes the app started, killing any that remain after 3 seconds. Epics keep running in their daemons. See [Leave it running and come back](/user/leaving).
+Quitting closes all connections and stops any processes the app started, killing any that remain after 3 seconds. Epics keep running in their daemons. See [Leave it running and come back](leaving.md).
 
 ::: warning
 On Windows, epics run in WSL. After you quit the app, WSL may shut down an idle distribution and stop your epics. To keep the distribution running, set `instanceIdleTimeout` to `-1` under `[general]` in `%UserProfile%\.wslconfig`.
@@ -139,7 +139,7 @@ Every error screen includes a **Documentation** button that opens this page.
 
 ### Local cannot be reached on macOS
 
-On macOS, the app does not install `hmz`. If your login shell cannot find `hmz`, the page opens and shows `hmz is not installed on this machine.` under Local. [Install the CLI](/user/install), then quit the app and open it again.
+On macOS, the app does not install `hmz`. If your login shell cannot find `hmz`, the page opens and shows `hmz is not installed on this machine.` under Local. [Install the CLI](install.md), then quit the app and open it again.
 
 ### Read the log
 
@@ -177,7 +177,7 @@ Set-Content "$env:APPDATA\ai.humanfia.hmz\config.json" '{"hmz": "/home/you/src/h
 
 Delete the file, or empty its `hmz`, to go back to the `hmz` the app finds or installs.
 
-For more fixes, see [Troubleshooting](/user/troubleshooting).
+For more fixes, see [Troubleshooting](troubleshooting.md).
 
 ## Good to know
 
@@ -185,4 +185,4 @@ For more fixes, see [Troubleshooting](/user/troubleshooting).
 - The app suppresses notifications for the chat or epic currently shown in a focused window.
 - If you open a `.hmzepic` file before the page finishes loading, the app imports it once the page is ready.
 - On Windows, store your repositories inside the WSL Linux home directory, not under `/mnt/c`.
-- For file paths, commands, and environment variables, see the [Desktop app reference](/reference/desktop).
+- For file paths, commands, and environment variables, see the [Desktop app reference](../reference/desktop.md).

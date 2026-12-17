@@ -148,11 +148,11 @@ The host validates the submission against the model. Invalid values show an erro
 
 *Setting `le=5` on the field enforces the limit.*
 
-If the person is away—which is always true under `hmz run`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](/builder/outworlder).
+If the person is away—which is always true under `hmz run`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](outworlder.md).
 
 ## Shape the form
 
-Each field in the model renders as a form control based on its type. The terminal interface draws the same model as a terminal form; see [Answer a flow's questions](/user/questions).
+Each field in the model renders as a form control based on its type. The terminal interface draws the same model as a terminal form; see [Answer a flow's questions](../user/questions.md).
 
 | Field in the model | Control in the app |
 | --- | --- |
@@ -177,7 +177,7 @@ Three other settings control the layout:
 - **Order.** Required fields come first, then optional ones, then fields with a default. In forms with more than three fields, fields with a default collapse under **More options**.
 - **Widget.** Set `json_schema_extra={"hmz:widget": "markdown"}` on a `str` field for a Markdown box with **Preview**. Use `"code"` for a fixed-width box or `"secret"` for a hidden one.
 
-To replace the generated form with custom UI, build [a face](/builder/faces). Its answer is still validated against the model.
+To replace the generated form with custom UI, build [a face](faces.md). Its answer is still validated against the model.
 
 ## Test typed turns
 
@@ -206,7 +206,7 @@ async def test_an_answer_out_of_shape_is_asked_again() -> None:
     assert coder.prompts == ["add a coupon", "cover the empty cart"]
 ```
 
-To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship", "announce": True, "risk": 2})`. See [Test a flow](/builder/testing).
+To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship", "announce": True, "risk": 2})`. See [Test a flow](testing.md).
 
 ## Good to know
 
@@ -217,4 +217,4 @@ To script a person, pass `outworlder=fakes.FakeOutworlder(reply={"action": "ship
 - A `grok` agent whose role provides an `mcp`-mode tool is asked for the schema in the prompt rather than held to it by `--json-schema`, which only `grok -p` takes.
 - `pydantic.EmailStr` needs pydantic's `email` extra (`pydantic[email]`) installed beside the flow.
 - A scripted agent with no `reply` builds the model from its field defaults, or raises `OutputSchemaError` if any field is required.
-- Programs answering for a person through the SDK get three attempts to submit a valid answer. See [The Python SDK](/builder/sdk).
+- Programs answering for a person through the SDK get three attempts to submit a valid answer. See [The Python SDK](sdk.md).

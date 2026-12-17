@@ -18,7 +18,7 @@ The daemon creates notices for every epic and chat it holds, regardless of which
 | **Done** | An epic finished. |
 | **Failed** | An epic failed, crashed, ran out of budget or was refused. |
 | **Stopped** | An epic was stopped. |
-| **Questions** | A flow asks you something. See [Answer a flow's questions](/user/questions). |
+| **Questions** | A flow asks you something. See [Answer a flow's questions](questions.md). |
 | **Waiting** | A flow waits for what you say next. |
 
 A finished chat turn counts as **Waiting** in the app and as **Done** in the terminal.
@@ -31,7 +31,7 @@ Humanize Desktop and the browser page work the same way. They listen to every re
 
 A notice does two things:
 
-- Marks the chat or epic unread with a dot on its sidebar row, and on its folder when folded. Open the row to clear the dot, or use **Mark as unread** and **Mark as read** in the row menu. See [Organise chats](/user/manage-chats).
+- Marks the chat or epic unread with a dot on its sidebar row, and on its folder when folded. Open the row to clear the dot, or use **Mark as unread** and **Mark as read** in the row menu. See [Organise chats](manage-chats.md).
 - Shows a system notification titled with the kind and daemon (such as `Done · Local`) and showing the flow (for a chat, its first message) and the first line of text. Click it to focus that chat or epic, or the running epic where a question waits.
 
 The page has no notification bell, count or list of its own.
@@ -80,7 +80,7 @@ To configure notifications, run `/settings notifications`. Press <kbd>enter</kbd
 | **Done**, **Failed**, **Stopped**, **Questions**, **Waiting** | No card, bell or dot for that kind. |
 | **System** | A card in `hmz` alone: no desktop notification, no bell. |
 
-`hmz` saves these settings under `notifications` in `settings.toml`. See [settings.toml](/reference/settings).
+`hmz` saves these settings under `notifications` in `settings.toml`. See [settings.toml](../reference/settings.md).
 
 ## From the command line
 
@@ -106,7 +106,7 @@ hmz notice follow --kind asked --kind failed
 hmz notice follow --after "$(hmz notice list --json | jq .last)" --json
 ```
 
-See [hmz notice](/reference/cli#hmz-notice).
+See [hmz notice](../reference/cli.md#hmz-notice).
 
 ## Good to know
 
@@ -115,4 +115,4 @@ See [hmz notice](/reference/cli#hmz-notice).
 - Terminal cards and dots last only while `hmz` stays open. Chats have no row in `/epics`, so they show a card but no dot.
 - `hmz run` and `hmz chat` do not show notifications of their own.
 - If system notifications do not appear, check **System Settings → Notifications → Humanize Desktop** on macOS, or **Settings → System → Notifications** on Windows.
-- Programs can read the same notices. See [Events and records](/reference/events).
+- Programs can read the same notices. See [Events and records](../reference/events.md).

@@ -9,7 +9,7 @@ Humanize comes as **Humanize Desktop** (macOS and Windows) and as the `hmz` comm
 
 ![What you install on macOS and Linux, and what the app installs for you in WSL on Windows](/diagrams/user-install-1.svg)
 
-Humanize drives a coding agent CLI that you install and sign in to yourself. See [Coding agents](/user/agents).
+Humanize drives a coding agent CLI that you install and sign in to yourself. See [Coding agents](agents.md).
 
 ## Install Humanize Desktop
 
@@ -71,7 +71,7 @@ Other ways to install or run it:
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
-Three coding agents need an extra, such as `uv tool install --python '>=3.13' 'hmz[all]'`: see [Coding agents](/user/agents). Updates keep the extras you installed.
+Three coding agents need an extra, such as `uv tool install --python '>=3.13' 'hmz[all]'`: see [Coding agents](agents.md). Updates keep the extras you installed.
 
 Verify the installation:
 
@@ -120,7 +120,7 @@ The terminal interface and the web page sidebar both notify you when a newer `hm
 
 ## Shell completion
 
-`hmz` ships no completion script for bash, zsh, or fish. Completion works inside a chat input box: see [Commands, skills and files in a chat](/user/chat-input).
+`hmz` ships no completion script for bash, zsh, or fish. Completion works inside a chat input box: see [Commands, skills and files in a chat](chat-input.md).
 
 ## Uninstall
 
@@ -134,15 +134,15 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 
 If you ever ran `hmz daemon install`, run `hmz daemon uninstall` before you remove the CLI.
 
-To erase your epics, chats, accounts, and installed flows, delete `~/.local/share/hmz`. See [Files on disk](/reference/files) for the full list of files.
+To erase your epics, chats, accounts, and installed flows, delete `~/.local/share/hmz`. See [Files on disk](../reference/files.md) for the full list of files.
 
 ## Good to know
 
-- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](/user/daemon#update-while-a-daemon-is-running).
+- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
-- Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](/user/daemons).
+- Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](daemons.md).
 - On Windows, if WSL had no uv, the app downloaded one to `~/.local/bin/uv` in WSL. It stays after you uninstall.
 - Installing, updating, or uninstalling Humanize never touches your coding agent CLIs or their logins.
 - The app's native menus and update windows always appear in English, regardless of the page language.

@@ -11,7 +11,7 @@ Write a flow with two roles: an actor that works on a goal, and a reviewer that 
 
 ## What you need
 
-- `hmz` installed, and one coding agent signed in. This page uses Claude Code. See [Coding agents](/user/agents).
+- `hmz` installed, and one coding agent signed in. This page uses Claude Code. See [Coding agents](../user/agents.md).
 - [uv](https://github.com/astral-sh/uv), to run the tests.
 - A project in git. This page uses `~/shop`.
 
@@ -243,7 +243,7 @@ Click the **Exomyth** icon (the chart) at the top right of the epic to inspect e
 
 ## Next
 
-- [Test a flow](/builder/testing): scripted environments, people and budgets.
-- [Typed answers](/builder/shapes): what happens when an answer does not fit the model.
-- [Goals](/builder/goals): what `/goal` does, and which coding agents serve it.
-- [Loops](/builder/loops): what a session remembers, and what ends a loop.
+- [Test a flow](../builder/testing.md): scripted environments, people and budgets.
+- [Typed answers](../builder/shapes.md): what happens when an answer does not fit the model.
+- [Goals](../builder/goals.md): what `/goal` does, and which coding agents serve it.
+- [Loops](../builder/loops.md): what a session remembers, and what ends a loop.

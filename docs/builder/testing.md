@@ -197,7 +197,7 @@ Call `run_fake(flow, task="", *, agents, envs, params, budget, outworlder, local
 | `budget` | A `Budget` | Unlimited |
 | `outworlder` | A `FakeOutworlder` for the `Outworlder` roles | The person is away |
 | `local` | A `FakeEnvDriver` for the `LocalEnv` roles | An empty fake at `/here` |
-| `journal`, `resume` | The journal file of a resumable flow, and whether to resume its run. See [Resumable flows](/builder/resumable) | No journal of your own |
+| `journal`, `resume` | The journal file of a resumable flow, and whether to resume its run. See [Resumable flows](resumable.md) | No journal of your own |
 
 Omitted optional roles (`X | None = None`) stay `None`.
 
@@ -212,15 +212,15 @@ Pass `reply` to `FakeAgentDriver(harness="claude", *, reply=None, ...)` to contr
 - A sync or async function `reply(prompt, *, session, output_schema)`: returns the answer, or `None` for the default.
 - `None`: the default answer (`ok`, or the turn's `output_schema` built from its defaults). If the schema has a field without a default, the turn raises `OutputSchemaError`.
 
-An answer can be text, a mapping, a pydantic model, or JSON text. Turns with an `output_schema` validate the answer against that schema. See [Typed answers](/builder/shapes).
+An answer can be text, a mapping, a pydantic model, or JSON text. Turns with an `output_schema` validate the answer against that schema. See [Typed answers](shapes.md).
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `harness` | `"claude"` | The harness to emulate, including its mixins, session forking, and moving |
 | `model`, `effort`, `provider` | `"fake"`, `""`, `""` | Reported model, effort, and account |
 | `capabilities` | the harness's | Custom mixins to serve |
-| `cost`, `output_tokens`, `seconds` | `0.0`, `1`, `0.0` | Reported USD, tokens, and seconds spent per answer. Nothing waits. Budgets track cost and tokens. See [Budgets in a flow](/builder/budgets) |
-| `forks` | the harness's | Whether it can fork a session. See [Branch a conversation](/builder/branching) |
+| `cost`, `output_tokens`, `seconds` | `0.0`, `1`, `0.0` | Reported USD, tokens, and seconds spent per answer. Nothing waits. Budgets track cost and tokens. See [Budgets in a flow](budgets.md) |
+| `forks` | the harness's | Whether it can fork a session. See [Branch a conversation](branching.md) |
 | `names_late` | `False` | Delay assigning a session id until the first turn starts, matching real CLIs |
 | `name` | a random codename | The agent's name |
 
@@ -263,7 +263,7 @@ async def test_one_session_takes_every_round() -> None:
     assert session.closed
 ```
 
-See [Hooks](/builder/hooks) and [Tools the agent can call](/builder/tools) for more examples.
+See [Hooks](hooks.md) and [Tools the agent can call](tools.md) for more examples.
 
 ## Fake an environment
 
@@ -299,7 +299,7 @@ Pass it to `outworlder=`, or pass the reply directly in `agents` (ignored when `
 result = await fakes.run_fake("@local/fix", "x", local=workspace, agents={"human": {"ship": True}})
 ```
 
-Use `FakeOutworlder(away=True)`, or leave `outworlder` out, to simulate an unavailable person: nothing is asked, and `asked` stays empty. See [The person as an agent](/builder/outworlder).
+Use `FakeOutworlder(away=True)`, or leave `outworlder` out, to simulate an unavailable person: nothing is asked, and `asked` stays empty. See [The person as an agent](outworlder.md).
 
 ## Assert on what happened
 
@@ -337,5 +337,5 @@ Inspect your fakes after the run finishes.
 - Unscripted commands exit with status 127. If your flow loops on a command's status, script that command in `run`.
 - `seconds` only affects reported usage. A `duration` budget measures wall-clock time, and scripted answers return instantly.
 - Fakes test your flow's logic, not how a real model responds to your prompts. Run the flow with a real agent before shipping.
-- Pass the same fakes to `Hmz.run` when you need to inspect run events. See [The Python SDK](/builder/sdk).
+- Pass the same fakes to `Hmz.run` when you need to inspect run events. See [The Python SDK](sdk.md).
 - `hmz.sdk.fakes` exports the type aliases `Answer`, `Reply`, `Command`, and `Handler` for typing your test helpers.

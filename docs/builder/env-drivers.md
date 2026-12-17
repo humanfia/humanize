@@ -57,7 +57,7 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 
 What a role does on the machine -- a shell, files, git, temporary copies, scratch directories --
 needs no mixin listed: every driver meets those through coganchor. The whole format is
-[`hmz.toml`](/reference/hmz-toml#env-driver).
+[`hmz.toml`](../reference/hmz-toml.md#env-driver).
 
 ## The interface
 
@@ -168,7 +168,7 @@ terminals there go over an anchor coganchor ships through that target: the machi
 | `exec://<name>?argv=<word>&argv=<word>…` | Any machine a command line enters: the `argv` words, URL-quoted, are put in front of every command run there. See [A machine a command line enters](#a-machine-a-command-line-enters). |
 | `exec` | For a `CanExec` driver: hmz spells it as an `exec://` target whose prefix is its bridge. See [A machine only an SDK reaches](#a-machine-only-an-sdk-reaches). |
 
-The full spelling of each is in [Target spellings](/reference/environments#target-spellings).
+The full spelling of each is in [Target spellings](../reference/environments.md#target-spellings).
 
 A field of `resources` the driver leaves unset is read off the machine once it is reached.
 Set what you limited and leave the rest: a container given `--memory` and no `--cpus` says
@@ -943,7 +943,7 @@ declare only the mixins the driver's `env-mixins` lists, and a pool only the cap
 allows: `compute` takes `ComputeEnvPoolMixin` and below, not `GPUEnvPoolMixin`. A flow naming a
 driver nobody has installed, or a mixin its driver does not serve, is refused with
 `FlowDefinitionError` when it is read. See
-[Driver-typed roles](/reference/environments#driver-typed-roles).
+[Driver-typed roles](../reference/environments.md#driver-typed-roles).
 
 ## Publish and install
 
@@ -987,7 +987,7 @@ url = "git+https://github.com/alex/sandbox-driver"
 ```
 
 A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has them. See
-[Publish and version a flow](/builder/publishing).
+[Publish and version a flow](publishing.md).
 
 ## Read hmz's own
 
@@ -1005,7 +1005,7 @@ hmz's own drivers are short reads, in
 
 ## Next
 
-- [Environment roles](/builder/environments): declare the environments a flow works in.
-- [Pools](/builder/pools): acquire environments as the flow goes.
-- [`hmz.toml`](/reference/hmz-toml#env-driver): every key of a driver's `hmz.toml`.
-- [Environments and runtimes](/reference/environments): the `-e` grammar and target spellings.
+- [Environment roles](environments.md): declare the environments a flow works in.
+- [Pools](pools.md): acquire environments as the flow goes.
+- [`hmz.toml`](../reference/hmz-toml.md#env-driver): every key of a driver's `hmz.toml`.
+- [Environments and runtimes](../reference/environments.md): the `-e` grammar and target spellings.
