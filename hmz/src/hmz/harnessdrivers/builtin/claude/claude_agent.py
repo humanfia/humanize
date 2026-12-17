@@ -197,7 +197,94 @@ _UNFINISHED = frozenset(
 #: The names Claude Code takes for a model besides its id, which it resolves to one: a model it
 #: is told by one of these is running under another name than it was told, and rightly.
 #: `[1m]` after any of them, or after an id, is the same model with a longer context window.
-_ALIASES = frozenset({"default", "best", "opus", "sonnet", "haiku", "opusplan"})
+_ALIASES = frozenset(
+    {"default", "best", "opus", "sonnet", "haiku", "fable", "opusplan"}
+)
+
+#: The family each alias of Claude Code's stands for, where an account can point it elsewhere.
+#: Not `opusplan`, which is two -- one to plan on and one to work on -- and a choice of both.
+_ALIASED = {"opus": "OPUS", "sonnet": "SONNET", "haiku": "HAIKU", "fable": "FABLE"}
+
+#: The families Claude Code names a model by where nobody named one: an agent defined to run
+#: on `sonnet` or `haiku` -- `Explore` among them -- an `Agent` call that asks for one, and the
+#: small requests Claude makes on `haiku` by itself. Each is read from
+#: `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` where that is set, as 2.1.345 reads them. Not `fable`:
+#: 2.1.345 tells a main model whose id is the one `fable` stands for that it is Claude Fable,
+#: in its own system prompt, and a subagent asked for `fable` is held by the subagents' own
+#: model below anyway.
+_FAMILIES = ("OPUS", "SONNET", "HAIKU")
+
+
+def _pinned(model: str) -> dict[str, str]:
+    """Every choice of model Claude Code makes beside `--model`, made `model`.
+
+    The families, the small requests' own model (which 2.1.345 still reads, for a title it
+    writes by itself), and every subagent's, forced past whatever an `Agent` call or an
+    agent's definition names -- a definition can name a full id rather than a family.
+
+    Args:
+      model: The model every one of them is to be.
+
+    Returns:
+      The variables, as Claude Code reads them.
+    """
+    return {
+        **{f"ANTHROPIC_DEFAULT_{family}_MODEL": model for family in _FAMILIES},
+        "ANTHROPIC_SMALL_FAST_MODEL": model,
+        "CLAUDE_CODE_SUBAGENT_MODEL": model,
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE": "1",
+    }
+
+
+#: An id that says it is one of Anthropic's: a part of it that is `claude-` and a family or a
+#: generation, wherever a cloud or a router puts it -- `us.anthropic.claude-opus-5-5-v1:0`,
+#: `anthropic/claude-sonnet-5`. A name that merely has `claude` in it says nothing, and nor
+#: does a router's path before the model: read from the last `/` on.
+_CLAUDE_ID = re.compile(
+    r"(?:^|[.:])claude-(?:opus|sonnet|haiku|fable|mythos|instant|\d)"
+)
+
+#: The switches that send a turn to a cloud rather than to an endpoint of somebody's own:
+#: every model a cloud serves under them is Anthropic's. On as Claude Code reads one (:func:`_on`).
+_CLOUDS = (
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+)
+
+
+def _on(value: str | None) -> bool:
+    """Whether a switch is on, as Claude Code reads one: `0` and `false` are off."""
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+#: Every variable a choice of model for a turn is read from (:meth:`ClaudeCodeSession._aliased`).
+_ROUTING = (
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL",
+    *_pinned(""),
+    *_CLOUDS,
+)
+
+
+def _anthropic(model: str) -> bool:
+    """Whether a model is one of Anthropic's: an alias of Claude Code's or a Claude id.
+
+    No model at all is Claude Code's own default, which is one too.
+
+    Args:
+      model: The model, as Claude Code is told it.
+
+    Returns:
+      Whether it is Anthropic's.
+    """
+    asked = model.lower().removesuffix("[1m]").rsplit("/", 1)[-1]
+    return not asked or asked in _ALIASES or _CLAUDE_ID.search(asked) is not None
+
 
 #: The mode a fenced agent runs at: `bypassPermissions`, the mode that asks nothing. A fence
 #: is the grant: what the agent may change is held by the wall
@@ -853,6 +940,12 @@ class ClaudeCodeSession(StreamSessionBase):
         self._merged = False
         #: Whether it has been said that Claude is running another model than it was told.
         self._substituted = False
+        #: The other choices of model the process up was told to make (:meth:`_aliased`),
+        #: what the last command line built tells the next one, and the models of
+        #: Anthropic's this session has been told answered in the agent's place.
+        self._aliasing: dict[str, str] | None = None
+        self._aliases_told: dict[str, str] = {}
+        self._strayed: set[str] = set()
         #: The agents this turn has started of its own, by the id of the call that started
         #: each: Claude ends one by answering that call, and what comes back names no tool,
         #: so what it was is remembered here until it does.
@@ -1079,6 +1172,90 @@ class ClaudeCodeSession(StreamSessionBase):
             "readable --version, or set CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1.",
         )
 
+    def _surroundings(self) -> dict[str, str]:
+        """The environment this session's processes start in, as far as a model is chosen by it.
+
+        This process's own, less what the agent's provider hushes, and with what it sets.
+        """
+        hushed = self._agent.hushed()
+        own = dict(super()._environment())
+        around = {
+            name: value
+            for name in _ROUTING
+            if name not in hushed and (value := os.environ.get(name))
+        }
+        return around | {name: own[name] for name in _ROUTING if name in own}
+
+    def _runs_on(self, around: Mapping[str, str]) -> str:
+        """The model the turn runs on: the agent's, or the one its environment names.
+
+        An alias is the model the environment points it at, where it points it anywhere.
+        """
+        model = self._agent.config.model or around.get("ANTHROPIC_MODEL", "")
+        if (family := _ALIASED.get(model.lower().removesuffix("[1m]"))) is not None:
+            model = around.get(f"ANTHROPIC_DEFAULT_{family}_MODEL") or model
+        return model
+
+    def _aliased(self) -> dict[str, str]:
+        """Every other choice of model Claude makes, made the agent's, where it is not Anthropic's.
+
+        An agent on another vendor's model, behind an endpoint speaking Anthropic's protocol,
+        is still a Claude Code whose subagents ask for `sonnet` and `haiku`, and whose small
+        requests go to `haiku` -- which Claude Code turns into models of Anthropic's, and which
+        an endpoint serving several vendors answers. The turn then runs partly on a model
+        nobody chose, at its price, and an experiment comparing models compares a mix. Pointed
+        at the agent's model (:func:`_pinned`), every request of the turn is one the flow
+        asked for.
+
+        Only where the turn goes to such an endpoint, since Anthropic and the clouds serve
+        nothing but Anthropic's models; and only where the model the turn runs on -- the one
+        an alias stands for in the turn's environment, or the one that environment names where
+        the agent names none -- is not one of Anthropic's, whose families are Claude Code's own
+        choices working as made. What the turn's environment says itself is left standing: an
+        account that points a family elsewhere, or names its subagents' model, has chosen --
+        and one that names it by a family's alias has chosen that family as Claude Code makes
+        it, which is left unpointed.
+
+        And only for a `claude` started here, whose environment is this process's: a native
+        placement starts it in the target's environment, and a harness on another machine in
+        that machine's, either of which may choose models of its own that settings said here
+        would outrank.
+
+        Returns:
+          The variables to set, or nothing.
+        """
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
+
+        anchor = self._agent.anchor
+        if anchor is not None and (anchor.native or elsewhere(anchor)):
+            return {}
+        around = self._surroundings()
+        if not around.get("ANTHROPIC_BASE_URL") or any(
+            _on(around.get(one)) for one in _CLOUDS
+        ):
+            return {}
+        model = self._runs_on(around)
+        if _anthropic(model):
+            return {}
+        # What the turn's environment says of one stands, and is said here too, where the
+        # person's own settings cannot move it from under the rest.
+        pinned = {
+            name: around.get(name) or value for name, value in _pinned(model).items()
+        }
+        pinned["ANTHROPIC_SMALL_FAST_MODEL"] = (
+            around.get("ANTHROPIC_SMALL_FAST_MODEL")
+            or pinned["ANTHROPIC_DEFAULT_HAIKU_MODEL"]
+        )
+        chosen = around.get("CLAUDE_CODE_SUBAGENT_MODEL", "")
+        if chosen and not around.get("CLAUDE_CODE_SUBAGENT_MODEL_FORCE"):
+            # The subagents' model is the account's, and so is whether it holds them.
+            pinned.pop("CLAUDE_CODE_SUBAGENT_MODEL_FORCE")
+        if (family := _ALIASED.get(chosen.lower().removesuffix("[1m]"))) is not None:
+            named = f"ANTHROPIC_DEFAULT_{family}_MODEL"
+            if not around.get(named):
+                pinned.pop(named, None)
+        return pinned
+
     def _command(self) -> list[str]:
         """Builds the ``claude --print`` that reads turns from stdin and says events on stdout.
 
@@ -1269,6 +1446,13 @@ class ClaudeCodeSession(StreamSessionBase):
           The settings, as the mapping the flag takes.
         """
         settings: dict[str, Any] = {}
+        # Every other choice of model, made the agent's where it is not Anthropic's: in the
+        # settings rather than the environment, since the settings Claude keeps for the
+        # person outrank its environment and this line outranks them. Kept as told, so that
+        # what the process is compared against later is what it was started with.
+        self._aliases_told = self._aliased()
+        if self._aliases_told:
+            settings["env"] = dict(self._aliases_told)
         # Said where the tier asked for is `fast`, and left out otherwise. `--settings` is
         # layered over the settings the person at this machine keeps, so a key written here is
         # an answer of theirs overruled: `"fastMode": false` on every ordinary turn is their
@@ -1439,6 +1623,7 @@ class ClaudeCodeSession(StreamSessionBase):
         self._ticket, self._lifecycle, self._ours, self._merged = "", False, None, False
         self._at = self.effort
         self._modeled = self._agent.config.model
+        self._aliasing = self._aliases_told
         self._offering = self._telling
         self._gated = self._gating
         self._built = self._configured()
@@ -1539,13 +1724,17 @@ class ClaudeCodeSession(StreamSessionBase):
         on runs at the new one; a process built under the old one would go on running at it
         until something else happened to end it. The model is one of those: an agent set up
         on another one runs on it from its next turn, unless the process was already moved
-        to it over the control protocol (:meth:`_remodel`).
+        to it over the control protocol (:meth:`_remodel`) -- and then only while the
+        families Claude names models by stay where they were (:meth:`_aliased`), since those
+        are read once, from its environment, as it starts.
         """
         if self._proc is not None and self._switch != self._background_switch():
             return True
         if self._at is not None and self._at != self.effort:
             return True
         if self._modeled is not None and self._modeled != self._agent.config.model:
+            return True
+        if self._aliasing is not None and self._aliasing != self._aliased():
             return True
         if self._gated is not None and self._gated != self._hooking():
             return True
@@ -1853,6 +2042,41 @@ class ClaudeCodeSession(StreamSessionBase):
             "its own default, in its place"
         )
 
+    def _strays(self, spent: dict[str, int]) -> list[str]:
+        """What to say where a model of Anthropic's spent part of a turn pointed away from them.
+
+        What :meth:`_aliased` is there to prevent, said where it happens anyway -- a choice of
+        model this Claude Code makes that nothing here knew to point. Read off what the turn
+        spent by model, which is what Claude asked for and from whom: what a message says
+        wrote it is whatever the endpoint calls the model, and Claude Code says nothing on
+        its stream of a subagent that answers without reaching for a tool.
+
+        Args:
+          spent: Tokens spent this turn, per model, as :meth:`_spent` counts them.
+
+        Returns:
+          A warning for each such model, once a session.
+        """
+        if not self._aliasing:
+            return []
+        said: list[str] = []
+        # A model a choice was pointed at is no stray: the account's own, for its subagents.
+        chosen = set(self._aliasing.values())
+        for model in spent:
+            if (
+                model in self._strayed
+                or model in chosen
+                or not _anthropic(model)
+                or not model
+            ):
+                continue
+            self._strayed.add(model)
+            said.append(
+                f"{model} answered part of this turn, which runs on "
+                f"{self._runs_on(self._surroundings())}"
+            )
+        return said
+
     def _mode(self) -> str:
         """The permission mode a Claude started now is told, or "" for none.
 
@@ -2078,12 +2302,13 @@ class ClaudeCodeSession(StreamSessionBase):
 
         The agent is set up as running on it, so that the chat records the agent the
         conversation is and the next process this session starts -- a restart, an anchored
-        turn -- is started on it. Where a process is up and would go on being the one the
-        next turn speaks to, it is moved too, over the control protocol's `set_model`, which
-        it answers at once and which checks the name against what the account offers: a
-        model it does not know is refused here, and the agent is put back. Where none is up,
-        the next turn's `--model` says it, and a name Claude does not know is said then
-        (:meth:`_running`).
+        turn -- is started on it. Where a process is up on the agent's account, it is moved
+        too, over the control protocol's `set_model`, which it answers at once and which
+        checks the name against what the account offers: a model it does not know is refused
+        here, and the agent is put back. That holds for a process the next turn starts again
+        anyway, its families to be pointed anew (:meth:`_aliased`), so that a second `/model`
+        is checked as the first was. Where none is up, the next turn's `--model` says it, and a name
+        Claude does not know is said then (:meth:`_running`).
 
         Args:
           model: The model, as Claude Code takes it: an alias or an id; "" to be told which.
@@ -2094,12 +2319,16 @@ class ClaudeCodeSession(StreamSessionBase):
         was = self._agent.config
         if not model:
             return f"Model: {was.model}"
-        warm = self._warm()  # asked of the agent as it was, before it is anything else
+        # Asked of the agent as it was, before it is anything else: a process up on its
+        # account checks the name, whether or not the next turn goes on speaking to it.
+        warm = self._up()
         try:
             self._agent.reconfigure(replace(was, model=model))
         except ValueError as refused:
             return str(refused)
         if not warm:
+            # Cold: the next turn starts at the new model, and what it stands for there is
+            # said when it does.
             return f"Set model to {model}"
         try:
             answered = self._control({"subtype": "set_model", "model": model})
@@ -2110,6 +2339,11 @@ class ClaudeCodeSession(StreamSessionBase):
             self._agent.reconfigure(was)
             return str(answered.get("error") or f"Claude Code would not run {model!r}")
         self._modeled = model
+        if self._stale():
+            # The next turn starts another process anyway -- one whose families are pointed
+            # for this model (:meth:`_aliased`) -- and what this one makes of the name is not
+            # what that one will: it is said when that one starts.
+            return f"Set model to {model}"
         said: dict[str, Any] = answered.get("response") or {}
         running = str(said.get("model") or "")
         return f"Set model to {model}" + (
@@ -2139,21 +2373,18 @@ class ClaudeCodeSession(StreamSessionBase):
         self._agent.effort = self.effort = ""
         return f"Set effort to {effort}"
 
-    def _warm(self) -> bool:
-        """Whether a process is up that the next turn would go on speaking to.
+    def _up(self) -> bool:
+        """Whether a process is up on this agent's account and home, the next turn's or not.
 
         Returns:
-          False where none is, where the one up is to be started again anyway (stale, shaped,
-          on another account or in another home), and for an anchored session, whose process
-          ends with each turn.
+          False where none is, for an anchored session, whose process ends with each turn,
+          and where the one up was started under another account or in another home.
         """
         proc = self._proc
         return (
             proc is not None
             and proc.poll() is None
             and self._agent.anchor is None
-            and self._shaping is None
-            and not self._stale()
             and not self.elsewhere()
             and not self._relodged()
         )
@@ -2547,6 +2778,8 @@ class ClaudeCodeSession(StreamSessionBase):
             if self._named is not None:
                 self._adopt(self._named)  # a turn has landed, so the session is open
             tokens, risen = self._charge(said)
+            for stray in self._strays(tokens):
+                yield Event(kind="notice", text=stray)
             # The turn is over, so what it reached for is nothing the next one has to know
             # about: a session takes thousands of turns, and these would grow with all of them.
             self._reaching, self._announced = {}, set()
