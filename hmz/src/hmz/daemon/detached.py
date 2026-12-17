@@ -169,6 +169,10 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
 
 def _main(argv: list[str]) -> None:
     """The process, from the line it was started with, until it goes."""
+    from hmz.daemon.detaching import path_kept_absolute
+
+    # Before anything is looked up by name: a runner goes on to stand in its workspace.
+    path_kept_absolute()
     # Started leading a session of its own; a fork of it -- while it has no thread but this
     # one -- leads none, and so can never take a controlling terminal again.
     if os.fork() != 0:

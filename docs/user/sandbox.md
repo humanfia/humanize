@@ -47,7 +47,7 @@ Run `hmz run` to see the same turn printed in the terminal. This project flow ha
 | --- | --- | --- |
 | macOS | Seatbelt | Humanize must not itself run inside another sandbox |
 | Linux | Landlock, with seccomp | kernel 6.2 or later with Landlock enabled; kernel 6.7 or later to cut the network; kernel 6.12 or later to scope signals and abstract Unix sockets |
-| Linux | bubblewrap | bubblewrap 0.5.0 or later (0.2.0 or later for some fences, see the limits below) with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
+| Linux | bubblewrap | bubblewrap 0.5.0 or later (0.2.0 or later for some fences, see the limits below), installed where your user can neither write nor own it, nor any directory above it, as a system package is (if Humanize runs as root, at `/usr/bin/bwrap`, `/usr/local/bin/bwrap` or `/bin/bwrap`), with permission to create a private PID namespace and mount a fresh `/proc`, plus a private network namespace to cut the network |
 
 On Linux, `auto` normally uses Landlock. Humanize requires Landlock ABI 3 (Linux 6.2 or later) because earlier versions cannot prevent a process from truncating a read-only file. If Landlock cannot enforce the permission, `auto` uses bubblewrap where available and otherwise refuses the session.
 

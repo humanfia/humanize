@@ -8,6 +8,9 @@ daemon back (:mod:`hmz.daemon.hosts`).
 A daemon `hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes
 does, is handed a bare environment by its service manager, which misses the CLIs and keys a
 shell profile adds, so it takes its user's login shell's once as it starts.
+
+However it starts, the daemon, like each flow runner, keeps only the absolute entries of its
+`PATH` (:func:`path_kept_absolute`).
 """
 
 from __future__ import annotations
@@ -22,7 +25,7 @@ from pathlib import Path
 
 from hmz.places import location_environment
 
-__all__ = ["settles"]
+__all__ = ["path_kept_absolute", "settles"]
 
 #: How long a login shell is given to say its environment: a profile that hangs or asks
 #: something must not keep the daemon from starting.
@@ -37,7 +40,12 @@ _OWN = ("PWD", "OLDPWD", "SHLVL", "_")
 
 
 def settles() -> None:
-    """Import the login environment when `hmz daemon serve` starts without a terminal."""
+    """Import the login environment when `hmz daemon serve` starts without a terminal.
+
+    The `PATH` it starts with keeps only its absolute entries (:func:`path_kept_absolute`)
+    before the login shell is looked for on it, and so does the one it takes from that shell.
+    """
+    path_kept_absolute()
     if _terminal():
         return
     taken = _environment()
@@ -45,6 +53,29 @@ def settles() -> None:
     os.environ.update(taken)
     # tempfile may have cached a directory before the environment changed.
     tempfile.tempdir = None
+    path_kept_absolute()
+
+
+def path_kept_absolute() -> None:
+    """Keeps this process's `PATH` to its absolute entries, in their order.
+
+    An empty or relative entry names the directory a program is looked up from, or one
+    relative to it; with them dropped, a program this process, or one that inherits its
+    `PATH`, finds by name comes only from a directory named in full. A `PATH` that is unset
+    or left with no entry is the system's standard search path rather than nothing, which a
+    program may take for a default of its own that holds the working directory.
+    """
+    path = os.environ.get("PATH", "")
+    kept = [one for one in path.split(os.pathsep) if Path(one).is_absolute()]
+    os.environ["PATH"] = os.pathsep.join(kept) if kept else _standard_path()
+
+
+def _standard_path() -> str:
+    """The system's standard search path, as :func:`shutil.which` falls back to it."""
+    try:
+        return os.confstr("CS_PATH") or os.defpath
+    except (AttributeError, ValueError):
+        return os.defpath
 
 
 def _environment() -> dict[str, str]:
@@ -67,7 +98,7 @@ def _environment() -> dict[str, str]:
     for one in _OWN:
         taken.pop(one, None)
     home = Path(taken.get("HOME") or Path.home())
-    path = [one for one in taken.get("PATH", "").split(os.pathsep) if one]
+    path = taken.get("PATH", "").split(os.pathsep)
     for one in (
         str(home / ".local" / "bin"),
         taken.get("UV_TOOL_BIN_DIR", ""),

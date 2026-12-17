@@ -428,7 +428,8 @@ pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend,
         }
     };
     let mut why = format!("this machine cannot fence a {what}: it needs {needs}");
-    // A bubblewrap that starts and still holds no fence, its relay having said why.
+    // Why bubblewrap holds no fence here, where that can be said: its relay refused to start
+    // anything, or no `bwrap` was taken and the first passed over is ignored.
     if asked != Sandbox::Landlock
         && !cfg!(target_os = "macos")
         && let Some(refused) = crate::fence::bubblewrap::refused(net)

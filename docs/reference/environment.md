@@ -72,7 +72,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | Variable | Effect |
 | --- | --- |
 | `HOME` | Your home directory, used for every `~` on this page. |
-| `PATH` | Where Humanize finds harnesses. |
+| `PATH` | Where Humanize finds harnesses. The daemon, its flow runners and `coganchor` drop the empty and relative entries of their `PATH`, which name the working directory or a directory relative to it, as they start, so no program that inherits their `PATH` gets them. A `PATH` that is unset, or left with no entry, becomes the system's standard search path. |
 | `SHELL` | The login shell a daemon started with no terminal queries for its environment. Default: your account's shell, else `/bin/sh`. |
 | `UV_TOOL_BIN_DIR` | Added to the `PATH` of a daemon started with no terminal, along with `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. |
 | `TMPDIR` | Where `XDG_RUNTIME_DIR` is unusable, the daemon socket and lock live in the caller's effective temporary directory. A headless daemon and its children keep that directory as `TMPDIR`. The installed service records the same fallback at installation. |
