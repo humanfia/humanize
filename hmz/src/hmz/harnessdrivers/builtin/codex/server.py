@@ -132,14 +132,16 @@ type _Knows = tuple[
 ]
 
 
-#: What each kind of token is called in the totals the server states. Cached input is counted
-#: inside the input rather than beside it, so it is taken back out of the input by `_kinds`:
-#: priced as a plain input it would put an agent's bill, which is mostly cached reads, several
-#: times over the truth.
+#: What each kind of token is called in the totals the server states. Input read from the cache
+#: and input written to it are both counted inside the input rather than beside it, so each is
+#: taken back out of the input by `_kinds`: priced as plain input, cached reads would put an
+#: agent's bill, which is mostly cached reads, several times over the truth, and cache writes
+#: would go at the plain input's price rather than their own.
 _KINDS = {
     "input": "inputTokens",
     "output": "outputTokens",
     "cache_read": "cachedInputTokens",
+    "cache_write": "cacheWriteInputTokens",
 }
 
 
@@ -150,21 +152,22 @@ def _kinds(stated: Mapping[str, Any]) -> dict[str, int]:
       stated: A `total` or a `last` of a `thread/tokenUsage/updated`.
 
     Returns:
-      Tokens by kind, the cached reads beside the input rather than inside it, so that the
-      kinds still add up to what crossed the wire. A kind the server did not state is left
-      out, and a prompt that was wholly cached leaves no plain input at all.
+      Tokens by kind, the cached reads and the cache writes beside the input rather than
+      inside it, so that the kinds still add up to what crossed the wire. A kind the server
+      did not state is left out, and a prompt that was wholly cached leaves no plain input at
+      all.
     """
     broken = {
         kind: int(stated.get(named) or 0)
         for kind, named in _KINDS.items()
         if stated.get(named)
     }
-    if "cache_read" in broken:
-        cached = min(broken["cache_read"], broken.get("input", 0))
-        broken["cache_read"] = cached
-        broken["input"] = broken.get("input", 0) - cached
-        broken = {kind: tokens for kind, tokens in broken.items() if tokens > 0}
-    return broken
+    for cached in ("cache_read", "cache_write"):
+        if cached in broken:
+            part = min(broken[cached], broken.get("input", 0))
+            broken[cached] = part
+            broken["input"] = broken.get("input", 0) - part
+    return {kind: tokens for kind, tokens in broken.items() if tokens > 0}
 
 
 #: How long a server being taken down is given to go before it is left to the operating system,

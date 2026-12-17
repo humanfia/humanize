@@ -79,11 +79,15 @@ def _item(method: str, thread: str, turn: str, **item: Any) -> dict[str, Any]:
 
 
 def _says(
-    *items: dict[str, Any], total: tuple[int, int] = (0, 0), cached: int = 0
+    *items: dict[str, Any],
+    total: tuple[int, int] = (0, 0),
+    cached: int = 0,
+    written: int = 0,
 ) -> _Turn:
     """A turn that says these items, spends `total` on the thread, and falls idle.
 
-    `cached` is how much of that input the server says was read from the cache.
+    `cached` is how much of that input the server says was read from the cache, and `written`
+    how much was written to it.
     """
 
     def turn(proc: Process, thread: str, turn: str) -> None:
@@ -106,11 +110,13 @@ def _says(
                             "total": {
                                 "inputTokens": total[0],
                                 "cachedInputTokens": cached,
+                                "cacheWriteInputTokens": written,
                                 "outputTokens": total[1],
                             },
                             "last": {
                                 "inputTokens": total[0],
                                 "cachedInputTokens": cached,
+                                "cacheWriteInputTokens": written,
                                 "outputTokens": total[1],
                             },
                         },
@@ -596,15 +602,21 @@ def test_a_turn_says_what_the_agent_did_and_what_it_cost(
 def test_cached_input_is_counted_beside_the_input_not_inside_it(
     spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
-    # The server counts cached reads inside `inputTokens`; priced as plain input they put an
-    # agent's bill several times over the truth, so they are reported as `cache_read`.
-    server.turns = [_says(_message("done"), total=(1000, 30), cached=900)]
+    # The server counts cached reads and cache writes inside `inputTokens`; priced as plain
+    # input they put an agent's bill off the truth, so they are reported as `cache_read` and
+    # `cache_write`.
+    server.turns = [_says(_message("done"), total=(1000, 30), cached=600, written=300)]
     session = _agent().new(tmp_path)
     result = list(session.stream("hi"))[-1]
     assert result.tokens == {"gpt-x": 1030}
-    assert dict(result.spent) == {"input": 100, "cache_read": 900, "output": 30}
+    assert dict(result.spent) == {
+        "input": 100,
+        "cache_read": 600,
+        "cache_write": 300,
+        "output": 30,
+    }
     assert session.spent().total == 1030
-    assert "cache_read" in CodexAgent.counts
+    assert CodexAgent.counts >= {"cache_read", "cache_write"}
 
 
 def test_a_request_past_a_long_context_line_is_counted_beside_the_kinds(

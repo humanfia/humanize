@@ -97,12 +97,13 @@ def _rolled(path: Path) -> str:
 
 # ---------------------------------------------------------------------- what it spends
 
-#: What its rollout calls each kind of token. Its `input_tokens` has the cached reads inside
-#: it, so the read is taken back out rather than paid for twice.
+#: What its rollout calls each kind of token. Its `input_tokens` has the cached reads and the
+#: cache writes inside it, so each is taken back out rather than paid for twice.
 _KINDS = (
     ("input", "input_tokens"),
     ("output", "output_tokens"),
     ("cache_read", "cached_input_tokens"),
+    ("cache_write", "cache_write_input_tokens"),
 )
 
 #: Past this, a time a log wrote down as a number is in milliseconds rather than seconds:
@@ -122,16 +123,17 @@ def _kinds(usage: dict[str, Any]) -> dict[str, float]:
     broken = {
         kind: float(usage.get(named) or 0) for kind, named in _KINDS if usage.get(named)
     }
-    if "cache_read" in broken:
-        # Codex counts its cached reads inside the input rather than beside it, and a token
-        # priced as an input and again as a cached read is a token billed twice. A prompt
-        # that was wholly cached leaves no plain input at all, and is written down as having
-        # none rather than as having nought of it.
-        rest = broken.get("input", 0.0) - broken["cache_read"]
-        if rest > 0:
-            broken["input"] = rest
-        else:
-            broken.pop("input", None)
+    for cached in ("cache_read", "cache_write"):
+        if cached in broken:
+            # Codex counts its cached reads and its cache writes inside the input rather than
+            # beside it, and a token priced as an input and again as either is a token billed
+            # twice. A prompt that was wholly cached leaves no plain input at all, and is
+            # written down as having none rather than as having nought of it.
+            rest = broken.get("input", 0.0) - broken[cached]
+            if rest > 0:
+                broken["input"] = rest
+            else:
+                broken.pop("input", None)
     return broken
 
 
