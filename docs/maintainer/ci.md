@@ -12,7 +12,7 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
 | `check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit: for a tag on its `release/X.Y` branch, the run a push to that branch started; for any other tag, on `main`'s current commit as well |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit, in the run a push to its `release/X.Y` branch started; a tag on any other commit is refused |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
