@@ -96,7 +96,8 @@ class Process(NamedTuple):
       pid: What the operating system called it.
       ppid: What started it, which is how the tree is rebuilt.
       name: What it is, as the process calls itself.
-      argv: The line it was started with, as far as it can be read.
+      argv: The line it runs, as far as it can be read: read again while it is sampled, since
+        a process seen between its fork and its exec still carries what forked it.
       began: When it started, as the operating system says -- corrected, once the whole
         profile has been read, by how far the operating system's idea of when a process
         started is from the clock the rest of a trace is timed by. It is derived from the
@@ -257,12 +258,33 @@ class Profiler:
                     )
                     self._wrote("ran", self._seen[held])
                 else:
-                    self._seen[held] = self._seen[held]._replace(
+                    self._seen[held] = self._renamed(self._seen[held], one)._replace(
                         ended=now, threads=threads or self._seen[held].threads
                     )
             except (psutil.Error, OSError):
                 continue  # a process that went while it was being read is one that went
         self._gone()
+
+    @staticmethod
+    def _renamed(known: Process, one: psutil.Process) -> Process:
+        """A program seen before, named again where the line it runs has changed since.
+
+        A process forked and not yet exec'd when it was first seen still carried the name and
+        line of what forked it; once it runs its own program, that is what it is. A line that
+        cannot be read, or reads empty, as a zombie's does, leaves the last one read.
+
+        Args:
+          known: What was written down of it.
+          one: It, as it is now.
+
+        Returns:
+          What is written down of it now.
+        """
+        with contextlib.suppress(psutil.Error, OSError):
+            argv = tuple(one.cmdline())
+            if argv and argv != known.argv:
+                return known._replace(name=one.name(), argv=argv)
+        return known
 
     def _under(self) -> list[psutil.Process]:
         """Every program the run started that is running under the root now, deepest last.

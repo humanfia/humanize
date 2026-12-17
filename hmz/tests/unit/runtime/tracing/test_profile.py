@@ -232,6 +232,59 @@ def test_profiler_leaves_out_what_was_running_before_it_began(
     assert written(at) == [*ran, ("left", 7), ("left", 8), ("left", 4)]
 
 
+class Running(FakeProcess):
+    """A program that runs a line of its own choosing, which may change, or not be read."""
+
+    def __init__(self, line: list[str] | None) -> None:
+        super().__init__(7, began=NOW - 1)
+        self.line = line
+
+    def name(self) -> str:
+        if self.line is None:
+            raise psutil.AccessDenied(self.pid)
+        return self.line[0] if self.line else "python"
+
+    def cmdline(self) -> list[str]:
+        if self.line is None:
+            raise psutil.AccessDenied(self.pid)
+        return self.line
+
+
+@pytest.mark.parametrize(
+    ("first", "later", "named"),
+    [
+        # Forked and not yet exec'd as it is first seen: named after what forked it, then
+        # after the program it runs.
+        (["python", "-c", "fork"], ["sleep", "60"], ("sleep", ("sleep", "60"))),
+        # A line that reads empty since, as a zombie's does, or that cannot be read at all,
+        # leaves the last one that was read.
+        (["sleep", "60"], [], ("sleep", ("sleep", "60"))),
+        (["sleep", "60"], None, ("sleep", ("sleep", "60"))),
+    ],
+)
+def test_profiler_names_a_program_after_the_line_it_runs_last(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    first: list[str],
+    later: list[str] | None,
+    named: tuple[str, tuple[str, ...]],
+) -> None:
+    # The same program throughout: one pid, one start.
+    fake_psutil(monkeypatch, [[], [Running(first)], [Running(later)]])
+    at = tmp_path / PROFILE
+    profiler = Profiler(at, every=0.01, root=1)
+    profiler.start()
+    # Seen once as it first was; stopping looks once more, as it is now.
+    deadline = time.monotonic() + 30
+    while not (at.exists() and at.read_text()) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    profiler.stop()
+
+    (held,) = read(at)
+    assert (held.name, held.argv) == named
+    assert (held.pid, held.seen) == (7, NOW)
+
+
 def test_profiler_with_nothing_under_it_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
