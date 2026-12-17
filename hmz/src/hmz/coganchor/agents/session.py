@@ -2039,10 +2039,10 @@ class SessionBase(ABC):
                 # of where the try is, not whenever the collector gets to it.
                 if isinstance(streaming, Generator):
                     streaming.close()
-                if trying.reported and not trying.stated:
-                    # Left -- failed, cut off, or its reader gone -- once it had said some of
-                    # what it spent and before anything said the whole of it: what its last
-                    # requests spent, nothing will say.
+                if trying.unsettled:
+                    # Left -- failed, cut off, or its reader gone -- with some of what it
+                    # reported settled by no end, whatever an earlier answer's end settled:
+                    # what its last requests spent, nothing will say.
                     trying.inexact()
             self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure

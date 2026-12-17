@@ -24,7 +24,7 @@ from typing import (
 from hmz.coganchor.launch import popen
 
 from .event import Event, Failed, Usage, say
-from .metering import statement
+from .metering import statement, states_cost
 from .session import SessionBase, _ended
 from .watchdog import Watchdog
 
@@ -624,9 +624,14 @@ class StreamSessionBase(SessionBase):
         its last answer has spent the rest. A driver that tells the attempt itself, as its
         backend settles each answer, says nothing more here.
 
+        A `failed` event saying nothing of what the answer cost is no end of it: what was
+        reported of the answer stays unsettled, as one left without a word.
+
         Args:
           end: The `result` or `failed` event the answer ends on.
         """
+        if end.kind == "failed" and not states_cost(end):
+            return
         self._attempting().states(*statement(end))
 
     def interject(self, text: str) -> None:

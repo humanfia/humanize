@@ -2117,9 +2117,9 @@ class Usage(pydantic.BaseModel):
     named; a kind of token the list gives that model no price of its own for; tokens
     whose long-context tier the harness leaves unknown -- where the harness does not
     report every token at the model that served it, where the harness cannot say
-    exactly what a turn spent -- a try of it left, its harness gone or cut off, once it
-    had reported some of what it spent and before any answer or totals said all of it,
-    among others -- and where a turn was given up on while its harness could still be
+    exactly what a turn spent -- a try of it left, its harness gone or cut off, with
+    some of what it had reported settled by no answer or totals, among others -- and
+    where a turn was given up on while its harness could still be
     spending. A try that failed having said its totals spent what they say.
     What was spent is otherwise not known, and `cost` is only what could be counted of
     it. Once false it stays false for whatever this counts. A `Usage` given no

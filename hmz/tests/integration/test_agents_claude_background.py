@@ -732,29 +732,30 @@ def test_cutting_the_wait_does_not_repeat_the_prompt(
     ("prompt", "spent", "metered", "tokens", "exact"),
     [
         # The second request's 10 and its first four tokens are still being written, as the
-        # stream says: held back, and counted on as reported.
-        ("cut-short", (30, 0, 15), (30, 0, 15), {CONFIG.model: 45}, True),
-        # The first request is done, its tool still running: nothing held back.
+        # stream says: held back, and counted on as reported -- and, the turn cut off before
+        # any end said what that request came to, not exact.
+        ("cut-short", (30, 0, 15), (30, 0, 15), {CONFIG.model: 45}, False),
+        # The first request is done, its tool still running: nothing held back, and exact.
         ("cut-tool", (20, 0, 11), (20, 0, 11), {CONFIG.model: 31}, True),
-        ("cut-cache", (22, 10, 12), (22, 10, 12), {CONFIG.model: 44}, True),
-        ("cut-even", (54, 0, 20), (54, 0, 20), {CONFIG.model: 74}, True),
+        ("cut-cache", (22, 10, 12), (22, 10, 12), {CONFIG.model: 44}, False),
+        ("cut-even", (54, 0, 20), (54, 0, 20), {CONFIG.model: 74}, False),
         # Told apart by model, and by a model the totals spell otherwise.
         (
             "cut-models",
             (32, 0, 12),
             (32, 0, 12),
             {CONFIG.model: 25, "claude-haiku-4-5-20251001": 19},
-            True,
+            False,
         ),
         (
             "cut-renamed",
             (32, 0, 12),
             (32, 0, 12),
             {CONFIG.model: 25, "claude-haiku-4-5": 19},
-            True,
+            False,
         ),
         # One model's two spellings are one model: the one still being written held back.
-        ("cut-spelled", (15, 0, 7), (15, 0, 7), {CONFIG.model: 22}, True),
+        ("cut-spelled", (15, 0, 7), (15, 0, 7), {CONFIG.model: 22}, False),
         # A reply whose name two releases' totals could be: the totals charged, and not
         # exact -- a surcharge on it would have had no release to go to.
         (
@@ -796,8 +797,9 @@ def test_cutting_the_wait_does_not_repeat_the_prompt(
             False,
         ),
         # A launch receipted after its first request started: the request is still being
-        # written, and held back. Beside a request the stream never showed, not exact.
-        ("cut-launched", (20, 0, 4), (20, 0, 4), {CONFIG.model: 24}, True),
+        # written, and held back, so not exact once the turn is cut off. Beside a request the
+        # stream never showed, not exact either.
+        ("cut-launched", (20, 0, 4), (20, 0, 4), {CONFIG.model: 24}, False),
         ("cut-launched-unheard", (40, 0, 7), (40, 0, 7), {CONFIG.model: 47}, False),
         # A long request said only as an event: whether it is done is not known. The meters,
         # which read what crossed the wire, count it as reported and as the total says it.
