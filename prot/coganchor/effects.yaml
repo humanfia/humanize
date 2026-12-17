@@ -23,6 +23,13 @@ filesystem:
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:private}"  # metadata and link resolution for stores and candidate runtime directories
     - "{fence:private-ancestor}/"  # list for Landlock or pin for bubblewrap
+    - /var/lib/systemd/coredump  # a crash store: whether it is a directory the user may enter, and where it leads, to carve it out of a fence's wider grants
+    - /var/log/journal  # the same
+    - /run/log/journal  # the same
+    - /var/crash  # the same
+    - /var/lib/apport/coredump  # the same
+    - /var/spool/abrt  # the same
+    - /cores  # the same, on macOS
     - "{fence:readable}/**"  # what a fence lets its program read
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same

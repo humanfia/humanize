@@ -94,7 +94,7 @@ impl Walls {
                 format!(
                     "this machine cannot fence the agent: it needs Landlock {}",
                     if fence.online {
-                        "ABI 3"
+                        "ABI 3 and seccomp"
                     } else {
                         "ABI 4 and seccomp"
                     }

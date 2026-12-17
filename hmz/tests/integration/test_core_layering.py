@@ -43,10 +43,11 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
 #: of them owns -- a file written whole, where Humanize keeps its files, the one settings file,
 #: where this machine's daemon is, the types and pure functions every layer names, where the
-#: page's files are, what Humanize reports about itself -- each under every layer, and naming
-#: no layer.
+#: page's files are, what Humanize reports about itself, what its programs keep out of core
+#: files -- each under every layer, and naming no layer.
 BOTTOM = (
     "hmz.atomic",
+    "hmz.memory",
     "hmz.model",
     "hmz.page",
     "hmz.places",
