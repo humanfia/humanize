@@ -17,6 +17,7 @@ import importlib
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Mapping
@@ -137,6 +138,9 @@ class Opened:
 #: The module of the daemon of hmz a private daemon is made by, handed off to by name.
 _PRIVATE = "hmz.daemon.faking"
 
+#: The module of the daemon of hmz a `Flow` made in this process is located by, likewise.
+_LOADING = "hmz.runtime.flowing.loading"
+
 
 class Fakes(Protocol):
     """What the SDK asks of the private daemon an epic's driver objects are handed to.
@@ -178,11 +182,7 @@ def private() -> Fakes:
     try:
         made = importlib.import_module(_PRIVATE)
     except ModuleNotFoundError as missing:
-        # Not there to import: it, or a package above it. One there whose own import fails
-        # is that failure, said as it is.
-        if missing.name is None or not (
-            missing.name == _PRIVATE or _PRIVATE.startswith(f"{missing.name}.")
-        ):
+        if not _absent(missing, _PRIVATE):
             raise
         raise RuntimeError(
             f"a driver object is run by a private daemon, and {_PRIVATE} is not "
@@ -294,77 +294,63 @@ def _params(params: Mapping[str, Any] | FlowParams | None) -> Any:
     return dict(params)
 
 
-def _imported_from(namespace: Mapping[str, Any]) -> str | None:
-    """The flow a module was imported out of, as a daemon loads it: the directory of its flow.
-
-    The nearest directory above the module's file holding an `hmz.toml`; None for a module of
-    `__main__`, with no file, or in no flow's directory, which a daemon cannot load.
-    """
-    from hmz.runtime.flowing.finding import placed
-    from hmz.runtime.flowing.manifest import FILE
-
-    said = namespace.get("__file__")
-    if namespace.get("__name__") == "__main__" or not isinstance(said, str):
-        return None
-    return next(
-        (str(one) for one in placed(said).parents if (one / FILE).is_file()), None
-    )
-
-
 def located(flow: object) -> str:
     """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
 
     A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
-    the key of the entry point its `hmz.toml` declares it as.
+    the key of the entry point its `hmz.toml` declares it as, which the runtime's loader works
+    out in this process (:func:`hmz.runtime.flowing.loading.located`), handed off to by name.
 
     Raises:
       Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
         anything else that is not a flow.
+      RuntimeError: For an object the flow engine may have made, where the daemon of hmz,
+        which ships its loader, is not installed.
     """
     if isinstance(flow, (str, os.PathLike)):
         return os.fspath(flow)
     if isinstance(flow, ModuleType):
-        where = _imported_from(vars(flow))
+        from hmz.places import imported_from
+
+        where = imported_from(vars(flow))
         if where is None:
             raise Refused(
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    from hmz.runtime.flowing.engine import FlowImpl
-    from hmz.runtime.flowing.loading import home_of
-    from hmz.runtime.flowing.manifest import Flow, ManifestError, read
+    from hmz.flows.engine import DEFAULT
 
-    if type(flow) is not FlowImpl:
+    # Only the flow engine makes a `Flow`: where it was never imported, nothing is one.
+    where = None if sys.modules.get(DEFAULT) is None else _loading().located(flow)
+    if where is None:
         raise Refused(f"{flow!r} is not a flow")
-    home = flow.home or home_of(flow)
-    if home is not None:
-        where, said = str(home.at), home.manifest
-    else:
-        where = (
-            None if flow.locals is not flow.globals else _imported_from(flow.globals)
-        )
-        if where is None:
-            raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
-        try:
-            said = read(Path(where))
-        except ManifestError as why:
-            raise Refused(f"{flow.ref}: {why}") from None
-        if not isinstance(said, Flow):
-            raise Refused(f"{flow.ref}: {where} holds a {said.type}, not a flow")
-    key = _entry_key(flow, said)
-    if key is None:
-        raise Refused(f"{flow.ref}: {where}'s hmz.toml declares no entry point of it")
-    return f"{where}:{key}"
+    return where
 
 
-def _entry_key(flow: Any, said: Any) -> str | None:
-    """The key of the entry point a flow's `hmz.toml` declares it as, or None for none."""
-    key = flow.ref.rpartition(":")[2]
-    if flow.home is not None and key in said.entries:
-        return key
-    return next(
-        (one for one, entry in said.entries.items() if entry.attr == flow.fn.__name__),
-        None,
+def _loading() -> ModuleType:
+    """The runtime's loader, which locates a `Flow` made in this process.
+
+    Raises:
+      RuntimeError: If the daemon of hmz, which ships it, is not installed.
+    """
+    try:
+        return importlib.import_module(_LOADING)
+    except ModuleNotFoundError as missing:
+        if not _absent(missing, _LOADING):
+            raise
+        raise RuntimeError(
+            f"a flow made in this process is located by {_LOADING}, which is not "
+            "installed: install the daemon of hmz, which ships it"
+        ) from missing
+
+
+def _absent(missing: ModuleNotFoundError, module: str) -> bool:
+    """Whether a module handed off to is not there to import: it, or a package above it.
+
+    One there whose own import fails is that failure, to be raised as it is.
+    """
+    return missing.name is not None and (
+        missing.name == module or module.startswith(f"{missing.name}.")
     )
 
 

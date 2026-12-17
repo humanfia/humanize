@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from hmz.model.verses import AT, FLOWS, LOCAL, MINE, USER, called, renamed, split
-from hmz.places import data, here
+from hmz.places import FLOW_ENTRY as ENTRY
+from hmz.places import data, here, placed
 
 from .manifest import Flow, ManifestError, Ref, Skipped, opened, scan
 from .verses import flowverses, holds, named, nearest, pathed
@@ -64,31 +65,6 @@ __all__ = [
     "skipped",
     "within",
 ]
-
-#: What a package keeps its own code in. A flow's `__init__` entry point is this file of its
-#: directory.
-ENTRY = "__init__.py"
-
-
-def placed(file: str | os.PathLike[str]) -> Path:
-    """Where a flow's file is, the one way every flow's file is said, links followed.
-
-    Every link is followed, the file's own included -- one flow is one file, however many
-    links lead to it -- but an `__init__.py`'s own: that is what makes its directory a
-    package, and a link standing in for one leads to a file of some other name in some other
-    directory. So for one, only the directory it is in is followed.
-
-    Args:
-      file: The file, as found or as the code defined in it says.
-
-    Returns:
-      The path, absolute.
-    """
-    file = Path(file)
-    if file.name != ENTRY:
-        return Path(os.path.realpath(file))
-    return Path(os.path.realpath(file.parent)) / ENTRY
-
 
 #: What a flow's id is separated from the key of one of its entry points by.
 _INSIDE = ":"
