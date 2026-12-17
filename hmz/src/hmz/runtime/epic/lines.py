@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.atomic import synced
 from hmz.model.epics import Liveness
 
 from .replay import LOST, framed
@@ -248,24 +249,6 @@ def _handle(held: int) -> str:
         raise OSError(failed, os.strerror(failed))
     said = bytes(handle.f_handle[: handle.handle_bytes]).hex()
     return f"{handle.handle_type}:{said}"
-
-
-def synced(at: Path) -> None:
-    """Makes what a file holds, or which names a directory holds, last a crash.
-
-    A file system that syncs no directory says so, and is taken at its word.
-
-    Raises:
-      OSError: Where it cannot be synced.
-    """
-    held = os.open(at, os.O_RDONLY)
-    try:
-        os.fsync(held)
-    except OSError as why:
-        if why.errno not in (errno.EINVAL, errno.ENOTSUP) or not at.is_dir():
-            raise
-    finally:
-        os.close(held)
 
 
 def _lines(at: Path) -> tuple[list[dict[str, Any]], bool]:

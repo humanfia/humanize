@@ -137,7 +137,7 @@ def _executes(argv: list[str]) -> int:
     hmz.reports()
     with _before():
         line = hmz.read(argv)
-    from hmz.runtime.migration import notice
+    from hmz.migration import notice
 
     notice(lambda said: print(said, file=sys.stderr))
     # Only now that the line is known to name a flow: `--help` has already exited inside the

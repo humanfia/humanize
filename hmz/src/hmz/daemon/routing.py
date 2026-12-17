@@ -957,7 +957,7 @@ def serves(
                 },
             )
             _logs()
-            from hmz.runtime.migration import notice
+            from hmz.migration import notice
 
             notice(_log.warning)
             router = Router(at, listening, ingress=ingress, kept=connector is not None)

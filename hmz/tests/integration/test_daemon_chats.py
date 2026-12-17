@@ -1390,7 +1390,7 @@ def _dialed() -> Peer:
 def test_daemon_leaves_legacy_chats_in_place_until_migration(
     legacy: Path,
 ) -> None:
-    from hmz.runtime.migration import migrate
+    from hmz.migration import migrate
 
     old = old_chat(legacy, "old words")
     before = (old / JOURNAL).read_bytes()

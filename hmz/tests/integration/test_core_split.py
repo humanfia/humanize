@@ -10,13 +10,16 @@ distribution, and is where the SDK's fakes are the daemon's own objects.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hmz.model.machines import SPELLING
 from tests.integration.doubles_core import install, write_flow
 from tests.integration.test_core_layering import CORE, SPLIT
 
@@ -146,6 +149,31 @@ print(json.dumps(said))
 """
 )
 
+#: `hmz migrate` with only the client of hmz, at a terminal whose answers are to copy and not
+#: to clean up: its status, what it said, and what it asked of the other distributions. A
+#: failure is left to reach standard error, which says why.
+MIGRATE = (
+    REFUSING
+    + """
+import io
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+import contextlib
+
+from hmz.cli import main
+
+sys.stdin, told = Terminal("yes\\nno\\n"), Terminal()
+with contextlib.redirect_stderr(told):
+    status = main(["migrate"])
+print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
+"""
+)
+
 #: A program with every distribution: the kit's names are the daemon's own objects, but where
 #: a module the kit needs is missing, which is said as it is.
 EVERYTHING = """
@@ -184,7 +212,7 @@ async def plain(task, *, agents, envs, params, ctx):
 """
 
 
-def _said(script: str, *argv: str) -> dict[str, Any]:
+def _said(script: str, *argv: str, env: dict[str, str] | None = None) -> dict[str, Any]:
     """What a fresh interpreter running `script` printed, as JSON."""
     ran = subprocess.run(
         [sys.executable, "-c", script, *argv],
@@ -193,6 +221,7 @@ def _said(script: str, *argv: str) -> dict[str, Any]:
         text=True,
         timeout=120,
         check=False,
+        env=env,
     )
     assert ran.returncode == 0, ran.stderr
     return json.loads(ran.stdout)
@@ -278,6 +307,57 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
         [],
     ]
     assert said["ran"] == asked_the_manager
+
+
+def test_hmz_migrate_with_only_the_client_moves_an_earlier_release_s_storage(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    old = home / ".hmz"
+    old.mkdir(parents=True)
+    (old / "settings.yaml").write_text("a: 1\n")
+    runs = old / "epics/project"
+    # A chat an earlier Humanize wrote before an epic had a kind, and a flow called chat.
+    for name, began in (
+        ("20260101T000000.000Z-123abc", {"flow": "chat"}),
+        ("20260101T000001.000Z-456def", {"kind": "flow", "flow": "chat"}),
+    ):
+        (runs / name).mkdir(parents=True)
+        (runs / name / "epic.jsonl").write_text(
+            json.dumps({"event": "began", "task": "t", **began}) + "\n"
+        )
+    # A home of its own, which nothing has written to yet, and nobody's CI.
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in {"CI", "HUMANIZE_HOME"} and not name.startswith("XDG_")
+    }
+    env["HOME"] = str(home)
+
+    said = _said(MIGRATE, json.dumps(ABSENT), env=env)
+
+    assert said["status"] == 0, said["told"]
+    assert "Migrate now?" in said["told"]
+    # Nothing of the daemon's was even asked for.
+    assert said["asked"] == []
+    assert tomllib.loads((home / ".config/hmz/settings.toml").read_text()) == {
+        "a": 1,
+        "spelling": SPELLING,
+    }
+    stored = home / ".local/share/hmz"
+    # The chat is a chat's record now, as it was written.
+    chat = stored / "chats/project/20260101T000000.000Z-123abc/chat.jsonl"
+    assert (
+        chat.read_text()
+        == (runs / "20260101T000000.000Z-123abc/epic.jsonl").read_text()
+    )
+    # The flow called chat is a run, copied as history: as it began, and then marked so.
+    run = stored / "epics/project/20260101T000001.000Z-456def/epic.jsonl"
+    events = [json.loads(line) for line in run.read_text().splitlines() if line]
+    assert events[0] == {"event": "began", "task": "t", "kind": "flow", "flow": "chat"}
+    assert events[-1] == {"event": "migrated"}
+    # Copied, and left in place until a cleanup is agreed to.
+    assert (old / "settings.yaml").is_file()
 
 
 def test_a_program_with_every_distribution_has_the_daemons_own_fakes() -> None:

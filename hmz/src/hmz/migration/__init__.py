@@ -263,7 +263,7 @@ def _desk_items(home: Path) -> Iterator[Item]:
 
 
 def _read_run(run: int, *, chats: bool) -> tuple[Action, Path | None]:
-    from hmz.runtime.epic import CHATTED, JOURNAL, began_record, chat_began
+    from hmz.model.epics import CHATTED, JOURNAL, began_record, chat_began
 
     primary = CHATTED if chats else JOURNAL
     try:
@@ -532,8 +532,7 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
     if action is Action.SETTINGS:
         atomic.writes(image, _settings(image), mode=0o600)
     elif action in (Action.CHAT, Action.RUN):
-        from hmz.runtime.epic import CHATTED, JOURNAL, MIGRATED, appended, began_record
-        from hmz.runtime.epic.lines import synced
+        from hmz.model.epics import CHATTED, JOURNAL, MIGRATED, began_record
 
         main = image / JOURNAL
         if action is Action.CHAT:
@@ -563,11 +562,11 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
             try:
                 # As every line of a record is appended: a last line a killed run left
                 # half-written is cut off, as nothing but this writes the copy.
-                appended(main, {"event": MIGRATED}, cut=True)
+                atomic.appended(main, {"event": MIGRATED}, cut=True)
             finally:
                 if not mode & stat.S_IWUSR:
                     main.chmod(mode)
-            synced(main)
+            atomic.synced(main)
         with directory(image) as fd:
             os.fsync(fd)
 
