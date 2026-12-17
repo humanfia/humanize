@@ -307,6 +307,14 @@ _BYPASS_OFF = "permissions.disableBypassPermissionsMode"
 #: What the one hook registered over the stream is called back under.
 _GATE = "hmz-gate"
 
+#: Why a gate is refused to a turn run by the Claude of the machine its work is on, and what to
+#: do instead: that Claude runs under the settings of the account there, which nothing here reads.
+_ANCHORED = (
+    "a PreToolUse hook cannot gate this turn: its Claude Code runs on another machine, under "
+    "settings Humanize cannot check there. Run this role in a LocalEnv or a local/PATH "
+    "environment, or remove the PreToolUse hook"
+)
+
 #: The managed settings that drop a hook table from the command line.
 _UNHOOKED = (
     "allowManagedHooksOnly",
@@ -357,12 +365,17 @@ def _sources(home: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
                 if not one.name.startswith(".")
             )
     for place in places:
-        try:
-            stat = place.stat()
-        except OSError:
-            continue
-        if settings := _settled(str(place), (stat.st_mtime_ns, stat.st_size)):
+        if settings := _said(place):
             yield place, settings
+
+
+def _said(place: Path) -> dict[str, Any]:
+    """The settings one file holds, as :func:`_settled` reads them: nothing for no file."""
+    try:
+        stat = place.stat()
+    except OSError:
+        return {}
+    return _settled(str(place), (stat.st_mtime_ns, stat.st_size))
 
 
 def _managed(home: Path) -> dict[str, str]:
@@ -1237,13 +1250,21 @@ class ClaudeCodeSession(StreamSessionBase):
 
         A JSON literal rather than a path, and never a file: `--settings` is how Claude Code
         is told something for the length of one run, and what is said here is this flow's for
-        the length of this one. Nothing of the user's own settings is read, written or
-        replaced -- what they have configured goes on being theirs, and what is here is added
-        to it in the way Claude adds a command line to a file. Which is why nothing is said
-        that this turn is not asking for: a key written here is the same key in their own
-        settings answered over, so the hook table is here when something is hung on that
-        moment and `fastMode` when the tier asked for is `fast`, and neither is here to say no
-        on the turns that want neither.
+        the length of this one. Nothing of the user's own settings is written or replaced --
+        what they have configured goes on being theirs, and what is here is added to it in the
+        way Claude adds a command line to a file. Which is why nothing is said that this turn
+        is not asking for: a key written here is the same key in their own settings answered
+        over, so the hook table is here when something is hung on that moment and `fastMode`
+        when the tier asked for is `fast`, and neither is here to say no on the turns that
+        want neither.
+
+        `disableAllHooks` goes with the table, said false, and never without it. A gate holds
+        only if it holds for the whole of the run, and that one setting answers for every hook
+        at once: so a turn that is gated says its table stays in force, and a turn with no
+        table to serve says nothing of it and leaves whatever answers it alone. Which would
+        answer the user's own `true` over too, and switch their own hooks back on with the
+        table: so a gated turn on an account whose own settings say it is refused instead,
+        which is the one thing read here of theirs.
 
         The hook table is the part that matters. Every other moment of a turn is read off the
         stream this session is already reading, and read there a `PreToolUse` arrives after
@@ -1262,11 +1283,16 @@ class ClaudeCodeSession(StreamSessionBase):
         read off that turn's own stream instead, watching the tool rather than gating it,
         which is what `Hooks.gated` says and what every backend without a table does anyway.
 
-        Wherever the turn runs, its cog carries the table's calls back -- but for a turn run in
-        a mirror, which is refused one (:meth:`Gate.tabled`).
+        A turn anchored to another machine is refused one: run in a mirror of that machine
+        (:meth:`Gate.tabled`), or by that machine's own Claude, which runs under the settings of
+        the account there, which nothing here reads.
 
         Returns:
           The settings, as the mapping the flag takes.
+
+        Raises:
+          Unserved: For a gated turn anchored to another machine, and for a turn a table would
+            gate on an account whose own settings switch every hook off.
         """
         settings: dict[str, Any] = {}
         # Said where the tier asked for is `fast`, and left out otherwise. `--settings` is
@@ -1300,7 +1326,31 @@ class ClaudeCodeSession(StreamSessionBase):
             and not self._serving
             and (table := self._agent.hooks.gate().table(WAITING))
         ):
+            # Only where Claude runs here: the flag below answers over the settings of the
+            # account Claude runs as, and those of one on another machine go unread.
+            if self._agent.anchor is not None:
+                raise Unserved(_ANCHORED)
+            # Read off the account's own file, the one its virtual home is given a copy of,
+            # before anything starts.
+            theirs = self._home() / "settings.json"
+            if _POLICED["disableAllHooks"](_said(theirs).get("disableAllHooks")):
+                raise Unserved(
+                    f"Claude Code hooks are disabled by disableAllHooks in {theirs}. This "
+                    "flow requires a PreToolUse gate. Humanize will not re-enable your hooks "
+                    "automatically. Review that setting before retrying, or use a flow that "
+                    "does not require this gate."
+                )
+            # A call the table's command gives no answer to -- it fails, or Claude stops
+            # waiting for it -- refused by a Claude that honours the setting. Said on each
+            # command, where a settings table takes it; the table itself is shared with other
+            # CLIs, which are told nothing of it.
+            for entries in table.values():
+                for entry in entries:
+                    for command in entry["hooks"]:
+                        command["onFailure"] = "block"
             settings["hooks"] = table
+            # With the table and only with it: the table in force for the whole of the run.
+            settings["disableAllHooks"] = False
         return settings
 
     def _asking(self, moment: Moment) -> bool:
@@ -1325,11 +1375,10 @@ class ClaudeCodeSession(StreamSessionBase):
         """Whether a Claude started now would be given a hook table of its own.
 
         Returns:
-          True where something is hung on the one moment a table is for, wherever the turn
-          runs: its cog carries the table's calls back (a turn run in a mirror is refused one,
-          :meth:`Gate.tabled`). Asked as a question of its own because
-          two places need the same answer: the line that builds the settings, and the one that
-          says whether the process now up was built under a different one.
+          True where something is hung on the one moment a table is for (a turn anchored to
+          another machine is refused one, :meth:`_settings`). Asked as a question of its own
+          because two places need the same answer: the line that builds the settings, and the
+          one that says whether the process now up was built under a different one.
         """
         return self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
 
@@ -1445,7 +1494,9 @@ class ClaudeCodeSession(StreamSessionBase):
         self._served = self._serving
         if self._served:
             # Before the turn's prompt: Claude reads its stdin in order, so the hook is
-            # registered by the time the model can reach for a tool.
+            # registered by the time the model can reach for a tool. Told to block on
+            # failure, so that a Claude that honours the setting refuses a call whose
+            # callback fails or goes unanswered past its timeout.
             self._send(
                 json.dumps(
                     {
@@ -1459,6 +1510,7 @@ class ClaudeCodeSession(StreamSessionBase):
                                         "matcher": None,
                                         "hookCallbackIds": [_GATE],
                                         "timeout": WAITING,
+                                        "onFailure": "block",
                                     }
                                 ]
                             },
@@ -1900,12 +1952,22 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         if self._agent.anchor is not None:
             return {}
-        home = (
-            self._environment().get("CLAUDE_CONFIG_DIR")
-            or os.environ.get("CLAUDE_CONFIG_DIR")
-            or Path.home() / ".claude"
-        )
-        return _managed(Path(home))
+        return _managed(self._home())
+
+    def _home(self) -> Path:
+        """Claude's own home for the account, which the virtual home a Claude starts in copies.
+
+        By Claude's own rule (:meth:`~hmz.harnessdrivers.Profile.directory`), read off the
+        environment a Claude started now is composed with before its home is moved: an account
+        may give it a `HOME` of its own, and that is where its home is.
+
+        Returns:
+          Where the account's `CLAUDE_CONFIG_DIR` moves it, else `.claude` under its `HOME`:
+          the account's own, never the copy a process is given (:mod:`hmz.coganchor.homes`).
+        """
+        from .claude_profile import PROFILE
+
+        return PROFILE.directory(self._environ())
 
     def _refuses(self) -> None:
         """Refuses a Claude the managed settings would leave unable to do what is asked of it.

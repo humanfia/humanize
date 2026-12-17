@@ -1139,6 +1139,7 @@ class HookFn[P: HookParams, R](Protocol):
     raises it. Hung mid-turn, it applies to the turn's later moments, or from the next
     turn where it changes how the harness starts. A moment from inside the harness not
     answered within 900 seconds is answered as if no hook were hung, except `ASK_USER`.
+    If the harness stops waiting sooner, its own policy for an unanswered hook applies.
     """
 
     async def __call__(self, params: P, /) -> R: ...

@@ -567,7 +567,7 @@ A flow that declares pools is called with `pools`, a mapping from pool role to `
 
 Guide: [Hooks](/builder/hooks).
 
-A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit.
+A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit. If the harness stops waiting sooner, its own policy for an unanswered hook applies.
 
 | Name | Meaning |
 | --- | --- |
