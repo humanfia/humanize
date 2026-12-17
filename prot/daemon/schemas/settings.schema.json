@@ -70,7 +70,7 @@
       }
     },
     "daemons": {
-      "description": "The daemons of other machines the terminal interface, `hmz exec` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
+      "description": "The daemons of other machines the terminal interface, `hmz run` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/daemon"

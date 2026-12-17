@@ -331,6 +331,12 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
 
 # --- failures ----------------------------------------------------------------------------------
 
+#: What coganchor says where it cannot put a plain turn's fence up, and a native turn's.
+_UNFENCED = "coganchor cog: this machine cannot fence a program: it has no bwrap"
+_UNFENCED_NATIVE = (
+    "hmz internal fence: this machine cannot fence a program: it has no bwrap"
+)
+
 
 @pytest.mark.parametrize(
     ("said", "status", "fault"),
@@ -343,6 +349,9 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
             "sandboxed",
         ),
         ((), 127, "missing"),
+        ((_UNFENCED,), 126, "sandboxed"),
+        ((_UNFENCED_NATIVE,), 126, "sandboxed"),
+        ((_UNFENCED,), 127, "missing"),
         ((), -9, "killed"),
         ((), 137, "killed"),
         (("HTTP 429 Too Many Requests",), 1, "throttled"),
@@ -614,6 +623,49 @@ def test_remember_makes_a_backend_of_an_added_cli() -> None:
     assert backends.read("my-agent/whatever")[1] == added
 
 
+def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import harnessed
+
+    def driver(id_: str, *aliases: str) -> harnessed.Described:
+        return harnessed.Described(
+            id=id_,
+            name=id_,
+            description="",
+            aliases=aliases,
+            agent_mixins=(),
+            reflective=frozenset(),
+            environment=False,
+            origin="local",
+            at=Path(id_),
+        )
+
+    added = ("mine", "aliased", "profiled", "broken", "broken-alias")
+    settings.changes(lambda held: held.update(clis={one: [one] for one in added}))
+    # A driver answering to `aliased`, whose profile answers to `profiled` as well, and one
+    # called `broken`, answering to `broken-alias`, that will not load.
+    monkeypatch.setattr(
+        backends, "harnesses", lambda: (_profile(aliases=("x", "aliased", "profiled")),)
+    )
+    monkeypatch.setattr(
+        harnessed,
+        "described",
+        lambda: {
+            "x": driver("x", "aliased"),
+            "broken": driver("broken", "broken-alias"),
+        },
+    )
+
+    assert backends.unclaimed() == {"mine": ("mine",)}
+    assert [one.name for one in backends.profiles()] == ["x", "mine"]
+    # Kept for wherever no driver claims them, and none of those names added again.
+    assert set(backends.speaking()) == set(added)
+    for claimed in ("aliased", "profiled", "broken", "broken-alias"):
+        with pytest.raises(ValueError, match="already a backend"):
+            backends.remember("", [claimed])
+
+
 @pytest.mark.parametrize(
     ("name", "command", "why"),
     [
@@ -742,6 +794,7 @@ def test_speaking_fixes_a_mistyped_key_and_a_lone_host_in_the_file(
             {"command": "my-agent --acp"},
             r"command must be a list, such as \['my-agent', '--acp'\]",
         ),
+        ({"command": "my-agent 'unclosed"}, r"command must be a list(;|$)"),
         ({"command": []}, "command must be a non-empty list"),
         ({"hosts": ["api.mine"]}, "command must be a non-empty list"),
         ({"command": ["my-agent"], "notes": "x"}, "unknown key 'notes'"),

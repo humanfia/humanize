@@ -370,6 +370,5 @@
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
    "text": "These commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

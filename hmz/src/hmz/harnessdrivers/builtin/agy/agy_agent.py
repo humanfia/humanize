@@ -85,6 +85,14 @@ _COMMAND = "agy"
 #: the soft-denials its print mode makes in place of the questions it would have asked.
 _UNASKED = ("--dangerously-skip-permissions",)
 
+#: What keeps agy's own memory out of a process, the whole of it: the persistent Markdown memory
+#: it reads into a session as it starts -- the user's global preferences and each project's
+#: index -- and the notes its memory tools write and consolidate, whatever its `/config` and
+#: `/memory` say, which 1.5.32 ranks below the flag. Said for an agent that keeps the CLI's
+#: memory out (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`); no admin setting of
+#: agy's turns memory back on over it.
+_FORGETS = "--disable-memory"
+
 #: The file an organization puts its managed admin settings for agy in, on each platform: what
 #: agy's own `defaultAdminSettingsPathForOS` names, read off agy 1.5.13 on 2026-11-24. Those
 #: settings outrank `--dangerously-skip-permissions`, and a headless turn denies what they hold
@@ -850,6 +858,7 @@ class AntigravityCLISession(StreamSessionBase):
             "--print-timeout",
             f"{config.print_timeout:.3f}s",
             *(_UNASKED if config.fence is not None else ()),
+            *(() if config.memory else (_FORGETS,)),
         ]
         # How hard to think is said one of two ways here and the model chooses which: a name
         # that already carries the rung refuses the flag, and one that does not requires it.

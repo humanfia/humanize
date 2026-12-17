@@ -72,6 +72,5 @@
    "text": "{n} clients let go.",
    "one": "{n} client let go."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

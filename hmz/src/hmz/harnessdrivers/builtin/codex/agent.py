@@ -99,8 +99,10 @@ from hmz.harnessdrivers.builtin.codex.server import (
     _Running,
 )
 from hmz.harnessdrivers.builtin.codex.settings import (
+    _DRAWN,
     _FULL,
     _LANDLOCK,
+    _MEMORIES,
     _READING,
     _SANDBOXED,
     _landlocked,
@@ -484,6 +486,9 @@ class CodexAgentConfig(AgentConfig):
             )
         object.__setattr__(self, "overrides", _overrides(self.overrides))
         object.__setattr__(self, "features", _features(self.features))
+        if not self.memory and any(name in _MEMORIES for name, _ in self.features):
+            msg = "features names Codex's memory, which memory=False keeps out; drop it"
+            raise ValueError(msg)
 
 
 #: The `/` commands of Codex's own prompt that hmz serves by calling the app server, with what
@@ -1681,7 +1686,7 @@ class CodexAgent(AgentBase):
             raise Failed(1, argv, "", "agent stopped while app server started")
         server.knows = knows
         server._held.append(weakref.ref(self))
-        server.initialize()
+        server.initialize(forgets=not self.config.memory)
         with self._serving:
             # Put down while it was introduced to -- by the agent stopping, or by a cut or the
             # watchdog taking every server down -- it is no server to hand a turn.
@@ -1856,6 +1861,11 @@ class CodexAgent(AgentBase):
             # Per server rather than in config, so this flow changes no other Codex
             # session belonging to the user.
             argv += ["--disable", "goals"]
+        if not self.config.memory:
+            # Per server too, by both its names, its threads none a memory is drawn from.
+            for name in _MEMORIES:
+                argv += ["--disable", name]
+            argv += ["-c", f"{_DRAWN}=false"]
         fence = self.config.fence
         offline = fence is not None and not fence.online
         features = getattr(self.config, "features", ())

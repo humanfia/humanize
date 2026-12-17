@@ -26,7 +26,9 @@ how much of it a commit gets:
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
-could alter its result. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly in
+could alter its result. In the merge queue the change is all that an entry holds and `main` does
+not: its own pull request and those queued ahead of it, which the queue can merge with it once its
+run passes. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly in
 `hmz/src/hmz/`, `hmz/tests/homes.py` or the shared `conftest.py` files run every package and
 topic. A change to `suite.yml` runs a job only where
 it changed that job's own definition (its `if` aside), and every job where it changed the

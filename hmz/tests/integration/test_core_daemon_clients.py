@@ -44,7 +44,9 @@ from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 async def waits(task, *, agents, envs, params, ctx):
     while not Path("go").exists():
         await asyncio.sleep(0.02)
-    Path("done").write_text(task)
+    # Written beside it and renamed into place: a test reads it as soon as it is there.
+    Path("done.part").write_text(task)
+    Path("done.part").replace("done")
     return {"asked": task}
 """
 

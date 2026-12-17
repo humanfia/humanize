@@ -38,6 +38,12 @@
 //! be mounted over without making it on this machine, so a fence carving out such a path is
 //! refused ([`carves`]) rather than held; and what is not granted is not there at all, rather
 //! than there and unreachable.
+//!
+//! And in what `bwrap` does. One older than 0.5 mounts a file only over a regular file or
+//! nothing: anything else already there it opens to write first, which a socket refuses, a
+//! device refuses where devices are off, and a FIFO waits on for a reader. So with such a
+//! `bwrap` a fence that would mount a file over one of those -- the devices it grants, under a
+//! `/` it reads -- is refused before anything starts, naming the version it needs.
 
 use std::ffi::OsString;
 use std::io;
@@ -46,11 +52,23 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{NONE, PROC, READ, under};
+use crate::fence::policy::{LINKS, NONE, PROC, READ, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
 const NO_CAPABILITIES: [&str; 2] = ["--cap-drop", "ALL"];
+
+/// What mounts a path of this machine into the root.
+#[cfg(any(target_os = "linux", test))]
+const BINDS: [&str; 3] = ["--ro-bind", "--bind", "--dev-bind"];
+
+/// What mounts something of its own there instead.
+#[cfg(any(target_os = "linux", test))]
+const FRESH: [&str; 2] = ["--tmpfs", "--proc"];
+
+/// The first bubblewrap that mounts a file over a device, a socket or a FIFO ([`too_old`]).
+#[cfg(any(target_os = "linux", test))]
+const OVER_NODES: (u32, u32) = (0, 5);
 
 /// Where `bwrap` is looked for where it is not on the `PATH`.
 pub const PLACES: [&str; 3] = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
@@ -222,6 +240,48 @@ fn refusal(heard: std::os::fd::OwnedFd) -> io::Result<String> {
     match std::fs::File::from(heard).read_to_end(&mut held) {
         Err(why) if why.kind() != io::ErrorKind::WouldBlock => Err(why),
         _ => Ok(String::from_utf8_lossy(&held).into_owned()),
+    }
+}
+
+/// The version `bwrap --version` says (`bubblewrap 0.4.0`), as its major and minor numbers;
+/// `None` where it says nothing read so.
+#[cfg(any(target_os = "linux", test))]
+fn version(bwrap: &Path) -> Option<(u32, u32)> {
+    let asked = {
+        let _forking = crate::fence::seat::forking();
+        std::process::Command::new(bwrap)
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?
+    };
+    let said = asked
+        .wait_with_output()
+        .ok()
+        .filter(|said| said.status.success())?;
+    let said = String::from_utf8(said.stdout).ok()?;
+    let mut numbers = said.trim().strip_prefix("bubblewrap ")?.split('.');
+    Some((numbers.next()?.parse().ok()?, numbers.next()?.parse().ok()?))
+}
+
+/// Refuse `line` where `bwrap` is older than 0.5 and `line` mounts over a node it cannot
+/// ([`over_a_node`]). One whose version cannot be read is let try.
+#[cfg(any(target_os = "linux", test))]
+fn too_old(line: &[OsString], bwrap: &Path) -> Result<(), String> {
+    let Some(at) = over_a_node(line) else {
+        return Ok(());
+    };
+    match version(bwrap) {
+        Some((major, minor)) if (major, minor) < OVER_NODES => Err(format!(
+            "{} is bubblewrap {major}.{minor}, which cannot mount over {at}: this fence needs \
+             bubblewrap {}.{} or later",
+            bwrap.display(),
+            OVER_NODES.0,
+            OVER_NODES.1
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -429,21 +489,52 @@ fn host_path(path: &str) -> Option<String> {
 }
 
 /// Every name on the way to a path, the path included, that is a symbolic link, each where it
-/// is: beneath the directory the names before it lead to, links followed. `/bin/sh` is at
-/// `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and a `/usr` mounted from this machine
-/// holds it already.
+/// is: beneath the directory the names before it lead to, links followed. A link's target is
+/// walked name by name, as the kernel walks it, so a link that it leads through is on the way
+/// too: a venv's `bin/python` leads to the Python uv installed through the link uv keeps for
+/// its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and
+/// a `/usr` mounted from this machine holds it already.
 fn links(path: &str) -> Vec<String> {
+    // The names still to walk, the next one last.
+    fn names(path: &str) -> impl Iterator<Item = String> + '_ {
+        path.split('/')
+            .filter(|one| !one.is_empty() && *one != ".")
+            .rev()
+            .map(str::to_owned)
+    }
+    let mut todo: Vec<String> = names(path).collect();
     let mut at = String::new();
-    let mut found = Vec::new();
-    for part in path.split('/').filter(|one| !one.is_empty()) {
-        at = format!("{at}/{part}");
-        if Path::new(&at).is_symlink() {
-            found.push(at.clone());
-            match real(&at) {
-                Some(led) => at = if led == "/" { String::new() } else { led },
-                None => break,
-            }
+    let mut found: Vec<String> = Vec::new();
+    let mut followed = 0;
+    while let Some(name) = todo.pop() {
+        if name == ".." {
+            at.truncate(at.rfind('/').unwrap_or(0));
+            continue;
         }
+        let next = format!("{at}/{name}");
+        match std::fs::symlink_metadata(&next) {
+            Ok(held) if held.file_type().is_symlink() => {}
+            Ok(_) => {
+                at = next;
+                continue;
+            }
+            // It leads nowhere from here.
+            Err(_) => break,
+        }
+        followed += 1;
+        if followed > LINKS {
+            break;
+        }
+        let led = std::fs::read_link(&next);
+        if !found.contains(&next) {
+            found.push(next);
+        }
+        let Ok(led) = led else { break };
+        let led = led.to_string_lossy();
+        if led.starts_with('/') {
+            at.clear();
+        }
+        todo.extend(names(&led));
     }
     found
 }
@@ -682,6 +773,81 @@ pub fn command(
     said
 }
 
+/// The mounts a command line says, in order, each as its flag and what it names, up to the
+/// `--` that ends its options.
+#[cfg(any(target_os = "linux", test))]
+fn mounts(said: &[OsString]) -> Vec<Vec<String>> {
+    let said: Vec<String> = said
+        .iter()
+        .map(|one| one.to_string_lossy().into_owned())
+        .collect();
+    let mut held = Vec::new();
+    let mut at = 0;
+    while at < said.len() && said[at] != "--" {
+        let width = match said[at].as_str() {
+            "--ro-bind" | "--bind" | "--dev-bind" | "--symlink" => 3,
+            "--tmpfs" | "--remount-ro" | "--proc" => 2,
+            _ => {
+                at += 1;
+                continue;
+            }
+        };
+        held.push(said[at..at + width].to_vec());
+        at += width;
+    }
+    held
+}
+
+/// The first path a command line mounts a file over that already holds a socket, a FIFO, or a
+/// device where devices are off: what `bwrap` before 0.5 cannot mount over. A device where
+/// they are on it opens to write, which most allow and a terminal the program does not hold
+/// refuses; that is left to it.
+#[cfg(any(target_os = "linux", test))]
+fn over_a_node(said: &[OsString]) -> Option<String> {
+    use std::os::unix::fs::FileTypeExt;
+
+    let held = mounts(said);
+    held.iter().enumerate().find_map(|(at, one)| {
+        let to = one.last().filter(|_| BINDS.contains(&one[0].as_str()))?;
+        // What is at `to` is what the last mount at or above it put there: what it mounted, if
+        // at `to`; this machine's own, beneath a bind; nothing, beneath a tmpfs or a procfs.
+        let above = held[..at].iter().rev().find(|before| {
+            let flag = before[0].as_str();
+            (BINDS.contains(&flag) || FRESH.contains(&flag))
+                && before.last().is_some_and(|root| under(to, root))
+        })?;
+        if !BINDS.contains(&above[0].as_str()) {
+            return None;
+        }
+        let there = if above.last() == Some(to) {
+            &above[1]
+        } else {
+            to
+        };
+        let kind = std::fs::metadata(there).ok()?.file_type();
+        // Devices are off under any bind but `--dev-bind`, and under that one too where they
+        // are off on this machine's mount it binds, which it keeps so.
+        let device = (kind.is_char_device() || kind.is_block_device())
+            && (above[0] != "--dev-bind" || nodev(there));
+        (kind.is_socket() || kind.is_fifo() || device).then(|| to.clone())
+    })
+}
+
+/// Whether the mount `path` is on holds devices off.
+#[cfg(any(target_os = "linux", test))]
+fn nodev(path: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use nix::sys::statvfs::{FsFlags, statvfs};
+        statvfs(path).is_ok_and(|held| held.flags().contains(FsFlags::ST_NODEV))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// PID 1's outer pid, as `bwrap` says it on its info descriptor: read up to the end of the one
 /// object rather than to the end of the stream, which the program may hold open as long as it
 /// runs. `None` where `bwrap` said nothing, having failed before it started the program.
@@ -771,6 +937,8 @@ fn mounted(
         crate::transport::road::masters()
     };
     let line = command(walled, &raw, info, inner, bwrap, &procfs, &masters);
+    // Refused before anything is started for it, the probe as the program.
+    too_old(&line, bwrap).map_err(io::Error::other)?;
     let mut command = std::process::Command::new(&line[0]);
     command.args(&line[1..]);
     // Only the real launch has a seat and a relay to unblock signals.
@@ -820,12 +988,11 @@ pub(crate) fn put_up(
     use crate::fence::wrap::{Scratch, Serving, environ, waited_aimed, waited_in};
 
     let bwrap = program().ok_or("this machine cannot fence a program: it has no bwrap")?;
-    let proxy = Serving::start(fence)?;
-    let port = proxy.port();
-    let through = if port.is_some() {
-        Some(Scratch::fresh("hmz.")?)
-    } else {
+    // Where the network is cut, the directory the relay carries the proxy across.
+    let through = if fence.online {
         None
+    } else {
+        Some(Scratch::fresh("hmz.")?)
     };
     let (mut walled, ours) = with_relay(walled).map_err(|why| spelled(&why))?;
     if let Some(through) = &through {
@@ -841,7 +1008,7 @@ pub(crate) fn put_up(
     );
     let (info, said) =
         nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(|errno| spelled(&errno.into()))?;
-    let env = environ(fence, seat.environ(), &walled.tmp, port);
+    // Checked before anything is started for it ([`too_old`]): the proxy, its bridges, `bwrap`.
     let mut command = mounted(
         &walled,
         &bwrap,
@@ -851,6 +1018,9 @@ pub(crate) fn put_up(
         Some(seat),
     )
     .map_err(|why| spelled(&why))?;
+    let proxy = Serving::start(fence)?;
+    let port = proxy.port();
+    let env = environ(fence, seat.environ(), &walled.tmp, port);
     command.env_clear().envs(env);
     // A rejected mount must not leave relay listeners behind.
     let bridges = if let (Some(port), Some(through)) = (port, &through) {
@@ -906,30 +1076,6 @@ pub(crate) fn put_up(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The mounts a command line says, in order, each as its flag and what it names.
-    fn mounts(said: &[OsString]) -> Vec<Vec<String>> {
-        let said: Vec<String> = said
-            .iter()
-            .map(|one| one.to_string_lossy().into_owned())
-            .collect();
-        let end = said.iter().position(|one| one == "--").unwrap();
-        let mut held = Vec::new();
-        let mut at = 0;
-        while at < end {
-            let width = match said[at].as_str() {
-                "--ro-bind" | "--bind" | "--dev-bind" | "--symlink" => 3,
-                "--tmpfs" | "--remount-ro" | "--proc" => 2,
-                _ => {
-                    at += 1;
-                    continue;
-                }
-            };
-            held.push(said[at..at + width].to_vec());
-            at += width;
-        }
-        held
-    }
 
     fn strings(said: &[&str]) -> Vec<String> {
         said.iter().map(|one| (*one).to_owned()).collect()
@@ -1279,6 +1425,69 @@ mod tests {
     }
 
     #[test]
+    fn a_link_that_a_links_target_leads_through_is_made_again() {
+        // A uv venv's `bin/python`, in the mounted venv, leads to the Python uv installed
+        // through uv's link for the minor version, which nothing mounted holds.
+        let (_dir, root) = tmp();
+        let (full, minor, venv) = (
+            format!("{root}/python/3.13.18"),
+            format!("{root}/python/3.13"),
+            format!("{root}/venv"),
+        );
+        std::fs::create_dir_all(format!("{full}/bin")).unwrap();
+        std::fs::write(format!("{full}/bin/python3.13"), "").unwrap();
+        std::fs::create_dir_all(format!("{venv}/bin")).unwrap();
+        std::os::unix::fs::symlink(&full, &minor).unwrap();
+        std::os::unix::fs::symlink(
+            format!("{minor}/bin/python3.13"),
+            format!("{venv}/bin/python"),
+        )
+        .unwrap();
+        let fence = Fence {
+            read: vec![venv.clone(), full.clone(), format!("{venv}/bin/python")],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
+        assert_eq!(made, [&strings(&["--symlink", &full, &minor])]);
+    }
+
+    #[test]
+    fn a_path_through_a_loop_of_links_is_walked_to_an_end() {
+        // The kernel gives up on a loop after `LINKS` links, and so does the walk.
+        let (_dir, root) = tmp();
+        let link = format!("{root}/loop");
+        std::os::unix::fs::symlink("loop", &link).unwrap();
+        let fence = Fence {
+            read: vec![format!("{link}/x")],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
+        assert_eq!(made, [&strings(&["--symlink", "loop", &link])]);
+    }
+
+    #[test]
     fn a_path_not_there_is_granted_nothing() {
         let fence = Fence {
             read: vec!["/nowhere/at/all".into()],
@@ -1361,6 +1570,96 @@ mod tests {
         let said = command(&fence, &[], 6, &["x".into()], Path::new("bwrap"), &[], &[]);
 
         assert!(said.iter().any(|one| one == "--unshare-net"));
+    }
+
+    #[test]
+    fn old_bubblewrap_cannot_mount_over_a_fifo_or_a_device_held_with_devices_off() {
+        let (_dir, root) = tmp();
+        let (fifo, file) = (format!("{root}/fifo"), format!("{root}/file"));
+        nix::unistd::mkfifo(fifo.as_str(), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        std::fs::write(&file, "").unwrap();
+        let null = vec![("/dev/null".to_owned(), Some(5))];
+        let over = |read: &[&str], deny: &[&str], reached: &[(String, Option<RawFd>)]| {
+            let fence = Fence {
+                read: read.iter().map(|one| (*one).to_owned()).collect(),
+                write: vec!["/dev/null".into()],
+                deny: deny.iter().map(|one| (*one).to_owned()).collect(),
+                ..Fence::default()
+            };
+            over_a_node(&command(
+                &fence,
+                reached,
+                6,
+                &["x".into()],
+                Path::new("bwrap"),
+                &[],
+                &[],
+            ))
+        };
+
+        // A device the fence grants, over the one a `/` it reads holds with devices off.
+        assert_eq!(over(&["/"], &[], &null).as_deref(), Some("/dev/null"));
+        // Nothing there, in an empty root or an emptied /dev; or devices on, where it opens one,
+        // unless this machine's /dev holds them off.
+        assert_eq!(over(&[], &[], &null), None);
+        assert_eq!(over(&["/"], &["/dev"], &null), None);
+        assert_eq!(over(&["/dev"], &[], &null).is_some(), nodev("/dev/null"));
+        // A FIFO carved out of a directory it reads, but not a regular file; and a regular file
+        // granted again over the device that carves it out.
+        let (root, fifo, file) = (root.as_str(), fifo.as_str(), file.as_str());
+        assert_eq!(over(&[root], &[fifo], &[]).as_deref(), Some(fifo));
+        assert_eq!(over(&[root], &[file], &[]), None);
+        assert_eq!(over(&[root, file], &[file], &[]).as_deref(), Some(file));
+    }
+
+    #[test]
+    fn only_a_bubblewrap_that_says_it_is_older_than_0_5_is_refused_such_a_mount() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (_dir, root) = tmp();
+        let line = command(
+            &Fence {
+                read: vec!["/".into()],
+                write: vec!["/dev/null".into()],
+                ..Fence::default()
+            },
+            &[("/dev/null".into(), Some(5))],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        );
+        // A `bwrap` saying `said` to `--version`, written by another process: this one, whose
+        // other tests fork, never holds it open to write, which would leave it busy to run.
+        let saying = |name: &str, said: &str| {
+            let at = PathBuf::from(format!("{root}/{name}"));
+            let written = std::process::Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    "printf '#!/bin/sh\\necho \"%s\"\\n' \"$2\" > \"$1\"",
+                    "sh",
+                ])
+                .arg(&at)
+                .arg(said)
+                .status()
+                .unwrap();
+            assert!(written.success());
+            std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+            at
+        };
+        let old = saying("old", "bubblewrap 0.4.0");
+
+        assert_eq!(
+            too_old(&line, &old),
+            Err(format!(
+                "{} is bubblewrap 0.4, which cannot mount over /dev/null: this fence needs \
+                 bubblewrap 0.5 or later",
+                old.display()
+            ))
+        );
+        assert_eq!(too_old(&line, &saying("new", "bubblewrap 0.5.0")), Ok(()));
+        assert_eq!(too_old(&line, &saying("odd", "bwrap, some build")), Ok(()));
     }
 
     #[test]

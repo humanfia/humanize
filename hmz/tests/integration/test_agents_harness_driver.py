@@ -23,6 +23,7 @@ import pytest
 
 from hmz.coganchor import backends, harnessed, models, statepaths
 from hmz.coganchor.agents import driver
+from hmz.coganchor.agents.base import identifying
 from hmz.flows import (
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
@@ -248,6 +249,17 @@ def test_each_harness_protocol_serves_what_its_driver_says(kind: HarnessKind) ->
     }
     assert REFLECTIVE_MODES[kind] == frozenset(said.driver.reflective)
     assert nowhere(str(kind)) is not said.driver.environment
+
+
+@pytest.mark.parametrize("name", BUILTIN_IDS)
+def test_a_builtin_agent_is_built_as_a_flow_session_builds_it(name: str) -> None:
+    """`FlowHarness` builds every session's agent as `kind(config, name=...)`."""
+    built = harnessed.driven(name)
+    assert built is not None
+    config = built.config(
+        model="", effort="", provider="", nous="", **identifying(built.config, name)
+    )
+    assert built.agent(config, name="coder").id == "coder"
 
 
 def test_the_harnesses_are_offered_in_the_order_their_drivers_give() -> None:

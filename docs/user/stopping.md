@@ -89,11 +89,11 @@ Sending a signal to `hmz chat` does not stop the turn. The command detaches from
 ```bash
 hmz epic stop                        # the epic of this directory
 hmz epic stop --force                # also close turns that are still open
-hmz hosts list --running             # find the workspace and slot of another epic
+hmz host list --running              # find the workspace and slot of another epic
 hmz epic stop -w ~/work/app --slot exec:1f2e
 ```
 
-`hmz hosts stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz hosts detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
+`hmz host stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz host detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
 
 ## What a stop leaves {#what-a-stop-leaves}
 

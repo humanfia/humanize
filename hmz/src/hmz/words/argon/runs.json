@@ -961,6 +961,5 @@
    "where": "message the command prints, one sentence",
    "text": "{target} holds {name} from more than one machine, name one of: {keys}."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

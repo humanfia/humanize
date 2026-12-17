@@ -6,18 +6,21 @@ TLS-PSK and the identity it is offered under, the keys the p2p media sign and se
 the room a client and its daemon meet in for each hour.
 
 The daemon keeps its secrets by name in `<data>/secrets.json`, `0600`, as
-`{name: {secret, created, used}}`. It is read afresh on every call, so a file the user deleted
-admits nothing from then on; and written whole and moved into place.
+`{name: {secret, created, used}}` (`prot/daemon/schemas/secrets.schema.json`). It is read afresh
+on every call, so a file the user deleted admits nothing from then on, nor does an entry not as
+that schema states it or a secret two entries hold; and written whole and moved into place.
 """
 
 from __future__ import annotations
 
 import base64
+import collections
 import contextlib
 import datetime
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import threading
@@ -31,7 +34,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from hmz.places import data
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
 __all__ = [
@@ -66,6 +69,12 @@ _BYTES = 20
 
 #: How a secret's text is, once spaces and `-` are dropped: 32 base32 characters.
 _TEXT = re.compile(r"[a-z2-7]{32}")
+
+#: How a secret's text is written in the file: eight groups of four, joined by `-`.
+_WRITTEN = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
+
+#: How a moment is written in the file, digit for digit.
+_MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 #: How a moment is written in the file: UTC, to the second.
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
@@ -222,7 +231,7 @@ class Secrets:
         self._at = at
         self._clock = clock
         self._lock = threading.Lock()
-        self._watching: list[Callable[[str], None]] = []
+        self._watching: list[Callable[[str | None], None]] = []
 
     @property
     def at(self) -> Path:
@@ -256,11 +265,10 @@ class Secrets:
         Returns:
           Its name and the secret, or None where no secret has that identity.
         """
-        for name, secret in self.all().items():
-            if hmac.compare_digest(
-                secret.identity().encode(), identity.encode(errors="replace")
-            ):
-                return name, secret
+        entries = self._read()
+        name = _found(entries, identity)
+        if name is not None:
+            return name, Secret.read(entries[name]["secret"])
         return None
 
     def generate(self, name: str) -> Secret:
@@ -299,20 +307,21 @@ class Secrets:
             held = self._held()
             if name not in held:
                 raise UnknownError(name)
-            del held[name]
+            gone = _identity(held.pop(name))
             self._wrote(held)
             watching = list(self._watching)
         for told in watching:
-            told(name)
+            told(gone)
 
-    def watch(self, told: Callable[[str], None]) -> Callable[[], None]:
-        """Has every secret generated, rotated or revoked told by name, once it is written.
+    def watch(self, told: Callable[[str | None], None]) -> Callable[[], None]:
+        """Has every secret generated, rotated or revoked told, once it is written.
 
-        A daemon closes the sessions of the name it is told -- a generated one has none --
-        and opens or closes what listens on whether any secret is left.
+        Told the identity of the value it replaced or removed -- None for one generated, or one
+        whose old value was no secret -- of which a daemon closes the sessions; it opens or
+        closes what listens on whether any secret is left.
 
         Args:
-          told: Called with the name, in the thread that changed it.
+          told: Called with that identity, in the thread that changed it.
 
         Returns:
           What stops it being told.
@@ -337,29 +346,32 @@ class Secrets:
                 raise TakenError(name)
             if not fresh and name not in held:
                 raise UnknownError(name)
+            gone = None if fresh else _identity(held[name])
             held[name] = {"secret": secret.text, "created": self._now(), "used": None}
             self._wrote(held)
             watching = list(self._watching)
         for told in watching:
-            told(name)
+            told(gone)
         return secret
 
-    def used(self, name: str) -> None:
+    def used(self, identity: str) -> None:
         """Writes down that a session opened with a secret just now.
 
-        At most once a minute for one secret, and where it can be: a file that cannot be
-        written is no reason a session should not open.
+        On the secret of that identity alone: one rotated since writes nothing on the secret
+        that replaced it. At most once a minute for one secret, and where it can be: a file
+        that cannot be written is no reason a session should not open.
 
         Args:
-          name: The secret's name. One that is not there is not written.
+          identity: The PSK identity the session was opened under.
         """
         now = self._clock()
         with self._lock, contextlib.suppress(OSError, ValueError):
             held = self._held()
-            entry = held.get(name)
-            if not isinstance(entry, dict):
+            name = _found(_valid(held), identity)
+            if name is None:
                 return
-            used = cast("dict[str, Any]", entry).get("used")
+            entry = cast("dict[str, Any]", held[name])
+            used: object = entry["used"]
             if isinstance(used, str) and now - _seconds(used) < USED_EVERY:
                 return
             entry["used"] = self._now()
@@ -372,18 +384,14 @@ class Secrets:
         )
 
     def _read(self) -> dict[str, dict[str, Any]]:
-        """Every well-formed entry of the file; nothing where it cannot be read."""
+        """Every secret of the file, as :func:`_valid` reads it; nothing where it cannot be read."""
         try:
-            held: object = json.loads(self.at.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, ValueError):
+            held = _decoded(self.at.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             return {}
         if not isinstance(held, dict):
             return {}
-        return {
-            name: cast("dict[str, Any]", entry)
-            for name, entry in cast("dict[object, object]", held).items()
-            if isinstance(name, str) and _entry(entry)
-        }
+        return _valid(cast("dict[str, object]", held))
 
     def _held(self) -> dict[str, Any]:
         """The file as it is, for a write to change and write back.
@@ -399,7 +407,7 @@ class Secrets:
             text = self.at.read_text(encoding="utf-8")
         except FileNotFoundError:
             return {}
-        held: object = json.loads(text)
+        held = _decoded(text)
         if not isinstance(held, dict):
             raise ValueError(f"{self.at} is not a JSON object of secrets")  # noqa: TRY004
         return cast("dict[str, Any]", held)
@@ -409,7 +417,9 @@ class Secrets:
         from hmz import atomic
 
         self.at.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        atomic.writes(self.at, json.dumps(held, indent=2) + "\n", mode=0o600)
+        atomic.writes(
+            self.at, json.dumps(held, indent=2, allow_nan=False) + "\n", mode=0o600
+        )
 
 
 def _check(name: str) -> None:
@@ -418,27 +428,137 @@ def _check(name: str) -> None:
     Raises:
       BadNameError: If it does not match :data:`NAME`, or is :data:`LOCAL`.
     """
-    if not NAME.fullmatch(name) or name == LOCAL:
+    if not _named(name):
         raise BadNameError(name)
 
 
+def _named(name: str) -> bool:
+    """Whether a text is a secret's name: :data:`NAME` whole, and not :data:`LOCAL`."""
+    return NAME.fullmatch(name) is not None and name != LOCAL
+
+
+def _decoded(text: str) -> object:
+    """The file's JSON, read strictly: no member twice, and no `NaN` or `Infinity`.
+
+    Raises:
+      ValueError: If it is not that, however deep it goes.
+    """
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_once,
+            parse_constant=_no_constant,
+            parse_float=_finite,
+        )
+    except RecursionError as why:
+        raise ValueError("it is nested too deep to be read") from why
+
+
+def _once(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """An object of the file, refused where it names a member twice.
+
+    Raises:
+      ValueError: If it does.
+    """
+    held = dict(pairs)
+    if len(held) != len(pairs):
+        raise ValueError("a member is named twice")
+    return held
+
+
+def _no_constant(said: str) -> object:
+    """Refuses `NaN` and `Infinity`, which JSON has not.
+
+    Raises:
+      ValueError: Always.
+    """
+    raise ValueError(f"{said} is not JSON")
+
+
+def _finite(said: str) -> float:
+    """A JSON number with a fraction or an exponent, refused where no float holds it (`1e999`).
+
+    Raises:
+      ValueError: If it is too great to be one.
+    """
+    number = float(said)
+    if not math.isfinite(number):
+        raise ValueError(f"{said} is not a number this reads")
+    return number
+
+
+def _identity(said: object) -> str | None:
+    """The PSK identity of an entry's secret, however it is written; None where it has none."""
+    raw = _raw(said)
+    return None if raw is None else Secret(raw).identity()
+
+
+def _valid(held: Mapping[str, object]) -> dict[str, dict[str, Any]]:
+    """The entries of the file that are secrets as its schema states them, by name.
+
+    But for a secret two entries hold, however either is written, which neither admits anything
+    under: which of the two names a session came in under could not be told.
+    """
+    held_by = collections.Counter(_raw(entry) for entry in held.values())
+    return {
+        name: cast("dict[str, Any]", entry)
+        for name, entry in held.items()
+        if _named(name) and _entry(entry) and held_by[_raw(entry)] == 1
+    }
+
+
+def _raw(said: object) -> bytes | None:
+    """The bytes the secret of an entry is, however it is written; None where it has none."""
+    secret = (
+        cast("dict[str, Any]", said).get("secret") if isinstance(said, dict) else None
+    )
+    if isinstance(secret, str):
+        with contextlib.suppress(ValueError):
+            return Secret.read(secret).raw
+    return None
+
+
 def _entry(said: object) -> bool:
-    """Whether one entry of the file is a secret, its moment of making and of last use."""
+    """Whether one entry of the file is a secret as the schema states it.
+
+    Its text as the daemon writes it, the moment it was made, and that of its last use or null,
+    and nothing else.
+    """
     if not isinstance(said, dict):
         return False
     entry = cast("dict[str, Any]", said)
-    if not isinstance(entry.get("created"), str):
+    if set(entry) != {"secret", "created", "used"}:
         return False
-    if not (entry.get("used") is None or isinstance(entry.get("used"), str)):
-        return False
-    secret = entry.get("secret")
-    if not isinstance(secret, str):
+    secret: object = entry["secret"]
+    used: object = entry["used"]
+    return (
+        isinstance(secret, str)
+        and _WRITTEN.fullmatch(secret) is not None
+        and _moment(entry["created"])
+        and (used is None or _moment(used))
+    )
+
+
+def _moment(said: object) -> bool:
+    """Whether a value is a moment as the file writes one: UTC, to the second, and real."""
+    if not isinstance(said, str) or _MOMENT.fullmatch(said) is None:
         return False
     try:
-        Secret.read(secret)
+        datetime.datetime.strptime(said, _STAMP)  # noqa: DTZ007 -- the Z is UTC, checked above
     except ValueError:
         return False
     return True
+
+
+def _found(entries: Mapping[str, Mapping[str, Any]], identity: str) -> str | None:
+    """The name of the secret of a PSK identity among entries :func:`_valid` kept, or None."""
+    for name, entry in entries.items():
+        if hmac.compare_digest(
+            Secret.read(entry["secret"]).identity().encode(),
+            identity.encode(errors="replace"),
+        ):
+            return name
+    return None
 
 
 def _seconds(stamp: str) -> float:

@@ -25,7 +25,7 @@ from hmz.coganchor.backends import (
     named,
     profiles,
     program,
-    speaking,
+    unclaimed,
 )
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ def _is_here(backend: str) -> bool:
     if said is not None and said.programless:
         return True
     # A CLI somebody added is started by the command they gave rather than by its own name.
-    if (added := speaking().get(backend)) is not None:
+    if (added := unclaimed().get(backend)) is not None:
         return bool(added) and program(added[0]) is not None
     # And one Humanize drives is started by the command it is installed as, which is its own
     # name.

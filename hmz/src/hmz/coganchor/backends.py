@@ -18,6 +18,7 @@ purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import difflib
 import ipaddress
@@ -68,6 +69,7 @@ __all__ = [
     "installing",
     "journalled",
     "named",
+    "names",
     "profiles",
     "program",
     "reachable",
@@ -76,6 +78,7 @@ __all__ = [
     "serves",
     "speaking",
     "trouble",
+    "unclaimed",
 ]
 
 
@@ -519,7 +522,11 @@ def _fault(entry: object) -> str | None:
         return f"unknown key {unknown[0]!r}; expected command, hosts and state"
     argv = said.get("command")
     if isinstance(argv, str):
-        return f"command must be a list, such as {shlex.split(argv)!r}"
+        try:
+            return f"command must be a list, such as {shlex.split(argv)!r}"
+        except ValueError:
+            # A quote left open or a backslash at the end: no list to suggest it as.
+            return "command must be a list"
     if not isinstance(argv, list) or not argv:
         return "command must be a non-empty list"
     for key in ("hosts", "state"):
@@ -719,7 +726,7 @@ def remember(name: str, command: Sequence[str]) -> str:
     # Against what it runs rather than against what it was called, and before the name is: a
     # CLI Humanize already drives is one this cannot add under any name, and saying which name
     # to use instead would be sending somebody round to the same refusal.
-    if any(runs in one.aliases for one in harnesses()):
+    if runs in _claimed():
         raise ValueError(f"{runs} is already a backend Humanize drives")
     named_as = named_as or runs
     if named_as != runs:
@@ -768,6 +775,41 @@ UNKNOWN = Profile(
 )
 
 
+def unclaimed() -> dict[str, tuple[str, ...]]:
+    """Every CLI somebody added that no harness driver here answers to, and its command.
+
+    A CLI added under a name a harness driver here answers to -- its id, though it will not
+    load, or one of its aliases -- is that driver's here, and kept for wherever it is not: a
+    harness driver of a workspace's own may come to claim it. So what the settings hold is
+    :func:`speaking`, and what is offered, run and looked for on this machine is this.
+
+    Returns:
+      What :func:`speaking` does, less every CLI a harness driver here answers to.
+    """
+    added = speaking()
+    if not added:
+        return added
+    claimed = _claimed()
+    return {name: argv for name, argv in added.items() if name not in claimed}
+
+
+def _claimed() -> set[str]:
+    """Every name a harness driver here answers to, its id and its aliases.
+
+    A driver that will not load answers to them still, as its `hmz.toml` says them; one that
+    loads, to its profile's aliases too.
+    """
+    from hmz.coganchor import harnessed
+
+    claimed = {alias for one in harnesses() for alias in one.aliases}
+    # As :func:`harnesses` reads them, which says in the log where they cannot be.
+    with contextlib.suppress(Exception):
+        claimed |= {
+            name for one in harnessed.described().values() for name in one.names
+        }
+    return claimed
+
+
 def profiles() -> tuple[Profile, ...]:
     """Every backend there is: the ones Humanize drives, and the ones somebody added.
 
@@ -779,10 +821,10 @@ def profiles() -> tuple[Profile, ...]:
     :mod:`hmz.harnessdrivers.builtin` -- in the order their `hmz.toml` files give them.
 
     Returns:
-      The drivers' profiles, as :func:`harnesses` orders them, and then the added ones in
-      the order they were written down.
+      The drivers' profiles, as :func:`harnesses` orders them, and then those of the CLIs
+      added that no driver claims (:func:`unclaimed`), in the order they were written down.
     """
-    return (*harnesses(), *(_speaks(name) for name in speaking()))
+    return (*harnesses(), *(_speaks(name) for name in unclaimed()))
 
 
 #: What :func:`harnesses` last made, and of what: the drivers found and the registry that
@@ -912,6 +954,30 @@ def named(backend: str) -> Profile | None:
       Its profile, or None for a name no backend answers to.
     """
     return next((one for one in profiles() if backend in one.aliases), None)
+
+
+def names(word: str) -> bool:
+    """Whether a word is a backend's name or one of its aliases, read without writing anything.
+
+    What :func:`named` finds, but with the CLIs somebody added read as the file holds them,
+    never mended as :func:`speaking` mends them: whether a word is a harness's is asked where
+    nothing may be written, as where a saved agent is read back or a request is checked.
+
+    Args:
+      word: The word.
+    """
+    from hmz import settings
+
+    if any(word in one.aliases for one in harnesses()):
+        return True
+    added = settings.read().get(_SPOKEN)
+    if not isinstance(added, dict) or word not in added:
+        return False
+    # Read as :func:`speaking` reads it, mended in a copy no one writes: an entry that is
+    # still no added CLI is no backend.
+    held = copy.deepcopy(cast("dict[str, object]", added))
+    _mend(held)
+    return _fault(held[word]) is None
 
 
 #: The endings of the variables, among a backend's `ambient`, whose value says where it goes:
@@ -1062,9 +1128,11 @@ _SIGNALLED = 128
 _SIGNALS = 64
 
 #: What coganchor exits with where it could not put a fence up, as a shell does for a command
-#: it could not run; and what it says where bubblewrap left the fence capabilities, or the
-#: fence could not tell: the machine's sandbox, not a CLI that is missing.
+#: it could not run; the line it says why on, a plain turn's or a native one's (coganchor.1,
+#: EXIT STATUS); and what it says where bubblewrap left the fence capabilities, or the fence
+#: could not tell: the machine's sandbox, not a CLI that is missing.
 _UNFENCED = 126
+_UNFENCED_WHY = re.compile(r"^(?:coganchor cog|hmz internal fence): ", re.MULTILINE)
 _UNCAPPED = re.compile(r"the fence's capabilities")
 
 #: How much of the end of a stream is read for what a turn failed with. Long enough for the
@@ -1108,7 +1176,9 @@ def trouble(
         ]
         for one in (*said, journal)
     ]
-    if status == _UNFENCED and any(_UNCAPPED.search(held) for held in streams):
+    if status == _UNFENCED and any(
+        _UNFENCED_WHY.search(held) or _UNCAPPED.search(held) for held in streams
+    ):
         return "sandboxed"
     if status in _CANNOT_RUN:
         return "missing"

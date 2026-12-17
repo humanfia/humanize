@@ -38,6 +38,8 @@ class Account:
     """When the harness was last asked what it runs, as an ISO 8601 time; `""` if never."""
     serves: tuple[str, ...]
     """The other harnesses it could be copied to."""
+    usable: bool
+    """Whether a turn of its harness runs under it, as the harness's driver says."""
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,10 @@ class Backend:
 
     cli: str
     ways: tuple[Way, ...]
+    local: str
+    """What the account nobody made is, where it is not a sign-in outside Humanize; `""`."""
+    unaccounted: str
+    """What is said where it has no account a turn runs under; `""` where none is needed."""
 
     def way(self, name: str) -> Way | None:
         """Its way of that name, or None."""
@@ -109,6 +115,15 @@ class Login:
     """Where to run it."""
 
 
+def _accounting(backend: Mapping[str, Any], key: str) -> str:
+    """One thing a harness's `accounting` says, or `""` where it says nothing."""
+    said: object = backend.get("accounting")
+    told: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", said) if isinstance(said, dict) else {}
+    )
+    return str(told.get(key) or "")
+
+
 def _listing(said: Mapping[str, Any]) -> Listing:
     return Listing(
         accounts=tuple(
@@ -121,6 +136,7 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                 models=tuple(one.get("models") or ()),
                 asked=str(one.get("asked") or ""),
                 serves=tuple(one.get("serves") or ()),
+                usable=one.get("usable") is not False,
             )
             for one in said.get("accounts") or ()
         ),
@@ -144,6 +160,8 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     )
                     for way in one.get("ways") or ()
                 ),
+                local=_accounting(one, "local"),
+                unaccounted=_accounting(one, "unaccounted"),
             )
             for one in said.get("backends") or ()
         ),

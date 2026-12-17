@@ -80,15 +80,15 @@ import contextlib
 import hashlib
 import json
 import os
-import shutil
-import subprocess
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 # What the protocol says a thing is, what a client may do, how a tool call is permitted and
 # what ends a turn having answered are the protocol's rather than Grok Build's, so they are
 # taken from the ACP client every such CLI is driven through rather than said again.
+from hmz.harnessdrivers.builtin.grok import requirements
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
 from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
 from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
@@ -117,8 +117,8 @@ from hmz.harnessdrivers.engine import acp_bridged as _bridged
 from hmz.harnessdrivers.engine import ended as _ended
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Iterator, Mapping
-    from pathlib import Path
 
     import tomlkit
     from pydantic import BaseModel
@@ -180,94 +180,41 @@ _READERS = ("read_file", "grep", "list_dir", "run_terminal_cmd")
 _SEARCHERS = ("web_search", "web_fetch")
 
 
-#: What `grok inspect --json` lists, under `permissions.enforced`, for an administrator's lock on
-#: always-approve: `[ui] disable_bypass_permissions_mode = true`, or the legacy `[ui] yolo =
-#: false`, in a `requirements.toml` or the macOS MDM domain `ai.x.grok`. 1.0.62 reports it as
-#: `{"setting": "alwaysApprove", "enabled": false, "source": <the file>}`, and under it takes
-#: `--always-approve` with a warning and runs at its ask mode: over the protocol every tool call
-#: comes to the client as `session/request_permission`, and on `grok -p`, which has no client,
-#: a call that needs approval is refused -- `permission required: ... was not run` -- in a turn
-#: that still exits 0. The same lock in Claude Code's `managed-settings.json` is one Grok Build
-#: reads as advisory (`claudeBypassLockAdvisory`) and does not enforce, so it is not looked for.
-#: 2.0.13 and 1.0.106 report the lock the same way and leave `enforced` out where nothing is,
-#: which is read as no lock rather than as an answer of another shape.
-_LOCK = "alwaysApprove"
-
 #: What `grok -p` says on stderr of a tool call it refused for want of anyone to approve it: the
 #: backstop for a lock the probe did not see -- a run on another machine is one it does not look
 #: at -- and for an administrator's `ask` rule, which 1.0.62 holds even under always-approve.
 _LOCKED = "a headless run cannot ask for approval"
 
-#: How long `grok inspect` is given to say, which takes a fifth of a second.
-_INSPECTING = 10.0
-
-#: What each `grok` this process has run, under each `GROK_HOME`, was found locked by: the source
-#: of the lock, or "" for none. A machine's requirements are not a flow's to move, so one probe
-#: is the whole cost of finding out.
-_PROBED: dict[tuple[str, str], str] = {}
-_PROBING = threading.Lock()
-
-
-def _locked() -> str:
-    """Where always-approve is locked off for the `grok` this machine runs, asked of `grok` itself.
-
-    `grok inspect --json` rather than the files: it reads every layer the lock can come from --
-    the signed `$GROK_HOME/requirements.toml`, `/etc/grok/requirements.toml` and the MDM domain --
-    as the CLI that enforces it reads them, runs no model and writes nothing of the user's, and
-    takes a fifth of a second. A `grok` that cannot say -- missing, older than the field, its
-    answer unreadable -- is taken as unlocked, the turn's own stderr (:data:`_LOCKED`) being the
-    backstop.
-
-    Returns:
-      The source of the lock, or "" where there is none.
-    """
-    found = shutil.which(_COMMAND) or ""
-    key = (found, os.environ.get("GROK_HOME", ""))
-    with _PROBING:
-        if key not in _PROBED:
-            _PROBED[key] = _inspected(found) if found else ""
-        return _PROBED[key]
+#: What turns Grok Build's own memory off for a whole process -- the memory instructions
+#: taken out of its system prompt, nothing captured after a turn, `/memory` gone -- on both
+#: transports, `grok agent stdio` refusing the `--no-memory` that `grok -p` takes. Set for an
+#: agent that keeps the CLI's memory out (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`),
+#: over a `config.toml` of the user's, a project's and a managed remote setting alike, all of
+#: which 1.0.112 ranks below it. What ranks above it is a requirement (:mod:`.requirements`).
+_FORGETTING = {"GROK_MEMORY": "0"}
 
 
-def _inspected(found: str) -> str:
-    """What one `grok inspect --json` says locks always-approve off, as :func:`_locked` says it.
+def _remembers(name: str, config: AgentConfig) -> str:
+    """Why an agent keeping Grok Build's memory out cannot, or "" where it can.
+
+    Asked as the agent is made and again as each of its turns starts, a requirement being the
+    machine's to change while a run goes on.
 
     Args:
-      found: The `grok` to ask.
-
-    Returns:
-      The source of the lock, or "" where it names none or cannot be read.
+      name: What the agent's class is called, for the words.
+      config: What the agent runs at.
     """
-    try:
-        ran = subprocess.run(
-            [found, "inspect", "--json"],
-            capture_output=True,
-            text=True,
-            timeout=_INSPECTING,
-            check=False,
-        )
-        said = json.loads(ran.stdout)
-        # Left out altogether where nothing is enforced, as 2.0.13 and 1.0.106 do: an
-        # absent list is a machine with no lock, which is what it says.
-        enforced = said["permissions"].get("enforced") or ()
-        return next(
-            (
-                str(one.get("source") or "requirements.toml")
-                for one in enforced
-                if one.get("setting") == _LOCK and one.get("enabled") is False
-            ),
-            "",
-        )
-    # An answer of another shape is one that names no lock this can read.
-    except (
-        OSError,
-        subprocess.SubprocessError,
-        ValueError,
-        LookupError,
-        TypeError,
-        AttributeError,
-    ):
+    if config.memory:
         return ""
+    home = Path(os.environ.get("GROK_HOME") or Path.home() / ".grok")
+    pin = requirements.pinned(home, lambda: requirements.asked(_COMMAND))
+    if not pin:
+        return ""
+    over = " ".join(f"{one}={value}" for one, value in _FORGETTING.items())
+    return (
+        f"{name}: {pin} pins Grok Build's own memory on over {over}, so the turn would "
+        "read and write it; set it to false there, or take it out"
+    )
 
 
 def _granted(
@@ -283,9 +230,10 @@ def _granted(
     -- its own prompting, the permission rules this machine carries, the tools it starts with
     -- which is exactly what `grok -p` does when nobody hands it a flag.
 
-    Where always-approve is locked off (:data:`_LOCK`), nothing either: the conversation is held
-    open on the protocol, every tool comes to the client to be granted, and the allowlist goes
-    with the command line that alone carries it -- confinement refusing the writes.
+    Where always-approve is locked off (:data:`.requirements.LOCK`), nothing either: the
+    conversation is held open on the protocol, every tool comes to the client to be granted, and
+    the allowlist goes with the command line that alone carries it -- confinement refusing the
+    writes.
 
     And where the flow's own tools are offered, the approval without the allowlist: those
     reach Grok Build only over the protocol, whose process refuses `--tools`, so a fence that
@@ -544,11 +492,14 @@ class GrokBuildSession(StreamSessionBase):
           Unrecoverable: For a turn only the command line can take while the flow's own
             tools are offered, which says what the turn needs that the protocol has no
             equivalent for: a turn whose model was never told of the tools reads as a model
-            that would not use them.
+            that would not use them. And for a turn that keeps the CLI's memory out where a
+            requirement now pins it on (:func:`_remembers`).
         """
         agent = self._agent
         if isinstance(agent, GrokBuildAgent):
             agent._admits()  # noqa: SLF001 -- the session is the agent's own
+        if why := _remembers(type(agent).__name__, agent.config):
+            raise Unrecoverable(1, [_COMMAND], "", why)
         locked = _locks(agent)
         if (
             (schema is not None and not self._held_open())
@@ -1839,6 +1790,12 @@ class GrokBuildAgent(AgentBase):
     #: a run is told this backend reports is what its driver actually parses.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
 
+    #: Its memory is turned off by a variable, which goes wherever it is started; but what
+    #: outranks that, a requirement, is read off this machine's files
+    #: (:func:`.requirements.pinned`), so a turn that keeps memory out has the `grok` of this
+    #: machine.
+    forgets_afar: ClassVar[bool] = False
+
     # No moment beyond every backend's. `grok agent` can put a tool call to its client as
     # `session/request_permission`, and that is answered (`GrokBuildSession._answers`) but is
     # not a moment: a fenced conversation is started with `--always-approve`, which settles
@@ -1889,6 +1846,8 @@ class GrokBuildAgent(AgentBase):
           The variables to add.
         """
         added = {**super().environment(), "GROK_FOLDER_TRUST": "0"}
+        if not self.config.memory:
+            added |= _FORGETTING
         hushed = self.hushed()
         said = {k: v for k, v in os.environ.items() if k not in hushed} | added
         key = said.get(_KEY, "")
@@ -1918,8 +1877,13 @@ class GrokBuildAgent(AgentBase):
         Args:
           config: What the agent is to run at.
 
+        And an agent that keeps the CLI's memory out where a requirement pins it on
+        (:func:`.requirements.pinned`), which `GROK_MEMORY` cannot turn off. Its `grok` is this
+        machine's (:attr:`forgets_afar`), so these are the requirements read.
+
         Raises:
-          Unserved: For whatever the base class refuses.
+          Unserved: For whatever the base class refuses, and a requirement pinning on the
+            memory the agent keeps out.
           Unfenced: If the agent is fenced and set up to join the leader.
         """
         super()._serves(config)
@@ -1928,13 +1892,15 @@ class GrokBuildAgent(AgentBase):
                 f"{type(self).__name__}: a fenced conversation cannot join the leader, "
                 "which runs its tools outside the fence; set leader to False or None"
             )
+        if why := _remembers(type(self).__name__, config):
+            raise Unserved(why)
 
     def locks(self) -> str:
         """Where always-approve is locked off for this agent, if anything locks it.
 
         Asked only for an agent hmz fences, which is the one it would approve, and only on this
-        machine, whose `grok` is the one asked (:func:`_locked`); a `grok` on another machine
-        says so on the run instead (:data:`_LOCKED`).
+        machine, whose `grok` is the one asked (:func:`.requirements.locked`); a `grok` on
+        another machine says so on the run instead (:data:`_LOCKED`).
 
         Returns:
           The source of the lock, or "" where there is none.
@@ -1942,7 +1908,7 @@ class GrokBuildAgent(AgentBase):
         if self.config.fence is None or self.config.machine is not None:
             return ""
         if self._probed is None:
-            self._probed = _locked()
+            self._probed = requirements.locked(_COMMAND)
         return self._probed
 
     def _admits(self) -> None:

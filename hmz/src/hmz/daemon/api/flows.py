@@ -17,6 +17,7 @@ from pydantic.json_schema import GenerateJsonSchema
 
 from hmz.rpc import Code, RpcError
 
+from .settings import remembered
 from .workspaces import place
 
 if TYPE_CHECKING:
@@ -178,8 +179,6 @@ def declared(hmz: Any, name: str) -> dict[str, Any]:
 
 def _declared(hmz: Any, name: str) -> dict[str, Any]:
     """:func:`declared`, under the workspace it is asked of."""
-    from hmz.runtime.kept import written
-
     try:
         flow = hmz.flows.declared(name)
     except Exception as why:
@@ -252,17 +251,7 @@ def _declared(hmz: Any, name: str) -> dict[str, Any]:
             ),
         ],
         "params": flow.params.model_json_schema(schema_generator=_Authored),
-        "remembered": {
-            "agents": {
-                role: written(runs) for role, runs in settings.agents(name).items()
-            },
-            "envs": settings.envs(name),
-            "params": settings.params(name),
-            "budget": settings.budget(name),
-            "profile_flow": settings.profile_flow(name),
-            "profile_environment": settings.profile_environment(name),
-            "backup": settings.backup(name),
-        },
+        "remembered": remembered(settings, name),
     }
 
 
@@ -388,16 +377,22 @@ def _backends_of(hmz: Any, here: Any) -> dict[str, Any]:
         }
 
     installable = hmz.installable()
+    clis = {cli: held(cli) for cli in hmz.installed()}
+    profiles = hmz.backends()
     return {
-        "clis": {cli: held(cli) for cli in hmz.installed()},
+        "clis": clis,
         "installable": {
             cli: [{"name": one.name, "efforts": list(one.efforts)} for one in found]
             for cli, found in installable.items()
         },
-        "adding": {
-            profile.name: hmz.adding(profile.name) for profile in hmz.backends()
-        },
+        "adding": {profile.name: hmz.adding(profile.name) for profile in profiles},
         "envs": hmz.runtimes.kinds(),
+        # Whose turns run wide: of every model and account alike, so said once per CLI.
+        "swarms": [
+            one.name
+            for one in profiles
+            if one.swarms and (one.name in clis or one.name in installable)
+        ],
     }
 
 

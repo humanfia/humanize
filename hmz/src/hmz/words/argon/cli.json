@@ -174,7 +174,11 @@
    "wants": "usage error: --daemon was given more than once to a command that takes one daemon only",
    "where": "error line, lower case start, no full stop",
    "text": "this command takes `--daemon` once"
+  },
+  {
+   "wants": "notice on standard error when a command is typed with the spelling of the previous release, which still works for this one release: names the old spelling and the new one, each a whole command line in backticks -- keep every `{name}` in braces and everything in backticks exactly",
+   "where": "one line on standard error after `hmz: `, a sentence",
+   "text": "`{old}` is now `{new}`; the old spelling goes in the next release."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

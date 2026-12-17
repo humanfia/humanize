@@ -17,6 +17,14 @@ common set (a mixin whose only bases are other mixins).
 Importing `hmz.flows` imports no other hmz module, save those defining
 `ReflectiveTool` and `ReflectiveCommand`. The message of an exception hmz raises is informative
 unless a docstring here quotes it.
+
+A flow engine does what this module cannot: defining or loading a flow, `current_env`,
+`Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
+it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
+need none). Where none is registered, the first of them imports hmz's own,
+`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
+is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
+knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -560,9 +568,9 @@ class Agent(Protocol):
         that environment's machine (which must be the turn's); a `Machine` runs hmz's
         own harness there; `None` runs the installed one where the turn can be held
         there (permission fenceable, no unservable hook, no reflective tools, no kept
-        conversation) and hmz's own on this machine otherwise. The first turn fixes the
-        session's placement; a later turn in another workdir on the same machine forks
-        the conversation there.
+        conversation, a harness that keeps its own memory out there) and hmz's own on
+        this machine otherwise. The first turn fixes the session's placement; a later
+        turn in another workdir on the same machine forks the conversation there.
 
         On the first turn a `SESSION_START` context is prepended; a
         `USER_PROMPT_SUBMIT` context is appended; queued steers are appended; a `STOP`
@@ -582,7 +590,8 @@ class Agent(Protocol):
                 driver says `environment = false`, as `litellm`'s; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
-                fork there; a reflective tool on a harness off this machine; or what the
+                fork there; a reflective tool on a harness off this machine; a harness
+                off this machine that keeps its own memory out only on it; or what the
                 harness has no means to do.
             HarnessNotInstalled: A native harness absent from the env machine.
             HarnessSandboxed: The session cannot be held to its permission.

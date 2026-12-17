@@ -263,6 +263,25 @@ _NAMED = {re.sub(r"[^a-z]", "", one): one for one in (*_WIDTHS, *_ASKING, "never
 }
 
 
+#: The feature that is Codex's own memory across sessions -- the summary of what it noted read
+#: into every thread's instructions, and notes drawn out of each turn and consolidated into
+#: `memories/` under its home, which in a virtual home is the user's own -- by both names it
+#: answers to, the second its older spelling. Off by default on codex-cli 0.177.4, and said off
+#: by both for an agent that keeps the CLI's memory out
+#: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`): Codex reads its `features` table
+#: in the order of its keys, so a `memory_tool = true` in any layer was seen to turn memory
+#: back on over `--disable memories` alone. What outranks both -- a requirement pinning it, a
+#: managed config -- is asked of the server as it starts
+#: (:meth:`~hmz.harnessdrivers.builtin.codex.server._AppServer._forgets`).
+_MEMORIES = ("memories", "memory_tool")
+
+#: The setting that writes each thread down as one no memory is drawn from: its rollout kept
+#: where the CLI's own sessions are -- on a machine set to keep sessions out of the epic -- is
+#: then never read into a memory by a Codex of the user's that has the feature on. Said off
+#: with :data:`_MEMORIES`; true unless it is told, since 0.153.4.
+_DRAWN = "memories.generate_memories"
+
+
 def _plain(value: str) -> str:
     """A setting's value as a call names it, however a refusal spelled it."""
     return _NAMED.get(re.sub(r"[^a-z]", "", value.lower()), value)
@@ -283,6 +302,8 @@ class _Requirements:
       source: Where the requirements come from, where something said.
       reviews: Whether this Codex was asked them, and so is new enough to be told who
         reviews a request (:data:`_REVIEWER`): one that predates the asking is not told.
+      pinned: The features they pin on, by name, which nothing a server is started with
+        turns off.
     """
 
     allowed: dict[str, frozenset[str] | None] = field(
@@ -293,6 +314,7 @@ class _Requirements:
     )
     source: str = ""
     reviews: bool = False
+    pinned: frozenset[str] = frozenset()
 
     @classmethod
     def read(cls, answer: object) -> _Requirements:
@@ -333,6 +355,7 @@ class _Requirements:
                 if isinstance(one, str)
             )
 
+        features: object = said.get("featureRequirements")
         return cls(
             allowed={
                 "approvalPolicy": named(said.get("allowedApprovalPolicies")),
@@ -341,6 +364,13 @@ class _Requirements:
             },
             source="configRequirements/read",
             reviews=True,
+            pinned=frozenset(
+                str(name)
+                for name, on in cast("dict[str, object]", features).items()
+                if on is True
+            )
+            if isinstance(features, dict)
+            else frozenset(),
         )
 
     def allows(self, settings: Mapping[str, Any]) -> bool:

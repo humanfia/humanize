@@ -568,6 +568,5 @@
    "where": "a card's one-line description, lower case, no full stop",
    "text": "where flows are installed and updated from"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

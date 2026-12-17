@@ -371,6 +371,11 @@
    "text": "the env drivers an environment can be put on, as `-e` writes each"
   },
   {
+   "wants": "JSON field swarms: the harnesses, installed or not, whose turns can run wide, as a fleet",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the harnesses, installed or not, whose turns can run wide, as a fleet"
+  },
+  {
    "wants": "summary of `hmz flows check FLOW`: check that an epic of a flow would start, without starting it",
    "where": "command summary in a --help listing",
    "text": "check that an epic of a flow would start, without starting it"
@@ -1255,6 +1260,5 @@
    "where": "heading line in `hmz flowverses show`, no full stop",
    "text": "Entry points"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

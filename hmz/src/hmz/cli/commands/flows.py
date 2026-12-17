@@ -795,6 +795,12 @@ COMMANDS = (
                         "the env drivers an environment can be put on, as `-e` writes "
                         "each",
                     ),
+                    Field(
+                        "swarms",
+                        "list",
+                        "the harnesses, installed or not, whose turns can run wide, "
+                        "as a fleet",
+                    ),
                 ),
                 methods=("flows.backends",),
                 see=("flows show", "flows check"),

@@ -1,0 +1,80 @@
+# The docs' pictures, captured again on a Mac: the scenes of e2e/docs/ stage their made-up
+# world under /private/tmp and draw in Menlo and the system's own fonts, as every picture in
+# docs/public/shots/ is drawn, so a change that alters what a scene shows is captured here
+# where no Mac is at hand. Run by hand on a branch:
+#
+#   gh workflow run docs-pictures.yml --ref <branch> -f scenes="e2e/docs/test_docs_<page>.py ..."
+#
+# It runs only the scenes named and commits nothing. Its artifact, `pictures`, holds only the
+# SVG files those scenes wrote in this run, light and dark, to be looked at and committed with
+# the scenes that made them (docs/maintainer/docs.md).
+
+name: docs-pictures
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: The scene files to run, separated by spaces, such as e2e/docs/test_docs_user_efforts.py.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  capture:
+    # One macOS version rather than the newest, which moves under the pictures on its own.
+    runs-on: macos-15
+    timeout-minutes: 300
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Each word a scene file, and nothing else: read as words, never as shell, and the line
+      # breaks of the input, CR or LF, as spaces.
+      - name: Read the scenes named
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: |
+          read -ra scenes <<< "${SCENES//[$'\r\n']/ }"
+          [[ ${#scenes[@]} -gt 0 ]] || { echo "::error::no scene named"; exit 1; }
+          for scene in "${scenes[@]}"; do
+            [[ $scene =~ ^e2e/docs/test_docs_[a-z0-9_]+\.py$ && -f $scene ]] ||
+              { echo "::error::$scene is no scene of e2e/docs/"; exit 1; }
+          done
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.13"
+
+      - name: uv sync
+        run: uv sync --frozen --all-extras
+
+      # Every agent of a scene is fenced, which `coganchor` does: found in the Cargo
+      # workspace's target/.
+      - name: cargo build -p coganchor
+        run: cargo build --locked -p coganchor
+
+      - name: Install Chromium
+        run: uv run --frozen playwright install chromium
+
+      # One scene at a time: two scenes may serve the page on one port. The pictures kept in
+      # the repository go aside first, so that what is left is exactly what this run wrote.
+      - name: Run the scenes
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: |
+          read -ra scenes <<< "${SCENES//[$'\r\n']/ }"
+          mv docs/public/shots "$RUNNER_TEMP/kept"
+          mkdir docs/public/shots
+          uv run --frozen --all-extras pytest -n 0 "${scenes[@]}"
+          ls docs/public/shots
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: docs/public/shots/
+          if-no-files-found: error

@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.2.0",
+    "version": "4.3.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -189,7 +189,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
-      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret in the order made: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret, in name order: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -5748,7 +5748,7 @@
     {
       "name": "flows.backends",
       "summary": "The CLIs installed, their accounts and models.",
-      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first).",
+      "description": "clis {cli: {accounts: [{name, models: [{name, efforts}], asked}], ready}} with this machine's own sign-in first as ``, ready whether the CLI may be picked as a fallback unasked in workspace (the user's home where absent; never litellm; dsh only once its local account there is configured); installable; adding {cli: what is missing and the command that adds it} for every CLI hmz drives; and envs (env kinds, `local` first). Every CLI clis or installable names is one a harness driver here drives, ACP for one added by hand. swarms: the unique canonical CLI names in clis or installable whose turns can run wide, as a fleet, in harness listing order, those with no models listed included.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5766,13 +5766,21 @@
             "clis",
             "installable",
             "adding",
-            "envs"
+            "envs",
+            "swarms"
           ],
           "properties": {
             "clis": {},
             "installable": {},
             "adding": {},
-            "envs": {}
+            "envs": {},
+            "swarms": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
           }
         }
       },
@@ -6101,7 +6109,7 @@
     {
       "name": "flows.parse",
       "summary": "Read -a and -e as a run reads them, starting nothing.",
-      "description": "Each agents and envs item is one -a or -e value as `hmz exec` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz exec` prints after `hmz exec: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
+      "description": "Each agents and envs item is one -a or -e value as `hmz run` takes it, several comma-separated roles each. Accepts no flow name, path or repository ref and loads no flow. Answers agents [{role, harness, provider, model, effort, cli, nous}] and envs [{role, driver, provider, workdir}] in the order written, each resolved as a run in the workspace resolves it on the daemon's machine: a virtual nous to the agent it starts at, a CLI by its installed profile, a runtime's saved workdir where none is written. The workspace is a whole path that need not exist and defaults to the home directory. Only active drivers are used. A project-only env or harness driver is refused with an install command naming its source in that workspace. Refused 400 with the sentence `hmz run` prints after `hmz run: error: `: a role written twice, a CLI nothing drives, a runtime nobody saved.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6233,7 +6241,7 @@
     {
       "name": "flows.params",
       "summary": "Check what a flow is set up with against its own params class.",
-      "description": "Reads params through the flow's own params class, its validators and all, as hmz exec -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
+      "description": "Reads params through the flow's own params class, its validators and all, as hmz run -p does, starting nothing and writing nothing. Answers params as the class writes them back. Refused 400 with the first error, as `<field>: <message>` or the message alone for one of the whole; 404 for a flow not on offer or that will not load, as flows.get. Names the flow as flows.get does.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7823,13 +7831,19 @@
     {
       "name": "settings.get",
       "summary": "The settings of the daemon's machine, and of a workspace.",
-      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true).",
+      "description": "workspace, flow, chat (remembered chat agent), prefer, ai_chan, details, harness_sessions, every_epic, reports (null where never answered), notifications, look, flows, backup (targets with URLs without credentials; defaults), listen, ice_servers (credential replaced by true). workspace may name no directory. flow, a flow by the exact key the workspace keeps it under (a name, a path or a repository ref), also answers remembered: what the workspace runs it with, read without finding or loading the flow, every field empty for one never set up there; the answer's flow is still the flow last set up there. It needs workspace, and a blank flow is 400.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "workspace",
           "schema": {
             "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "flow",
+          "schema": {
+            "type": "string"
           }
         }
       ],
@@ -7868,13 +7882,25 @@
     {
       "name": "settings.set",
       "summary": "Write settings.",
-      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen is the network connector's: while `hmz daemon serve` runs it, it opens and closes listeners as listen changes, without restart; the daemon itself opens none. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get.",
+      "description": "Writes the given keys (reports as enable_sentry, chat as the workspace's chat.agent, prefer as chat.prefer; ai_chan, a nous or an agent spec or `` for none, as the nous a new Ai-chan conversation is offered, as aichan.create records it; notifications and look change only the keys they carry, beside the rest under `tui`); listen is the network connector's: while `hmz daemon serve` runs it, it opens and closes listeners as listen changes, without restart; the daemon itself opens none. A credential of true, or a backup url equal to the credential-free one answered, keeps what is written; a url still holding `***@` otherwise is 400. A bad value is 400 and nothing is written. Answers as settings.get. flow with remembered writes what the workspace runs a flow given by its path (starting with ., / or ~, an optional :key after it) or a repository ref (git+) with, under that exact key, without finding or loading it, as flows.setup writes a flow on offer, which is refused here: agents is every role's agent as -a spells one, a word no active harness or added CLI answers to being a virtual nous by name, written or not; envs, params, budget (as Remembered says it: duration in ISO 8601, cost in US dollars or Infinity, output_tokens, graceful, at least one limit, nothing coerced), profile_flow, profile_environment and backup (target names, the first of a name written twice kept) replace what is written where sent, {}, false or [] emptying it, and keep it where left out (backup also where null); a target's name is checked, not that the target is still there. It needs workspace, a directory (404), and makes the flow the workspace's flow; the answer holds remembered. One of flow and remembered without the other, a flow that is no ref or is offered by name, and a setup that is not one are 400, and write nothing.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "workspace",
           "schema": {
             "$ref": "#/components/schemas/Workspace"
+          }
+        },
+        {
+          "name": "flow",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "remembered",
+          "schema": {
+            "$ref": "#/components/schemas/RememberedInput"
           }
         },
         {
@@ -8119,7 +8145,7 @@
     {
       "name": "accounts.list",
       "summary": "Every account, by its names.",
-      "description": "accounts (cli, name, way, sets, made, models, asked, serves) and backends. No answer carries the value of an account's variable.",
+      "description": "accounts (cli, name, way, sets, made, models, asked, serves, usable: whether a turn of its CLI runs under it, as its harness driver says, true for the account nobody made; one that is not is still listed) and backends (cli, ways, accounting {local: what the account nobody made is where it is not a sign-in outside Humanize, `` for that; unaccounted: what is said where a CLI has no account a turn runs under, `` for one that runs on the account nobody made}). No answer carries the value of an account's variable.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -8461,7 +8487,7 @@
     {
       "name": "accounts.models",
       "summary": "Ask a CLI what it runs as an account.",
-      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer.",
+      "description": "Asks the CLI what it runs as the account (`` = this machine's own sign-in) and keeps the answer; 502 where the CLI does not answer. Answers as accounts.list.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11614,7 +11640,191 @@
             "type": "integer"
           }
         },
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how done|stopped|budget|refused|failed|crashed, why, mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "ended"
+                }
+              }
+            },
+            "then": {
+              "$ref": "#/components/schemas/Ending"
+            }
+          }
+        ],
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+      },
+      "Ending": {
+        "type": "object",
+        "required": [
+          "how",
+          "why"
+        ],
+        "properties": {
+          "how": {
+            "enum": [
+              "done",
+              "stopped",
+              "budget",
+              "refused",
+              "failed",
+              "crashed"
+            ]
+          },
+          "why": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "properties": {
+              "own": {
+                "type": "boolean"
+              },
+              "returncode": {
+                "type": "integer"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "dependencies": {
+          "error": [
+            "fields"
+          ],
+          "fields": [
+            "error"
+          ]
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "how": {
+                  "enum": [
+                    "done",
+                    "stopped",
+                    "crashed"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "error": {
+                  "const": ""
+                },
+                "fields": {
+                  "maxProperties": 0
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "how": {
+                  "const": "budget"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "error": {
+                  "enum": [
+                    "",
+                    "BudgetExceeded",
+                    "DurationExceeded",
+                    "CostExceeded",
+                    "OutputTokensExceeded"
+                  ]
+                },
+                "fields": {
+                  "propertyNames": {
+                    "const": "own"
+                  }
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "error": {
+                  "not": {
+                    "enum": [
+                      "BudgetExceeded",
+                      "DurationExceeded",
+                      "CostExceeded",
+                      "OutputTokensExceeded"
+                    ]
+                  }
+                },
+                "fields": {
+                  "propertyNames": {
+                    "const": "returncode"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "fields"
+              ],
+              "properties": {
+                "fields": {
+                  "required": [
+                    "returncode"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "const": "EnvCommandFailed"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "fields"
+              ],
+              "properties": {
+                "fields": {
+                  "required": [
+                    "own"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "error"
+              ],
+              "properties": {
+                "error": {
+                  "enum": [
+                    "BudgetExceeded",
+                    "DurationExceeded",
+                    "CostExceeded",
+                    "OutputTokensExceeded"
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "description": "How an epic ended, as its ended message and a host's status say it. how done where it returned, else the first of these the exception that ended it is: stopped (cancelled, interrupted or stopped from outside), refused, budget, failed (any other exception of hmz.flows), crashed (anything else); why its words, `` for done and stopped. error the exception class of hmz.flows (prot/flow) it ended with, by name: the most derived class of hmz.flows of its branch that the exception is an instance of, a flow's own exception read as the class it comes from -- for budget a BudgetExceeded, for failed any other, for refused the class outside BudgetExceeded the refusal was raised from, where it was one -- what refused the epic before its flow was called, or what a flow refused it for; `` where none is named. fields what that class adds to its message, each of exactly the type the class gives it: own of a BudgetExceeded, returncode of an EnvCommandFailed; {} for none, a field a flow's own exception hides or makes another type left out. The two come together: a runner of protocol 4.2 or earlier, still going under a newer daemon, sends neither, and the daemon relays its end as it was sent: read them absent as `` and {}."
       },
       "Notice": {
         "type": "object",
@@ -11706,13 +11916,22 @@
           "chat": {},
           "task": {},
           "pending": {},
-          "ended": {},
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Ending"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "budget": {},
           "usage": {},
           "flows": {},
           "calls": {}
         },
-        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
+        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
       },
       "EpicRow": {
         "type": "object",
@@ -11726,6 +11945,7 @@
           "began",
           "ended",
           "how",
+          "error",
           "agents",
           "sessions",
           "resumable",
@@ -11752,6 +11972,9 @@
           "began": {},
           "ended": {},
           "how": {},
+          "error": {
+            "type": "string"
+          },
           "agents": {},
           "sessions": {},
           "resumable": {},
@@ -11762,7 +11985,7 @@
           "backup": {},
           "backed": {}
         },
-        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
+        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
       },
       "Declared": {
         "type": "object",
@@ -11786,8 +12009,101 @@
           "agents": {},
           "envs": {},
           "params": {},
-          "remembered": {}
+          "remembered": {
+            "$ref": "#/components/schemas/Remembered"
+          }
         }
+      },
+      "Remembered": {
+        "type": "object",
+        "required": [
+          "agents",
+          "envs",
+          "params",
+          "budget",
+          "profile_flow",
+          "profile_environment",
+          "backup"
+        ],
+        "properties": {
+          "agents": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "envs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          },
+          "budget": {
+            "type": "object"
+          },
+          "profile_flow": {
+            "type": "boolean"
+          },
+          "profile_environment": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "What a workspace runs a flow with: agents and envs by role as -a and -e spell them, params, budget as settings keeps it ({} for none), profile_flow, profile_environment, and backup, the targets by name (null for the defaults, [] for none)."
+      },
+      "RememberedInput": {
+        "type": "object",
+        "required": [
+          "agents"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "agents": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "envs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          },
+          "budget": {
+            "type": "object"
+          },
+          "profile_flow": {
+            "type": "boolean"
+          },
+          "profile_environment": {
+            "type": "boolean"
+          },
+          "backup": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "As Remembered, agents required and every other field left out to keep what is written, backup also null."
       },
       "Settings": {
         "type": "object",
@@ -11835,6 +12151,9 @@
           },
           "look": {
             "$ref": "#/components/schemas/Look"
+          },
+          "remembered": {
+            "$ref": "#/components/schemas/Remembered"
           }
         }
       },
@@ -11845,8 +12164,141 @@
           "backends"
         ],
         "properties": {
-          "accounts": {},
-          "backends": {}
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "name",
+                "way",
+                "sets",
+                "made",
+                "models",
+                "asked",
+                "serves",
+                "usable"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "way": {
+                  "type": "string"
+                },
+                "sets": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "made": {
+                  "type": "string"
+                },
+                "models": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "asked": {
+                  "type": "string"
+                },
+                "serves": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "usable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "backends": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "cli",
+                "ways",
+                "accounting"
+              ],
+              "properties": {
+                "cli": {
+                  "type": "string"
+                },
+                "ways": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "about",
+                      "terminal",
+                      "asks"
+                    ],
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "about": {
+                        "type": "string"
+                      },
+                      "terminal": {
+                        "type": "boolean"
+                      },
+                      "asks": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "env",
+                            "about",
+                            "secret",
+                            "fixed"
+                          ],
+                          "properties": {
+                            "env": {
+                              "type": "string"
+                            },
+                            "about": {
+                              "type": "string"
+                            },
+                            "secret": {
+                              "type": "boolean"
+                            },
+                            "fixed": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "accounting": {
+                  "type": "object",
+                  "required": [
+                    "local",
+                    "unaccounted"
+                  ],
+                  "properties": {
+                    "local": {
+                      "type": "string"
+                    },
+                    "unaccounted": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "Runtimes": {

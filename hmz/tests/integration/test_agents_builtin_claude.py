@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import subprocess
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion
+    from hmz.coganchor.launch import Launch
 
 
 @pytest.fixture(autouse=True)
@@ -1336,6 +1338,71 @@ def test_a_second_copy_of_a_conversation_is_refused_where_the_first_was_brought_
     assert _transcript(home, there).read_text() == "one\n"
 
 
+def test_a_fork_counts_its_own_turn_and_none_of_its_parents(
+    spawner: Spawner, claude: _Claude, home: Path, tmp_path: Path
+) -> None:
+    """Its process goes on from the totals Claude restores from the parent's transcript."""
+    session = _agent().new(tmp_path)
+    one = {"claude-x": {"inputTokens": 10, "outputTokens": 5}}
+    on = {"claude-x": {"inputTokens": 30, "outputTokens": 12}}
+    claude.answers = [
+        _says(_result("one", modelUsage=one)),
+        _says(_result(modelUsage=on)),
+    ]
+    session("one")
+    written = _transcript(home, tmp_path).with_name(f"{session.id}.jsonl")
+    written.parent.mkdir(parents=True)
+    written.write_text(json.dumps({"type": "cost-state", "modelUsage": one}) + "\n")
+
+    child = session.fork()
+    child("two")
+
+    assert (child.spent().input, child.spent().output) == (20, 7)
+
+
+def test_a_session_started_again_goes_on_from_its_own_transcript(
+    spawner: Spawner,
+    claude: _Claude,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not from a copy a fork carried elsewhere, whichever the file system lists first."""
+    agent = _agent()
+    session = agent.new(tmp_path)
+    claude.answers = [
+        _says(_result("one", modelUsage={"claude-x": _totals(10)})),
+        _says(_result("two", modelUsage={"claude-x": _totals(12, inputs=20)})),
+    ]
+    session("one")
+    name = f"{session.id}.jsonl"
+    own, stale = (
+        _transcript(home, tmp_path).with_name(name),
+        home / "projects" / "-x" / name,
+    )
+    for at, out in ((own, 10), (stale, 5)):
+        at.parent.mkdir(parents=True)
+        cost = {"type": "cost-state", "modelUsage": {"claude-x": _totals(out)}}
+        at.write_text(json.dumps(cost) + "\n")
+    paths = type(tmp_path)
+    listed = paths.glob
+
+    def glob(at: Path, *said: Any, **how: Any) -> Any:
+        return iter(sorted(listed(at, *said, **how), key=stale.__ne__))
+
+    monkeypatch.setattr(paths, "glob", glob)
+    agent.reconfigure(replace(agent.config, web_search=False))
+
+    said = list(session.stream("two"))
+
+    assert len(spawner.started) == 2
+    assert said[-1].tokens == {"claude-x": 12}
+
+
+def _totals(output: int, *, inputs: int = 10) -> dict[str, int]:
+    return {"inputTokens": inputs, "outputTokens": output}
+
+
 def _shadowed(
     tmp_path: Path, *, native: bool = False, harness: str = "local"
 ) -> tuple[ClaudeCodeAgent, Path]:
@@ -1418,6 +1485,47 @@ def test_a_live_conversation_is_forked_from_the_mirror_it_was_had_in(
     moved = _transcript(home, tmp_path / "mirror" / "other").with_name(name)
     assert moved.read_text() == "the word is papaya\n"
     assert not (home / "projects" / "-far-other").exists()
+
+
+@pytest.mark.parametrize(("native", "harness"), [(True, "local"), (False, "ssh://gpu")])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_the_version_probe_runs_where_claude_runs(
+    spawner: Spawner,
+    claude: _Claude,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    native: bool,
+    harness: str,
+    enabled: bool,
+) -> None:
+    probes: list[Launch] = []
+
+    def probe(argv: Launch, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        probes.append(argv)
+        assert kwargs["cwd"] is None
+        assert kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "0"
+        return subprocess.CompletedProcess(argv, 0, "2.1.339 (Claude Code)")
+
+    switch = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+    if enabled:
+        monkeypatch.setenv(switch, "0")
+    else:
+        monkeypatch.delenv(switch, raising=False)
+    monkeypatch.setattr(driver, "run", probe)
+    agent, _ = _shadowed(tmp_path, native=native, harness=harness)
+    agent.new("/far/desk")("go")
+    (started,) = spawner.started
+    assert started.environ[switch] == ("0" if enabled else "1")
+    if not enabled:
+        assert probes == []
+        return
+    (checked,) = probes
+    assert checked == ["claude", "--version"]
+    assert checked.cog is not None
+    assert started.launch is not None
+    assert checked.cog == started.launch["cog"]
+    assert checked.cog["target"] == "ssh://box"
+    assert checked.cog.get("harness", "local") == harness
 
 
 @pytest.mark.parametrize(

@@ -1,48 +1,34 @@
 """The private daemon a program runs an epic of driver objects through.
 
 Driver objects are the program's own -- a scripted agent, a dictionary filesystem -- and no
-daemon of this machine can be handed one. So the SDK starts a daemon of the program's own, in
-its own process, and reaches it over a socket pair as any client reaches a daemon: each driver
-is named to it as `fake:<key>`, and its hosts, held in this process, take each such name back
-as the object it stands for. It keeps a temporary home and machine directory, made as it
-starts with a copy of the settings file, and removed with everything written there -- the
-epic included -- as it is torn down; private daemons going at once in one process share them,
-since a process has one environment to say where they are.
+daemon of this machine can be handed one. So the program starts a daemon of its own, in its
+own process, and reaches it over a socket pair as any client reaches a daemon: each driver is
+named to it as `fake:<key>`, and its hosts, held in this process, take each such name back as
+the object it stands for (:mod:`hmz.runtime.doing.faked`). It keeps a temporary home and
+machine directory, made as it starts with a copy of the settings file, and removed with
+everything written there -- the epic included -- as it is torn down; private daemons going at
+once in one process share them, since a process has one environment to say where they are.
+
+What the SDK hands driver objects to, by name, the first time one is given: it never imports
+the SDK back, and gives it a pipe to make its session over.
 """
 
 from __future__ import annotations
 
 import os
-import secrets
 import shutil
 import tempfile
 import threading
-from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from hmz.runtime import Flows, Holding
+from hmz.runtime.doing.faked import Faked, Objects
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from hmz.daemon.private import Private
-    from hmz.flows import Budget, FlowParams
-    from hmz.model.kinds import AgentSpec, EnvSpec
-    from hmz.runtime import Run
-    from hmz.runtime.flowing import (
-        AgentDriver,
-        Declaration,
-        EnvDriver,
-        OutworlderDriver,
-    )
-    from hmz.runtime.runner import Runner
-    from hmz.sdk.client import Client
+    from hmz.rpc import Pipe
 
-__all__ = ["FAKE", "Fakes"]
-
-#: What a driver object is named by to the private daemon holding it.
-FAKE = "fake:"
+__all__ = ["Fakes"]
 
 #: The kinds of directory the private daemon's home is, each in the place made for it.
 _HOMES = ("config", "data", "state", "cache")
@@ -52,64 +38,26 @@ _HOMES = ("config", "data", "state", "cache")
 _UNDER = "sdk"
 
 
-class Fakes:
-    """The driver objects of one epic, and the private daemon they are handed to.
-
-    Attributes:
-      local: What fills every `LocalEnv` role, or None for the workspace.
-      journal: Where a resumable flow's journal is kept and whether to pick it up, or None for
-        its epic's.
-      ran: Each run its hosts made, in order: what the flow returned or raised is read back
-        off the last.
-    """
+class Fakes(Objects):
+    """The driver objects of one epic, and the private daemon they are handed to."""
 
     def __init__(self) -> None:
-        self._kept: dict[str, Any] = {}
+        super().__init__()
         self._lock = threading.Lock()
         self._daemon: Private | None = None
         self._made = False
-        self.local: EnvDriver | None = None
-        self.journal: tuple[Path, bool] | None = None
-        self.ran: list[Run] = []
 
-    def __bool__(self) -> bool:
-        """Whether any object is held, and so whether a private daemon is wanted."""
-        return bool(self._kept) or self.local is not None or self.journal is not None
-
-    def keep(self, one: object) -> str:
-        """Names one object to the private daemon.
-
-        Returns:
-          `fake:<key>`, `<key>` a text of the SDK's own.
-        """
-        name = f"{FAKE}{secrets.token_hex(8)}"
-        self._kept[name] = one
-        return name
-
-    def given(self, one: Any) -> Any:
-        """What a name given to the private daemon stands for: the object, or itself."""
-        return self._kept.get(one, one) if isinstance(one, str) else one
-
-    def every(self, given: Any) -> Any:
-        """What each role's name stands for, of a mapping of them; anything else as it is."""
-        if not isinstance(given, Mapping):
-            return given
-        roles: Mapping[str, Any] = given  # pyright: ignore[reportUnknownVariableType]
-        return {role: self.given(one) for role, one in roles.items()}
-
-    def client(self) -> Client:
-        """A session with the private daemon, which is started the first time one is asked.
+    def paired(self) -> Pipe:
+        """One end of a session with the private daemon, which starts the first time it is asked.
 
         Raises:
           OSError: If it could not be started.
         """
-        from hmz.sdk.client import Client
-
         with self._lock:
             if self._daemon is None:
                 self._daemon = self._starts()
             daemon = self._daemon
-        return Client.over(daemon.paired())
+        return daemon.paired()
 
     def _starts(self) -> Private:
         """Makes the private daemon, in the home and machine directory private daemons share."""
@@ -124,7 +72,7 @@ class Fakes:
         return Private(
             where.at(),
             socket.socket(socket.AF_UNIX, socket.SOCK_STREAM),
-            lambda workspace: _Faked(workspace, self),
+            lambda workspace: Faked(workspace, self),
         )
 
     def close(self) -> None:
@@ -243,96 +191,3 @@ def _put_back(was: str | None, tempdir: str | None) -> None:
 
 
 _PLACE = _Place()
-
-
-class _Flows(Flows):
-    """The flows of a workspace the private daemon holds, a flow it was handed among them."""
-
-    def __init__(self, workspace: str, fakes: Fakes) -> None:
-        super().__init__(workspace)
-        self._fakes = fakes
-
-    def declared(self, named: str | os.PathLike[str]) -> Declaration:
-        """What a flow declares: one handed over as an object, as that object declares it."""
-        one = self._fakes.given(named)
-        return super().declared(named) if one is named else one.describe()
-
-
-class _Faked(Holding):
-    """A workspace held by the private daemon: each `fake:<key>` taken back as its object."""
-
-    def __init__(self, workspace: str, fakes: Fakes) -> None:
-        super().__init__(workspace)
-        self._fakes = fakes
-        self._flowing = _Flows(workspace, fakes)
-
-    @property
-    def flows(self) -> Flows:
-        """The flows there are, a flow handed over as an object among them."""
-        return self._flowing
-
-    def runner(
-        self,
-        flow: str | os.PathLike[str],
-        *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
-        params: Mapping[str, Any] | FlowParams | None = None,
-        budget: Budget | Mapping[str, Any] | None = None,
-        profile_flow: bool = False,
-        profile_environment: bool = False,
-        resume: bool | str | os.PathLike[str] = False,
-        backup: Iterable[str] | None = None,
-    ) -> Runner:
-        """The flow, loaded in the private daemon, with every object it was given."""
-        from hmz.places import working_in
-        from hmz.runtime.runner import Runner
-
-        fakes = self._fakes
-        with working_in(self.workspace):
-            return Runner(
-                fakes.given(flow),
-                agents=fakes.every(agents),
-                envs=fakes.every(envs),
-                params=params,
-                budget=budget,
-                profile_flow=profile_flow,
-                profile_environment=profile_environment,
-                resume=resume,
-                workspace=self.workspace,
-                backup=backup,
-                local=fakes.local,
-                journal=fakes.journal,
-            )
-
-    def run(
-        self,
-        flow: str | os.PathLike[str],
-        task: str,
-        *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
-        params: Mapping[str, Any] | FlowParams | None = None,
-        budget: Budget | Mapping[str, Any] | None = None,
-        profile_flow: bool = False,
-        profile_environment: bool = False,
-        resume: bool | str | os.PathLike[str] = False,
-        outworlder: OutworlderDriver | None = None,
-        backup: Iterable[str] | None = None,
-    ) -> Run:
-        """The run, kept for what the flow returned or raised to be read back off it."""
-        made = super().run(
-            flow,
-            task,
-            agents=agents,
-            envs=envs,
-            params=params,
-            budget=budget,
-            profile_flow=profile_flow,
-            profile_environment=profile_environment,
-            resume=resume,
-            outworlder=outworlder,
-            backup=backup,
-        )
-        self._fakes.ran.append(made)
-        return made

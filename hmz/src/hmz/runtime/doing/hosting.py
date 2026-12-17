@@ -1403,6 +1403,7 @@ class Host:
             run = self._hmz.run(
                 flow,
                 task,
+                ai=self._slot.startswith("ai:"),
                 agents=agents,
                 envs=envs,
                 params=params,

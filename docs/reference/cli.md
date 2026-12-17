@@ -32,7 +32,7 @@ python -m hmz ...
 | Chats and epics | `chat` | Start chats with an agent, send messages, and manage them. |
 |  | `exec` | Run an agent flow in this directory. |
 |  | `epic` | Start, follow and steer an epic held by this daemon. |
-|  | `hosts` | List and close the hosts this daemon holds epics and chats in. |
+|  | `host` | List and close the hosts this daemon holds epics and chats in. |
 | Past work and backups | `runs` | List, read back, export and import epics, and total their spend. |
 |  | `backup` | Back epics up to git repositories, and download them again. |
 | Environments | `env` | Work in the environments of a chat or an epic: their files, git and terminals. |
@@ -377,6 +377,7 @@ One line per account: harness, name (`Local` for the machine's own sign-in), sig
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts ways
 
@@ -410,6 +411,8 @@ One line per sign-in method: harness, method, what it is. Under it, indented, on
 | `backends[].ways[].asks[].about` | `string` | What the answer is. |
 | `backends[].ways[].asks[].secret` | `boolean` | Whether the answer is a credential, taken by `--env` or `--stdin` only. |
 | `backends[].ways[].asks[].fixed` | `string` | Its value where left unanswered, or empty where it must be answered. |
+| `backends[].accounting.local` | `string` | What the machine's own sign-in is where it is not one made outside Humanize, or empty. |
+| `backends[].accounting.unaccounted` | `string` | What is said where it has no account a turn runs under, or empty. |
 
 ### hmz accounts add
 
@@ -447,6 +450,7 @@ The line `Made HARNESS@ACCOUNT.`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts correct
 
@@ -482,6 +486,7 @@ The line `Saved.`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts remove
 
@@ -513,6 +518,7 @@ The line `Removed`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ### hmz accounts models
 
@@ -572,6 +578,7 @@ The line `Copied to HARNESS`.
 | `accounts[].models` | `list` | The models its harness last said it runs as this account. |
 | `accounts[].asked` | `string` | When the harness was last asked for its models, ISO 8601, or empty if never. |
 | `accounts[].serves` | `list` | The other harnesses the account can be copied to. |
+| `accounts[].usable` | `boolean` | Whether a turn of its harness runs under it, as the harness's driver says. |
 
 ## hmz ai
 
@@ -2764,7 +2771,7 @@ hmz epic start FLOW [TASK] [options]
 | `--away` | Set every role away first, so that no question waits on a person. |
 | `--follow` | Stay attached and write the epic until it ends. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2796,7 +2803,7 @@ hmz epic attach [options]
 | --- | --- |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2830,7 +2837,7 @@ hmz epic say TEXT [options]
 | `TEXT` | The line to say. |
 | `--to WHO` | Who the line is for: an agent's name, a session as `&lt;agent>/&lt;n>`, or `outworlder:&lt;role>`. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2858,7 +2865,7 @@ hmz epic answer [TEXT] [options]
 | `-q, --question ID` | The id of the question, as `hmz epic status` prints it. |
 | `--value JSON` | The answer as a JSON value of the question's schema, in place of the text. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2883,7 +2890,7 @@ hmz epic face QUESTION [options]
 | --- | --- |
 | `QUESTION` | The id of a waiting question, as `hmz epic status` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2910,7 +2917,7 @@ hmz epic stop [options]
 | --- | --- |
 | `--force` | Stop it and close every session that has a turn open. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2926,7 +2933,7 @@ One line; with `--force`, how many sessions were closed.
 
 ### hmz epic quit
 
-Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz hosts stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host.
+Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host.
 
 ```text
 hmz epic quit [options]
@@ -2935,7 +2942,7 @@ hmz epic quit [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2963,7 +2970,7 @@ hmz epic board [KEY] [VALUE] [options]
 | `VALUE` | What to write on that line. |
 | `--remove` | Remove the line instead of writing it. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -2999,7 +3006,7 @@ hmz epic claim [ROLE...] [options]
 | `--take` | Take a role from the frontend that claims it now. |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -3028,7 +3035,7 @@ hmz epic release ROLE [options]
 | --- | --- |
 | `ROLE` | The role to release. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -3053,7 +3060,7 @@ hmz epic afk [ROLE] [options]
 | `ROLE` | The role, or every role. |
 | `--back` | Set it back instead of away. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -3078,7 +3085,7 @@ hmz epic status [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -3243,6 +3250,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
 | `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
 | `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
+| `swarms` | `list` | The harnesses, installed or not, whose turns can run wide, as a fleet. |
 
 ### hmz flows check
 
@@ -3966,23 +3974,23 @@ Prints the help text, or the completion script.
 | `shell` | `string` | With `completions`, the shell the script is for. |
 | `script` | `string` | With `completions`, the completion script. |
 
-## hmz hosts
+## hmz host
 
 A host is the process the daemon holds one workspace's epic, or one chat, in. It is named by its workspace and its slot: empty for the workspace's own host, `exec:&lt;id>` for an epic beside it, `chat:&lt;id>` for a chat.
 
 ```text
-hmz hosts list [options]
-hmz hosts open [options]
-hmz hosts detach [options]
-hmz hosts stop [options]
+hmz host list [options]
+hmz host open [options]
+hmz host detach [options]
+hmz host stop [options]
 ```
 
-### hmz hosts list
+### hmz host list
 
 List the hosts and what each is running.
 
 ```text
-hmz hosts list [options]
+hmz host list [options]
 ```
 
 | Argument or option | What it is |
@@ -3991,8 +3999,8 @@ hmz hosts list [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz hosts list` | List every host of this daemon. |
-| `hmz hosts list --running --json \| jq -r '.hosts[] \| select(.asking != []) \| .workspace'` | Print the workspaces whose epics wait on an answer. |
+| `hmz host list` | List every host of this daemon. |
+| `hmz host list --running --json \| jq -r '.hosts[] \| select(.asking != []) \| .workspace'` | Print the workspaces whose epics wait on an answer. |
 
 One line per host: workspace, slot, state, flow and task.
 
@@ -4011,23 +4019,23 @@ One line per host: workspace, slot, state, flow and task.
 | `hosts[].task` | `string` | The epic's task, or the chat's first message. |
 | `hosts[].asking` | `list` | The questions it waits on, each `&lt;run>:&lt;question>`. |
 
-### hmz hosts open
+### hmz host open
 
 Starts the host of a workspace and slot where the daemon holds none, and attaches nothing to it; a host already held is answered as it is. `--slot exec:` or `--slot chat:` alone makes a new slot of that kind and prints the slot made. An epic is then started on it with `hmz epic start`.
 
 ```text
-hmz hosts open [options]
+hmz host open [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The slot to open, as `hmz hosts list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host. |
+| `--slot SLOT` | The slot to open, as `hmz host list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz hosts open` | Start the host of this folder. |
-| `hmz hosts open --slot exec: --json \| jq -r .slot` | Make a new exec slot in this folder and print its name. |
+| `hmz host open` | Start the host of this folder. |
+| `hmz host open --slot exec: --json \| jq -r .slot` | Make a new exec slot in this folder and print its name. |
 
 Prints one line with the host's process id, workspace and slot.
 
@@ -4040,23 +4048,23 @@ Prints one line with the host's process id, workspace and slot.
 | `protocol` | `string` | The version of the protocol the host speaks. |
 | `slot` | `string` | The host's slot. |
 
-### hmz hosts detach
+### hmz host detach
 
 Lets go every frontend attached to the host of a workspace and slot -- every web page, terminal interface and command following it -- and leaves its epic or chat running. Roles the frontends had claimed are released. A frontend may attach again.
 
 ```text
-hmz hosts detach [options]
+hmz host detach [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The host's slot, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The host's slot, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz hosts detach` | Let go every frontend of the host of this folder. |
-| `hmz hosts detach --json \| jq .let_go` | Print how many frontends were let go. |
+| `hmz host detach` | Let go every frontend of the host of this folder. |
+| `hmz host detach --json \| jq .let_go` | Print how many frontends were let go. |
 
 Prints one line saying how many frontends were let go.
 
@@ -4066,23 +4074,23 @@ Prints one line saying how many frontends were let go.
 | `slot` | `string` | The slot of the host. |
 | `let_go` | `integer` | How many frontends were let go. |
 
-### hmz hosts stop
+### hmz host stop
 
 Closes the host of a workspace and slot. An epic or chat it is running is stopped first. To stop an epic and keep its host, use `hmz epic stop`.
 
 ```text
-hmz hosts stop [options]
+hmz host stop [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
-| `--slot SLOT` | The host's slot, as `hmz hosts list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The host's slot, as `hmz host list` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz hosts stop` | Close the host of this directory. |
-| `hmz hosts stop -w ~/work/app --slot exec:1f2e` | Close the host of one epic of another workspace. |
+| `hmz host stop` | Close the host of this directory. |
+| `hmz host stop -w ~/work/app --slot exec:1f2e` | Close the host of one epic of another workspace. |
 
 One line once the daemon has taken the request.
 

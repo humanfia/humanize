@@ -162,12 +162,22 @@ def _written(workspace: Path) -> dict[str, Any]:
             "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
         },
     )
-    # What a frontend keeps of its own, through the daemon: its notices and its look.
+    # What a frontend keeps of its own, through the daemon: its notices and its look; and
+    # how a flow given by its path is set up, which only the daemon writes for it.
     written.write(
         Hmz(workspace),
         {
             "notifications": {"kinds": {"done": False}, "system": True},
             "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
+            "flow": "./flows/review.py:main",
+            "remembered": {
+                "agents": {"coder": "claude@work/opus:high"},
+                "envs": {"box": "local/srv"},
+                "params": {"rounds": 2},
+                "budget": {"duration": "PT30M", "cost": "Infinity"},
+                "profile_environment": True,
+                "backup": [],
+            },
         },
     )
     kept.changes(

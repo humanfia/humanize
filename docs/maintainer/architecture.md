@@ -146,7 +146,8 @@ its own streams to the cog, which serves it as one made to a turn's socket here.
 
 Each top-level package is a layer, and some packages of `runtime` are layers of their own. A
 module may import its own layer and only the layers this table gives it, but for the edges still
-to be taken away (`EDGES`, [below](#the-split)).
+to be taken away (`EDGES`, [below](#the-split)) and the hand-offs to a distribution above
+(`HANDOFFS`).
 `hmz/tests/integration/test_core_layering.py` holds the same table as `ALLOWED` and fails the run
 on an import outside it: to add a layer or an edge, edit `ALLOWED` and this table together.
 
@@ -236,9 +237,17 @@ file beyond its own stays in its layer. The test also holds that:
   other lookup in a name, a name that shows it is Humanize's but is computed past what is written, a
   relative import it cannot read, a call whose arguments are unpacked, and either function taken
   anywhere but into a call, are refused.
+- **A hand-off reaches an optional distribution above, and only where `HANDOFFS` lists it**: a
+  feature a distribution above ships, which a program that never needs it may not have, is
+  reached the first time it is needed through `import_module` of a name written out, and where
+  it is not installed the error says what to install. `HANDOFFS` lists each by the exact module
+  that makes it and the module it reaches. Another module of the same layer, `__import__`, and
+  an import statement of the same module, even a type-only one, get nothing from it; one no
+  longer made comes off.
 - **`EDGES` only shrinks**: what a layer imports beyond its row is exactly what `EDGES` names for
   it, so an edge taken away, or one its row allows, comes off it. Nothing is added to it: an
   import a layer may not make is taken out where it is written, which review holds to.
+  `EDGES` records dependencies still to remove; `HANDOFFS` records the design.
 
 One rule no test checks: import another layer inside the function that needs it, not at the
 top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
@@ -252,7 +261,9 @@ the words `hmz` and the docs use.
 
 `hmz` is one distribution today, to be split into a few by what each depends on. `SPLIT` in the
 test says which one each layer ships in; a layer may import its own distribution and `core`,
-and no other.
+and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a flow defined or
+loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
+hands the driver objects of an epic to a private daemon, which `daemon` ships.
 
 | Distribution | Ships |
 | --- | --- |
@@ -269,8 +280,8 @@ one module, the dial and the serving, and ships with the network connectors, aio
 media's clients behind its extra `p2p`. Two imports reach it across the split today, both in
 `EDGES`: the daemon's listener, which its connector takes over, and the dial of `reach.daemons`.
 
-An import across the split passes only where `EDGES` in the test names it: each module a layer
-still imports outside its row, named exactly, with what for. One its layer no longer imports
+An import across the split passes only where `EDGES` in the test names it, each module a layer
+still imports outside its row, named exactly, with what for; or as a hand-off `HANDOFFS` lists. One its layer no longer imports
 fails the run until it is taken off, so the list only shrinks, and every import across the
 split comes off it before `hmz` is split. Where `words` reads the page's catalogs is a file
 rather than an import, which the test does not see.

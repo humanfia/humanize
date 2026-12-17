@@ -10,7 +10,7 @@ hmz-env - work in the environments of a chat or an epic: their files, git and te
 
 *hmz env* *ls* [_PATH_] | *stat* _PATH_ | *mkdir* _PATH_ | *mv* _PATH_ _TO_
 
-*hmz env cat* _PATH_ [*--offset* _N_] [*--length* _N_]
+*hmz env read* _PATH_ [*--offset* _N_] [*--length* _N_]
 
 *hmz env find* [_NAME_] [*--limit* _N_]
 
@@ -54,7 +54,7 @@ is refused with status 1.
 *list*
 	The environments of the host.
 
-*ls*, *stat*, *cat*, *find*, *search*
+*ls*, *stat*, *read*, *find*, *search*
 	List a directory (*.* by default); one entry; the bytes of a file, alone,
 	to standard output; at most *--limit* paths containing _NAME_ (case
 	ignored), of the files git tracks or does not ignore, else all outside
@@ -100,10 +100,10 @@ is refused with status 1.
 	The environment, by id, chain or role. *exec*: the role.
 
 *--offset* _N_
-	*cat*: the byte reading starts at.
+	*read*: the byte reading starts at.
 
 *--length* _N_
-	*cat*: the most bytes read, at most 1048576.
+	*read*: the most bytes read, at most 1048576.
 
 *--limit* _N_
 	*find*: the most files listed, 20000 by default. *search*: the most matches,

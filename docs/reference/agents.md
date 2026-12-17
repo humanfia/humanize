@@ -205,6 +205,22 @@ One shared sign-in way applies across harnesses:
 | `aws` | Claude Platform on AWS: Anthropic's API, billed through AWS |  | `ANTHROPIC_AWS_WORKSPACE_ID`, `AWS_REGION`, `ANTHROPIC_AWS_API_KEY` |
 | `google-cloud` | Claude Platform on Google Cloud: Anthropic's API, billed through Google Cloud |  | `ANTHROPIC_GOOGLE_CLOUD_PROJECT`, `ANTHROPIC_GOOGLE_CLOUD_LOCATION`, `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` |
 
+#### Background tasks {#claude-background-tasks}
+
+With Claude Code 2.1.339 or later, set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0` on an `env` account to let Claude keep working in the background. To enable it for a whole daemon, start the daemon with that variable set. An account's value takes precedence. The values `0`, `false`, `no` and `off` work in any letter case. Humanize sets `1` in all other cases and returns as soon as Claude answers, even if a Monitor is running.
+
+With this setting, `Agent.run()` waits for Claude to finish its background work and respond to the results. This covers background Bash commands, Monitors with a deadline and background Agents launched by the session during the turn. It also covers commands Claude moves to the background, new work it starts while handling an earlier completion, and a background Agent that comes back to finish: one the session resumes with `SendMessage`, or one that paused on background work of its own. Work started by a subagent, scheduled wakeups, workflows and MCP tasks do not extend the turn.
+
+Claude Code answers each Monitor event in a turn of its own and does not say which event an answer is for. If a Monitor's events and then its expiry wait while Claude is still writing a reply, Humanize ends the turn on the answer to the first of them.
+
+You can still steer the agent during the wait. Claude receives its own task notifications. Humanize sends no follow-up prompt. Intermediate replies stream as usual and count toward the turn's usage and budget. The last answer is the return value and the one checked against `output_schema`.
+
+Claude Code states a subagent's message in full only in the totals of a later reply, and does not say which messages those totals include. Humanize works that out from what each message's prompt cost. Where more than one set of messages fits, it counts the one with the least output so far and the rest once later totals tell them apart, so a hard budget can act a reply or more later.
+
+Once Humanize holds a reply, a failure ends the turn. Humanize skips automatic retries and model fallback at that point because replaying the prompt could repeat work Claude has already done.
+
+See [Recover from a stalled run](/user/troubleshooting#recover-from-a-stalled-run) for the wait limit and how to stop earlier.
+
 ### agy
 
 | Way | What it is | Runs | Asks for |
@@ -456,8 +472,9 @@ print(session("Summarise the README."))
 | `fence` | `None` | Sandbox for the agent: the paths it may read and write, and whether it may go online. `None` applies no sandbox and tells the CLI nothing about what it may do. |
 | `budget` | `None` | `Budget` for each turn. `None` sets no cap. |
 | `nous` | `""` | Name of a virtual nous whose fallback the turns walk. `""` uses the concrete nous defined by the other fields. |
+| `memory` | `True` | `False` keeps the memory the CLI keeps across sessions out of every turn, for the CLIs [Memory across sessions](/user/security#memory-across-sessions) lists; where a setting that outranks Humanize keeps it on, or Humanize cannot keep it out where the turn runs, the turn fails with an error that says why. `True` leaves it as the CLI is set up, except that `claude` always runs with its auto memory off. |
 
-An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
+An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission, and sets `memory` to `False`; a chat leaves it `True`. You cannot set `service_tier` from a spec or a flow.
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort; set `"auto"` on a session to restore the harness's default even when the agent configures an effort. An unknown rung raises `Unserved`.
 

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 import yaml
 
 from hmz import where
+from hmz.reach.unix import LINK
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -39,7 +40,6 @@ if TYPE_CHECKING:
 __all__ = [
     "FLOW",
     "KIND",
-    "LINK",
     "PRESETS",
     "ROLE",
     "SCOPES",
@@ -64,9 +64,6 @@ ROLE = "ai_chan"
 
 #: What Ai-chan's session says it is in `session.hello`.
 KIND = "ai-chan"
-
-#: The variable that names the scoped link to the host of an `ai:` slot.
-LINK = "HUMANIZE_AICHAN_LINK"
 
 #: What a conversation may reach, widest first.
 SCOPES = ("daemon", "workspace", "epic")

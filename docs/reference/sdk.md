@@ -543,7 +543,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Version` | `version` (a tag, a ref, or `current`), `semver`, `prerelease`, `ref`, `commit` |
 | `Installed` | `verse`, `id`, `version`, `commit`, `url`, `path`, `skills`, `called` |
 | `Update` | `installed`, `version` |
-| `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves` |
+| `Provider` | `cli`, `name`, `way`, `sets` (variable names, never values), `made`, `models` (model names), `asked`, `serves`, `usable` (whether a turn of its harness runs under it, as the harness's driver says) |
 | `Way` | `name`, `about`, `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |

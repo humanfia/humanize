@@ -60,7 +60,21 @@ def test_no_effort_reads_back_as_auto(said: str, runs: Runs) -> None:
 
 
 @pytest.mark.parametrize(
-    "said", [None, 3, "", "/opus:high", "claude/", "2fast", "smart@work", " smart"]
+    "said",
+    [
+        None,
+        3,
+        "",
+        "/opus:high",
+        "claude/",
+        "2fast",
+        "smart@work",
+        " smart",
+        "bad cli/opus",
+        "claude@bad name/opus",
+        "claude@/opus",
+        "claude/mo\ndel",
+    ],
 )
 def test_what_is_not_an_agent_reads_back_as_none(said: object) -> None:
     assert read_back(said) is None

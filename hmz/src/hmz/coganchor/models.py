@@ -41,7 +41,7 @@ import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz.coganchor import launch, providers
-from hmz.coganchor.backends import elsewhere, named, speaking
+from hmz.coganchor.backends import elsewhere, named, unclaimed
 from hmz.model.accounts import Model, overdue
 from hmz.places import machine
 
@@ -136,7 +136,7 @@ def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
     """
     found = _written(cli, provider)
     profile = named(cli)
-    if not found and profile is not None and profile.name in speaking():
+    if not found and profile is not None and profile.name in unclaimed():
         # The protocol says nothing about which models an agent runs: that is the agent's own
         # to know, and it runs as whoever installed it configured it. One row so that an
         # agent can be configured at all.

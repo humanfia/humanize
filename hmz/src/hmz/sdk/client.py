@@ -75,7 +75,7 @@ class Client(Session):
         from hmz.rpc.pipe import SocketPipe
 
         if kind == "ai-chan":
-            from hmz.runtime.doing.aichan import linked
+            from hmz.reach.unix import linked
 
             one = linked()
         else:

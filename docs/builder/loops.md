@@ -114,6 +114,8 @@ for _ in range(params.rounds):
 | Cost | every round reads the project again | the conversation grows with every round |
 | In the official flowverse | `ralph_loop` | `stateful_ralph`, `continue_loop` |
 
+Neither reads what a CLI remembers across sessions: Humanize keeps each harness's own memory out of a flow's turns. See [Memory across sessions](/user/security#memory-across-sessions).
+
 In Humanize Desktop, a fresh-session loop shows one session per round:
 
 ![Humanize Desktop on the finished epic: the coder's card lists sessions 1 and 2, each with one turn on its timeline, and the sidebar lists both sessions under the agent](/shots/builder-loops-fresh.svg)

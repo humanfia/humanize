@@ -716,8 +716,8 @@ class DevinAgent(AgentBase):
         {"input", "output", "cache_read", "cache_write"}
     )
 
-    def __init__(self, config: DevinAgentConfig) -> None:
-        super().__init__(config)
+    def __init__(self, config: DevinAgentConfig, *, name: str | None = None) -> None:
+        super().__init__(config, name=name)
         self._isolated_dir: Path | None = None
         self._isolated_file: Path | None = None
         self._cleanup: weakref.finalize[Any, Any] | None = None

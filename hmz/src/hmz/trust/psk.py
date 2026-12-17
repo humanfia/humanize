@@ -60,18 +60,18 @@ class Secured:
     are written one after the other, whole.
 
     Attributes:
-      device: The name of the secret the session was opened with.
+      identity: On the daemon's end, the PSK identity of the secret the handshake was completed
+        under, which only then is proved held; "" on the client's.
     """
 
-    def __init__(self, tls: _Memory, pipe: Pipe, device: str) -> None:
+    def __init__(self, tls: _Memory, pipe: Pipe) -> None:
         """Takes TLS whose handshake is over, and the pipe it was carried on.
 
         Args:
           tls: The TLS, run over memory.
           pipe: The carrier.
-          device: The secret's name.
         """
-        self.device = device
+        self.identity = ""
         self._tls = tls.tls
         self._incoming = tls.incoming
         self._outgoing = tls.outgoing
@@ -134,15 +134,17 @@ class Secured:
         self._kicked()
 
     def close(self) -> None:
-        """Says close_notify where it can without waiting, and closes the pipe.
+        """Says close_notify where it can without waiting, on the client's end; closes the pipe.
 
         A writer stuck on a pipe nobody reads is not waited for: the pipe is closed under it,
-        which is what makes it give up.
+        which is what makes it give up. The daemon's end says nothing, since even close_notify
+        may wait on a client that reads nothing: it closes its carrier at once, which ends the
+        session as well.
         """
         if self._closed:
             return
         self._closed = True
-        if self._out.acquire(blocking=False):
+        if not self._tls.server_side and self._out.acquire(blocking=False):
             try:
                 with self._lock, contextlib.suppress(ssl.SSLError):
                     self._tls.unwrap()
@@ -196,7 +198,7 @@ def dial(pipe: Pipe, secret: Secret, name: str) -> Secured:
         the refusal.
 
     Returns:
-      The session, before any byte of it was sent; its :attr:`Secured.device` is `name`.
+      The session, before any byte of it was sent.
 
     Raises:
       RefusedError: If the daemon did not accept the secret, closed during the handshake, or
@@ -208,7 +210,7 @@ def dial(pipe: Pipe, secret: Secret, name: str) -> Secured:
     context.set_psk_client_callback(lambda _: (secret.identity(), secret.psk()))
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
     tls = _Memory(context.wrap_bio(incoming, outgoing), incoming, outgoing)
-    return _shaken(tls, pipe, name, f"{name} did not accept this secret.")
+    return _shaken(tls, pipe, f"{name} did not accept this secret.")
 
 
 def answer(pipe: Pipe, find: Callable[[str], tuple[str, Secret] | None]) -> Secured:
@@ -219,8 +221,8 @@ def answer(pipe: Pipe, find: Callable[[str], tuple[str, Secret] | None]) -> Secu
       find: The secret a PSK identity is of, and its name, or None.
 
     Returns:
-      The session; its :attr:`Secured.device` is the name of the secret it was opened with,
-      which only now is proved held (:meth:`hmz.trust.secrets.Secrets.used`).
+      The session; its :attr:`Secured.identity` is that of the secret it was opened with,
+      which only now is proved held.
 
     Raises:
       RefusedError: If the client offered no secret `find` knows, or the handshake fails.
@@ -229,9 +231,9 @@ def answer(pipe: Pipe, find: Callable[[str], tuple[str, Secret] | None]) -> Secu
 
     def psk(identity: str | None) -> bytes:
         held = find(identity) if identity else None
-        if held is None:
+        if held is None or identity is None:
             return b""
-        found.append(held[0])
+        found.append(identity)
         return held[1].psk()
 
     context = _context(serving=True)
@@ -242,11 +244,11 @@ def answer(pipe: Pipe, find: Callable[[str], tuple[str, Secret] | None]) -> Secu
     tls = _Memory(
         context.wrap_bio(incoming, outgoing, server_side=True), incoming, outgoing
     )
-    secured = _shaken(tls, pipe, "", "the client offered no secret of this daemon")
+    secured = _shaken(tls, pipe, "the client offered no secret of this daemon")
     if not found:
         secured.close()
         raise RefusedError("the client offered no secret of this daemon")
-    secured.device = found[-1]
+    secured.identity = found[-1]
     return secured
 
 
@@ -261,13 +263,12 @@ def _context(*, serving: bool) -> ssl.SSLContext:
     return context
 
 
-def _shaken(tls: _Memory, pipe: Pipe, device: str, refused: str) -> Secured:
+def _shaken(tls: _Memory, pipe: Pipe, refused: str) -> Secured:
     """Runs a handshake over a pipe to its end, closing the pipe where it fails.
 
     Args:
       tls: The TLS, in its client or server state.
       pipe: The carrier.
-      device: The secret's name, where this side knows it already.
       refused: What a handshake OpenSSL refuses is reported as.
 
     Returns:
@@ -292,7 +293,7 @@ def _shaken(tls: _Memory, pipe: Pipe, device: str, refused: str) -> Secured:
     if tls.tls.selected_alpn_protocol() != ALPN or not suite or suite[0] not in CIPHERS:
         pipe.close()
         raise RefusedError("the other side does not speak hmz")
-    return Secured(tls, pipe, device)
+    return Secured(tls, pipe)
 
 
 def _handshake(tls: _Memory, pipe: Pipe) -> None:

@@ -240,6 +240,25 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
         return False
 
 
+def afar(machine: MachineConfig | None) -> bool:
+    """Whether a CLI whose turns land on `machine` runs there, rather than here.
+
+    There: the machine's own CLI, driven natively, and one under a harness put on another
+    machine, each keeping its conversations in its home on that machine. Here: every other,
+    one whose work is on another machine included -- run here in its mirror of that work,
+    keeping its conversations where a CLI working here does.
+
+    Args:
+      machine: Where the turns land, or None for this machine.
+    """
+    from hmz.coganchor.anchor import elsewhere
+    from hmz.coganchor.machines import AnchoredConfig
+
+    return isinstance(machine, AnchoredConfig) and (
+        machine.anchor.native or elsewhere(machine.anchor)
+    )
+
+
 def _unscoped(config: type[AgentConfig]) -> dict[str, Any]:
     """A config class's model-scoped settings, each back at the value that says nothing.
 
@@ -618,6 +637,17 @@ class AgentBase(ABC):
     #: nothing is started or carried for them, here or on the machine the CLI runs on.
     pipes_tools: ClassVar[bool] = False
 
+    #: Whether this backend keeps its CLI's own memory out of a turn
+    #: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`) wherever that CLI runs, or
+    #: only where this machine starts it. True for one told in a flag or a variable, which go
+    #: with the command wherever it is started; False for one told in a file -- a copy in the
+    #: virtual home this machine builds, an overlay shipped with its driver -- which a CLI
+    #: started on another machine never reads, for one whose store this machine's supervisor
+    #: keeps out of reach, and for one whose overriding settings are read off this machine's
+    #: files. A flow's session that keeps memory out has the CLI of such a backend here, and
+    #: is refused it anywhere else.
+    forgets_afar: ClassVar[bool] = True
+
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent that has opened nothing yet.
 
@@ -785,6 +815,7 @@ class AgentBase(ABC):
         Raises:
           RuntimeError: If this agent has already opened a session, which is a conversation
             that would resume somewhere other than it started.
+          Unserved: If its memory cannot be kept out there (:meth:`_placed`).
         """
         from dataclasses import replace
 
@@ -794,6 +825,7 @@ class AgentBase(ABC):
         # Put back on anything, not only a refusal: a check that failed some other way has
         # accepted nothing either, and the config is still the one it was.
         try:
+            self._placed(self._config)
             self._unrouted(self._config)
             self._fences(self._config)
         except BaseException:
@@ -821,8 +853,16 @@ class AgentBase(ABC):
         Raises:
           Unserved: If the backend cannot express the service tier asked for. The same
             refusal as at construction, and for the same reason: a tier that cannot be sent
-            must be said no to rather than silently served at another one.
+            must be said no to rather than silently served at another one. And for a change of
+            :attr:`~hmz.coganchor.agents.config.AgentConfig.memory`, which is the agent's.
         """
+        if config.memory != self._config.memory:
+            # Read once, as a process of the CLI starts, and a process may be held open
+            # across turns: what it was started with would go on holding.
+            raise Unserved(
+                f"{type(self).__name__}: whether its CLI's own memory is kept out is fixed "
+                "for the agent, and is not changed between turns; make another agent for it"
+            )
         # Put in place before it is checked, and put back where it is refused: what a CLI
         # enforces natively is read off the config the driver would build its command from,
         # which is this one and not the one it is replacing.
@@ -847,7 +887,9 @@ class AgentBase(ABC):
 
         Raises:
           Unserved: If the effort is not a rung this backend's ladder has, if the tier is not
-            one of :attr:`service_tiers`, or if web search was switched off for a backend with
+            one of :attr:`service_tiers`, if its memory is to be kept out where only this
+            machine could keep it out (:attr:`forgets_afar`) and its turns land elsewhere,
+            or if web search was switched off for a backend with
             no way of being told. Switched off rather than left unsaid: an agent nobody was
             asked about goes on reaching the web exactly as its CLI lets it, which is the thing
             this refusal exists to be honest about rather than the thing it forbids. Reading
@@ -865,8 +907,29 @@ class AgentBase(ABC):
                 f"{type(self).__name__} has no way of being told not to search the web; "
                 "web_search must be on for it"
             )
+        self._placed(config)
         self._unrouted(config)
         self._fences(config)
+
+    def _placed(self, config: AgentConfig) -> None:
+        """Refuses a machine where this backend cannot keep its CLI's memory out of a turn.
+
+        Asked wherever the machine is said: as the agent is made, and as it is put on one
+        (:meth:`runs_on`).
+
+        Args:
+          config: What the agent is to run at.
+
+        Raises:
+          Unserved: If its memory is to be kept out where only this machine could keep it
+            out (:attr:`forgets_afar`), and its turns land elsewhere.
+        """
+        if not config.memory and not self.forgets_afar and afar(config.machine):
+            raise Unserved(
+                f"{type(self).__name__} keeps its CLI's own memory out of a turn only where "
+                "this machine starts that CLI, and this agent's turns land on another "
+                "machine's; give it no machine, or one whose harness runs here"
+            )
 
     def _unrouted(self, config: AgentConfig) -> None:
         """Refuses an account made by a way through the local LiteLLM gateway Humanize had.

@@ -15,7 +15,7 @@ hmz-nous - list, scan and write nous: models, tries and fallbacks
 
 *hmz nous rename* _NAME_ _TO_
 
-*hmz nous clear* _NAME_
+*hmz nous rm* _NAME_
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*; *set*
 takes *--daemon* more than once.
@@ -42,7 +42,7 @@ a usage error before anything is written to the daemon.
 *rename*
 	Renames the nous _NAME_ to _TO_.
 
-*clear*
+*rm*
 	Removes what is written of the nous _NAME_.
 
 # OPTIONS

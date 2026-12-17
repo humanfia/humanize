@@ -37,7 +37,7 @@ USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
 #: the one place a command is put in a group; one named in none is listed under `REST`, so
 #: that a command nobody has placed is still a command anybody can find.
 GROUPS: Final = (
-    ("Chats and epics", ("chat", "exec", "epic", "hosts")),
+    ("Chats and epics", ("chat", "exec", "epic", "host")),
     ("Past work and backups", ("runs", "backup")),
     ("Environments", ("env",)),
     (
@@ -273,7 +273,15 @@ def _completes(call: Call, rest: list[str]) -> None:
 
 
 def _help(call: Call) -> int | None:
-    words: list[str] = list(call.command)
+    from hmz.cli import spellings
+
+    try:
+        # The help of a spelling of the release before this one is that of its new spelling.
+        words, old = spellings.respelled(call.command)
+    except spellings.Unlisted as why:
+        _refuses(t("no command named {name}", name=why.word))
+    if old is not None and not call.json:
+        print(f"hmz: {spellings.notice(old)}", file=sys.stderr, flush=True)
     if words[:1] == [_COMPLETIONS]:
         _completes(call, words[1:])
         return None

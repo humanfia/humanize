@@ -2,7 +2,7 @@ hmz-daemon(1)
 
 # NAME
 
-hmz-daemon - run, reach and install this machine's daemon, and keep its secrets
+hmz-daemon - run, reach and install this machine's daemon
 
 # SYNOPSIS
 
@@ -14,24 +14,18 @@ hmz-daemon - run, reach and install this machine's daemon, and keep its secrets
 
 *hmz daemon uninstall*
 
-*hmz daemon secrets list*
-
-*hmz daemon secrets generate* _NAME_
-
-*hmz daemon secrets rotate* _NAME_
-
-*hmz daemon secrets revoke* _NAME_
-
 # DESCRIPTION
 
-*hmz daemon* takes one of *serve*, *connect*, *install*, *uninstall* and
-*secrets*; anything else is a usage error. _SPEC_ is a listener spec, _ROUTE_ a
-route and _NAME_ a secret name, as the concepts of hmz define them. The daemon
-itself listens only on sockets of this machine. Its connectors carry clients
-from elsewhere to it: *connect --stdio*, and the network connector that *serve*
-runs. A daemon another command starts on demand runs no network connector: other
-machines reach this one over *tcp* or *p2p* only while *serve* runs, by hand or
-as the service *install* writes.
+*hmz daemon* takes one of *serve*, *connect*, *install* and *uninstall*;
+anything else is a usage error, but *secrets*, an old spelling of
+*hmz secret* (see *hmz*(1)). _SPEC_ is a listener spec and _ROUTE_ a route,
+as the concepts of hmz define them. The daemon itself listens only on sockets
+of this machine. Its connectors carry clients from elsewhere to it:
+*connect --stdio*, and the network connector that *serve* runs. A daemon another
+command starts on demand runs no network connector: other machines reach this
+one over *tcp* or *p2p* only while *serve* runs, by hand or as the service
+*install* writes. The secrets that admit clients are kept by *hmz-secret*(1),
+and the daemons of other machines by *hmz-remote*(1).
 
 *serve*
 	Runs this machine's daemon in the foreground until *SIGINT* or *SIGTERM*;
@@ -50,10 +44,10 @@ as the service *install* writes.
 	one is not open it writes to standard error: no secret yet, *p2p* without
 	the *p2p* extra of hmz, or a failure to open it, tried again after 1
 	second, the wait doubling up to 60. An entry of the setting that is not a
-	listener spec is skipped, and said on standard error. A client admitted by
-	TLS under one of the daemon's secrets is carried to the daemon as the
-	device that secret is named, until either ends; rotating or revoking that
-	secret ends it.
+	listener spec is skipped, and said on standard error. Each client is
+	carried to the daemon, which admits it only by the TLS of one of its
+	secrets, completed by the daemon itself, as the device that secret is named,
+	until either ends; rotating or revoking that secret ends it.
 
 *connect --stdio*
 	The stdio connector. Carries standard input to the daemon and what the
@@ -76,18 +70,6 @@ as the service *install* writes.
 	An earlier systemd unit left at the default path while the manager looks elsewhere
 	remains eligible for cleanup through *hmz migrate*.
 
-*secrets*
-	A group of declared commands (see *hmz*(1)) on the secrets that admit
-	clients to the daemon *--daemon* names; each takes *--json*, *--daemon*
-	_NAME_ and *--no-color*. *list* lists each secret with when it was made and
-	last used. *generate* makes a secret and *rotate* replaces one, closing the
-	sessions the old one admitted; each writes the new secret once, alone, to
-	standard output (under *--json*, the fields *name* and *secret*), and it is
-	never shown again. *revoke* removes a secret, closing the sessions it
-	admitted. Over an untrusted route each is refused with code *403*;
-	*generate* refuses a name already kept (*409*), *rotate* and *revoke* a
-	name not kept (*404*), and each a malformed name (*400*).
-
 # OPTIONS
 
 *--listen* _SPEC_
@@ -106,9 +88,8 @@ as the service *install* writes.
 # EXIT STATUS
 
 *0*
-	*serve* was stopped; *connect --stdio* ended with either side; *install*,
-	*uninstall* or a command of *secrets* did what was asked; or help was
-	written.
+	*serve* was stopped; *connect --stdio* ended with either side; *install*
+	or *uninstall* did what was asked; or help was written.
 
 *1*
 	A refusal; or *serve* whose network connector ended by itself.
@@ -116,12 +97,8 @@ as the service *install* writes.
 *2*
 	Usage error.
 
-*3*
-	A command of *secrets* whose daemon cannot be reached, did not answer in
-	time, or went away.
-
 *130*
-	*connect --stdio* or a command of *secrets* was interrupted.
+	*connect --stdio* was interrupted.
 
 # ENVIRONMENT
 
@@ -151,13 +128,15 @@ _MDIR_/daemon.sock, _MDIR_/daemon.json, _MDIR_/daemon.lock, _MDIR_/daemon.log
 	The daemon's socket and state.
 
 _MDIR_/ingress.sock
-	The daemon's socket the network connector hands each client it secured to.
+	The daemon's socket the network connector carries each client to; the
+	daemon completes the client's TLS itself.
 
 _DATA_/secrets.json
-	The daemon's secrets, which the network connector reads and never writes.
+	The daemon's secrets, which the network connector reads, for whether one
+	exists and for *p2p*, and never writes.
 
 _CONFIG_/settings.toml
-	The settings *listen*, *daemons* and *ice_servers*.
+	The settings *listen* and *ice_servers*.
 
 ~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
 	The service on macOS.
@@ -177,12 +156,6 @@ Keep the daemon running from login on:
 
 ```
 hmz daemon install
-```
-
-Make a secret to type into *hmz daemons add* on a laptop:
-
-```
-hmz daemon secrets generate laptop
 ```
 
 Open a plain session with the daemon of *box*:

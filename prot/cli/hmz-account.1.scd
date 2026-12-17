@@ -1,26 +1,26 @@
-hmz-accounts(1)
+hmz-account(1)
 
 # NAME
 
-hmz-accounts - list, add and remove the accounts agents run as
+hmz-account - list, add and remove the accounts agents run as
 
 # SYNOPSIS
 
-*hmz accounts list*
+*hmz account list*
 
-*hmz accounts ways* [_CLI_]
+*hmz account ways* [_CLI_]
 
-*hmz accounts add* _CLI_ _NAME_ *--way* _WAY_ [*--set* _NAME_=_VALUE_]...
+*hmz account add* _CLI_ _NAME_ *--way* _WAY_ [*--set* _NAME_=_VALUE_]...
 \[*--env* _NAME_[=_VAR_]]... [*--stdin* _NAME_]
 
-*hmz accounts correct* _CLI_ _NAME_ [*--set* _NAME_=_VALUE_]...
+*hmz account correct* _CLI_ _NAME_ [*--set* _NAME_=_VALUE_]...
 \[*--env* _NAME_[=_VAR_]]... [*--stdin* _NAME_]
 
-*hmz accounts remove* _CLI_ _NAME_
+*hmz account rm* _CLI_ _NAME_
 
-*hmz accounts models* _CLI_ [_NAME_]
+*hmz account models* _CLI_ [_NAME_]
 
-*hmz accounts copy* _CLI_ _NAME_ _INTO_
+*hmz account copy* _CLI_ _NAME_ _INTO_
 
 Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
@@ -45,7 +45,7 @@ here.
 	*--set*, an *--env* naming an unset variable, and an empty answer are usage
 	errors.
 
-*remove*
+*rm*
 	Remove the account.
 
 *models*
@@ -95,5 +95,5 @@ None.
 Add a Claude Code account named *work* with a key from the environment:
 
 ```
-hmz accounts add claude work --way key --env ANTHROPIC_API_KEY
+hmz account add claude work --way key --env ANTHROPIC_API_KEY
 ```

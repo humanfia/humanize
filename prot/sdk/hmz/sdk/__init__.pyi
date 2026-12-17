@@ -6,7 +6,9 @@ It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
 `Hmz.exec`), a flow's tests included (`fakes`). Every epic runs in a daemon, never in
 the calling process: this machine's daemon where every role is given as a spec, and a
 private daemon of the calling program (see `fakes`) where any role is given as a driver
-object. The SDK offers no other way to hold an epic in the calling process.
+object. The SDK offers no other way to hold an epic in the calling process. A private
+daemon ships with the daemon of hmz, and is reached the first time a driver object is
+given: where that is not installed, giving one raises `RuntimeError` saying so.
 
 Importing `hmz.sdk` imports no other `hmz` module, and an offered name imports only
 what it needs. A name not in `__all__` raises
@@ -130,7 +132,7 @@ class Hmz:
         """
 
     def read(self, argv: list[str]) -> Line:
-        """Parse `argv` as the options and task of `hmz exec` (see `hmz-exec(1)`).
+        """Parse `argv` as the options and task of `hmz run` (see `hmz-run(1)`).
 
         Imports no flow. Help writes to stdout and raises `SystemExit(0)`; an invalid
         line writes usage and the error to stderr and raises `SystemExit(2)`.
@@ -149,14 +151,20 @@ class Hmz:
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
     ) -> Runner:
-        """Have this machine's daemon check the epic these arguments make.
+        """Have the daemon that is to hold the epic these arguments make check it.
 
-        Starts the daemon if none runs; starts no agent, reaches no other machine and
-        never imports the flow here. Returns the arguments and the check's answer.
-        Parameters are as for `run`.
+        Where every role is given as a spec, this machine's daemon, started if none runs:
+        it starts no agent, reaches no other machine and never imports the flow here.
+        Where any role is given as a driver object, a private daemon of this program's
+        (see `fakes`), which checks it in this process and is torn down once it has;
+        `Run.start` starts another with the same objects. A `git+` flow is checked by
+        neither here: it is fetched and checked as `Run.start` starts the epic. Returns
+        the arguments and, but for a `git+` flow, the check's answer. Parameters are as
+        for `run`.
 
         Raises:
             Refused: As for `run`.
+            RuntimeError: As for `run`.
         """
 
     def run(
@@ -205,6 +213,8 @@ class Hmz:
                 and `<ref>: <why>` for an `hmz.toml` that cannot be read or is no
                 flow's; `<repr> is not a flow` for any other object; and
                 `<epic> has no saved progress to resume from`.
+            RuntimeError: Where a role is given a driver object and the daemon of hmz,
+                which ships the private daemon, is not installed.
         """
 
     def exec(self, argv: list[str]) -> Any:
@@ -268,11 +278,22 @@ class Run:
 
     @property
     def raised(self) -> BaseException | None:
-        """`None` until the epic ends, then by its ending.
+        """`None` until the epic ends, then by its ending and the exception it names.
 
-        `done`: `None`. `stopped`: `asyncio.CancelledError`. `budget`: the
-        `BudgetExceeded` for the limit. `refused`: `Refused`. `failed`, `crashed`, or a
-        daemon lost for good: `RuntimeError` (`the daemon went away` for the last).
+        `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
+        interrupted or stopped from outside. `refused`: `Refused` (409),
+        its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
+        refusal was raised from -- what refused the epic before its flow was called, or
+        what the flow refused it for -- where its ending names one, made as `failed`'s is.
+        `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
+        `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
+        as an older runner's does. `failed`: the exception class of `hmz.flows` outside
+        `BudgetExceeded` its ending names, the most derived one the flow's exception is an
+        instance of (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
+        Either is made with the ending's `why` as its message, `own` and `returncode` set
+        as the ending carried them; a command's `stdout` and `stderr` are not carried.
+        `failed` naming none, `crashed`, or a daemon lost for good: `RuntimeError` (`the
+        daemon went away` for the last).
         """
 
     @property
@@ -303,10 +324,17 @@ class Run:
         """
 
     def start(self) -> None:
-        """Start the epic and return once it started or was refused.
+        """Start the epic and return once the daemon took the start or refused it.
+
+        Where the daemon refuses the start or cannot be reached, the run ends with what
+        `start` raises: `running` is `False` and `raised` that exception -- unless the
+        epic's end came before the answer did, which stands, and `start` returns. One the
+        epic refuses once it began -- before its flow ran, or its flow as it ran -- ends it
+        as `refused` (see `raised`).
 
         Raises:
             Refused: The epic was refused.
+            OSError: The daemon cannot be reached or started.
             RuntimeError: Called a second time.
         """
 
@@ -338,7 +366,10 @@ class Ask:
     errors: tuple[dict[str, Any], ...] = ()
 
 class Refused(ValueError):  # noqa: N818
-    """An epic or request refused before anything of it ran.
+    """An epic or request refused: before anything of it ran, or, for an epic, by its flow.
+
+    An epic's flow may raise it as it runs, after work of the epic was done; its end says
+    `refused` then too (`Run.raised`).
 
     `str()` is the one sentence why (the daemon error's `message`); a causing exception
     is its `__cause__`. `code`: 400 a value refused, 403 out of reach, 404 not found,
@@ -358,7 +389,7 @@ class Flows:
 
     Bare names search user and installed flows. A workspace flow needs
     `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
-    environment specs and loads no flow. Use `Hmz.read` to parse an exec line.
+    environment specs and loads no flow. Use `Hmz.read` to parse an `hmz run` line.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -1271,7 +1302,9 @@ class Provider:
 
     `sets` names the variables it sets, never their values; `made` is `""` for the
     machine's own sign-in; `models` and `asked` are what `Accounts.models` and
-    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`.
+    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`; `usable` is
+    whether a turn of its harness runs under it, as the harness's driver says, and always
+    true for the machine's own sign-in.
     """
 
     cli: str
@@ -1282,6 +1315,7 @@ class Provider:
     models: tuple[str, ...]
     asked: str
     serves: tuple[str, ...]
+    usable: bool
 
 @type_check_only
 class Way:
@@ -1547,8 +1581,9 @@ class Ran(tuple[Any, ...]):
     """An epic as the daemon reads it, a named tuple.
 
     `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
-    or abandoned; `spent` has `cost`, `output_tokens` and `seconds`, or is `None`;
-    `backed` is as `Backups.state` says it.
+    or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
+    `Run.raised` reads one, `""` for none; `spent` has `cost`, `output_tokens` and
+    `seconds`, or is `None`; `backed` is as `Backups.state` says it.
     """
 
     at: Path
@@ -1572,6 +1607,7 @@ class Ran(tuple[Any, ...]):
     spent: dict[str, Any] | None
     backup: tuple[str, ...]
     backed: dict[str, dict[str, Any]]
+    error: str
     @property
     def name(self) -> str: ...
 

@@ -2,7 +2,7 @@
 """The harness driver API: the module a harness driver is written against.
 
 Only user, flowverse and built-in packages are active, in that order. Sources under
-`.hmz/harnessdrivers/` are metadata only. Use `hmz harness-drivers install PATH` to
+`.hmz/harnessdrivers/` are metadata only. Use `hmz driver harness install PATH` to
 install an independent copy and reinstall after edits.
 
 A harness driver is the object an `hmz.toml` of `type = "harness-driver"` names by its

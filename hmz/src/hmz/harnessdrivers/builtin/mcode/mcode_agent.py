@@ -54,10 +54,14 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import yaml
+
+from hmz.harnessdrivers.builtin.dsh.yamlcore import CoreLoader
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     SUBAGENTS,
@@ -124,6 +128,25 @@ _KINDS = {
 
 #: The file in its data directory the MCP servers a person adds are read out of, every turn.
 _SERVERS = "mcp.json"
+
+#: The file in its data directory its own settings are read out of, which a virtual home holds
+#: a copy of.
+_SETTINGS = "config.yaml"
+
+#: What its memory is, said off: the memory it recalls into a session and writes after one --
+#: V2's summaries and notes, kept in its data directory and so in a virtual home the user's own
+#: -- and the older memory the first switch alone turns back on. All four on but `proactive` in
+#: the defaults of 0.8.8, and each said here, since one said alone leaves the others as they
+#: were: V2 off is the older memory on, and that memory off is V2 left on recalling nothing.
+#: Merged into the home's copy of :data:`_SETTINGS` for an agent that keeps the CLI's memory out
+#: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`); MiniMax Code reads no layer over
+#: that file.
+_FORGETTING: dict[str, Any] = {
+    "enabled": False,
+    "v2_enabled": False,
+    "proactive": False,
+    "v2": {"writeEnabled": False, "recallEnabled": False},
+}
 
 #: Where under its data directory its runtime keeps everything it writes as it runs.
 _STATE = "v2"
@@ -356,6 +379,69 @@ def _plugged(home: Path, given: dict[str, Any]) -> None:
     at.write_text(json.dumps(held, indent=2), encoding="utf-8")
 
 
+class _Settings(CoreLoader):
+    """A `config.yaml` as MiniMax Code's js-yaml reads one, merge keys and all.
+
+    YAML 1.2's core schema, as dsh's runtime reads it too, and a `<<` key merging the mappings
+    it names into its own.
+    """
+
+
+def _mapping(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    """A mapping, with what a `<<` in it names merged in under what it says itself."""
+    return loader.construct_mapping(node, deep=True)
+
+
+_Settings.yaml_implicit_resolvers = {
+    first: list(said) for first, said in CoreLoader.yaml_implicit_resolvers.items()
+}
+_Settings.yaml_implicit_resolvers.setdefault("<", []).append(
+    ("tag:yaml.org,2002:merge", re.compile(r"^(?:<<)$"))
+)
+_Settings.add_constructor("tag:yaml.org,2002:map", _mapping)
+
+
+@merger
+def _forgotten(home: Path, given: object) -> None:
+    """Says its memory off in a virtual home's copy of the user's `config.yaml`.
+
+    Over what their file says of memory rather than in place of it: only :data:`_FORGETTING`'s
+    keys are the run's, and the rest of their file says what it said, read as MiniMax Code
+    reads it (:class:`_Settings`): an `off` or a `yes` of theirs is a word there and stays
+    one, written back quoted, and what a `<<` merged in is written out where it was merged.
+
+    Args:
+      home: The virtual home, whose copy is not there for a user with no file of their own.
+      given: Nothing.
+
+    Raises:
+      Unrecoverable: If the user's file is there and is not a YAML mapping, whose memory a
+        copy could not say off -- refused rather than written over.
+    """
+    del given
+    at = home / _SETTINGS
+    try:
+        loaded: object = yaml.load(at.read_text(encoding="utf-8"), Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
+        raw: object = {} if loaded is None else loaded
+    except FileNotFoundError:
+        raw = {}
+    except (OSError, UnicodeError, yaml.YAMLError):
+        raw = None
+    if not isinstance(raw, dict):
+        said = (
+            f"{_COMMAND}: the user's {_SETTINGS} is not a YAML mapping, so its memory "
+            "cannot be said off in a copy of it; fix that file"
+        )
+        raise Unrecoverable(1, [_COMMAND], "", said)
+    held = cast("dict[str, Any]", raw)
+    theirs: object = held.get("memory")
+    memory = cast("dict[str, Any]", theirs) if isinstance(theirs, dict) else {}
+    v2: object = memory.get("v2")
+    nested = cast("dict[str, Any]", v2) if isinstance(v2, dict) else {}
+    held["memory"] = memory | _FORGETTING | {"v2": nested | _FORGETTING["v2"]}
+    at.write_text(yaml.safe_dump(held, sort_keys=False), encoding="utf-8")
+
+
 class MiniMaxCodeSession(CommandSessionBase):
     """A MiniMax Code session, carried on by the id its first turn was given.
 
@@ -451,15 +537,18 @@ class MiniMaxCodeSession(CommandSessionBase):
         """What each turn merges into the virtual home it is started in.
 
         Its runtime state made the home's own (:func:`_unlinked`), with the session the turn
-        carries on copied in; and the flow's callbacks, for the home's copy of `mcp.json`,
+        carries on copied in; the flow's callbacks, for the home's copy of `mcp.json`,
         where any are offered -- asked of the agent's toolbox as each turn is started, so a
         turn after the flow changed what it offers is told what it offers now, and no file is
-        written while it offers nothing.
+        written while it offers nothing; and its memory said off, for an agent that keeps the
+        CLI's memory out (:func:`_forgotten`).
         """
         merges = [merged(_unlinked, {"session": self._id})]
         box = self._agent.toolbox
         if box.offered():
             merges.append(merged(_plugged, {"servers": box.config()["mcpServers"]}))
+        if not self._agent.config.memory:
+            merges.append(merged(_forgotten))
         return tuple(merges)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
@@ -665,6 +754,10 @@ class MiniMaxCodeAgent(AgentBase):
     #: Every moment a turn passes through, and the two about a fleet: its stream says when a
     #: turn starts an agent of its own and when that one has come back.
     moments: ClassVar[frozenset[Moment]] = EVERYWHERE | SUBAGENTS
+
+    #: Its memory is said off in the virtual home's `config.yaml` (:func:`_forgotten`),
+    #: which a home built on another machine is built without.
+    forgets_afar: ClassVar[bool] = False
 
     def _serves(self, config: AgentConfig) -> None:
         """Refuses a config this backend cannot express, this account's catalogue too.

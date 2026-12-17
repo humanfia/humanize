@@ -32,6 +32,7 @@ def _account(one: Account) -> dict[str, Any]:
         "models": list(one.models),
         "asked": one.asked,
         "serves": list(one.serves),
+        "usable": one.usable,
     }
 
 
@@ -97,6 +98,10 @@ def _ways(call: Call) -> None:
                         }
                         for way in backend.ways
                     ],
+                    "accounting": {
+                        "local": backend.local,
+                        "unaccounted": backend.unaccounted,
+                    },
                 }
                 for backend in backends
             ],
@@ -276,6 +281,11 @@ ACCOUNTS = (
     Field(
         "accounts[].serves", "list", "the other harnesses the account can be copied to"
     ),
+    Field(
+        "accounts[].usable",
+        "boolean",
+        "whether a turn of its harness runs under it, as the harness's driver says",
+    ),
 )
 
 COMMANDS = (
@@ -377,6 +387,18 @@ COMMANDS = (
                         "string",
                         "its value where left unanswered, or empty where it "
                         "must be answered",
+                    ),
+                    Field(
+                        "backends[].accounting.local",
+                        "string",
+                        "what the machine's own sign-in is where it is not one made "
+                        "outside Humanize, or empty",
+                    ),
+                    Field(
+                        "backends[].accounting.unaccounted",
+                        "string",
+                        "what is said where it has no account a turn runs under, or "
+                        "empty",
                     ),
                 ),
                 methods=("accounts.list",),

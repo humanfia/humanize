@@ -659,9 +659,14 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
     hmz = SimpleNamespace(
         accounts=SimpleNamespace(models=nothing, all=nothing, asked=never),
         installed=lambda: {"claude": (), "litellm": ()},
-        installable=dict,
+        installable=lambda: {"kimi": ()},
         ready_to_open=ready,
-        backends=lambda: (SimpleNamespace(name="claude"), SimpleNamespace(name="kimi")),
+        backends=lambda: (
+            SimpleNamespace(name="claude", swarms=False),
+            SimpleNamespace(name="kimi", swarms=True),
+            SimpleNamespace(name="codex", swarms=True),
+            SimpleNamespace(name="litellm", swarms=True),
+        ),
         adding=adding,
         runtimes=SimpleNamespace(kinds=lambda: ["local"]),
         workspace="/home/alex",
@@ -671,7 +676,14 @@ def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> 
 
     assert said["clis"]["claude"]["ready"] is True
     assert said["clis"]["litellm"]["ready"] is False
-    assert said["adding"] == {"claude": "add claude", "kimi": "add kimi"}
+    assert said["adding"] == {
+        "claude": "add claude",
+        "kimi": "add kimi",
+        "codex": "add codex",
+        "litellm": "add litellm",
+    }
+    # Of those listed, to install or installed, in the harnesses' order: one neither is not.
+    assert said["swarms"] == ["kimi", "litellm"]
 
 
 def test_backend_queries_use_the_requested_workspace(

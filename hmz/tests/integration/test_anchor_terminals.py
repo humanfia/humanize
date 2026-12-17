@@ -127,13 +127,18 @@ async def test_what_a_terminal_prints_and_nobody_reads_waits_in_the_terminal(
     while piece := await asyncio.wait_for(pty.read(), PATIENCE):
         seen += piece
     said = bytes(seen)
+    # How it ended, asked first, so that a last line missing from what was read shows beside
+    # the status the program ended with.
+    status = await pty.wait()
 
     # A line whose writing a full terminal held up may be ended `\r\r\n`, as macOS ends it.
     lines = re.split(rb"\r+\n", said)
-    assert lines[-2:] == [b"E-N-D", b""]
+    assert lines[-2:] == [b"E-N-D", b""], (
+        f"it ended {status} after {len(lines) - 1} lines, the last {said[-80:]!r}"
+    )
     assert len(lines) == most + 2, "some of what it printed was let go of"
     assert lines[:most] == [b"%d" % n for n in range(1, most + 1)]
-    assert await pty.wait() == 0
+    assert status == 0
 
 
 async def test_the_login_shell_is_opened_with_no_program(

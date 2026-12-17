@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Humanize daemon session
-  version: 4.2.0
+  version: 4.3.0
   description: |
     The session transport of an hmz daemon, from the daemon's side. Every hmz interface is a
     client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
@@ -12,10 +12,11 @@ info:
     `scoped-link`, `ingress`). Every other carrier reaches it through a connector, a process of
     its own that splices the carrier to one of them: the stdio connector carries its own standard
     streams, a trusted carrier (`ssh`, `wsl`), to `socket`; the network connector answers the
-    untrusted ones (`tcp`, `p2p`) and hands `ingress` each session whose TLS-PSK it completed. Only
-    `hmz daemon serve` runs the network connector, beside the daemon it keeps (the installed
-    service runs `serve`), and the network connector starts no daemon: a daemon started on demand
-    runs none, so other machines reach this one over `tcp` or `p2p` only while `serve` runs.
+    untrusted ones (`tcp`, `p2p`) and splices each of their clients to `ingress`, where the daemon
+    completes the client's TLS-PSK itself. Only `hmz daemon serve` runs the network connector,
+    beside the daemon it keeps (the installed service runs `serve`), and the network connector
+    starts no daemon: a daemon started on demand runs none, so other machines reach this one over
+    `tcp` or `p2p` only while `serve` runs.
 
     Carriers are reliable ordered byte streams, never half-closed: a side that stops reading or
     writing closes both directions, and whatever splices a carrier closes both once either ends.
@@ -36,23 +37,22 @@ info:
 
     A client that reconnects attaches again to each subscription with `since`.
 
-    Lines: after L1, on a stdio carrier after the sync line, and on `ingress` from its first byte,
-    every byte belongs to a line: one JSON object (RFC 8259, UTF-8, no white space between tokens,
-    non-ASCII unescaped, no NaN or Infinity) followed by LF. A reader accepts lines up to 33554432
-    bytes and closes the session on a longer one; it hands out each line once, in order. A client
-    refuses to send a longer call itself (413 `That is more than a call here may carry.`); a
-    longer result is replaced by 413 `That is more than an answer here may carry.` and a longer
-    notification dropped.
+    Lines: after L1, and on a stdio carrier after the sync line, every byte belongs to a line: one
+    JSON object (RFC 8259, UTF-8, no white space between tokens, non-ASCII unescaped, no NaN or
+    Infinity) followed by LF. A reader accepts lines up to 33554432 bytes and closes the session on
+    a longer one; it hands out each line once, in order. A client refuses to send a longer call
+    itself (413 `That is more than a call here may carry.`); a longer result is replaced by 413
+    `That is more than an answer here may carry.` and a longer notification dropped.
 
-    JSON-RPC: each line but the handshake that opens `ingress` is one request, notification or
-    response. The client sends calls and the notification `session.cancel`; the daemon sends
-    responses and notifications, never a call (a call sent to a client is answered -32601). A
-    call's `id` is a string or integer not in use by an unanswered call of the session (else
-    -32600 `That id is in use by another call.` with id null); `params` is an object or absent. A
-    batch is answered -32600 `Send one request a line.` with id null; a non-JSON line -32700
-    `Send JSON.`. Every call is answered exactly once on its session, possibly out of order, but
-    the calls of one session naming one subscription are carried out in the order sent (except
-    `epic.aside` and calls to an environment). A call of one session never delays another session.
+    JSON-RPC: each line is one request, notification or response. The client sends calls and the
+    notification `session.cancel`; the daemon sends responses and notifications, never a call (a
+    call sent to a client is answered -32601). A call's `id` is a string or integer not in use by
+    an unanswered call of the session (else -32600 `That id is in use by another call.` with id
+    null); `params` is an object or absent. A batch is answered -32600 `Send one request a line.`
+    with id null; a non-JSON line -32700 `Send JSON.`. Every call is answered exactly once on its
+    session, possibly out of order, but the calls of one session naming one subscription are
+    carried out in the order sent (except `epic.aside` and calls to an environment). A call of one
+    session never delays another session.
 
     Backpressure: the daemon never waits on a session that does not read. Where more than 64 MiB
     of lines wait for it, the daemon drops the notifications among them (keeping every response),
@@ -108,18 +108,25 @@ servers:
     pathname: /{mdir}/ingress.sock
     protocol: unix
     description: |
-      Where a connector hands the daemon each client it secured on an untrusted carrier: the Unix
-      stream socket beside `daemon.sock`, mode 0600, reachable by the daemon's user alone, bound
-      and removed with it. Whatever comes over it is untrusted. Its first line is the connector's
-      handshake (channel `ingress`), naming the PSK identity the client's TLS was completed under
-      and the kind of carrier the client came over. The daemon answers nothing to it: it admits
-      the session as one over an untrusted carrier, its device the name of its secret of that
-      identity, writes the device and the carrier to its log, and reads every later line as the
-      session's own (channel `session`). A first line that is not such a handshake, or whose
-      identity is of no secret the daemon holds as it admits the session, closes the connection,
-      admitting nothing, and the daemon writes why to its log: no session is admitted under a
-      secret after `secrets.rotate` or `secrets.revoke` has replaced or removed it. Nothing that
-      comes over it starts a daemon: where it accepts no connection, the connector closes the
+      Where the network connector carries each client of an untrusted carrier to the daemon: the
+      Unix stream socket beside `daemon.sock`, mode 0600, reachable by the daemon's user alone,
+      bound and removed with it. Whatever comes over it is untrusted. Its first line is the
+      connector's handshake (channel `ingress`), written as a line is (Lines) and naming the kind
+      of carrier the client came over; the client's TLS-PSK (tlsPsk) follows on the same
+      connection, and the daemon itself completes it, reading nothing else before. The daemon
+      answers nothing to the handshake: it admits the session as one over an untrusted carrier,
+      its device the name of the secret the TLS was completed under, writes the device and the
+      carrier to its log, and reads every later line inside the TLS as the session's own (channel
+      `session`). The carrier is the connector's word: the daemon writes it to its log, and it
+      grants nothing. A first line that is not such a handshake, a TLS-PSK the daemon does not
+      complete, or a secret that `secrets.rotate` or `secrets.revoke` replaced or removed before
+      the session is admitted closes the connection, admitting nothing. So does a connection whose
+      handshake and TLS are not complete 30 seconds after the daemon took it, and one taken while
+      64 others are still in theirs. Of the connections it refused, the daemon writes to its log
+      at most one line a second: how many since the last such line, and why the last one was
+      refused. Neither the handshake nor taking the session on waits on the log: a line about
+      them the log is too slow to take is dropped, and the daemon writes how many were. Nothing
+      that comes over it starts a daemon: where it accepts no connection, the connector closes the
       client's carrier.
     variables:
       mdir:
@@ -216,8 +223,8 @@ channels:
   ingress:
     address: null
     description: |
-      The line a connector writes first on `ingress`, before the session it hands over follows on
-      the same connection as channel `session`.
+      The line the network connector writes first on `ingress`; the client's TLS-PSK follows on
+      the same connection, and inside it the session, as channel `session`.
     servers:
       - $ref: '#/servers/ingress'
     messages:
@@ -272,44 +279,37 @@ components:
         From secret s, with HKDF-SHA256 (IKM s, no salt) and HMAC-SHA256 keyed s: PSK =
         HKDF(info `hmz psk`, 32); identity = hex of HMAC(`hmz id`)[0:16], sent as 32 ASCII bytes;
         signal key = HKDF(`hmz signal`, 32); seed of a purpose = HKDF(`hmz <purpose>`, 32); room of
-        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. The network connector
-        completes a handshake only under a secret the daemon holds, reads nothing else before, and
-        hands the session to the daemon over `ingress`, which admits it with device = the secret's
-        name; a client this handshake refuses sends no line and reports
+        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. The daemon completes a
+        handshake itself, on the connection the network connector carried the client to `ingress`
+        over, only under a secret it holds; it reads nothing else before, takes no early data and
+        sends no session ticket, so that no session resumes, and admits the session with device =
+        the secret's name. A client this handshake refuses sends no line and reports
         `<name> did not accept this secret.`. Secrets are made, rotated, revoked and listed only by
         `secrets.*` over a trusted carrier, and kept in `secrets.json`
-        (schemas/secrets.schema.json), which the daemon alone writes and a connector reads afresh
-        for every handshake; rotating or revoking closes the sessions admitted under the old secret,
-        as `secrets.rotate` and `secrets.revoke` state, and with each the carrier a connector
-        spliced it to. A client never puts a secret's text on a command line.
+        (schemas/secrets.schema.json), which the daemon alone writes, and reads afresh for every
+        handshake; rotating or revoking closes the sessions admitted under the old secret, as
+        `secrets.rotate` and `secrets.revoke` state, and with each the carrier a connector spliced
+        it to. A client never puts a secret's text on a command line.
 
   messages:
     Handshake:
       name: handshake
       title: Ingress handshake
-      summary: The first line on `ingress`, before the session a connector hands over.
+      summary: The first line on `ingress`, before the client's TLS-PSK a connector carries.
       payload:
         type: object
-        required: [hmz, identity, carrier]
+        required: [hmz, carrier]
         additionalProperties: false
         properties:
           hmz:
             const: ingress/1
-          identity:
-            type: string
-            minLength: 32
-            maxLength: 32
-            pattern: '^[0-9a-f]{32}$'
-            description: |
-              The PSK identity (tlsPsk) the client's TLS was completed under, as the client
-              offered it.
           carrier:
             type: string
             maxLength: 32
             pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
             description: |
               The kind of carrier the client came over, `tcp` or `p2p` from the network
-              connector.
+              connector: written to the daemon's log, and granting nothing.
     Call:
       name: call
       title: JSON-RPC call
@@ -317,7 +317,7 @@ components:
       description: |
         The first call of a session is `session.hello` (otherwise -32600 `A client says
         session.hello first.`; a second one -32600 `This session has already said hello.`). It
-        takes `protocol` (SemVer; the protocol this document defines is 4.2.0),
+        takes `protocol` (SemVer; the protocol this document defines is 4.3.0),
         `client {name, kind}` and, optionally, `newest` (see openrpc.json). The daemon admits
         the same major version with a minor version no greater than its own, and refuses every
         other with 426, `data {protocol}`, the message being `` held for frontends by a newer

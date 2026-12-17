@@ -742,6 +742,7 @@ class Runner:
         opened: Opened | None = None,
         started: Callable[[Epic], None] | None = None,
         noticed: Callable[[str], None] | None = None,
+        ai: bool = False,
     ) -> Any:
         """Runs the flow to its return, on the loop this is awaited on.
 
@@ -753,6 +754,7 @@ class Runner:
           started: What is handed the epic the run is written into, once it is open.
           noticed: What is told Humanize's own word about the run, in a line: an
             environment moved off the runtime its `-e` named, and why.
+          ai: Whether this run is an Ai-chan conversation.
 
         Returns:
           What the flow returned.
@@ -800,6 +802,7 @@ class Runner:
                 self._named,
                 task,
                 self._workspace,
+                ai=ai,
                 ref=impl.ref,
                 agents=[
                     drove(role, spec, self._agents[role].name)
@@ -1280,7 +1283,10 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver],
+    name: str = "",
+    *,
+    memory: bool = False,
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1288,6 +1294,8 @@ def agent_drivers(
       given: What each role was given: a spec, or a driver already made.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
+      memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
+        chat's does and a flow's does not: see :func:`~hmz.runtime.flowing.harnesses.open_agent`.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1301,7 +1309,11 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
+            role: (
+                open_agent(said, name, memory=memory)
+                if isinstance(said, AgentSpec)
+                else said
+            )
             for role, said in given.items()
         }
     except FlowException as why:

@@ -18,6 +18,7 @@ from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.harnessdrivers.builtin.grok import requirements
 from hmz.harnessdrivers.builtin.grok.agent import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
@@ -579,6 +580,107 @@ def test_an_error_line_fails_a_single_run(
 
 def test_the_environment_never_trusts_the_folder() -> None:
     assert _agent().environment()["GROK_FOLDER_TRUST"] == "0"
+
+
+def test_a_turn_that_keeps_memory_out_turns_grok_s_memory_off() -> None:
+    assert _agent(memory=False).environment()["GROK_MEMORY"] == "0"
+    assert "GROK_MEMORY" not in _agent().environment()
+
+
+_V2_ON = "[memory_v2]\nenabled = true\n"
+
+
+_ON = "[memory]\nenabled = true\n"
+
+
+@pytest.mark.parametrize(
+    ("memory", "machines", "homes", "counted", "refused"),
+    [
+        (False, _V2_ON, "", False, r"\[memory_v2\] enabled = true in .*etc"),
+        # The copy in its home, where `grok inspect` names it among what contributed, or
+        # cannot say whether it does.
+        (False, "", _ON, True, r"\[memory\] enabled = true in .*grok"),
+        (False, "", _ON, None, r"\[memory\] enabled = true in .*grok"),
+        (False, "", _ON, False, ""),
+        # `[memory_v2]` before `[memory]`, whichever source says each.
+        (False, "[memory]\nenabled = false\n", _V2_ON, True, r"_v2\] .* in .*grok"),
+        # A copy that might not count neither takes the machine's pin away nor stands
+        # in for it.
+        (False, _ON, "[memory_v2]\nenabled = false\n", None, r"\] .* in .*etc"),
+        (False, _ON, _V2_ON, None, r"\[memory\] enabled = true in .*etc"),
+        (True, _V2_ON, "", False, ""),
+    ],
+)
+def test_a_memory_a_requirement_pins_on_refuses_an_agent_that_keeps_it_out(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    memory: bool,
+    machines: str,
+    homes: str,
+    counted: bool | None,
+    refused: str,
+) -> None:
+    machine, home = tmp_path / "etc/requirements.toml", tmp_path / "grok"
+    for at, said in ((machine, machines), (home / "requirements.toml", homes)):
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(said)
+    monkeypatch.setattr(requirements, "REQUIRED", (machine,))
+    monkeypatch.setenv("GROK_HOME", str(home))
+    inspected: dict[str, Any] | None = (
+        None
+        if counted is None
+        else {"configSources": [{"path": str(home / "requirements.toml")}]}
+        if counted
+        else {"configSources": []}
+    )
+    asked: list[str] = []
+
+    def asking(command: str) -> dict[str, Any] | None:
+        asked.append(command)
+        return inspected
+
+    monkeypatch.setattr(requirements, "asked", asking)
+
+    if refused:
+        with pytest.raises(Unserved, match=refused):
+            _agent(memory=memory)
+        # Asked only where counting the copy in its home changes the answer.
+        assert bool(asked) == (homes != "" and machines != _V2_ON)
+        return
+    session = _agent(memory=memory).new(tmp_path)
+    if memory:
+        return
+    # Asked again as a turn starts: a requirement is the machine's to change meanwhile.
+    machine.write_text(_V2_ON)
+    with pytest.raises(Failed, match=r"\[memory_v2\] enabled = true"):
+        session("hi")
+
+
+def test_whether_the_home_requirements_count_is_asked_afresh_each_time(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """What makes them count -- the signature beside them -- may be new since."""
+    home = tmp_path / "grok"
+    home.mkdir()
+    (home / "requirements.toml").write_text("[memory]\nenabled = true\n")
+    monkeypatch.setattr(requirements, "REQUIRED", ())
+    said: list[dict[str, Any]] = [
+        {"configSources": []},
+        {"configSources": [str(home / "requirements.toml")]},
+    ]
+
+    def which(name: str) -> str:
+        return f"/bin/{name}"
+
+    def inspected(found: str) -> dict[str, Any]:
+        del found
+        return said.pop(0)
+
+    monkeypatch.setattr(requirements.shutil, "which", which)
+    monkeypatch.setattr(requirements, "_inspected", inspected)
+
+    assert requirements.pinned(home, lambda: requirements.asked("grok")) == ""
+    assert requirements.pinned(home, lambda: requirements.asked("grok"))
 
 
 def test_a_messages_gateway_is_sent_its_key_as_a_header(

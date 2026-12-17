@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from hmz.reach.unix import LONGEST, reached, sockets
+import pytest
 
-if TYPE_CHECKING:
-    import pytest
+from hmz.reach.unix import LINK, LONGEST, linked, reached, sockets
 
 
 def test_a_socket_that_fits_goes_under_the_temporary_directory(
@@ -50,3 +48,11 @@ def test_a_socket_whose_path_does_not_fit_is_reached_by_a_shorter_way(
 
     assert not made.exists()
     assert (deep / "ai-1.sock").exists()
+
+
+def test_with_no_link_named_no_daemon_is_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(LINK, raising=False)
+    with pytest.raises(OSError, match="HUMANIZE_AICHAN_LINK is unset"):
+        linked()

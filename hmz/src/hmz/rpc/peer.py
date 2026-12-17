@@ -28,7 +28,7 @@ import itertools
 import json
 import logging
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 from typing import TYPE_CHECKING, Any, TypeIs, cast
 
 from hmz.rpc.errors import Closed, Code, RpcError
@@ -307,18 +307,26 @@ class Peer:
             self._serving.clear()
         with contextlib.suppress(OSError):
             self._pipe.close()
-        for waiting in pending:
-            closed = Closed("the session closed")
-            closed.__cause__ = self._why
-            waiting.set_exception(closed)
-        for call in serving:
-            call.cancelled.set()
-        if self._on_close is not None:
-            self._on_close()
-        with self._lock:
-            closing, self._closing = self._closing, []
-        for told in closing:
-            told()
+        try:
+            for waiting in pending:
+                closed = Closed("the session closed")
+                closed.__cause__ = self._why
+                # One its waiter cancelled is told nothing.
+                with contextlib.suppress(InvalidStateError):
+                    waiting.set_exception(closed)
+            for call in serving:
+                call.cancelled.set()
+            if self._on_close is not None:
+                self._on_close()
+        finally:
+            # Each is told whatever `on_close`, or another of them, raised.
+            with self._lock:
+                closing, self._closing = self._closing, []
+            for told in closing:
+                try:
+                    told()
+                except Exception:  # noqa: BLE001 -- one's failure is that one's
+                    _log.exception("telling of a session's close failed")
 
     def _write(self, line: bytes) -> None:
         """Writes one line, closing the session where the pipe will not take it."""
@@ -477,15 +485,21 @@ class Peer:
         if pending is None:
             return
         error = said.get("error")
-        if error is None:
-            pending.set_result(said.get("result"))
-            return
-        told = cast("dict[str, Any]", error) if isinstance(error, dict) else {}
-        code, message, data = told.get("code"), told.get("message"), told.get("data")
-        pending.set_exception(
-            RpcError(
-                code if isinstance(code, int) else Code.INTERNAL_ERROR,
-                message if isinstance(message, str) else "",
-                cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+        # One its waiter cancelled is never answered.
+        with contextlib.suppress(InvalidStateError):
+            if error is None:
+                pending.set_result(said.get("result"))
+                return
+            told = cast("dict[str, Any]", error) if isinstance(error, dict) else {}
+            code, message, data = (
+                told.get("code"),
+                told.get("message"),
+                told.get("data"),
             )
-        )
+            pending.set_exception(
+                RpcError(
+                    code if isinstance(code, int) else Code.INTERNAL_ERROR,
+                    message if isinstance(message, str) else "",
+                    cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+                )
+            )

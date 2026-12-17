@@ -27,7 +27,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.harnessdrivers.builtin.codex.settings import _Requirements
+from hmz.harnessdrivers.builtin.codex.settings import _DRAWN, _MEMORIES, _Requirements
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Event,
@@ -331,15 +331,20 @@ class _AppServer:
         # rather than only for as long as it takes.
         threading.Thread(target=self._pump, daemon=True).start()
 
-    def initialize(self) -> None:
+    def initialize(self, *, forgets: bool = False) -> None:
         """Introduces this flow to the server, taking it down where it is not introduced to.
 
         Called once its agent holds it: the introduction waits on the server for as long as it
         takes to answer, and a stop meanwhile has to find it to take it down.
 
+        Args:
+          forgets: Whether it was started to keep Codex's own memory out, which is then asked
+            of it (:meth:`_forgets`).
+
         Raises:
           subprocess.CalledProcessError: If it will not be introduced to, which is every turn
-            it would have been asked for failing at the first one instead.
+            it would have been asked for failing at the first one instead -- or it keeps
+            Codex's memory on where it was started to keep it out.
         """
         try:
             # What this client calls itself on the wire, which the server records against
@@ -362,11 +367,75 @@ class _AppServer:
                 self.requires = _Requirements.read(
                     self.call("configRequirements/read", None)
                 )
+            if forgets:
+                self._forgets()
         except BaseException:
             # Reaped before its home is dropped, rather than the home pulled out from under a
             # process that is still up.
             self.stop()
             raise
+
+    def _forgets(self) -> None:
+        """Refuses a server whose Codex keeps its memory in whatever it was started with.
+
+        Asked of the server's `config/read`, which answers with what it settled over the
+        command line it was started with, the user's config and whatever outranks both -- a
+        requirement, a managed config -- rather than read off the layers: `features.memories`
+        as it resolved the feature, both its names and its requirements applied (0.177.4),
+        `memories.generate_memories`, and where each came from. Anything but an outright false
+        is refused: a server that cannot say keeps nothing out that anyone can tell. Where the
+        feature is on, a requirement it has said pins it is named, or else the older name
+        where some layer said that, or else the feature's own layer.
+
+        Raises:
+          Unrecoverable: If its memory is on, or its threads are left to be drawn into one,
+            naming what keeps it so; or if it could not say.
+        """
+        try:
+            configured = self.call("config/read", {})
+        except Failed as failed:
+            said = (
+                f"codex: its app server did not say whether its memory is off ({failed}); "
+                f"{_REPORTING} reports it"
+            )
+            raise Unrecoverable(1, self._argv, "", said) from failed
+        read = (
+            cast("dict[str, Any]", configured) if isinstance(configured, dict) else {}
+        )
+        config = _under(read, "config")
+        resolved = _under(config, f"features.{_MEMORIES[0]}")
+        if resolved is None or _under(config, _DRAWN) is None:
+            said = (
+                f"codex: its app server's config/read left features.{_MEMORIES[0]} or "
+                f"{_DRAWN} unsaid, so whether its memory is off is unknown; {_REPORTING} "
+                "says both"
+            )
+            raise Unrecoverable(1, self._argv, "", said)
+        pinned = sorted(self.requires.pinned.intersection(_MEMORIES))
+        if resolved is not False:
+            key = (
+                _MEMORIES[1]
+                if _under(config, f"features.{_MEMORIES[1]}")
+                else _MEMORIES[0]
+            )
+            if pinned:
+                where = f"its requirements pin [features] {pinned[0]} on"
+                remedy = "take that pin out of them"
+            else:
+                where = f"{_origin(read, f'features.{key}')} turns [features] {key} on"
+                remedy = "turn it off there"
+            what = "the turn would read and write Codex's own memory"
+        elif _under(config, _DRAWN) is not False:
+            where = f"{_origin(read, _DRAWN)} sets {_DRAWN}"
+            what = "a session of Codex's with memory on could draw this turn into it"
+            remedy = "set it to false there"
+        else:
+            return
+        said = (
+            f"codex: {where}, which outranks what a turn is started with, so {what}; "
+            f"{remedy}"
+        )
+        raise Unrecoverable(1, self._argv, "", said)
 
     @property
     def _agents(self) -> list[AgentBase]:
@@ -1472,6 +1541,33 @@ class _AppServer:
         if (refused := message.get("error")) is not None:
             raise Failed(1, self._argv, said, json.dumps(refused))
         return message.get("result")
+
+
+#: The Codex whose `config/read` was read to say both of what keeps its memory out: the
+#: feature as it resolved it, and whether a thread is drawn into memory. Named by a refusal
+#: of a server that did not say.
+_REPORTING = "codex-cli 0.177.4 or later"
+
+
+def _under(said: object, dotted: str) -> object:
+    """What a config says at a dotted key, or None where it says nothing there."""
+    held = said
+    for key in dotted.split("."):
+        held = cast("dict[str, Any]", held).get(key) if isinstance(held, dict) else None
+    return held
+
+
+def _origin(read: Mapping[str, Any], dotted: str) -> str:
+    """Where `config/read` says one setting was set: its file, or else the kind of layer."""
+    named = _under(read, "origins")
+    meta = (
+        cast("dict[str, Any]", named).get(dotted) if isinstance(named, dict) else None
+    )
+    layer = _under(meta, "name")
+    if isinstance(layer, dict):
+        said = cast("dict[str, Any]", layer)
+        return str(said.get("file") or said.get("type"))
+    return "a layer over the command line"
 
 
 def _turn_id(result: object) -> str:

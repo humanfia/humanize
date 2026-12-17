@@ -60,6 +60,7 @@ from hmz.model.verses import (
     fetched_at,
     kept_at,
     lookup_order,
+    pathed,
     plain,
     tilded,
     url_key,
@@ -123,9 +124,6 @@ OFFICIAL_URL = "git+https://github.com/humanfia/flowverse"
 
 #: The names a flowverse cannot be added under, being the three that are always listed.
 _ALWAYS = (OFFICIAL, LOCAL, USER)
-
-#: What a path starts with, which is how it is told from a flow's name: nothing else is one.
-_PATHED = (".", "/", "~")
 
 #: How long a fetch is given before it is called off. A clone of a repository of text files is
 #: seconds; a minute is the difference between slow and not answering.
@@ -366,11 +364,6 @@ def nearest() -> list[Flowverse]:
 def named(name: str) -> Flowverse | None:
     """The flowverse called this, or None for a name none answers to."""
     return next((one for one in flowverses() if one.name == name), None)
-
-
-def pathed(said: str) -> bool:
-    """Whether what names a flow is a path to one rather than its name: `./x`, `/x`, `~/x`."""
-    return said.startswith(_PATHED)
 
 
 def spelled(flow: str | os.PathLike[str]) -> str:

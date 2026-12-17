@@ -26,6 +26,7 @@ reachable at all: its shell mode is the interactive prompt's, and a run has no f
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -267,6 +268,21 @@ _MENTION = re.compile(r"(?<![\w`])@(\.?[^\s`,.]*(?:\.[^\s`,.]+)*)")
 _CLOSING = ")]}>'\"?!:;"
 
 
+def _finite(said: str) -> float:
+    """A number of a config read, refused where JSON cannot write it: an infinity or NaN.
+
+    Refused as the config is read rather than as it is written, so that nothing laid over it
+    afterwards stands in for the value that could not be written.
+
+    Raises:
+      ValueError: If it is not finite.
+    """
+    value = float(said)
+    if not math.isfinite(value):
+        raise ValueError(said)
+    return value
+
+
 class OpencodeSession(CommandSessionBase):
     """An opencode conversation, resumed by the id the first turn's events name it with.
 
@@ -393,7 +409,7 @@ class OpencodeSession(CommandSessionBase):
             NativeCommand("@", "", "A file or directory, attached to the turn", "call"),
         ], configured is not None and skills is not None
 
-    def _debug(self, what: str) -> object:
+    def _debug(self, what: str, *, strict: bool = False) -> object:
         """What one of the CLI's `debug` listings says, as the JSON it prints.
 
         Run as a turn's own process is, in its environment and its directory: a command file of
@@ -401,14 +417,24 @@ class OpencodeSession(CommandSessionBase):
 
         Args:
           what: Which listing: `config` or `skill`.
+          strict: Whether a turn that could not be started as it is set up is refused, as
+            the turn itself would be, rather than taken as nothing said.
 
         Returns:
           What it printed, read as JSON, or None where it could not be run or said nothing
           readable.
+
+        Raises:
+          ValueError: If `strict` and the turn could not be started as it is set up: its
+            config variable no object to add to, say.
         """
         try:
             argv, environ, home = self._spawning([type(self).command, "debug", what])
-        except (OSError, ValueError):
+        except OSError:
+            return None
+        except ValueError:
+            if strict:
+                raise
             return None
         try:
             done = run(
@@ -587,7 +613,7 @@ class OpencodeSession(CommandSessionBase):
         if bare := self._gatewayed():
             environment[_GATEWAY_MODEL] = bare
         lodged = self._lodging()
-        if self._agent.toolbox.offered() or lodged:
+        if self._offers(lodged):
             environment[type(self).configures] = self._offering(environment, lodged)
         if not _tabled(config):
             return environment
@@ -631,13 +657,36 @@ class OpencodeSession(CommandSessionBase):
             return []
         return [str(one.at) for one in self._carrying() if one.name]
 
+    def _offers(self, lodged: list[str]) -> bool:
+        """Whether this turn writes the config variable (:meth:`_offering`).
+
+        Args:
+          lodged: Where the flow's skills this session carries are (:meth:`_lodging`).
+
+        Returns:
+          Whether the flow offers callbacks or this session carries skills of the flow's.
+        """
+        return bool(self._agent.toolbox.offered() or lodged)
+
+    def _added(self, config: dict[str, Any]) -> dict[str, Any]:
+        """The config this turn writes, with anything of the driver's own added to it.
+
+        Args:
+          config: The config, the flow's callbacks and skills added (:meth:`_offering`).
+
+        Returns:
+          It, as it is: opencode's driver adds nothing more.
+        """
+        return config
+
     def _offering(self, environment: Mapping[str, str], lodged: list[str]) -> str:
         """The config this turn runs under, with the flow's callbacks and skills added to it.
 
         Added to whatever that variable already says rather than in place of it: a gateway
         account says its provider there, and a person may have exported one of their own. A
         run is one process, so what is offered is said afresh every turn and nothing has to
-        notice it changing. The skills go after any paths it already names.
+        notice it changing. The skills go after any paths it already names. Read as the CLI
+        reads it, comments and all, and written as strict JSON, which it reads as well.
 
         Args:
           environment: What this turn sets on top of this process's own.
@@ -647,16 +696,26 @@ class OpencodeSession(CommandSessionBase):
           The config, as the JSON the variable holds.
 
         Raises:
-          ValueError: If what the variable already says is not a JSON object to add to -- a
-            config with comments in it, say, which the CLI reads and this cannot. Refused
-            rather than replaced: the turn would otherwise run without what that config said.
+          ValueError: If what the variable already says is not an object to add to, or holds
+            a number JSON cannot write. Refused rather than replaced: the turn would otherwise
+            run without what that config said.
         """
+        import json5
+
         named = type(self).configures
         held = environment.get(named)
         if held is None and named not in self._agent.hushed():
             held = os.environ.get(named)
         try:
-            config: dict[str, Any] = json.loads(held) if held else {}
+            said: object = (
+                json5.loads(held, parse_float=_finite, parse_constant=_finite)
+                if held
+                else {}
+            )
+            if not isinstance(said, dict):
+                # Named by its kind alone: what it holds may be a key.
+                raise TypeError(type(said).__name__)  # noqa: TRY301 -- refused as below
+            config = cast("dict[str, Any]", said)
             if self._agent.toolbox.offered():
                 server = {
                     "type": "local",
@@ -670,12 +729,11 @@ class OpencodeSession(CommandSessionBase):
                     **skills,
                     "paths": [*skills.get("paths", []), *lodged],
                 }
+            return json.dumps(self._added(config), separators=(",", ":"))
         except (ValueError, TypeError, AttributeError) as why:
             raise ValueError(
-                f"{named} is not a JSON object the flow's callbacks and skills can be "
-                "added to"
+                f"{named} is not a JSON object what the run says can be added to"
             ) from why
-        return json.dumps(config, separators=(",", ":"))
 
     def _fenced(
         self, fence: Fence, granted: dict[str, str]

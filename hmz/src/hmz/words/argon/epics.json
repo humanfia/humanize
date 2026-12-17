@@ -106,9 +106,9 @@
    "text": "the workspace of the epic, a directory of the daemon's machine, or the current directory"
   },
   {
-   "wants": "the `--slot SLOT` argument of `hmz epic start`: the slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "the `--slot SLOT` argument of `hmz epic start`: the slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "argument description, lower case start, no full stop",
-   "text": "the slot of the host that holds the epic, as `hmz hosts list` prints it, or the workspace's own host"
+   "text": "the slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host"
   },
   {
    "wants": "what the example line `hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` does: start the flow `goal` in the current directory and return -- keep every `{name}` in braces and everything in backticks exactly",
@@ -676,122 +676,122 @@
    "text": "the flow calls in progress, oldest first"
   },
   {
-   "wants": "summary of `hmz hosts`: list and close the hosts this daemon holds epics and chats in",
+   "wants": "summary of `hmz host`: list and close the hosts this daemon holds epics and chats in",
    "where": "command summary in a --help listing",
    "text": "list and close the hosts this daemon holds epics and chats in"
   },
   {
-   "wants": "paragraph for `hmz hosts`: A host is the process the daemon holds one workspace's epic, or one chat, in. It is named by its workspace and its slot: empty for the workspace's own host, `exec:<id>` for an epic beside it, `chat:<id>` for a chat. -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "paragraph for `hmz host`: A host is the process the daemon holds one workspace's epic, or one chat, in. It is named by its workspace and its slot: empty for the workspace's own host, `exec:<id>` for an epic beside it, `chat:<id>` for a chat. -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "paragraph of --help",
    "text": "A host is the process the daemon holds one workspace's epic, or one chat, in. It is named by its workspace and its slot: empty for the workspace's own host, `exec:<id>` for an epic beside it, `chat:<id>` for a chat."
   },
   {
-   "wants": "summary of `hmz hosts list`: list the hosts and what each is running",
+   "wants": "summary of `hmz host list`: list the hosts and what each is running",
    "where": "command summary in a --help listing",
    "text": "list the hosts and what each is running"
   },
   {
-   "wants": "what `hmz hosts list` prints as text: One line per host: workspace, slot, state, flow and task.",
+   "wants": "what `hmz host list` prints as text: One line per host: workspace, slot, state, flow and task.",
    "where": "sentence(s) in the Output section of --help",
    "text": "One line per host: workspace, slot, state, flow and task."
   },
   {
-   "wants": "the `--running` argument of `hmz hosts list`: list only hosts whose epic or chat is running or stopping",
+   "wants": "the `--running` argument of `hmz host list`: list only hosts whose epic or chat is running or stopping",
    "where": "argument description, lower case start, no full stop",
    "text": "list only hosts whose epic or chat is running or stopping"
   },
   {
-   "wants": "what the example line `hmz hosts list` does: list every host of this daemon",
+   "wants": "what the example line `hmz host list` does: list every host of this daemon",
    "where": "what an example line does, lower case start, no full stop",
    "text": "list every host of this daemon"
   },
   {
-   "wants": "what the example line `hmz hosts list --running --json : print the workspaces whose epics wait on an answer",
+   "wants": "what the example line `hmz host list --running --json : print the workspaces whose epics wait on an answer",
    "where": " jq -r '.hosts[] | select(.asking != []) | .workspace'` does|what an example line does, lower case start, no full stop",
    "text": "print the workspaces whose epics wait on an answer"
   },
   {
-   "wants": "JSON field `hosts` (list) of `hmz hosts list --json`: the hosts, in the order they started",
+   "wants": "JSON field `hosts` (list) of `hmz host list --json`: the hosts, in the order they started",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the hosts, in the order they started"
   },
   {
-   "wants": "JSON field `hosts[].slot` (string) of `hmz hosts list --json`: the host's slot, empty for the workspace's own host",
+   "wants": "JSON field `hosts[].slot` (string) of `hmz host list --json`: the host's slot, empty for the workspace's own host",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the host's slot, empty for the workspace's own host"
   },
   {
-   "wants": "JSON field `hosts[].kind` (string) of `hmz hosts list --json`: `flow` for an epic, `chat` for a chat, empty when idle -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "JSON field `hosts[].kind` (string) of `hmz host list --json`: `flow` for an epic, `chat` for a chat, empty when idle -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "`flow` for an epic, `chat` for a chat, empty when idle"
   },
   {
-   "wants": "JSON field `hosts[].flow` (string) of `hmz hosts list --json`: the flow of the epic going",
+   "wants": "JSON field `hosts[].flow` (string) of `hmz host list --json`: the flow of the epic going",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the flow of the epic going"
   },
   {
-   "wants": "JSON field `hosts[].epic` (string) of `hmz hosts list --json`: the name the epic going is recorded under",
+   "wants": "JSON field `hosts[].epic` (string) of `hmz host list --json`: the name the epic going is recorded under",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the name the epic going is recorded under"
   },
   {
-   "wants": "JSON field `hosts[].chat` (string) of `hmz hosts list --json`: the name of the chat going",
+   "wants": "JSON field `hosts[].chat` (string) of `hmz host list --json`: the name of the chat going",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the name of the chat going"
   },
   {
-   "wants": "JSON field `hosts[].task` (string) of `hmz hosts list --json`: the epic's task, or the chat's first message",
+   "wants": "JSON field `hosts[].task` (string) of `hmz host list --json`: the epic's task, or the chat's first message",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the epic's task, or the chat's first message"
   },
   {
-   "wants": "JSON field `hosts[].asking` (list) of `hmz hosts list --json`: the questions it waits on, each `<run>:<question>` -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "JSON field `hosts[].asking` (list) of `hmz host list --json`: the questions it waits on, each `<run>:<question>` -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the questions it waits on, each `<run>:<question>`"
   },
   {
-   "wants": "summary of `hmz hosts stop`: close a host, stopping what it runs",
+   "wants": "summary of `hmz host stop`: close a host, stopping what it runs",
    "where": "command summary in a --help listing",
    "text": "close a host, stopping what it runs"
   },
   {
-   "wants": "paragraph for `hmz hosts stop`: Closes the host of a workspace and slot. An epic or chat it is running is stopped first. To stop an epic and keep its host, use `hmz epic stop`. -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "paragraph for `hmz host stop`: Closes the host of a workspace and slot. An epic or chat it is running is stopped first. To stop an epic and keep its host, use `hmz epic stop`. -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "paragraph of --help",
    "text": "Closes the host of a workspace and slot. An epic or chat it is running is stopped first. To stop an epic and keep its host, use `hmz epic stop`."
   },
   {
-   "wants": "what `hmz hosts stop` prints as text: One line once the daemon has taken the request.",
+   "wants": "what `hmz host stop` prints as text: One line once the daemon has taken the request.",
    "where": "sentence(s) in the Output section of --help",
    "text": "One line once the daemon has taken the request."
   },
   {
-   "wants": "the `-w, --workspace DIR` argument of `hmz hosts stop`: the host's workspace, a directory of the daemon's machine, or the current directory",
+   "wants": "the `-w, --workspace DIR` argument of `hmz host stop`: the host's workspace, a directory of the daemon's machine, or the current directory",
    "where": "argument description, lower case start, no full stop",
    "text": "the host's workspace, a directory of the daemon's machine, or the current directory"
   },
   {
-   "wants": "the `--slot SLOT` argument of `hmz hosts stop`: the host's slot, as `hmz hosts list` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "the `--slot SLOT` argument of `hmz host stop`: the host's slot, as `hmz host list` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "argument description, lower case start, no full stop",
-   "text": "the host's slot, as `hmz hosts list` prints it, or the workspace's own host"
+   "text": "the host's slot, as `hmz host list` prints it, or the workspace's own host"
   },
   {
-   "wants": "what the example line `hmz hosts stop` does: close the host of this directory",
+   "wants": "what the example line `hmz host stop` does: close the host of this directory",
    "where": "what an example line does, lower case start, no full stop",
    "text": "close the host of this directory"
   },
   {
-   "wants": "what the example line `hmz hosts stop -w ~/work/app --slot exec:1f2e` does: close the host of one epic of another workspace",
+   "wants": "what the example line `hmz host stop -w ~/work/app --slot exec:1f2e` does: close the host of one epic of another workspace",
    "where": "what an example line does, lower case start, no full stop",
    "text": "close the host of one epic of another workspace"
   },
   {
-   "wants": "JSON field `workspace` (string) of `hmz hosts stop --json`: the workspace of the host closed",
+   "wants": "JSON field `workspace` (string) of `hmz host stop --json`: the workspace of the host closed",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the workspace of the host closed"
   },
   {
-   "wants": "JSON field `slot` (string) of `hmz hosts stop --json`: the slot of the host closed",
+   "wants": "JSON field `slot` (string) of `hmz host stop --json`: the slot of the host closed",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the slot of the host closed"
   },
@@ -957,9 +957,9 @@
    "text": "close the epic's host from inside, as one of its frontends"
   },
   {
-   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz hosts stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host. Keep the backticks exactly.",
+   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host. Keep the backticks exactly.",
    "where": "paragraph of --help, a few sentences; may be up to 60 words (up to 80 words here)",
-   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz hosts stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host."
+   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host."
   },
   {
    "wants": "example `hmz epic quit`: close the host of the epic of this folder",
@@ -977,67 +977,67 @@
    "text": "Prints one line once the host has taken the request."
   },
   {
-   "wants": "summary of `hmz hosts open`: start the host of a workspace without attaching to it",
+   "wants": "summary of `hmz host open`: start the host of a workspace without attaching to it",
    "where": "command summary in a --help listing",
    "text": "start the host of a workspace without attaching to it"
   },
   {
-   "wants": "paragraph for `hmz hosts open`: starts the host of a workspace and slot where the daemon holds none, and attaches nothing to it; a host already held is answered as it is. `--slot exec:` or `--slot chat:` alone makes a new slot of that kind and prints the slot made. An epic is then started on it with `hmz epic start`. Keep the backticks exactly.",
+   "wants": "paragraph for `hmz host open`: starts the host of a workspace and slot where the daemon holds none, and attaches nothing to it; a host already held is answered as it is. `--slot exec:` or `--slot chat:` alone makes a new slot of that kind and prints the slot made. An epic is then started on it with `hmz epic start`. Keep the backticks exactly.",
    "where": "paragraph of --help, a few sentences; may be up to 60 words",
    "text": "Starts the host of a workspace and slot where the daemon holds none, and attaches nothing to it; a host already held is answered as it is. `--slot exec:` or `--slot chat:` alone makes a new slot of that kind and prints the slot made. An epic is then started on it with `hmz epic start`."
   },
   {
-   "wants": "example `hmz hosts open`: start the host of this directory",
+   "wants": "example `hmz host open`: start the host of this directory",
    "where": "what an example line does, beside the line in --help, lower case, no full stop",
    "text": "start the host of this folder"
   },
   {
-   "wants": "example `hmz hosts open --slot exec: --json | jq -r .slot`: make a new exec slot in this directory and print its name",
+   "wants": "example `hmz host open --slot exec: --json | jq -r .slot`: make a new exec slot in this directory and print its name",
    "where": "what an example line does, beside the line in --help, lower case, no full stop",
    "text": "make a new exec slot in this folder and print its name"
   },
   {
-   "wants": "what `hmz hosts open` prints without --json: one line with the host's process id, workspace and slot",
+   "wants": "what `hmz host open` prints without --json: one line with the host's process id, workspace and slot",
    "where": "one sentence in the Output section of --help, with a full stop",
    "text": "Prints one line with the host's process id, workspace and slot."
   },
   {
-   "wants": "field `kind` of the document of `hmz hosts open`: what the process is, always `host` -- keep the backticks",
+   "wants": "field `kind` of the document of `hmz host open`: what the process is, always `host` -- keep the backticks",
    "where": "what a field of the --json document holds, lower case, no full stop",
    "text": "what the process is, always `host`"
   },
   {
-   "wants": "field `protocol` of the document of `hmz hosts open`: the version of the protocol the host speaks",
+   "wants": "field `protocol` of the document of `hmz host open`: the version of the protocol the host speaks",
    "where": "what a field of the --json document holds, lower case, no full stop",
    "text": "the version of the protocol the host speaks"
   },
   {
-   "wants": "option `--slot` of `hmz hosts open`: the slot to open, as `hmz hosts list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host -- keep the backticks exactly",
+   "wants": "option `--slot` of `hmz host open`: the slot to open, as `hmz host list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host -- keep the backticks exactly",
    "where": "description of an option in --help, lower case, no full stop",
-   "text": "the slot to open, as `hmz hosts list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host"
+   "text": "the slot to open, as `hmz host list` prints it; `exec:` or `chat:` alone for a new slot of that kind; when not given, the workspace's own host"
   },
   {
-   "wants": "summary of `hmz hosts detach`: let every frontend of a host go, leaving its epic running",
+   "wants": "summary of `hmz host detach`: let every frontend of a host go, leaving its epic running",
    "where": "command summary in a --help listing",
    "text": "let every frontend of a host go, leaving its epic running"
   },
   {
-   "wants": "paragraph for `hmz hosts detach`: lets go every frontend attached to the host of a workspace and slot -- every web page, terminal interface and command following it -- and leaves its epic or chat running. Roles the frontends had claimed are released. A frontend may attach again.",
+   "wants": "paragraph for `hmz host detach`: lets go every frontend attached to the host of a workspace and slot -- every web page, terminal interface and command following it -- and leaves its epic or chat running. Roles the frontends had claimed are released. A frontend may attach again.",
    "where": "paragraph of --help, a few sentences; may be up to 60 words",
    "text": "Lets go every frontend attached to the host of a workspace and slot -- every web page, terminal interface and command following it -- and leaves its epic or chat running. Roles the frontends had claimed are released. A frontend may attach again."
   },
   {
-   "wants": "example `hmz hosts detach`: let go every frontend of the host of this directory",
+   "wants": "example `hmz host detach`: let go every frontend of the host of this directory",
    "where": "what an example line does, beside the line in --help, lower case, no full stop",
    "text": "let go every frontend of the host of this folder"
   },
   {
-   "wants": "example `hmz hosts detach --json | jq .let_go`: print how many frontends were let go",
+   "wants": "example `hmz host detach --json | jq .let_go`: print how many frontends were let go",
    "where": "what an example line does, beside the line in --help, lower case, no full stop",
    "text": "print how many frontends were let go"
   },
   {
-   "wants": "what `hmz hosts detach` prints without --json: one line saying how many frontends were let go",
+   "wants": "what `hmz host detach` prints without --json: one line saying how many frontends were let go",
    "where": "one sentence in the Output section of --help, with a full stop",
    "text": "Prints one line saying how many frontends were let go."
   },
@@ -1047,17 +1047,17 @@
    "text": "how many frontends were let go"
   },
   {
-   "wants": "field `workspace` of `hmz hosts detach`: the workspace of the host",
+   "wants": "field `workspace` of `hmz host detach`: the workspace of the host",
    "where": "what a field of the --json document holds, lower case, no full stop",
    "text": "the workspace of the host"
   },
   {
-   "wants": "field `slot` of `hmz hosts detach` and `hmz hosts open`: the slot of the host",
+   "wants": "field `slot` of `hmz host detach` and `hmz host open`: the slot of the host",
    "where": "what a field of the --json document holds, lower case, no full stop",
    "text": "the slot of the host"
   },
   {
-   "wants": "message of `hmz hosts detach`: {n} frontends let go -- keep `{n}` in braces",
+   "wants": "message of `hmz host detach`: {n} frontends let go -- keep `{n}` in braces",
    "where": "a line the command prints",
    "one": "{n} frontend let go.",
    "text": "{n} frontends let go."
@@ -1067,6 +1067,5 @@
    "where": "a line the command prints",
    "text": "Claimed."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

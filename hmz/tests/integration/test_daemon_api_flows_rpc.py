@@ -130,7 +130,7 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert "worker" in [one["name"] for one in goal["agents"]]
 
     backends = client.call("flows.backends")
-    assert set(backends) == {"clis", "installable", "adding", "envs"}
+    assert set(backends) == {"clis", "installable", "adding", "envs", "swarms"}
     assert "claude" in backends["clis"]
     assert isinstance(backends["clis"]["claude"]["ready"], bool)
     assert backends["adding"]["claude"]
