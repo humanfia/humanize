@@ -1,25 +1,36 @@
 #!/usr/bin/env bash
-# What a release waits for: a `check.yml` run, the full matrix, that passed on the commit the release
-# rests on, its baseline. A commit's newest run on the branches it may come from decides, at its
-# newest attempt: a run being rerun is not done, and a rerun that fails is red, whatever an earlier
-# attempt said. A first attempt still requested, pending or queued is passed over if none of its
-# jobs has started. On `main` any run counts, nightly or by hand; on a release branch, only the run
-# a push started, rerun or not.
+# What a release waits for: a tag an administrator made, and a `check.yml` run, the full matrix, that
+# passed on the commit the release rests on, its baseline.
 #
-#   release-gate.sh admit                 the gate. A tag `vX.Y.*` on a commit of its line's branch
-#                                         `release/X.Y` rests on that commit's own run there, and
-#                                         `main` is not asked. Any other tag is a tag on `main`: it
-#                                         rests on `main`'s current commit, whose run on `main` must
-#                                         have passed, and the tagged commit's run, on `main` or on
-#                                         `release/X.Y`, must have passed too. Writes the baseline to
-#                                         $GITHUB_OUTPUT, as `branch` and `baseline` (its commit).
+# The tag `vX.Y.Z` must be annotated; signed, with a signature GitHub verifies; its message exactly
+# `vX.Y.Z` and that signature; and tagged by an account, as GitHub names the tagger, with the admin
+# permission on the repository. The tagged commit must hold the release's notes,
+# `.github/release-notes/X.Y.Z.md`, a regular file of at most 125,000 bytes (GitHub's limit on a
+# release's notes), which the release is created with: a tag carries no text of its own.
+#
+# A commit's newest run on the branches it may come from decides, at its newest attempt: a run being
+# rerun is not done, and a rerun that fails is red, whatever an earlier attempt said. A first attempt
+# still requested, pending or queued is passed over if none of its jobs has started. On `main` any
+# run counts, nightly or by hand; on a release branch, only the run a push started, rerun or not.
+#
+#   release-gate.sh admit                 the gate. The tag first. A tag `vX.Y.*` on a commit of its
+#                                         line's branch `release/X.Y` rests on that commit's own run
+#                                         there, and `main` is not asked. Any other tag is a tag on
+#                                         `main`: it rests on `main`'s current commit, whose run on
+#                                         `main` must have passed, and the tagged commit's run, on
+#                                         `main` or on `release/X.Y`, must have passed too. Writes the
+#                                         baseline to $GITHUB_OUTPUT, as `branch` and `baseline` (its
+#                                         commit), and the tag object's id as `tag`.
 #   release-gate.sh baseline BRANCH SHA   the baseline's newest run still passed: asked again right
 #                                         before each upload, of the same commit, so pushes and merges
 #                                         meanwhile do not hold a release up, and a red rerun of that
 #                                         commit stops it.
+#   release-gate.sh tag OBJECT            the tag still passes, and is still the tag object OBJECT the
+#                                         gate admitted: asked again right before each upload.
 #
 # `main`'s current commit may have no run yet: start one with `gh workflow run check.yml --ref main`.
-# Needs GH_TOKEN, GITHUB_REPOSITORY, `contents: read` and `actions: read`.
+# Runs in a checkout of the tagged commit. Needs GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF_NAME,
+# GITHUB_SHA, `contents: read` and `actions: read`, and jq.
 set -euo pipefail
 
 # Whether commit $1's newest run on one of the branches $2 (a JSON list) passed; $3 says what it is, and $4 what
@@ -70,8 +81,67 @@ started() {
   [[ -n "$jobs" ]] && grep -qvx waiting <<< "$jobs"
 }
 
+# Whether the pushed tag is one an administrator made, on the commit this run builds, which holds the release's
+# notes; given a tag object's id, the tag must still be that object. Sets `object`, the tag object's id.
+released() {
+  local notes size=none found said login permission
+  notes=".github/release-notes/${GITHUB_REF_NAME#v}.md"
+  # A file, neither a directory nor a link, here or above it: the release's text is the commit's own.
+  if [[ -f "$notes" && ! -L "$notes" && ! -L .github/release-notes && ! -L .github && -r "$notes" ]]; then
+    size="$(wc -c < "$notes")"
+  fi
+  if [[ ! "$size" =~ ^[[:space:]]*[0-9]+$ ]] || ((size < 1 || size > 125000)); then
+    echo "::error::The tagged commit holds no $notes, a regular file of 1 to 125,000 bytes, the release's notes."
+    return 1
+  fi
+  found="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '"\(.object.type) \(.object.sha)"')"
+  object="${found#tag }"
+  if [[ "$found" != "tag $object" || ! "$object" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "::error::$GITHUB_REF_NAME is not an annotated tag (\"$found\"): git tag -s -m vX.Y.Z vX.Y.Z makes one."
+    return 1
+  fi
+  if [[ -n "${1:-}" && "$object" != "$1" ]]; then
+    echo "::error::$GITHUB_REF_NAME is now the tag object $object, not $1, the one the gate admitted."
+    return 1
+  fi
+  said="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object")"
+  # One answer, not none: jq 1.6 takes no input for a true one.
+  if ! jq -se --arg tag "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" \
+    'length == 1 and (.[0] | .tag == $tag and .object.type == "commit" and .object.sha == $commit)' \
+    <<< "$said" > /dev/null; then
+    echo "::error::The tag object $object is not $GITHUB_REF_NAME on $GITHUB_SHA."
+    return 1
+  fi
+  if ! jq -e '.verification.verified == true' <<< "$said" > /dev/null; then
+    echo "::error::GitHub does not verify $GITHUB_REF_NAME's signature ($(jq -r .verification.reason <<< "$said"))."
+    return 1
+  fi
+  # GitHub gives the signature with the message, and on its own: what is left is the whole annotation.
+  if ! jq -e --arg tag "$GITHUB_REF_NAME" '.message == ($tag + "\n" + .verification.signature)' <<< "$said" \
+    > /dev/null; then
+    echo "::error::$GITHUB_REF_NAME's message is not exactly \"$GITHUB_REF_NAME\": the release's text is its notes."
+    return 1
+  fi
+  # shellcheck disable=SC2016 # the query's variables are GraphQL's, not the shell's
+  login="$(gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -f oid="$object" \
+    -f query='query($owner: String!, $name: String!, $oid: GitObjectID!) { repository(owner: $owner, name: $name) {
+      object(oid: $oid) { ... on Tag { tagger { user { login } } } } } }' \
+    --jq '.data.repository.object.tagger.user.login // ""')"
+  if [[ ! "$login" =~ ^[A-Za-z0-9-]+$ ]]; then
+    echo "::error::GitHub names no account for $GITHUB_REF_NAME's tagger (\"$login\")."
+    return 1
+  fi
+  permission="$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$login/permission" --jq .permission)"
+  if [[ "$permission" != admin ]]; then
+    echo "::error::$GITHUB_REF_NAME's tagger, $login, has the $permission permission, not admin."
+    return 1
+  fi
+  echo "$GITHUB_REF_NAME is the tag object $object, signed by $login, an administrator, with its notes in $notes."
+}
+
 case "${1:-}" in
   admit)
+    released
     # Whether the tagged commit is on its line's branch: the branch exists (GitHub lists every branch whose name
     # starts with the one asked for, so only that very name counts), and the commit is its tip or behind it. A
     # lookup that fails, or does not say, ends the gate: it never takes a tag for one on main without knowing.
@@ -106,7 +176,7 @@ case "${1:-}" in
       passed "$GITHUB_SHA" "$branches" "the tagged commit ($GITHUB_SHA)" \
         "Tag a commit whose run passed: one that a run of check.yml on main, or a push to its release branch, ran on."
     fi
-    { echo "branch=$branch"; echo "baseline=$baseline"; } >> "$GITHUB_OUTPUT"
+    { echo "branch=$branch"; echo "baseline=$baseline"; echo "tag=$object"; } >> "$GITHUB_OUTPUT"
     ;;
   baseline)
     [[ "${2:-}" =~ ^(main|release/[0-9]+\.[0-9]+)$ && "${3:-}" =~ ^[0-9a-f]{40}$ ]] \
@@ -114,8 +184,12 @@ case "${1:-}" in
     passed "$3" "[\"$2\"]" "the release's baseline, $2 at $3" \
       "docs/maintainer/releasing.md says what to do, by whether PyPI has the version yet."
     ;;
+  tag)
+    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::No tag object given."; exit 1; }
+    released "$2"
+    ;;
   *)
-    echo "usage: release-gate.sh admit | baseline BRANCH SHA" >&2
+    echo "usage: release-gate.sh admit | baseline BRANCH SHA | tag OBJECT" >&2
     exit 2
     ;;
 esac
