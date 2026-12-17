@@ -264,8 +264,9 @@ the words `hmz` and the docs use.
 test says which one each layer ships in; a layer may import its own distribution and `core`,
 and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a flow defined or
 loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
-hands the driver objects of an epic to a private daemon, and a `Flow` made in the program's
-process to the runtime's loader to say where it was loaded from, both of which `daemon` ships.
+hands the driver objects of an epic to a private daemon, a `Flow` made in the program's process
+to the runtime's loader to say where it was loaded from, and its `fakes` to the kit they are,
+all of which `daemon` ships.
 
 | Distribution | Ships |
 | --- | --- |

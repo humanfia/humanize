@@ -33,6 +33,7 @@ from hmz.flows import (
     HarnessKind,
     HarnessThrottled,
     OutworlderAway,
+    ParamsError,
 )
 from hmz.sdk import Hmz, Refused, fakes
 from hmz.sdk.client import Client
@@ -228,6 +229,36 @@ from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 @flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
 async def cancels(task, *, agents, envs, params, ctx):
     raise asyncio.CancelledError(task)
+"""
+
+#: A flow with a pool, whose params need a whole number.
+POOLED = """
+from hmz.flows import (
+    AgentCollection, CPUEnvMixin, CPUEnvPoolMixin, Env, EnvCollection, EnvPool,
+    EnvPoolCollection, FlowParams, flow,
+)
+
+
+class Box(Env, CPUEnvMixin):
+    _cpu_count = 1
+
+
+class Boxes(EnvPool[Box], CPUEnvPoolMixin):
+    max_cpu_count = 1
+    total_cpu_count = 1
+
+
+class Pools(EnvPoolCollection):
+    boxes: Boxes
+
+
+class Params(FlowParams):
+    rounds: int
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=Params, pools=Pools)
+async def pooled(task, *, agents, envs, params, pools, ctx):
+    return params.rounds
 """
 
 #: Writes `started` as it is called, then waits for a `go` nobody writes.
@@ -619,6 +650,18 @@ def test_run_fake_given_up_on_as_it_is_checked_never_starts_its_flow(
     assert not (project / "entered").exists()
     assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
     assert _temporaries() == before
+
+
+async def test_run_fake_of_a_pooled_flow_refuses_params_that_are_not_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    write_flow(project / ".hmz" / "flows", "pooled", POOLED)
+
+    # As the params it was given, and not its pool as an environment nobody declared.
+    with pytest.raises(ParamsError):
+        await fakes.run_fake("@local/pooled:pooled", "x", params={"rounds": "many"})
+    assert await fakes.run_fake("@local/pooled:pooled", "x", params={"rounds": 2}) == 2
 
 
 async def test_run_fake_raises_a_cancellation_its_flow_raised_as_the_flow_raised_it(

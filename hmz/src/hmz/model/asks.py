@@ -1,19 +1,22 @@
-"""What an outworlder driver is asked: :class:`Ask`, the question the runtime and the SDK share.
+"""What an outworlder driver is asked, and what one is: what the runtime and the SDK share.
 
 An outworlder role is answered by whoever the flow's caller says -- an SDK driver, a person at a
-frontend -- and each is handed the same question. Written here, at the bottom, so that an SDK
-answering one names it without the runtime that asks.
+frontend -- and each is handed the same question, :class:`Ask`, as an
+:class:`OutworlderDriver`. Written here, at the bottom, so that an SDK answering one names both
+without the runtime that asks.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import pydantic
 
-__all__ = ["Ask"]
+__all__ = ["Ask", "OutworlderDriver"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -45,3 +48,44 @@ class Ask:
     face: str = ""
     session: str = ""
     errors: tuple[dict[str, Any], ...] = ()
+
+
+class OutworlderDriver(Protocol):
+    """Whoever is outside the run, taking turns as an agent of it.
+
+    Asked as one of a run's `Outworlder` roles: the role the run filled, which a flow handing
+    it on to a flow it calls does not change, so that a person answering several of them can
+    be away from one and here for another.
+
+    Two members are optional, and the engine reaches for them only where a driver has them:
+    `show(context, session, role)`, which pushes context nobody answers and must not block,
+    and `mount(face)`, which is handed a face -- an object with `html`, `title` and `hash` --
+    before any ask names it by its hash. A driver with neither ignores both, as one with no
+    person behind it should.
+    """
+
+    def away_for(self, role: str) -> bool:
+        """Whether nobody is there to answer as one role. It may change at any time."""
+        ...
+
+    async def run(
+        self, ask: Ask, role: str
+    ) -> str | pydantic.BaseModel | Mapping[str, Any]:
+        """Asks, and waits for the answer.
+
+        The engine answers for an away outworlder itself and does not call this while it is
+        away.
+
+        Args:
+          ask: What is asked.
+          role: The `Outworlder` role asking.
+
+        Returns:
+          The answer: text for a text ask, and for a schema an instance of `ask.model` or a
+          mapping the engine validates against it.
+
+        Raises:
+          OutworlderAway: If it went away while this was waiting. The engine answers as an
+            away outworlder would.
+        """
+        ...

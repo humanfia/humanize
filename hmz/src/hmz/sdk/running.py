@@ -32,10 +32,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from hmz.flows import Budget, Flow, FlowParams, Usage
+    from hmz.model.asks import OutworlderDriver
     from hmz.model.kinds import AgentSpec, EnvSpec
     from hmz.reach.daemons import Daemons
     from hmz.rpc import Pipe
-    from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
     from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
     from hmz.sdk.envdrivers import EnvDrivers
@@ -182,7 +182,7 @@ def private() -> Fakes:
     try:
         made = importlib.import_module(_PRIVATE)
     except ModuleNotFoundError as missing:
-        if not _absent(missing, _PRIVATE):
+        if not absent(missing, _PRIVATE):
             raise
         raise RuntimeError(
             f"a driver object is run by a private daemon, and {_PRIVATE} is not "
@@ -336,7 +336,7 @@ def _loading() -> ModuleType:
     try:
         return importlib.import_module(_LOADING)
     except ModuleNotFoundError as missing:
-        if not _absent(missing, _LOADING):
+        if not absent(missing, _LOADING):
             raise
         raise RuntimeError(
             f"a flow made in this process is located by {_LOADING}, which is not "
@@ -344,7 +344,7 @@ def _loading() -> ModuleType:
         ) from missing
 
 
-def _absent(missing: ModuleNotFoundError, module: str) -> bool:
+def absent(missing: ModuleNotFoundError, module: str) -> bool:
     """Whether a module handed off to is not there to import: it, or a package above it.
 
     One there whose own import fails is that failure, to be raised as it is.
@@ -631,8 +631,8 @@ class Hmz:
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, object] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, object] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -684,8 +684,8 @@ class Hmz:
         flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, object] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, object] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -994,6 +994,7 @@ class Run:
             self._asks(client).start(
                 task=self._task, idem=_key(), **self._runner.started
             )
+            threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
         except BaseException as refused:
             with self._lock:
                 began, client = self._over, self._client
@@ -1015,7 +1016,6 @@ class Run:
             finally:
                 self._ended.set()
             raise
-        threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
 
     def _said(self, key: str) -> Any:
         """One field of the daemon's check, or of the `started` record where none answered."""
