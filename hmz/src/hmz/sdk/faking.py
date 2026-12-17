@@ -9,8 +9,11 @@ given.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import inspect
 import math
+import threading
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +49,9 @@ __all__ = [
     "Reply",
     "run_fake",
 ]
+
+#: How long the epic is waited on at a time, between looks at whether it was given up on.
+_LOOKING = 0.1
 
 
 async def run_fake(
@@ -118,9 +124,11 @@ async def run_fake(
     fakes.local = FakeEnvDriver(workdir="/here") if local is None else local
     fakes.journal = None if journal is None else (journal, resume)
 
-    held: list[Run] = []
+    given_up = threading.Event()
 
     def runs() -> Any:
+        # The whole of the epic's life is this thread's: whether it starts, and its end, are
+        # decided here, so that nothing of it outlives the caller giving up on it.
         runner = checked(
             str(Path.cwd()),
             loaded,
@@ -134,20 +142,43 @@ async def run_fake(
             backup=[],
             fakes=fakes,
         )
-        held.append(Run(runner, task, outworlder=outworlder))
-        return held[-1].run()
+        run = Run(runner, task, outworlder=outworlder)
+        if given_up.is_set():
+            # Given up on while it was checked: it never starts.
+            run.close()
+            return None
+        run.start()
+        while not run.wait(_LOOKING):
+            if given_up.is_set():
+                # Given up on as it ran: forced, rather than going on unread.
+                run.close()
+        if run.raised is not None:
+            raise run.raised
+        return run.result
 
+    # The executor's own future rather than a task: shutting the loop down cancels every
+    # task, and a task cancelled says it is done while its thread is not, nor keeps what the
+    # flow raised as the flow raised it.
+    worker = asyncio.get_running_loop().run_in_executor(
+        None, contextvars.copy_context().run, runs
+    )
     try:
-        return await asyncio.to_thread(runs)
+        return await asyncio.shield(worker)
     except Refused:
         # Refused before the flow was called, which a daemon says as a sentence: the flow
         # API's own exception for it is raised, by the check the engine makes of the same.
         fits(loaded, agents=drivers, envs=environments, params=params or {})
         raise
     except asyncio.CancelledError:
-        # Given up on: the epic is forced and its daemon goes, rather than going on unread.
-        for one in held:
-            one.close()
+        given_up.set()
+        # Raised only once the worker is done with the epic and its private daemon, however
+        # often this is cancelled again meanwhile; whatever it ended with is the caller's no
+        # longer.
+        while not worker.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait({worker})
+        if not worker.cancelled():
+            worker.exception()
         raise
     finally:
         fakes.close()

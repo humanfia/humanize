@@ -8,6 +8,7 @@ which leaves nothing behind in this machine's daemon directory and goes as the e
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import signal
@@ -17,7 +18,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from jsonschema import Draft7Validator, Draft202012Validator
@@ -202,6 +203,61 @@ def _recorded(epic: Path) -> list[dict[str, Any]]:
     for one in lines:
         schema.validate(one)
     return lines
+
+
+#: Writes `entered` as it is called, and returns.
+ENTERS = """
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def enters(task, *, agents, envs, params, ctx):
+    Path("entered").write_text(task)
+    return task
+"""
+
+#: Raises a cancellation of its own, saying the task.
+CANCELS = """
+import asyncio
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def cancels(task, *, agents, envs, params, ctx):
+    raise asyncio.CancelledError(task)
+"""
+
+#: Writes `started` as it is called, then waits for a `go` nobody writes.
+STARTS = """
+import asyncio
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def starts(task, *, agents, envs, params, ctx):
+    Path("started").write_text(task)
+    while not Path("go").exists():
+        await asyncio.sleep(0.02)
+    Path("done").write_text(task)
+"""
+
+
+class _Held:
+    """Params whose reading, as an epic is checked, waits until it is let go of."""
+
+    def __init__(self) -> None:
+        self.read = threading.Event()
+        self.going = threading.Event()
+
+    def model_dump_json(self) -> str:
+        self.read.set()
+        self.going.wait(30)
+        return "{}"
 
 
 def _until(what: Callable[[], object], seconds: float = 30.0) -> bool:
@@ -533,6 +589,65 @@ async def test_run_fake_runs_through_a_private_daemon_that_leaves_nothing_behind
     assert not (machine / where.SOCKET).exists()
     assert _temporaries() == before
     assert Hmz(project).epics.all() == []
+
+
+def test_run_fake_given_up_on_as_it_is_checked_never_starts_its_flow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    write_flow(project / ".hmz" / "flows", "enters", ENTERS)
+    where.at()
+    before = _temporaries()
+    held = _Held()
+
+    async def gives_up() -> None:
+        running = asyncio.create_task(
+            fakes.run_fake("@local/enters:enters", "x", params=cast("Any", held))
+        )
+        assert await asyncio.to_thread(held.read.wait, 30)
+        running.cancel()
+        # Its cancellation is taken up before the check is let go of: the loop runs what
+        # is ready in the order it was made ready, and the task was woken before this was.
+        await asyncio.sleep(0)
+        held.going.set()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+
+    asyncio.run(gives_up())
+
+    # The program's executor drained as it ended, and still nothing entered the flow.
+    assert not (project / "entered").exists()
+    assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
+    assert _temporaries() == before
+
+
+async def test_run_fake_raises_a_cancellation_its_flow_raised_as_the_flow_raised_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    write_flow(project / ".hmz" / "flows", "cancels", CANCELS)
+
+    with pytest.raises(asyncio.CancelledError, match="its own word"):
+        await fakes.run_fake("@local/cancels:cancels", "its own word")
+
+
+async def test_run_fake_given_up_on_as_its_flow_runs_forces_it_before_returning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    write_flow(project / ".hmz" / "flows", "starts", STARTS)
+    where.at()
+    before = _temporaries()
+    running = asyncio.create_task(fakes.run_fake("@local/starts:starts", "x"))
+    assert await asyncio.to_thread(_until, (project / "started").exists)
+
+    running.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert not (project / "done").exists()
+    assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
+    assert _temporaries() == before
 
 
 #: A flow whose one role asks for a mixin not every CLI serves, and whose params are typed.
