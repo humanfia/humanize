@@ -56,6 +56,10 @@ class Turns(SessionBase):
         """Has the backend name this conversation, as a driver does once a turn lands."""
         self._adopt(session)
 
+    def tells(self, session: str) -> None:
+        """Has the backend say this conversation's name as a turn goes, before it lands."""
+        self._tells(session)
+
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:

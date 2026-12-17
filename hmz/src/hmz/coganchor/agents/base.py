@@ -1571,6 +1571,21 @@ class AgentBase(ABC):
         return self._meter.juice(over)
 
     @property
+    def attributes(self) -> bool:
+        """Whether every token this agent's turns spend is reported at the model that served it.
+
+        What a cap in dollars is worth rests on it: a token reported against another model is
+        priced at that model's rates, and one reported nowhere is not priced at all. False here,
+        the engine's own answer, for an agent whose CLI can spend on models of its own choosing
+        -- its own subagents, a model it hands requests to -- without reporting what each of them
+        spent, and for one nobody has checked. True only where its driver reports every request
+        at the model that served it (:meth:`SessionBase._spends`), as it lands or in what the
+        attempt ends on. Asked of the agent rather than its class, so that a driver whose CLI
+        delegates only when configured to can answer for the configuration.
+        """
+        return False
+
+    @property
     def effort(self) -> str:
         """How hard this agent's turns are to think, from the next one on.
 

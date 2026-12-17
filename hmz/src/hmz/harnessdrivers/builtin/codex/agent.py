@@ -81,7 +81,7 @@ interface, and is refused.
 
 from __future__ import annotations
 
-import dataclasses
+import functools
 import json
 import os
 import re
@@ -958,7 +958,10 @@ class CodexSession(SessionBase):
                     # The run's from here, as its rollout is, whether or not the turn lands.
                     self._tells(thread)
                 self._running.took = self.took
-                self._running.spends = self._spends
+                # This try's, at the turn's model, which nothing the server says names.
+                self._running.landed = functools.partial(self._checks, landed=True)
+                self._running.attempt = self._attempting()
+                self._running.model = self.model
                 said = ""
                 spent: Mapping[str, int] = {}
                 costing = Usage()
@@ -1067,18 +1070,15 @@ class CodexSession(SessionBase):
                     "first, then review",
                 )
             case "review/start":
-                # A review is a turn of the thread's own, on what the thread last ran on.
-                for event in server.turn(params, self._running, served.method):
-                    if event.kind == "result" and event.tokens:
-                        event = dataclasses.replace(  # noqa: PLW2901
-                            event, tokens={self.model: sum(event.tokens.values())}
-                        )
-                    yield event
+                # A review is a turn of the thread's own, on what the thread last ran on --
+                # which the server charges it at.
+                yield from server.turn(params, self._running, served.method)
             case "thread/name/set":
                 server.call(served.method, params)
                 yield Event(kind="result", text=f"renamed to {served.params['name']}")
             case _:
-                yield from server.operate(served.method, params, self._spends)
+                spent_in = (self._attempting(), self.model)
+                yield from server.operate(served.method, params, spent_in)
 
     def interject(self, text: str) -> None:
         """Steers the turn under way, which the server takes into the turn it is running.
@@ -1326,7 +1326,7 @@ class CodexSession(SessionBase):
                                     **_thinking(self.effort),
                                     **self._turned(server),
                                 },
-                                self._spends,
+                                (self._attempting(), self.model),
                                 self._heard if watched else None,
                             )
                             break
@@ -1418,6 +1418,9 @@ class CodexAgent(AgentBase):
     #: What it counts, read off the same table its driver reads a usage with: the cached
     #: reads the server counts inside the input are reported beside it, as `cache_read`.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+
+    # Not `attributes`: Codex also runs agents of its own on threads of their own, at models
+    # of their own, and nothing this agent reads reports what those spent.
 
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent whose app server is not running yet.

@@ -256,6 +256,7 @@ class _Sink:
             node: Call | None = self._node
             while node is not None:
                 node.cost += cost
+                node.peak = max(node.peak, node.cost)
                 node.tokens += output_tokens
                 node.secs += duration
                 node = node.parent

@@ -584,7 +584,9 @@ def test_one_hour_cache_writes_are_counted_beside_the_kinds_once(
     assert dict(spent) == {"input": 6, "output": 500, "cache_write": 100_000}
     assert spent.hour == 100_000
     assert dict(result.spent) == dict(spent)
-    assert result.spent.hour == (100_000 if split else 0)
+    # The totals leave the split out where they do not state it: the request's own one-hour
+    # writes stand, never read as none.
+    assert result.spent.hour == 100_000
 
 
 def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(

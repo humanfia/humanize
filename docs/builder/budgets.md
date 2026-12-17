@@ -218,7 +218,7 @@ A spent budget raises one of three `BudgetExceeded` subclasses.
 | `CostExceeded` | `cost` |
 | `OutputTokensExceeded` | `output_tokens` |
 
-A spent budget stays spent. Every later turn under it raises immediately before contacting the agent.
+A spent budget stays spent. Every later turn under it raises immediately before contacting the agent. This holds even when the agent's CLI later says some of what it spent was a cheaper model's: `ctx.usage` then shows the lower cost, and `ctx.budget` a cost limit lower by as much, so what remains between them does not grow.
 
 Let the exception leave your flow to end the epic. Humanize records the epic as stopped rather than failed, and `hmz run` prints a line starting with `hmz run: stopped --` and exits with status `0`. To finish as done instead, check `ctx.budget` and `ctx.usage` before a turn and return early, as `capped` does.
 

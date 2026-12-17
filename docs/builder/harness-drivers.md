@@ -137,6 +137,41 @@ home built for one run (`merged`, `merger`), the preload that watches a Node CLI
 (`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.model`, and nothing else of hmz's.
 
+### What a turn spends
+
+Budgets and cost figures count what your driver reports, attempt by attempt. Each try of a
+turn is an attempt: a retry, a try at a place the turn falls back to, a goal. What a failed
+attempt spent counts too. Report spending in two places:
+
+| When | How | What it says |
+| --- | --- | --- |
+| A request comes back | `self._spends(usage, model=...)` | Its tokens as a `Usage` by kind, and the model that served it as the CLI names it. Leave `model` out where the CLI does not say; the tokens then count at the agent's own model. |
+| An answer ends | the `result` event, or a `failed` event on a `StreamSessionBase` | Its `spent` by kind and its `tokens` by model: what the answer cost since the answer before it. Where your CLI says each model's spending by kind, put it in `models`. Without `models`, when `tokens` names one model, all of `spent` is that model's. |
+
+hmz charges each answer, kind by kind, the larger of the two, so a `result` that repeats what
+was reported as the turn went adds nothing. Report each request once: a report is of new
+spending, late ones too, and one after a `result` belongs to the next answer. A `Usage` reports only the kinds it names: report
+a request known to have cost nothing as its kinds at `0`, never as an empty `Usage`. A CLI
+whose one reader serves every session of an agent can report a request after its turn ended:
+pass that turn's attempt, which `self._attempting()` answers while the turn runs, as `to=`.
+Never guess a model: leave `model` out until the CLI names it. If your CLI states exactly what
+each answer cost, model by model, pass that to `Attempt.states` with `whole=True`: it then
+supersedes what was reported of the answer. Charge only what you can say exactly, and never
+apportion what you cannot. If you read both per-request reports and the CLI's totals, the
+charge is exact only where they reconcile: every request you settle has an id, its final usage
+and one model whose total rose, and the requests settled at each model add up, kind by kind, to
+what its total rose by. Anywhere else, such as a request whose model or end you cannot tell,
+one the CLI never showed, or one you cannot tell is still being written, charge what you can
+say and call `Attempt.inexact()`. The attempt's charge is then told as not exact, which a strict
+cap does not take as what was spent. If your agent's goal is a prompt of its own, take it with
+`self._goal_turn(prompt)` from `_pursue`, so that the turn holds the conversation as the goal
+did.
+
+An agent's `attributes` property says whether every token its turns spend is reported at the
+model that served it. It is `False` unless your agent overrides it. Answer `True` only where
+your driver names the serving model of every request, and the CLI spends on no model of its
+own choosing, such as its own subagents, that it does not report.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them

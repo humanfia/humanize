@@ -35,12 +35,12 @@ class Background:
         self.timer: threading.Timer | None = None
         self.cleanup: threading.Timer | None = None
         self.tokens: Counter[str] = Counter()
-        #: What each model was counted at live, by kind, and a result does not include yet.
-        self.fed: dict[str, Counter[str]] = {}
         #: The latest message of each subagent, by the call it runs under, and its model:
         #: one a result settled now leaves out is one still being written.
         self.latest: dict[str, tuple[str, str]] = {}
         self.usage = Usage()
+        #: And what each model spent, by kind, over the results held open so far.
+        self.models: dict[str, Counter[str]] = {}
         self.overdue = False
         self.quiet = contextlib.ExitStack()
         self._calls: dict[str, str] = {}

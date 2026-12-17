@@ -467,15 +467,19 @@ class UsageSink(Protocol):
 
     The engine's: it rolls usage up to every flow above the turn and checks budgets against
     it. A driver may call `add` any number of times in a turn, from any thread, with what was
-    spent since the last call; everything a session's `usage` counts must have been added
-    through the sink of the turn that spent it, by the time that turn returns or raises.
+    spent since the last call; everything a session's `usage` counts must be added through the
+    sink of the turn that spent it -- by the time that turn returns or raises for all its CLI
+    reported by then, and afterward for what the CLI reports of that turn late, which no
+    later turn's sink is told of.
     """
 
     def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
         """Adds what was spent since the last call.
 
         Args:
-          cost: USD.
+          cost: USD; less than nothing where what was added before turns out to have cost
+            less -- tokens counted at one model found to be a cheaper one's. What was spent
+            falls by as much, and a budget it spent stays spent.
           output_tokens: Tokens the agent wrote.
           duration: Seconds of the turn's wall time.
         """

@@ -19,7 +19,8 @@ names, and what each is for, are:
 - Settings: `Budget`, `CUTOFFS`, `OUTCOMES`, `SERVICE_TIERS`, `Unfenced`, `Unserved`,
   `anchored`.
 - What a turn yields: `Event` and `KINDS`, `Failed`, `Question`, `Saying`, `Stopped`,
-  `Unrecoverable`, `Usage`, `say`.
+  `Unrecoverable`, `Usage`, `say`; and `Attempt`, one try of a turn, which what it spends is
+  charged to (below).
 - Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
   `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
 - Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
@@ -42,6 +43,67 @@ names, and what each is for, are:
 - Whole modules: `backends`, `litellm_params` (a litellm account as litellm's own model string
   and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `providers`,
   `settings`.
+
+What a turn spends is the driver's to report and the engine's to count, attempt by attempt:
+each try of a turn at one agent is an `Attempt` -- every try again, every try of a stand-in the
+turn falls back to, every goal -- opened before anything of it is sent, and what a failed
+attempt spent counts as what a landed one did. A driver reports:
+
+- Each request as it comes back, through `SessionBase._spends(usage, *, turn=True, model="",
+  checks=True, to=None)`: what it cost, as a `Usage` by kind, and the model that served it --
+  as the backend names that model, or "" where it does not say. `turn` is whether it is a
+  request of its own rather than a settling of ones already reported; `checks=False` for a
+  report made off the turn's own thread, by one reader serving every session of an agent,
+  which counts it without reading the turn's budget there; `to` is the attempt it is of, as
+  `SessionBase._attempting()` answered while that attempt's turn ran, for a report arriving
+  after another attempt opened -- None for the last attempt opened in the session. Each report
+  is of new spending: a request is reported once, never again in a later report, late ones
+  included. A request whose model the backend has not named is reported naming none, never at
+  a guess.
+- What each answer cost, as the `result` it ends on states it -- one for a turn, and one for each
+  answer of a `StreamSessionBase` turn to a word put in mid-turn -- or the `failed` event such a
+  turn ends on instead: its `spent` by kind, its `tokens` by model, and, from a backend that
+  tells the two apart, its `models`, each model's spending by kind. Where `models` is empty and
+  `tokens` names one model, all of `spent` is that model's; naming several, it says nothing of
+  which spent which kind. An answer's end is of the reports since the end before it.
+- Nothing about what it does not know. A kind a `Usage` names is reported, at 0 too; a kind it
+  leaves out is not, and a `Usage` naming no kind reports nothing: a request known to have
+  cost nothing is reported as its kinds at 0, never as an empty `Usage`.
+
+The engine charges each answer, kind by kind, the larger of what was reported of it and what
+its end stated, and each model the larger of what was reported of it and what the end said it
+spent, so that an end repeating the reports adds nothing. What was reported naming no model is
+taken to be what the end said a model spent beyond the reports of it; whatever the reports
+leave unexplained is charged at the agent's own model. An end that states exactly what the
+answer cost, model by model, as a backend's own cumulative totals do
+(`Attempt.states(..., whole=True)`), supersedes what was reported of the answer instead. What
+was reported of work an end says is still going on (`going`) is left to the end that counts it.
+A report after an end is a later answer's, charged as it came until an end says it. What a
+turn has spent is so what its attempts did; a limit it reached stays reached, and a budget
+spent stays spent.
+
+Exact or unknown: a driver charges an attempt only what it can say exactly, and never apportions
+what it cannot. A driver that reads both its backend's reports of each request and the backend's
+own totals is exact only where the two reconcile: every request it settles is told apart by an
+id, has the final usage its backend said, and was spent on one model whose total rose; and the
+requests settled at each model add up, kind by kind, to exactly what its total rose by. Anything
+else -- a request whose model, end or long-context line it cannot tell, or whether it is still
+being written, one its backend never showed, a report charged at no model or at a nearer line
+than its request went on past, totals found and not read, a counter that no longer counts from
+where it was settled -- leaves the attempt not exact: the driver charges what it can say and
+calls `Attempt.inexact()`. That attempt's charge is then told as not exact, for good -- a
+`Charge` takes whether it is exact beside what was charged -- which a strict finite cap must not
+take as what was spent.
+
+A conversation takes one turn or goal at a time: one asked for on the thread of a turn or goal
+still being taken -- by a watcher of it, say -- is refused. A driver whose goal is a prompt of
+its own takes it as a turn with `SessionBase._goal_turn(prompt)`.
+
+`AgentBase.attributes` says whether every token an agent's turns spend is reported against the
+model that served it. False, the engine's own answer, for an agent whose CLI can spend on models
+of its own choosing -- its own subagents, a model it hands requests to -- without reporting what
+each spent, and for one nobody has checked; True only where the driver reports every request at
+the model that served it, as it lands or in what the attempt ends on.
 """
 
 from typing import Any
@@ -73,6 +135,7 @@ __all__ = [
     "AgentConfig",
     "AnchorConfig",
     "AnchoredConfig",
+    "Attempt",
     "Budget",
     "CommandSessionBase",
     "Event",

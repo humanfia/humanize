@@ -19,7 +19,7 @@ import pytest
 
 from hmz.coganchor import AnchorConfig, backends, controller, crossing, prices
 from hmz.coganchor import agents as coganchor_agents
-from hmz.coganchor.agents import Question
+from hmz.coganchor.agents import Question, Usage
 from hmz.coganchor.agents import base as coganchor_base
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
@@ -96,13 +96,18 @@ class Said:
 
     kind: str
     text: str = ""
-    spent: dict[str, float] = field(default_factory=dict[str, float])
 
 
 class Conversation:
-    """coganchor's conversation with a CLI, answering from a function of the prompt."""
+    """coganchor's conversation with a CLI, answering from a function of the prompt.
+
+    Each turn is one attempt, opened where it bills, and charged each of `charging` in turn,
+    each what the attempt comes to in all by then; `during` is called while a turn runs.
+    """
 
     forks_elsewhere = True
+    charging: list[dict[str, coganchor_agents.Usage]] = []  # noqa: RUF012 -- emptied per test
+    during: list[Callable[[], None]] = []  # noqa: RUF012 -- emptied per test
 
     def __init__(self, agent: CLI, cwd: str | None) -> None:
         self.agent = agent
@@ -112,6 +117,11 @@ class Conversation:
         self.pursued: list[str] = []
         self.closed = 0
         self.cuts: list[str] = []
+        self.bill: Callable[[], Callable[[Mapping[str, Usage], bool], None]] | None = (
+            None
+        )
+        #: Where each attempt's charges went, as its bill answered, in order.
+        self.charges: list[Callable[[Mapping[str, Usage], bool], None]] = []
 
     def stream(
         self, body: str, *, schema: Any = None, onward: bool = False
@@ -119,7 +129,13 @@ class Conversation:
         self.prompts.append(body)
         self.named = "conversation-1"
         said = self.agent.reply(body)
+        if self.bill is not None:
+            self.charges.append(self.bill())
         yield Said("text", "thinking")
+        for charged in self.charging:
+            self.charges[-1](charged, True)
+        for call in self.during:
+            call()
         yield Said("result", f"  {said}  ")
 
     def pursue(self, body: str) -> str:
@@ -127,11 +143,14 @@ class Conversation:
         self.named = "conversation-1"
         return "pursued"
 
-    def spent(self) -> dict[str, float]:
-        return {}
+    def bills(
+        self, to: Callable[[], Callable[[Mapping[str, Usage], bool], None]] | None
+    ) -> None:
+        self.bill = to
 
-    def cut(self, *, why: str) -> None:
-        self.cuts.append(why)
+    def cut(self, *, why: str, unless: threading.Event | None = None) -> None:
+        if unless is None or not unless.is_set():
+            self.cuts.append(why)
 
     def interject(self, prompt: str) -> None:
         raise RuntimeError("no turn")
@@ -268,6 +287,8 @@ def coganchor(monkeypatch: pytest.MonkeyPatch) -> type[CLI]:
     """Every CLI is :class:`CLI`, installed, and fenced by nothing."""
     CLI.built = []
     CLI.reply = staticmethod(_echo)
+    Conversation.charging = []
+    Conversation.during = []
 
     def make(**said: Any) -> Config:
         return Config(**said)
@@ -1615,11 +1636,8 @@ async def test_a_price_that_is_not_a_number_is_a_cost_no_cap_affords(
     def cost(usage: object, model: str, **_: float) -> float:
         raise prices.PriceError("prices it at nan dollars")
 
-    def spent(self: Conversation) -> dict[str, float]:
-        return {"output": 10.0}
-
     monkeypatch.setattr(prices, "cost", cost)
-    monkeypatch.setattr(Conversation, "spent", spent)
+    Conversation.charging = [{"opus": Usage({"output": 10.0})}]
     session = await _session(open_agent(_spec()), tmp_path)
     sink = Sink()
 
@@ -1630,10 +1648,10 @@ async def test_a_price_that_is_not_a_number_is_a_cost_no_cap_affords(
     assert sink.added[0][0] == float("inf")
 
 
-async def test_one_hour_cache_writes_are_priced_as_such(
-    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asked: list[tuple[dict[str, float], float]] = []
+def _rates(
+    asked: list[tuple[str, dict[str, float], float, dict[str, float]]],
+) -> Callable[..., float]:
+    """A price list of a dollar a token at `cheap` and three at `dear`, writing down each ask."""
 
     def cost(
         usage: Mapping[str, float],
@@ -1642,88 +1660,144 @@ async def test_one_hour_cache_writes_are_priced_as_such(
         hour: float = 0.0,
         tiered: Mapping[str, float] | None = None,
     ) -> float:
-        asked.append((dict(usage), hour))
-        return 1.0
+        asked.append((model, dict(usage), hour, dict(tiered or {})))
+        return {"cheap": 1.0, "dear": 3.0}[model] * sum(usage.values())
 
-    def spent(self: Conversation) -> coganchor_agents.Usage:
-        return coganchor_agents.Usage({"cache_write": 100.0}, hour=40.0)
-
-    monkeypatch.setattr(prices, "cost", cost)
-    monkeypatch.setattr(Conversation, "spent", spent)
-    session = await _session(open_agent(_spec()), tmp_path)
-
-    await session.turn(TurnRequest("x", limits=Limits(cost=10.0)), Sink())
-
-    assert asked == [({"cache_write": 100.0}, 40.0)]
+    return cost
 
 
-async def test_one_hour_cache_writes_said_after_their_writes_are_priced_as_such(
+async def test_each_models_tokens_cost_that_models_price_and_corrections_move_the_money(
     coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    asked: list[tuple[dict[str, float], float]] = []
-    held = [
-        coganchor_agents.Usage({"cache_write": 100.0}),
-        coganchor_agents.Usage({"cache_write": 100.0}, hour=40.0),
+    asked: list[tuple[str, dict[str, float], float, dict[str, float]]] = []
+    monkeypatch.setattr(prices, "cost", _rates(asked))
+
+    def dear(output: float = 0.0) -> Usage:
+        """Two cache writes at `dear`, for an hour and past its long-context line, and more."""
+        written = {"cache_write": 2.0, **({"output": output} if output else {})}
+        return Usage(written, hour=40.0, tiered={"cache_write>200": 2.0})
+
+    Conversation.charging = [
+        {"cheap": Usage({"output": 6.0})},
+        {"cheap": Usage({"output": 6.0}), "dear": dear()},
     ]
-
-    def cost(
-        usage: Mapping[str, float],
-        model: str,
-        *,
-        hour: float = 0.0,
-        tiered: Mapping[str, float] | None = None,
-    ) -> float:
-        asked.append((dict(usage), hour))
-        return 1.0
-
-    def spent(self: Conversation) -> coganchor_agents.Usage:
-        return held[0]
-
-    monkeypatch.setattr(prices, "cost", cost)
-    monkeypatch.setattr(Conversation, "spent", spent)
     session = await _session(open_agent(_spec()), tmp_path)
+    sink = Sink()
 
-    await session.turn(TurnRequest("x", limits=Limits(cost=10.0)), Sink())
-    held.pop(0)
-    await session.turn(TurnRequest("y", limits=Limits(cost=10.0)), Sink())
+    await session.turn(TurnRequest("x", limits=Limits(cost=100.0)), sink)
+    # What the attempt reports once its turn has ended is that turn's, in its flow's sink;
+    # a correction moves tokens, and the money with them, either way.
+    charge = _talk(session).charges[-1]
+    for cheap, output in ((6.0, 2.0), (5.0, 3.0), (6.0, 2.0)):
+        charge({"cheap": Usage({"output": cheap}), "dear": dear(output)}, True)
 
-    # The writes priced when they were counted, and what they cost as one-hour writes when
-    # that was said, with no cache write of its own to hold it to.
-    assert asked == [({"cache_write": 100.0}, 0.0), ({}, 40.0)]
+    # Each model at its own price, with its one-hour writes and tiers beside its kinds --
+    # never at the model the agent was configured with.
+    assert asked[:3] == [
+        ("cheap", {"output": 6.0}, 0.0, {}),
+        ("cheap", {"output": 6.0}, 0.0, {}),
+        ("dear", {"cache_write": 2.0}, 40.0, {"cache_write>200": 2.0}),
+    ]
+    assert [(dollars, written) for dollars, written, _ in sink.added] == [
+        (6.0, 6),
+        (6.0, 0),
+        (0.0, 0),
+        (6.0, 2),
+        (2.0, 0),
+        (-2.0, 0),
+    ]
+    assert (session.usage.cost, session.usage.output_tokens) == (18.0, 8)
 
 
-async def test_long_context_requests_are_priced_at_their_tier_as_they_rise(
+async def test_what_an_attempt_spent_is_what_its_charge_comes_to_at_the_prices_as_they_stand(
     coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    asked: list[tuple[dict[str, float], dict[str, float]]] = []
-    held = [
-        coganchor_agents.Usage({"input": 100.0}),
-        coganchor_agents.Usage({"input": 400.0}, tiered={"input>200": 300.0}),
-    ]
+    monkeypatch.setattr(prices, "cost", _rates([]))
+    Conversation.charging = [{"cheap": Usage({"output": 1.0})}]
+    session = await _session(open_agent(_spec()), tmp_path)
+    sink = Sink()
+    await session.turn(TurnRequest("x"), sink)
 
-    def cost(
-        usage: Mapping[str, float],
-        model: str,
-        *,
-        hour: float = 0.0,
-        tiered: Mapping[str, float] | None = None,
-    ) -> float:
-        asked.append((dict(usage), dict(tiered or {})))
-        return 1.0
+    # The price of the model it was charged at goes up before a report names the one that
+    # served it: what was spent is the charge at the prices then, never less than nothing.
+    def dearer(usage: Mapping[str, float], model: str, **_: Any) -> float:
+        return {"cheap": 5.0, "dear": 3.0}[model] * sum(usage.values())
 
-    def spent(self: Conversation) -> coganchor_agents.Usage:
-        return held[0]
+    monkeypatch.setattr(prices, "cost", dearer)
+    _talk(session).charges[-1]({"dear": Usage({"output": 1.0})}, True)
 
-    monkeypatch.setattr(prices, "cost", cost)
-    monkeypatch.setattr(Conversation, "spent", spent)
+    assert [dollars for dollars, _, _ in sink.added if dollars] == [1.0, 2.0]
+    assert session.usage.cost == 3.0
+
+
+async def test_a_turn_is_over_only_once_what_was_charged_to_it_reached_its_sink(
+    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prices, "cost", _rates([]))
+    entered, released = threading.Event(), threading.Event()
+
+    class Held(Sink):
+        """A sink slow to take what was charged."""
+
+        def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+            if cost:
+                entered.set()
+                released.wait(5)
+            super().add(cost=cost, output_tokens=output_tokens, duration=duration)
+
     session = await _session(open_agent(_spec()), tmp_path)
 
-    await session.turn(TurnRequest("x", limits=Limits(cost=10.0)), Sink())
-    held.pop(0)
-    await session.turn(TurnRequest("y", limits=Limits(cost=10.0)), Sink())
+    def charging() -> None:
+        charge = _talk(session).charges[-1]
+        threading.Thread(
+            target=charge, args=({"cheap": Usage({"output": 3.0})}, True), daemon=True
+        ).start()
+        entered.wait(5)
+        threading.Timer(0.3, released.set).start()
 
-    # Beside the kinds rather than among them, and only what rose of them.
-    assert asked == [({"input": 100.0}, {}), ({"input": 300.0}, {"input>200": 300.0})]
+    Conversation.during = [charging]
+    sink = Held()
+    await session.turn(TurnRequest("x"), sink)
+
+    assert sink.added[0][:2] == (3.0, 3)
+
+
+async def test_the_tokens_an_attempt_wrote_never_fall(
+    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prices, "cost", _rates([]))
+    # Reports that contradict each other, put right: eight written, then five.
+    Conversation.charging = [
+        {"cheap": Usage({"output": 8.0})},
+        {"cheap": Usage({"output": 5.0})},
+    ]
+    session = await _session(open_agent(_spec()), tmp_path)
+    sink = Sink()
+
+    await session.turn(TurnRequest("x"), sink)
+
+    # What it cost falls with them; what it wrote stays at the most, a budget it spent spent.
+    assert session.usage.cost == 5.0
+    assert session.usage.output_tokens == 8
+    assert sum(written for _, written, _ in sink.added) == 8
+
+
+async def test_what_an_attempt_reports_after_its_turn_is_never_held_to_the_next_one(
+    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prices, "cost", _rates([]))
+    session = await _session(open_agent(_spec()), tmp_path)
+    first, second = Sink(), Sink()
+    await session.turn(TurnRequest("x"), first)
+    earlier = _talk(session).charges[-1]
+    Conversation.during = [lambda: earlier({"cheap": Usage({"output": 5.0})}, True)]
+
+    # Reported while the next turn runs, under a dollar it could not afford.
+    limits = Limits(cost=1.0, cost_graceful=False)
+    assert await session.turn(TurnRequest("y", limits=limits), second) == "re: y"
+
+    assert first.added[-1][:2] == (5.0, 5)
+    assert all(dollars == 0.0 for dollars, _, _ in second.added)
 
 
 async def test_a_turn_with_time_to_spare_is_taken(
