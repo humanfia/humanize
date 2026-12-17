@@ -74,6 +74,7 @@ async def _two(pilot: Pilot[None], workspace: Path) -> tuple[Path, Path]:
     await until(pilot, lambda: bool(_said(first).ended), "it to fold")
     await typed(pilot, "second")
     await shows(pilot, "heard second", "◉ Done")
+    await until(pilot, lambda: len(chats(workspace)) == 2, "the second chat")
     _, second = chats(workspace)
     return first, second
 
