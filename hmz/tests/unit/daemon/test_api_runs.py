@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import threading
 from typing import TYPE_CHECKING, Any, cast
 
@@ -591,9 +592,43 @@ def test_a_start_named_for_another_daemon_is_not_known_here(tmp_path: Path) -> N
     here = where.daemon_id()
     other = "f" * where.DAEMON_DIGITS if here != "f" * where.DAEMON_DIGITS else "e" * 12
 
-    said = runs.attempt(str(tmp_path), f"{other}_abcdefgh")
+    named = f"{other}_abcdefgh"
+    said = runs.attempt(str(tmp_path), named)
 
     # On another store or directory: this daemon cannot have seen it, never absent.
+    assert said["state"] == "unknown"
+    assert f"names another daemon ({other})" in said["why"]
+
+
+def test_a_start_named_for_another_daemon_is_present_by_the_one_epic_that_says_it(
+    tmp_path: Path,
+) -> None:
+    from hmz import where
+    from hmz.runtime.epic import JOURNAL, under
+
+    here = where.daemon_id()
+    other = "f" * where.DAEMON_DIGITS if here != "f" * where.DAEMON_DIGITS else "e" * 12
+    named = f"{other}_abcdefgh"
+
+    def made(epic: str, attempt: str) -> None:
+        (under(tmp_path) / epic).mkdir(parents=True)
+        began = {"event": "began", "attempt": attempt, "workspace": str(tmp_path)}
+        (under(tmp_path) / epic / JOURNAL).write_text(json.dumps(began) + "\n")
+
+    # Another start's epic says nothing of this one: a start is matched by its whole name.
+    made("20260101T000000.000Z-aaaaaa", f"{named}x")
+    assert runs.attempt(str(tmp_path), named)["state"] == "unknown"
+    # The epic it made is kept where this daemon reads too, however that daemon was renamed
+    # since -- by a restart of its machine, say.
+    made("20260101T000001.000Z-bbbbbb", named)
+    assert runs.attempt(str(tmp_path), named) == {
+        "state": "present",
+        "epic": "20260101T000001.000Z-bbbbbb",
+        "why": "",
+    }
+    # Two that say it are not the one: not known.
+    made("20260101T000002.000Z-cccccc", named)
+    said = runs.attempt(str(tmp_path), named)
     assert said["state"] == "unknown"
     assert f"names another daemon ({other})" in said["why"]
 
