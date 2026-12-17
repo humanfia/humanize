@@ -279,7 +279,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 ## The machine directory
 
-Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owned by you, must not be writable by anyone else, and must not be symbolic links; Humanize refuses to use them otherwise. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
+Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owned by you, must not be writable by anyone else, and must not be symbolic links; Humanize refuses to use them otherwise. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` or `native/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
 
 | Path | Holds | Removed |
 | --- | --- | --- |
@@ -298,6 +298,7 @@ Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owne
 | `cog.sock` | The socket of this machine's shared `coganchor cog`, which runs every agent turn of this machine: every controller whose turns run here keeps one control channel on it, one connection each, carrying all of that controller's turns here. Mode `0600`. On another machine an agent runs on, this is the machine directory of the user that machine is reached as. | When the cog stops listening: after no channel has been open for ten minutes, or when a cog of another build takes its place |
 | `cog.json`, `cog.json.lock` | The record of the shared cog (`pid`, `started`, `socket`, `version`, `protocol`, `digest`, the build it runs) and its lock, held while it listens. `coganchor attach cog` starts the cog where none of its own build listens. Mode `0600`. | Never |
 | `cog.log` | Standard output and standard error of the shared cog. Mode `0600`. Appended, never rotated. | Never |
+| `native/hmz.<random>/` | On a machine whose own CLI a turn runs natively: what the turn carries there for the CLI, its account's credential files and its configuration home. Mode `0700`, in a `native/` of mode `0700`. The CLI's sandbox may write it; other sandboxes on that machine are kept out of it as out of the rest of the machine directory. | When the turn ends; one a turn cut off before its end left behind stays |
 | `tmp/<random>/` | The directory one turn that reaches back to its flow is given by its cog, first on its `PATH`: `coganchor`, a program per command line of the flow's, the preload of a Node CLI, and `s`, the socket the cog serves that turn's callbacks on. Mode `0700`, in a `tmp/` of mode `0700`. Made on the machine the turn runs on. | When the turn ends; one left behind by a cog or relay that was killed, once it is 60 seconds old, as the next turn's is made |
 | `prices.json` | The price list, fetched from the source the setting [`prices`](settings.md) names when older than 24 hours. | Never |
 | `releases.json` | `{"latest": "<version>"}`, the newest release of `hmz`. | Never |
@@ -319,7 +320,7 @@ Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owne
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 
-Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, those of the agents of a private daemon in its machine directory in `sdk/` among them. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
+Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, those of the agents of a private daemon in its machine directory in `sdk/` among them, and on a machine whose own CLI a turn runs natively, the directory that turn carries there. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes the home of a turn supervised on a harness machine without that check.
 
 Never delete `daemon.sock`, `ingress.sock`, `daemon.json`, or `daemon.lock` while the daemon runs, nor `hosts/` while a host runs, nor `coganchor.*` while the controller runs, nor `anchor.*` while the anchor runs. Stop all `hmz` processes and the daemon before deleting other files in `<mdir>`, except `daemon.log`, which you can delete at any time.
 
@@ -332,7 +333,6 @@ Every directory Humanize makes for one process alone in the temporary directory 
 | Holds | Removed |
 | --- | --- |
 | The temporary directory of one sandboxed agent process. | When the agent ends |
-| The virtual home of a turn whose CLI runs natively on its target, made there. | When the turn ends |
 | The temporary directory of the private daemons of one Python process. | When the last of them closes |
 | The container id and a mirror for one container, service or job of an environment. | With the container, service or job |
 

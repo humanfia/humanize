@@ -47,7 +47,7 @@ use crate::node::edges::{
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.2.0";
+pub const PROTOCOL: &str = "3.3.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;

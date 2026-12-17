@@ -348,7 +348,7 @@ const SWEPT_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How `homes`, and a directory of homes in it, are held: to be read or locked, never through a
 /// link at their own name (`homes._HELD`).
-const HELD: OFlag = OFlag::O_RDONLY
+pub(crate) const HELD: OFlag = OFlag::O_RDONLY
     .union(OFlag::O_DIRECTORY)
     .union(OFlag::O_NOFOLLOW)
     .union(OFlag::O_CLOEXEC);
@@ -555,7 +555,7 @@ fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
 }
 
 /// [`mkdtemp`] in the directory `dir` holds: its name there.
-fn made_in(dir: &OwnedFd) -> io::Result<String> {
+pub(crate) fn made_in(dir: &OwnedFd) -> io::Result<String> {
     loop {
         let name = named();
         match mkdirat(dir, name.as_str(), Mode::from_bits_truncate(0o700)) {

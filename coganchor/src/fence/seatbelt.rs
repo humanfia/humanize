@@ -60,9 +60,10 @@ pub struct Sockets {
     /// The socket allocated for the turn's callbacks, where it has one, as named beneath
     /// each spelling of the machine directory it is in.
     pub callbacks: Vec<String>,
-    /// The turn's own virtual homes beneath the machine directories, each as given and as it
-    /// resolves ([`homes`]): what is beneath them may be hard-linked, as a CLI does in its own
-    /// home, where nothing else beneath a machine directory may be.
+    /// The turn's own virtual homes beneath the machine directories, and a native turn's own
+    /// directory there, each as given and as it resolves ([`homes`]): what is beneath them may
+    /// be hard-linked, as a CLI does in its own home, where nothing else beneath a machine
+    /// directory may be.
     pub homes: Vec<String>,
     /// Whether this Mac's Seatbelt can say `file-link`, which then is denied beneath them too,
     /// so that no socket beneath them is given a name elsewhere.
@@ -149,8 +150,10 @@ impl Sockets {
 /// given or as it resolves, `homes/<agent>/<home>` in one of `machines` (each spelling of the
 /// machine directories), or the same in the machine directory of a process's private daemons,
 /// `sdk/<daemons>/`, every name one `hmz/src/hmz/coganchor/homes.py` and `places.scratch` make
-/// ([`crate::cog::homes::homed`]). The home a process of an agent's CLI runs in is the one such
-/// grant of its fence; the agent's `given`, `staged` and `unpacked` beside it are not homes.
+/// ([`crate::cog::homes::homed`]); or `native/<turn>`, the directory a native turn's CLI and
+/// its virtual home are given on the target ([`crate::cog::drive::session_here`]). The home a
+/// process of an agent's CLI runs in is the one such grant of its fence; the agent's `given`,
+/// `staged` and `unpacked` beside it are not homes.
 fn homes(write: &[String], machines: &[String]) -> Vec<String> {
     let homed = |names: &[&str]| {
         names
@@ -168,6 +171,7 @@ fn homes(write: &[String], machines: &[String]) -> Vec<String> {
             match rest.split('/').collect::<Vec<_>>().as_slice() {
                 ["homes", agent, home] => homed(&[agent, home]),
                 ["sdk", daemons, "homes", agent, home] => homed(&[daemons, agent, home]),
+                ["native", turn] => homed(&[turn]),
                 _ => false,
             }
         })
