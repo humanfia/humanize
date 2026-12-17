@@ -856,7 +856,7 @@ class Client:
 
     @property
     def daemon(self) -> str:
-        """Which daemon this is, its store and directory, as it says; "" for one that says not."""
+        """Which daemon this is (its machine, store and directory), as it says; "" for none."""
         return str(self._session.said.get("daemon", ""))
 
     def call(

@@ -874,7 +874,8 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
     from hmz.daemon import routing
 
     if (other := where.named_for(named)) and other != where.daemon_id():
-        # Made for another daemon, on another store or directory: this one cannot have seen it.
+        # Made for another daemon, on another machine, store or directory: this one cannot have
+        # seen it.
         return _attempt("unknown", why=f"{named} names another daemon ({other})")
     hosts = routing.serving.hosts if routing.serving is not None else None
     if hosts is not None and hosts.attempted(workspace, named):

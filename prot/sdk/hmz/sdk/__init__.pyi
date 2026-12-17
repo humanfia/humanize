@@ -305,7 +305,7 @@ class Run:
     def attempt(self) -> str:
         """What this start is called: made with the `Run`, before anything is sent.
 
-        `<daemon>_<rest>`, naming the daemon that checked the run (its store and directory,
+        `<daemon>_<rest>`, naming the daemon that checked the run (its machine, store and directory,
         as `session.hello` says it), where that daemon says one. `start()` reserves it as it
         attaches, so that `Epics.attempt` finds the start by it from then on, under way or
         done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
@@ -1008,8 +1008,8 @@ class Epics:
         nor ended; `("absent", "")` for one neither under way nor made, as far as every host
         of the workspace and every epic kept for it could say; `("unknown", "")` where one of
         them could not, or more than one epic says it, or where the attempt names another
-        daemon than this machine's (another store or directory), which cannot have seen it.
-        Of the epics of this machine's daemon.
+        daemon than this machine's (on another machine, store or directory), which cannot
+        have seen it. Of the epics of this machine's daemon.
         """
 
     def standing(self, epic: str) -> Standing:
