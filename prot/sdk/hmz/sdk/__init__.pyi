@@ -309,7 +309,7 @@ class Run:
         as `session.hello` says it), where that daemon says one. `start()` reserves it as it
         attaches, so that `Epics.attempt` finds the start by it from then on, under way or
         done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
-        other than the one it names refuses to take it, and answers it `unknown`.
+        other than the one it names refuses to take it (`Epics.attempt` says what it knows).
         """
 
     @property
@@ -1026,7 +1026,8 @@ class Epics:
         of the workspace and every epic kept for it could say; `("unknown", "")` where one of
         them could not, or more than one epic says it, or where the attempt names another
         daemon than this machine's (on another machine, store or directory), which cannot
-        have seen it. Of the epics of this machine's daemon.
+        have seen it -- though the one epic in place that says it is `present` all the same.
+        Of the epics of this machine's daemon.
         """
 
     def standing(self, epic: str) -> Standing:
