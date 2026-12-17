@@ -637,16 +637,13 @@ mod tests {
         assert_eq!(staging.directory(), None);
     }
 
-    /// A link into procfs stages nothing: what is there is the reading process's own.
+    /// A link into procfs stages nothing, for a program walled in by nothing too: what is there
+    /// is the reading process's own.
     #[test]
     fn a_link_into_procfs_stages_nothing() {
         let (_shm, home, mut staging) = staged();
         symlink("/proc/self", home.path().join("x")).unwrap();
-        let open = Fence {
-            write: vec!["/".into()],
-            ..Fence::default()
-        };
-        let outside = crate::fence::Outside::of(&open).unwrap();
+        let outside = crate::fence::Outside::unwalled();
         let may = |at: &str, held: &[BorrowedFd<'_>], write: bool| outside.allows(at, held, write);
 
         let comm = home.path().join("x/comm");

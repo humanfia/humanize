@@ -889,6 +889,22 @@ impl Outside {
         })
     }
 
+    /// What the cog may do for a program it puts no walls of its own around: one walled in by
+    /// nothing, or by bubblewrap, whose wall holds the cog beside the program as it holds the
+    /// program. Judged as an open fence is, which names no store: the cog acts where the
+    /// program could, but never on procfs, whose entries would be the cog's own.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn unwalled() -> &'static Outside {
+        static UNWALLED: LazyLock<Outside> = LazyLock::new(|| Outside {
+            seen: Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            },
+            stores: Vec::new(),
+        });
+        &UNWALLED
+    }
+
     /// Whether the cog may act at `at`, a path with every link in it followed: read it, or
     /// write it where `write`. `held` is what holds it open: the directory it is in, and the
     /// file to be read.
@@ -1361,17 +1377,12 @@ mod tests {
     }
 
     /// Nothing in procfs is acted on, whose entries are those of the process that reads them:
-    /// told by its path, and by what holds it open where it is reached under another.
+    /// told by its path, and by what holds it open where it is reached under another; for a
+    /// program the cog puts no walls around as well.
     #[cfg(target_os = "linux")]
     #[test]
     fn the_cog_acts_on_nothing_in_procfs() {
-        let outside = Outside {
-            seen: Fence {
-                write: vec!["/".into()],
-                ..Fence::default()
-            },
-            stores: Vec::new(),
-        };
+        let outside = Outside::unwalled();
         let tmp = tempfile::tempdir().unwrap();
         let at = tmp.path().join("x").to_string_lossy().into_owned();
         let (here, proc) = (
