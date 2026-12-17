@@ -640,6 +640,25 @@ class FlowHarness:
             self._made, config, skills, parent, cwd, carry_on
         )
 
+    def attributes(self, nous: str) -> bool | None:
+        """Whether the agent taking this driver's turns at a nous says what each model spends.
+
+        Asked before any session of it: of an agent made as every session's is, and let go
+        (:meth:`hmz.coganchor.agents.AgentBase.attributes_at`), so that nothing is started and
+        nothing installed.
+
+        Args:
+          nous: The concrete nous, its own among them.
+
+        Returns:
+          Whether it does, or None for a nous no agent can take a turn of this one's at.
+
+        Raises:
+          ValueError: For a harness driver there that will not load, or whose dependencies
+            are not installed.
+        """
+        return self._kind(self._config, name=self._name).attributes_at(nous)
+
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
 

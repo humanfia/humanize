@@ -136,7 +136,9 @@ def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> Non
     del agent, session, event
 
 
-def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
+def _built(
+    place: str, like: AgentBase, *, prepare: bool = True, name: str | None = None
+) -> AgentBase | Literal[False]:
     """One agent to stand in at a place, configured as the agent that could not run was.
 
     A step is written between two places rather than between two agents: what failed is the
@@ -159,6 +161,10 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     Args:
       place: Where the turn goes, the concrete nous `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`.
       like: The agent that could not run, which is what the one taking over is configured as.
+      prepare: Whether what the harness driver taking over depends on is installed where it
+        is not yet (:func:`hmz.coganchor.agents.driver`): False for an agent only asked about.
+      name: What it is called, or None for a codename of its own: an agent only asked about
+        draws none of the codenames a process gives out once each.
 
     Returns:
       The agent, or False for a place that no longer names one -- a CLI nobody has installed
@@ -183,7 +189,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     if "/" not in said or profile is None:
         return False
     try:
-        kind, config = driver(profile.name)
+        kind, config = driver(profile.name, prepare=prepare)
     except KeyError:
         return False
     # The four things the nous itself says: the harness, the account it runs as, the model,
@@ -223,7 +229,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
             # first. A step that keeps the model keeps them: they are still true.
             if model != like.config.model:
                 moved |= _unscoped(config)
-            return kind(replace(like.config, **moved))
+            return kind(replace(like.config, **moved), name=name)
         # Another CLI, and now the reverse holds: an agent is what it was made as, but what
         # one backend was told in its own vocabulary -- a codex override, a rule Claude reads
         # as an allowed tool -- says nothing to the CLI taking the turn over. Only the common
@@ -236,7 +242,9 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
         # the agent leaving -- a step between two CLIs somebody added by hand comes through
         # here, and would otherwise hand the arriving one the departing one's name.
         common = {one.name: getattr(like.config, one.name) for one in fields(Common)}
-        return kind(config(**(common | moved), **identifying(config, profile.name)))
+        return kind(
+            config(**(common | moved), **identifying(config, profile.name)), name=name
+        )
     except (ValueError, TypeError):
         return False
 
@@ -1736,12 +1744,8 @@ class AgentBase(ABC):
           The agent, or None for a nous that names none that could take a turn of this one's
           -- a harness nobody installed here, a setting it cannot be told.
         """
-        from hmz.coganchor import nous as nous_
-        from hmz.model.nous import spec
-
-        said = nous_.reads(nous) or nous
-        bare = spec(self.backend, self._config.model, self._config.provider)
-        if said in (self.spec, bare):
+        said = self._elsewhere(nous)
+        if said is None:
             return self
         with self._starting:
             if said in self._stand_ins:
@@ -1770,6 +1774,43 @@ class AgentBase(ABC):
                 # counted.
                 self._also_allowed(made)
             return made or None
+
+    def attributes_at(self, nous: str) -> bool | None:
+        """Whether the agent taking this one's turns at a concrete nous says what each model spends.
+
+        This agent's own :attr:`attributes` at its own nous, and at that nous without its
+        effort; elsewhere those of the agent :meth:`stand_in` would make there, made as it
+        would be but kept nowhere, and with nothing installed for its harness: what a check
+        that starts nothing asks before a run.
+
+        Args:
+          nous: The concrete nous.
+
+        Returns:
+          What that agent's :attr:`attributes` says, or None for a nous that names no agent
+          that could take a turn of this one's, where no turn is taken.
+
+        Raises:
+          ValueError: For a harness driver there that will not load, or whose dependencies
+            are not installed, which asking does not install.
+        """
+        said = self._elsewhere(nous)
+        if said is None:
+            return self.attributes
+        made = _built(said, self, prepare=False, name=self._id)
+        return made.attributes if made else None
+
+    def _elsewhere(self, nous: str) -> str | None:
+        """A concrete nous a turn of this agent goes to, or None where it is this agent's own.
+
+        Its own nous is its own with or without its effort.
+        """
+        from hmz.coganchor import nous as nous_
+        from hmz.model.nous import spec
+
+        said = nous_.reads(nous) or nous
+        bare = spec(self.backend, self._config.model, self._config.provider)
+        return None if said in (self.spec, bare) else said
 
     @property
     def keeps(self) -> Path | None:

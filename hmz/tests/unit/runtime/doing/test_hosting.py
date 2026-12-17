@@ -298,6 +298,8 @@ class FakeRun:
     epic: Path | None = None
     blind: str = ""
     raises: BaseException | None = None
+    #: What admitting it raises, as strict cost caps refuse a start.
+    refuses: BaseException | None = None
     agents: list[Agent] = field(default_factory=list[Agent])
     names: dict[str, str] = field(default_factory=lambda: {"builder": "NeiKos496"})
     listener: Callable[..., None] | None = None
@@ -322,6 +324,10 @@ class FakeRun:
 
     def unreadable(self) -> str:
         return self.blind
+
+    def admit(self) -> None:
+        if self.refuses is not None:
+            raise self.refuses
 
     def run(self) -> None:
         self.going.set()
@@ -693,7 +699,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.8.0"
+    assert welcome["protocol"] == "4.9.0"
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"

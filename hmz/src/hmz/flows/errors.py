@@ -33,6 +33,7 @@ __all__ = [
     "CapabilityMissing",
     "CapabilityNotGranted",
     "CostExceeded",
+    "CostUnknown",
     "DurationExceeded",
     "EnvCommandFailed",
     "EnvCommandTimeout",
@@ -170,6 +171,15 @@ class CostExceeded(BudgetExceeded):
 
 class OutputTokensExceeded(BudgetExceeded):
     """The budget's `output_tokens` have been spent."""
+
+
+class CostUnknown(FlowRuntimeError):
+    """What a turn spent cannot be counted, under strict cost caps and a finite cost limit.
+
+    Not a spent budget: a limit that cannot count what is spent against it cannot hold, so
+    the turn that spent it is stopped at once whatever its grace, and no turn under that
+    limit starts again. An epic it ends ends refused rather than stopped or failed.
+    """
 
 
 class FlowCancelled(FlowRuntimeError):

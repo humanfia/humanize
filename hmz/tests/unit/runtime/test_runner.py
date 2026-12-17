@@ -10,6 +10,7 @@ import json
 import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import pydantic
@@ -31,6 +32,7 @@ from hmz.flows import (
 from hmz.model import Refused
 from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
+from hmz.runtime import runner as runner_
 from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
 from hmz.runtime.flowing.specs import AgentSpec, EnvSpec, parse_agents, parse_envs
@@ -172,6 +174,11 @@ class Listed:
     """One reading of the price list, as far as a runner reads one."""
 
     price: Callable[[str], object | None]
+
+    def quote(self, usage: object, model: str) -> SimpleNamespace:
+        """A turn at `model` is priced whole where the model is listed at all."""
+        del usage
+        return SimpleNamespace(complete=self.price(model) is not None)
 
 
 @dataclass
@@ -722,18 +729,39 @@ def test_a_run_over_writes_nothing_more_of_what_it_spent(tmp_path: Path) -> None
 
 
 def test_a_cap_nothing_prices_is_said_before_the_first_turn(engine_: Flowing) -> None:
-    runner = _runner(agents={"builder": Agent(model="mystery")})
+    # A driver handed over made says what it spends in dollars: no price list holds it.
+    runner = _runner(
+        agents={"builder": "claude/mystery", "reviewer": Agent(model="scripted")}
+    )
 
     said = runner.unreadable()
 
-    assert (
-        said == "nobody lists a price for mystery, so cost=5 cannot stop what it spends"
+    assert said == (
+        "nobody lists a price for claude/mystery (via builder), so cost=5 cannot stop "
+        "what it spends"
     )
     assert engine_.readied == 1
     # Asked once a run, whichever way it was started.
     runner.unreadable()
     assert engine_.readied == 1
     assert engine_.refreshed == 0
+
+
+def test_a_run_is_priced_by_the_list_its_start_was_admitted_by(
+    engine_: Flowing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner_, "strict", lambda: SimpleNamespace(on=True, by="settings")
+    )
+    listed: dict[str, object] = {"opus": "listed"}
+    monkeypatch.setattr(prices, "read", lambda: Listed(price=dict(listed).get))
+    runner = _runner(agents={"builder": "claude/opus"})
+    runner.admit()
+
+    # A refresh landing after the start was admitted, which the run reads nothing of.
+    listed.clear()
+
+    assert runner.unreadable() == ""
 
 
 def test_a_cap_over_priced_models_is_readable(engine_: Flowing) -> None:

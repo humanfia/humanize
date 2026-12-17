@@ -52,6 +52,7 @@ UNWRITTEN = {
     "fallbacks": "hmz.coganchor.nous",
     "releases": "hmz.coganchor.releases",
     "prices": "hmz.coganchor.prices",
+    "strict_cost_caps": "hmz.runtime.runner",
     "scan_harnesses": "hmz.daemon.api.nous",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",

@@ -327,8 +327,10 @@ class Run:
         `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
         interrupted or stopped from outside. `refused`: `Refused` (409),
         its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
-        refusal was raised from -- what refused the epic before its flow was called, or
-        what the flow refused it for -- where its ending names one, made as `failed`'s is.
+        refusal was raised from -- what refused the epic before its flow was called, what
+        the flow refused it for, or `CostUnknown` where under strict cost caps a turn
+        spent what could not be counted -- where its ending names one, made as `failed`'s
+        is.
         `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
         `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
         as an older runner's does. `failed`: the exception class of `hmz.flows` outside
@@ -344,8 +346,23 @@ class Run:
     def result(self) -> Any:
         """`None` until the epic ends; then the flow's return value as JSON, the rest as text."""
 
+    @property
+    def strict_cost_caps(self) -> StrictCostCaps | None:
+        """Whether strict cost caps are in effect for the epic, as the daemon's check read them.
+
+        `None` where no check answered: a `git+` flow, checked only as it starts, and a
+        daemon too old to say. The start reads the setting again, which may have changed
+        since.
+        """
+
     def unreadable(self) -> str:
-        """In words, every budget limit nothing the epic drives can enforce; `""` for none."""
+        """In words, every budget limit nothing the epic drives can enforce; `""` for none.
+
+        Under strict cost caps, where the daemon's price list was stale or missing and no
+        route whose harness cannot say what each model spends refused the check, that it
+        needs refreshing before the cost limit can be checked: the start decides once it has
+        been fetched.
+        """
 
     def watch(
         self, listener: Callable[[str, str | None, dict[str, Any]], None]
@@ -1869,6 +1886,20 @@ class Checked:
     version: str
     short: tuple[str, ...]
     nodes: tuple[str, ...]
+
+@type_check_only
+@dataclass(frozen=True)
+class StrictCostCaps:
+    """Whether strict cost caps are in effect, and which layer of the settings decided it.
+
+    `on` is the machine's `strict_cost_caps` setting as a run reads it. `by` is
+    `"settings"` where `settings.toml` says `true` or `false`, and `"default"` where it
+    says neither; a distribution of hmz may decide it in a layer of its own and name
+    that layer instead, such as the path of a policy file, so `by` is any non-empty text.
+    """
+
+    on: bool
+    by: str
 
 @type_check_only
 @dataclass(frozen=True)

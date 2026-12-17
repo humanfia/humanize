@@ -162,6 +162,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
+| `strict_cost_caps` | `StrictCostCaps` or `None` | Whether [strict cost caps](/user/budgets#strict) hold the epic, as the daemon's check read them: `on` (`bool`), and `by` (`str`), the layer of the settings that decided it, `"settings"` where `settings.toml` sets `strict_cost_caps` and `"default"` where it does not. A distribution of hmz may name a layer of its own in `by`. `None` where no check answered, as for a `git+` flow. The start reads the setting again. |
 
 | Method | Returns | What it does |
 | --- | --- | --- |
@@ -170,7 +171,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `wait(timeout=None)` | `bool` | Blocks until the epic ends or `timeout` seconds pass. Returns whether it ended. |
 | `stop()` | `None` | Requests a stop without waiting for the epic to unwind. Thread-safe. |
 | `close()` | `None` | Calls `stop()`, forces the epic if still running, and disconnects from the daemon. |
-| `unreadable()` | `str` | The budget limits that nothing the epic drives can enforce, in words, else `""`. |
+| `unreadable()` | `str` | The budget limits that nothing the epic drives can enforce, in words, else `""`. Under strict cost caps, while the price list is missing or out of date it reads `the price list needs refreshing before cost=<cost> can be checked`: the start fetches the list and decides. |
 | `watch(listener)` | `None` | Calls `listener(agent, session, record)` for every session event. See [Events and records](/reference/events) for `record`. |
 | `opened(callback)` | `None` | Calls `callback(role, opened)` when each session opens, before its events. |
 | `noticed(callback)` | `None` | Calls `callback(text)` for each epic notice. |
@@ -185,7 +186,7 @@ How the epic ends determines `raised`:
 | Done | `None` |
 | Stopped | `asyncio.CancelledError` |
 | Budget spent | The limit's class: `hmz.flows.DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
-| Refused by the host, or by the flow as it ran | `Refused`, code 409; its `__cause__` the class of `hmz.flows` outside `BudgetExceeded` the refusal was raised from, where the ending names one |
+| Refused by the host, or by the flow as it ran | `Refused`, code 409; its `__cause__` the class of `hmz.flows` outside `BudgetExceeded` the refusal was raised from, where the ending names one: `CostUnknown` where, under strict cost caps, a turn spent what could not be counted |
 | Failed with an exception of `hmz.flows` | That class, such as `HarnessThrottled` or `HarnessContended`; a flow's own exception as the class of `hmz.flows` it derives from |
 | Failed otherwise, or crashed | `RuntimeError` with the reason |
 | The daemon was lost | `RuntimeError("the daemon went away")` |

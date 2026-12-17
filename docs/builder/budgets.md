@@ -227,6 +227,12 @@ Let the exception leave your flow to end the epic. Humanize records the epic as 
 
 Deadlines behave differently inside the timed flow. When a flow call's `duration` expires, Humanize cancels the call (after any running turns finish, if graceful). Inside that flow, you receive `asyncio.CancelledError`; its caller receives `DurationExceeded`. Put cleanup in `finally`, not only in `except BudgetExceeded`. See [Context, errors and cleanup](/builder/context).
 
+## When spending cannot be counted
+
+On a machine with [strict cost caps](/user/budgets#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
+
+`CostUnknown` is a `FlowRuntimeError`, not a `BudgetExceeded`. When the epic's own budget has a finite `cost`, the epic ends refused once `CostUnknown` is raised in it, even if your flow catches it. When only a tighter limit was involved, such as the `budget=` of one turn or of a called flow, your flow may catch it and go on with work that no finite cost limit covers.
+
 ## Test budgets
 
 Set `cost` and `output_tokens` on `FakeAgentDriver` to control what a scripted agent spends per turn. Pass `budget=` to `run_fake` to set the epic's budget; without it, the budget is unlimited.

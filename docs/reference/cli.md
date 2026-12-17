@@ -223,6 +223,7 @@ See [Events and records](/reference/events).
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
 | The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
+| The epic ends refused: under [strict cost caps](/user/budgets#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
 | A second SIGINT | Forces the epic, closes open turns, and exits immediately. | `130` |
 
@@ -3700,6 +3701,9 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
 | `backup` | `list` | The backup targets the epic would go to. |
 | `unreadable` | `string` | Every limit of the budget that nothing the epic runs can enforce, in words, or empty. |
+| `strict_cost_caps` | `object` | Whether strict cost caps hold the epic, and which layer of the settings decided it. |
+| `strict_cost_caps.on` | `boolean` | Whether a cost limit the epic cannot hold refuses it, rather than being warned of. |
+| `strict_cost_caps.by` | `string` | The layer that decided it: `settings`, `default`, or one a distribution of hmz names. |
 
 ### hmz flow setup
 

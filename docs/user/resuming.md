@@ -103,6 +103,7 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | `<epic> cannot be resumed: its line is not one: <why>` | Its record says it goes on from itself, from an epic of another folder, or from no epic it could. |
 | `<epic> cannot be resumed: its line has spent <money> of cost=<cost> already; raise budget.cost to go on` | The epics of its line spent the whole cost limit. |
 | `<epic> cannot be resumed: what its line spent cannot be counted, so cost=<cost> cannot hold what it goes on to spend; resume it with budget.cost=inf` | What an earlier epic of its line spent is not known: it says no cost, as an epic that spent what could not be priced, or was stopped while a turn was running, does. |
+| `<epic> cannot be resumed: its line was written before Humanize counted unknown spend as unknown, so cost=<cost> cannot hold it; resume it with budget.cost=inf` | With [strict cost caps](/user/budgets#strict) on, an epic of its line was written by an earlier Humanize, which counted what it could not price as $0, so what the line spent cannot be trusted. Without strict cost caps, such a line resumes and its recorded cost counts. |
 | `An epic cannot be resumed while a flow is running; press ctrl+c twice to stop it first.` | An epic is running. See [Stop a run](/user/stopping). In `/epics` the message is `a flow is running; press ctrl+c twice to stop it before resuming another`. |
 | `/resume takes no arguments: it resumes the last epic here; use /epics to choose another epic` | You passed an argument to `/resume`. |
 
