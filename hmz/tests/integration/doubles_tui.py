@@ -48,7 +48,7 @@ from textual.widgets import OptionList
 from hmz.model.agents import NativeCommand
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
 

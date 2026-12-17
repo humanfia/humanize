@@ -21,7 +21,8 @@ from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, epics
 from hmz.tui import Humanize
-from hmz.tui.flows import Fetches, Flows, Uninstalls
+from hmz.tui.flows.menu import Flows
+from hmz.tui.flows.questions import Fetches, Uninstalls
 from hmz.tui.pick.runs import Exporting, ImportingEpic
 from hmz.tui.views.flowspage import FlowsPage
 from hmz.tui.views.transfers import Download, Export, Import, moving

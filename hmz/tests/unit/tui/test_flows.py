@@ -7,28 +7,24 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.tui.flows import (
-    HOME,
-    INSTALLED,
-    VERSE,
-    VERSES,
-    VERSIONS,
-    Fetches,
+from hmz.tui.flows.menu import HOME, INSTALLED, VERSE, VERSES, VERSIONS, Lists
+from hmz.tui.flows.questions import Fetches, Removes
+from hmz.tui.flows.shelf import (
     Flowverse,
     Installed,
     Listed,
-    Lists,
     Offer,
-    Removes,
     Shelf,
     Skipped,
     Version,
-    about_flow,
     newer,
+    source_of,
+)
+from hmz.tui.flows.wording import (
+    about_flow,
     offered,
     origin_said,
     passed_over,
-    source_of,
     standing,
     version_marks,
     where_cut,
