@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
@@ -102,6 +103,31 @@ UNIT = "hmz-daemon.service"
 #: is measured against, so that a Humanize which works here works there. A path longer than
 #: this is reached by standing in its directory and naming the socket alone.
 _LONGEST = 100
+
+
+#: How many hexadecimal digits name a daemon (`daemon_id`).
+DAEMON_DIGITS = 12
+
+#: A start's name that names the daemon it was made for: `<daemon>_<the rest>`.
+NAMED_FOR = re.compile(rf"([0-9a-f]{{{DAEMON_DIGITS}}})_[A-Za-z0-9_-]+")
+
+
+def daemon_id() -> str:
+    """Which daemon this is: its store and its directory, the same across its restarts.
+
+    Two daemons are one where both are: one on another store, or another directory, cannot
+    have seen what this one took.
+    """
+    from hmz.places import data
+
+    said = f"{data().resolve()}\0{at().resolve()}".encode()
+    return hashlib.sha256(said).hexdigest()[:DAEMON_DIGITS]
+
+
+def named_for(attempt: str) -> str:
+    """The daemon a start's name says it was made for, or "" for a name that says none."""
+    found = NAMED_FOR.fullmatch(attempt)
+    return found.group(1) if found else ""
 
 
 def at() -> Path:

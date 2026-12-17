@@ -583,3 +583,46 @@ def test_an_epics_sessions_say_where_each_harness_ran(
         "ssh@box",
         "ssh:box",
     ]
+
+
+def test_a_start_named_for_another_daemon_is_not_known_here(tmp_path: Path) -> None:
+    from hmz import where
+
+    here = where.daemon_id()
+    other = "f" * where.DAEMON_DIGITS if here != "f" * where.DAEMON_DIGITS else "e" * 12
+
+    said = runs.attempt(str(tmp_path), f"{other}_abcdefgh")
+
+    # On another store or directory: this daemon cannot have seen it, never absent.
+    assert said["state"] == "unknown"
+    assert f"names another daemon ({other})" in said["why"]
+
+
+def test_a_named_start_is_taken_only_by_a_host_writing_where_this_daemon_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from types import SimpleNamespace
+
+    import hmz.places
+
+    store = tmp_path / "data"
+    store.mkdir()
+    (tmp_path / "spelt").symlink_to(store)
+    monkeypatch.setattr(hmz.places, "data", lambda: store)
+    record = tmp_path / "host.json"
+
+    # A host of this process writes where this daemon reads.
+    assert runs.elsewhere(SimpleNamespace(record=None)) == ""
+    # A runner's record naming this store, however it is spelt.
+    record.write_text(json.dumps({"data": str(tmp_path / "spelt")}))
+    assert runs.elsewhere(SimpleNamespace(record=record)) == ""
+    # One adopted from a daemon of another store, or saying nothing, may not take it.
+    record.write_text(json.dumps({"data": str(tmp_path / "other")}))
+    assert "another store" in runs.elsewhere(SimpleNamespace(record=record))
+    record.write_text("not a record")
+    assert "another store" in runs.elsewhere(SimpleNamespace(record=record))
+    # One relative to the runner's own directory says nowhere this daemon can tell.
+    record.write_text(json.dumps({"data": "data"}))
+    monkeypatch.chdir(tmp_path)
+    assert "another store" in runs.elsewhere(SimpleNamespace(record=record))

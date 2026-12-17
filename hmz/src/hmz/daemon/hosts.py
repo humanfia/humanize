@@ -453,14 +453,19 @@ class Hosted:
     def _call(
         self, method: str, params: dict[str, Any], timeout: float | None = None
     ) -> Any:
-        from hmz.rpc import Closed, Code, RpcError
+        from hmz.rpc import Closed, Code, RpcError, Unsent
 
         if self.peer is None:
             raise RpcError(Code.CONFLICT, CLOSED)
         try:
             return self.peer.call(method, params, timeout=timeout)
-        except Closed:
+        except Unsent:
+            # Closed before the call went: it was never carried out.
             raise RpcError(Code.CONFLICT, CLOSED) from None
+        except Closed:
+            # Carried, and the link went before the answer: what was asked may have been
+            # done, which is said apart from a host closed before it was asked.
+            raise RpcError(Code.CONFLICT, CLOSED, {"lost": True}) from None
         except RpcError as why:
             raise RpcError(Code.CONFLICT, _why(why.message)) from None
 

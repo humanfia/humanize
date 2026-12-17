@@ -258,6 +258,7 @@ class _Methods:
             "wsl": os.environ.get("WSL_DISTRO_NAME") or None,
             "newer": _newer(learning=call.params.get("newest") is True),
             "device": session.device,
+            "daemon": where.daemon_id(),
         }
 
     def runners_hello(self, call: Call) -> dict[str, Any]:
@@ -406,6 +407,14 @@ class _Methods:
             raise _refused(400, AN_ATTEMPT)
         if attempt is not None and slotted.startswith(("chat:", "ai:")):
             raise _refused(409, "a start is reserved on a host of flows")
+        if (
+            isinstance(attempt, str)
+            and (other := where.named_for(attempt))
+            and other != where.daemon_id()
+        ):
+            # Found by its name only where it was made for: never taken here, and no host
+            # opened for it.
+            raise _refused(409, f"{attempt} names another daemon ({other}).")
         while True:
             hosted = router.hosts.opened(named, slotted)
             sub = Subscription(
@@ -465,6 +474,9 @@ class _Methods:
           RpcError: 409 for a name started or reserved already.
         """
         runs = importlib.import_module("hmz.daemon.api.runs")
+        if why := runs.elsewhere(hosted):
+            # Its epic would be written where this daemon never finds it: never absent.
+            raise _refused(409, why)
         self._router.hosts.reserve(hosted.workspace, attempt, sub)
         # Looked for once reserved, not before: a start of that name handed to its host
         # meanwhile, its reservation let go, is among that host's starting by then, or its

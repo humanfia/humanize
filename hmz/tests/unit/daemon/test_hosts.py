@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from hmz.daemon.hosts import Hosted, Hosts, Subscription, swept
-from hmz.rpc import Closed, RpcError
+from hmz.rpc import Closed, RpcError, Unsent
 
 
 class _Session:
@@ -114,17 +114,21 @@ def test_a_hosts_message_goes_to_the_subscription_it_names() -> None:
 
 
 @pytest.mark.parametrize(
-    ("failure", "said"),
+    ("failure", "code", "data"),
     [
-        (Closed("gone"), "this host has closed"),
+        # Carried, and its link went before the answer: lost, and maybe done.
+        (Closed("gone"), 409, {"lost": True}),
+        # Closed before it was sent: refused, never carried out.
+        (Unsent("gone"), 409, None),
         (
             RpcError(-32603, "Something went wrong here: this host has closed"),
-            "this host has closed",
+            409,
+            None,
         ),
     ],
 )
-def test_a_host_that_cannot_attach_is_refused_409(
-    failure: Exception, said: str
+def test_a_host_that_cannot_attach_is_refused_409_or_its_answer_lost(
+    failure: Exception, code: int, data: dict[str, Any] | None
 ) -> None:
     hosted = _hosted(mock.Mock(call=mock.Mock(side_effect=failure)))
     sub, _ = _subscribed(hosted)
@@ -132,7 +136,8 @@ def test_a_host_that_cannot_attach_is_refused_409(
     with pytest.raises(RpcError) as refused:
         hosted.attach(sub, replay=True, since=None)
 
-    assert (refused.value.code, refused.value.message) == (409, said)
+    said = refused.value
+    assert (said.code, said.message, said.data) == (code, "this host has closed", data)
 
 
 def test_an_env_call_is_asked_down_the_link_as_it_was_said() -> None:

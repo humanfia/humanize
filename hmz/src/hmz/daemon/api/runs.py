@@ -873,6 +873,9 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
     """
     from hmz.daemon import routing
 
+    if (other := where.named_for(named)) and other != where.daemon_id():
+        # Made for another daemon, on another store or directory: this one cannot have seen it.
+        return _attempt("unknown", why=f"{named} names another daemon ({other})")
     hosts = routing.serving.hosts if routing.serving is not None else None
     if hosts is not None and hosts.attempted(workspace, named):
         return _attempt("pending")
@@ -967,8 +970,6 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
     holds no link of -- left running by a daemon before it, that has not dialled this one
     yet -- or that does not answer, is noted as unseen.
     """
-    from hmz.places import data
-
     machine = where.at()
     try:
         at = where.hosts(machine)
@@ -976,7 +977,6 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
     except OSError as why:
         unseen.append(f"the hosts' records cannot be listed ({why})")
         locks = []
-    ours = str(data())
     slots: set[str] = set()
     for lock in locks:
         if _held(lock) is False:
@@ -995,7 +995,7 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
             continue
         if theirs != workspace:
             continue
-        if said.get("data") != ours:
+        if not _stores_here(said):
             # Its epics are written where this daemon reads none of them.
             unseen.append(
                 f"the host of {slot or 'the workspace'} keeps its epics elsewhere"
@@ -1013,6 +1013,41 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
             continue
         stood.append(cast("dict[str, Any]", status))
     return stood
+
+
+def _stores_here(said: dict[str, Any]) -> bool:
+    """Whether a runner's record says it writes its epics where this daemon keeps its own.
+
+    The same directory however it is spelt; a record that says none does not.
+    """
+    from hmz.places import data
+
+    theirs = said.get("data")
+    # Whole, as its record says it: one relative to the runner's own directory says nowhere.
+    if not isinstance(theirs, str) or not Path(theirs).is_absolute():
+        return False
+    try:
+        return Path(theirs).resolve() == data().resolve()
+    except OSError:
+        return False
+
+
+def elsewhere(hosted: Any) -> str:
+    """Why a start named for this daemon may not be taken by a host, in words; "" where it may.
+
+    A host of this process writes its epics where this daemon reads them; a runner of another
+    process does only where its record says this daemon's store: one adopted from a daemon
+    of another store writes its epics there, where this one would never find them.
+    """
+    record = getattr(hosted, "record", None)
+    if record is None:
+        return ""
+    if _stores_here(where.recorded(record)):
+        return ""
+    return (
+        "This host's runner keeps its epics in another store, or says not where: "
+        "stop the host, and start the epic again."
+    )
 
 
 def _held(lock: Path) -> bool | None:

@@ -168,13 +168,15 @@ class Hmz:
         Where any role is given as a driver object, a private daemon of this program's
         (see `fakes`), which checks it in this process and is torn down once it has;
         `Run.start` starts another with the same objects. A `git+` flow is checked by
-        neither here: it is fetched and checked as `Run.start` starts the epic. Returns
-        the arguments and, but for a `git+` flow, the check's answer. Parameters are as
-        for `run`.
+        neither here: it is fetched and checked as `Run.start` starts the epic; this
+        machine's daemon is asked which daemon it is all the same, for the start's name
+        (`Run.attempt`). Returns the arguments and, but for a `git+` flow, the check's
+        answer. Parameters are as for `run`.
 
         Raises:
             Refused: As for `run`.
             RuntimeError: As for `run`.
+            OSError: This machine's daemon cannot be reached or started.
         """
 
     def run(
@@ -303,9 +305,11 @@ class Run:
     def attempt(self) -> str:
         """What this start is called: made with the `Run`, before anything is sent.
 
-        `start()` reserves it as it attaches, so that `Epics.attempt` finds the start by it
-        from then on, under way or done; the epic it makes says it, and its flow reads it as
-        `ctx.attempt`.
+        `<daemon>_<rest>`, naming the daemon that checked the run (its store and directory,
+        as `session.hello` says it), where that daemon says one. `start()` reserves it as it
+        attaches, so that `Epics.attempt` finds the start by it from then on, under way or
+        done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
+        other than the one it names refuses to take it, and answers it `unknown`.
         """
 
     @property
@@ -373,7 +377,10 @@ class Run:
         as `refused` (see `raised`).
 
         Raises:
-            Refused: The epic was refused.
+            Refused: The epic was refused before it was carried out.
+            ConnectionError: The answer was lost -- the daemon's session, or its host's link,
+                went before it came -- so the start may have been carried out: ask
+                `Epics.attempt` with `attempt`.
             OSError: The daemon cannot be reached or started.
             RuntimeError: Called a second time.
         """
@@ -945,7 +952,8 @@ class Epics:
     Every `epic` argument is an epic's name. Each call is a session with this machine's
     daemon, started where none runs; the SDK reads no epic's files. Every method but `read`
     raises `Refused` (code 404) for a name no epic has, and every one raises `OSError`
-    where the daemon cannot be reached or started. For an epic whose record is there and
+    where the daemon cannot be reached or started, and `Refused` with data `{lost: true}`
+    where its answer was lost. For an epic whose record is there and
     cannot be read now, `read`, `standing` and `picks_up` raise `OSError`, `going` says
     `True`, and the others raise `Refused` (code 503).
     """
@@ -999,7 +1007,9 @@ class Epics:
         a starter still attached, or taken by a host whose run has not put its epic in place
         nor ended; `("absent", "")` for one neither under way nor made, as far as every host
         of the workspace and every epic kept for it could say; `("unknown", "")` where one of
-        them could not, or more than one epic says it. Of the epics of this machine's daemon.
+        them could not, or more than one epic says it, or where the attempt names another
+        daemon than this machine's (another store or directory), which cannot have seen it.
+        Of the epics of this machine's daemon.
         """
 
     def standing(self, epic: str) -> Standing:

@@ -316,6 +316,28 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     hmz = Hmz(workspace)
     run = hmz.run("./late", "late", budget={"cost": 1})
     attempt = run.attempt
+    from hmz.sdk.client import Client
+
+    with Client.local(kind="sdk") as client:
+        # Named for the daemon that checked it, which alone takes it.
+        assert where.named_for(attempt) == client.daemon == where.daemon_id()
+        other = ("f" if client.daemon[0] != "f" else "e") * where.DAEMON_DIGITS
+        with pytest.raises(Refused, match="names another daemon") as elsewhere:
+            client.call(
+                "epic.attach",
+                {
+                    "workspace": where.workspace(workspace),
+                    "slot": "exec:",
+                    "attempt": f"{other}_{attempt[-16:]}",
+                },
+            )
+        assert elsewhere.value.code == 409
+        # Refused before any host was opened for it.
+        assert not [
+            one
+            for one in client.call("hosts.list", {})["held"]
+            if one["workspace"] == where.workspace(workspace)
+        ]
     assert hmz.epics.attempt(attempt) == ("absent", "")
     threading.Thread(target=lambda: _quietly(run.start), daemon=True).start()
     assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))

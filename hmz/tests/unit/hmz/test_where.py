@@ -345,3 +345,22 @@ def test_configured_is_dot_config_where_there_is_no_systemctl(
     monkeypatch.setattr(subprocess, "run", missing)
 
     assert where.configured() == tmp_path / ".config"
+
+
+def test_a_daemon_is_named_by_its_store_and_directory_and_a_start_by_its_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = where.daemon_id()
+    assert named == where.daemon_id()
+    assert len(named) == where.DAEMON_DIGITS
+    # Another store, or another directory, is another daemon.
+    with monkeypatch.context() as another:
+        another.setattr(hmz.places, "data", lambda: tmp_path / "other")
+        assert where.daemon_id() != named
+    with monkeypatch.context() as another:
+        another.setattr(where, "at", lambda: tmp_path / "elsewhere")
+        assert where.daemon_id() != named
+
+    assert where.named_for(f"{named}_abcdefgh") == named
+    assert where.named_for("abcdefgh") == ""
+    assert where.named_for("0123456789AB_abcdefgh") == ""

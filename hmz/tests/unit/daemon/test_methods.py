@@ -468,8 +468,17 @@ def test_hello_says_who_the_daemon_is_and_the_device_of_the_session(
         _named("session.hello", protocol=PROTOCOL, client={"name": "t", "kind": "cli"})
     )
 
-    assert set(said) == {"version", "protocol", "machine", "wsl", "newer", "device"}
+    assert set(said) == {
+        "version",
+        "protocol",
+        "machine",
+        "wsl",
+        "newer",
+        "device",
+        "daemon",
+    }
     assert (said["protocol"], said["device"]) == (PROTOCOL, device)
+    assert said["daemon"] == where.daemon_id()
     assert (session.name, session.kind) == ("t", "cli")
 
 
@@ -544,3 +553,64 @@ def test_secrets_are_managed_over_a_trusted_route_alone(method: str) -> None:
         "Secrets are managed over a trusted route.",
     )
     assert store.done == []
+
+
+def test_a_named_start_is_refused_by_a_host_writing_its_epics_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hmz.places
+
+    monkeypatch.setattr(hmz.places, "data", lambda: tmp_path / "ours")
+    record = tmp_path / "host.json"
+    record.write_text(json.dumps({"data": str(tmp_path / "theirs")}))
+    reserved: list[str] = []
+
+    class _Kept:
+        """A runner adopted from a daemon of another store: its record says that store."""
+
+        def __init__(self) -> None:
+            self.workspace, self.slot, self.record = str(tmp_path), "", record
+            self.detached: list[str] = []
+
+        def attach(self, sub: Any, **_: object) -> str:
+            del sub
+            return "c9"
+
+        def detach(self, client: str) -> None:
+            self.detached.append(client)
+
+        def forget(self, sub: object) -> None:
+            del sub
+
+    hosted, session = _Kept(), _Attacher()
+
+    class _Hosts:
+        def get(self, named: str, slotted: str) -> _Kept:
+            del named, slotted
+            return hosted
+
+        opened = get
+
+        def reserve(self, workspace: str, attempt: str, sub: object) -> None:
+            del workspace, sub
+            reserved.append(attempt)
+
+    class _Routes:
+        hosts = _Hosts()
+
+        def session(self, call: object) -> _Attacher:
+            del call
+            return session
+
+    call = SimpleNamespace(
+        method="epic.attach",
+        params={"workspace": str(tmp_path), "attempt": "abcdefgh"},
+        answer=mock.Mock(),
+    )
+
+    with pytest.raises(RpcError) as refused:
+        methods(cast("Router", _Routes()), {})["epic.attach"](cast("Call", call))
+
+    # Its epic would be written where this daemon never reads: nothing reserved.
+    assert (refused.value.code, reserved) == (409, [])
+    assert "another store" in refused.value.message
