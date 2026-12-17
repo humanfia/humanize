@@ -273,6 +273,8 @@ that machine in place of this one. See
   while the CLI runs, which with some CLIs, such as Codex, can span several turns, and Humanize
   tries to remove them when the CLI exits. It normally sends a self-refreshing login to only
   one running CLI at a time.
+- **Credentials that are not carried.** Some credential files cannot be carried to the runtime: Humanize does not carry Cursor's `~/.cursor/auth.json`, where Cursor keeps its sign-in on macOS, but carries the one Cursor keeps on Linux under the configuration directory, which is `~/.config` unless `XDG_CONFIG_HOME` moves it. For an account that sets no variables, Humanize refuses a turn of the CLI installed on the runtime, without starting the CLI, when the account keeps a credential file Humanize cannot carry to the runtime, or when it has files and none of them can be carried. Where the CLI on the runtime reads its key from the environment, use an account made with the `key` sign-in method, or another sign-in method that takes a key, instead.
+- **`cursor-agent` login accounts.** On macOS runtimes, and on runtimes whose `cursor-agent` is Grok Build's, the copied files of an account made with the `login` sign-in method may not provide that account's sign-in. For the `cursor-agent` installed there, use an account made with the `key` sign-in method instead, if that `cursor-agent` reads `CURSOR_API_KEY`.
 - **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](/user/sandbox).
 - **Project settings.** When the CLI runs on a different machine from the work, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as Claude Code hooks of any type would act on the CLI's machine.
 
