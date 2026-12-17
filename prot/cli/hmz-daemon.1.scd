@@ -67,14 +67,16 @@ and the daemons of other machines by *hmz-remote*(1).
 	including which variables were unset. Refused on other systems, when a
 	location cannot be represented in the service definition, where the service
 	manager fails, and by *uninstall* where no current service is installed.
-	*install* is refused, before anything is written, where the daemon of hmz is
-	not installed in the Python environment *hmz* runs from, which is said on
-	standard error. The *hmz* package ships it: install that package in full into
+	*install* is also refused, before anything is written and said on standard
+	error, where the daemon of hmz is not installed in the Python environment
+	*hmz* runs from, and where no executable *hmz* is found for the service to
+	run: the *hmz* that runs *install*, or, run as *python -m hmz*, the *hmz* on
+	*PATH*. The *hmz* package ships the daemon: install that package in full into
 	the same environment, or run *install* again from an *hmz* that has it, such
-	as the one *uv tool install --python '>=3.13' hmz* installs. Only the
-	invoking environment is checked, not the *hmz* executable the service will
-	run. *uninstall* needs no daemon of hmz, so a service can still be removed
-	once the daemon of hmz is gone.
+	as the one *uv tool install --python '>=3.13' hmz* installs. The daemon is
+	looked for only in the invoking environment, not in the environment of the
+	*hmz* executable the service will run. *uninstall* needs no daemon of hmz, so
+	a service can still be removed once the daemon of hmz is gone.
 	An earlier systemd unit left at the default path while the manager looks elsewhere
 	remains eligible for cleanup through *hmz migrate*.
 

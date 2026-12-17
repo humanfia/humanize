@@ -299,14 +299,32 @@ def _service(*, install: bool) -> int:
 
 
 def _hmz() -> Path:
-    """The absolute path of the hmz that runs this."""
+    """The absolute path of the hmz that runs this.
+
+    Raises:
+      ValueError: Where there is none a service could run: `python -m hmz` with no hmz on
+        `PATH` is run as `hmz/__main__.py`, which is no command.
+    """
+    import os
     import shutil
     from pathlib import Path
 
     # Not resolved: a link an installer keeps in place across upgrades is what stays there.
     ran = sys.argv[0]
     found = shutil.which("hmz") if ran.endswith(".py") else shutil.which(ran)
-    return Path(found or ran).absolute()
+    if found is None and Path(ran).is_file() and os.access(ran, os.X_OK):
+        # What ran it, by a path `PATH` does not hold: `./python hmz` in its own directory.
+        found = ran
+    # This package's own `__main__.py` is no command, however it was found and whatever its
+    # mode says.
+    if found is not None and Path(found).resolve() == (
+        Path(__file__).resolve().parents[1] / "__main__.py"
+    ):
+        found = None
+    if found is None:
+        missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
+        raise ValueError(f"no hmz command for the service to run: {missing}")
+    return Path(found).absolute()
 
 
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:

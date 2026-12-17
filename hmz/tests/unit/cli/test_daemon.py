@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import os
 import subprocess
 import sys
 import types
@@ -12,6 +13,7 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli.daemon
 import hmz.daemon.serving
 import hmz.places
 import hmz.reach
@@ -153,6 +155,12 @@ def _absent(missing: ModuleNotFoundError, module: str) -> bool:
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Systemd:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    # The hmz command the service runs: this one, as an installer leaves it.
+    command = tmp_path / "bin/hmz"
+    command.parent.mkdir()
+    command.write_text("#!/bin/sh\n")
+    command.chmod(0o755)
+    monkeypatch.setattr(sys, "argv", [str(command)])
     # Where the user's systemd manager looks, and where the unit goes there: `hmz.where`'s.
     monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path / ".config")
     monkeypatch.setattr(hmz.where, "unit_path", _unit_path)
@@ -303,3 +311,107 @@ def test_install_where_the_daemon_is_not_installed_writes_nothing_and_uninstall_
     assert daemon(["uninstall"]) == 0
     assert not (tmp_path / at).exists()
     assert home.calls[0][: len(stop)] == stop
+
+
+def test_python_m_hmz_installs_the_hmz_on_path(
+    home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "hmz/__main__.py")])
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+
+    assert daemon(["install"]) == 0
+    unit = (tmp_path / ".config/systemd/user/hmz-daemon.service").read_text()
+    assert str(tmp_path / "bin/hmz") in unit
+
+
+def test_python_m_hmz_with_no_hmz_on_path_installs_nothing(
+    home: _Systemd,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    main = tmp_path / "hmz/__main__.py"
+    main.parent.mkdir()
+    main.write_text("")
+    monkeypatch.setattr(sys, "argv", [str(main)])
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+
+    assert daemon(["install"]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: no hmz command for the service to run: no hmz is on PATH\n"
+    )
+    assert not (tmp_path / ".config").exists()
+    assert not home.calls
+
+
+def test_an_hmz_run_by_a_path_that_is_not_on_path_is_what_the_service_runs(
+    home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.chdir(tmp_path / "bin")
+    monkeypatch.setattr(sys, "argv", ["hmz"])
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+
+    assert daemon(["install"]) == 0
+    unit = (tmp_path / ".config/systemd/user/hmz-daemon.service").read_text()
+    assert str(tmp_path / "bin/hmz") in unit
+
+
+def test_an_executable_launcher_of_another_name_is_what_the_service_runs(
+    home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    alias = tmp_path / "launcher.py"
+    alias.symlink_to(tmp_path / "bin/hmz")
+    monkeypatch.setattr(sys, "argv", [str(alias)])
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+
+    assert daemon(["install"]) == 0
+    unit = (tmp_path / ".config/systemd/user/hmz-daemon.service").read_text()
+    assert str(alias) in unit
+
+
+def _runnable(path: object, mode: int) -> bool:
+    """Whether a file may be run: here, every file."""
+    del path, mode
+    return True
+
+
+def test_this_package_s_main_is_never_what_the_service_runs(
+    home: _Systemd,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    main = Path(hmz.cli.daemon.__file__).resolve().parents[1] / "__main__.py"
+    monkeypatch.setattr(sys, "argv", [str(main)])
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    # Even where its mode says it may be run.
+    monkeypatch.setattr(os, "access", _runnable)
+
+    assert daemon(["install"]) == 1
+    assert "no hmz is on PATH" in capsys.readouterr().err
+    assert not (tmp_path / ".config").exists()
+
+
+def test_an_hmz_on_path_that_is_this_package_s_main_is_never_what_the_service_runs(
+    home: _Systemd,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    main = Path(hmz.cli.daemon.__file__).resolve().parents[1] / "__main__.py"
+    on_path = tmp_path / "linked"
+    on_path.mkdir()
+    (on_path / "hmz").symlink_to(main)
+    monkeypatch.setattr(sys, "argv", [str(tmp_path / "hmz/__main__.py")])
+    monkeypatch.setenv("PATH", str(on_path))
+    monkeypatch.setattr(os, "access", _runnable)
+
+    assert daemon(["install"]) == 1
+    assert "no hmz is on PATH" in capsys.readouterr().err
+    assert not (tmp_path / ".config").exists()
