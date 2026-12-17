@@ -211,6 +211,10 @@ ALLOWED: dict[str, set[str]] = {
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
     # secret derives; the pipe it hands back is the one every carrier is.
     "hmz.p2p": {"hmz.rpc", "hmz.trust"},
+    # The network connector, `hmz daemon serve`'s child: it listens over `reach` and `p2p` and
+    # carries each client to the daemon's ingress socket as bytes, reading whether a secret is
+    # held and the rooms of p2p, never the daemon itself.
+    "hmz.connector": {"hmz.p2p", "hmz.reach", "hmz.rpc", "hmz.trust"},
     # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
     # with a PSK one of them derives, over the one pipe a carrier is.
     "hmz.trust": {"hmz.rpc.pipe"},
@@ -265,10 +269,10 @@ SPLIT: dict[str, tuple[str, ...]] = {
     "client": ("hmz.cli", "hmz.sdk"),
     "tui": ("hmz.tui",),
     "web": ("hmz.web",),
-    # The network connectors: p2p, both ends of its carrier in one -- the rooms, the sealing and
-    # the media are the same at each -- with aiortc and the media's clients behind its extra
+    # The network connector, and p2p: both ends of its carrier in one -- the rooms, the sealing
+    # and the media are the same at each -- with aiortc and the media's clients behind its extra
     # `p2p`, imported only once a channel is dialled or served.
-    "network": ("hmz.p2p",),
+    "network": ("hmz.connector", "hmz.p2p"),
 }
 
 #: The hand-offs across the split: each the module that makes it and the module it reaches, by
@@ -311,8 +315,6 @@ EDGES: dict[str, set[str]] = {
         # `hmz web`: the page's server, and the origins it answers.
         "hmz.web",
     },
-    # The p2p listener, which its connector takes over.
-    "hmz.daemon": {"hmz.p2p"},
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},
     "hmz.sdk": {
@@ -1119,7 +1121,15 @@ def _loaded(*statements: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "front",
-    ["hmz.flows", "hmz.runtime", "hmz.coganchor", "hmz.daemon", "hmz.sdk", "hmz.cli"],
+    [
+        "hmz.flows",
+        "hmz.runtime",
+        "hmz.coganchor",
+        "hmz.daemon",
+        "hmz.connector",
+        "hmz.sdk",
+        "hmz.cli",
+    ],
 )
 def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""

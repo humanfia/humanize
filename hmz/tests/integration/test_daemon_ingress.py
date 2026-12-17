@@ -1,9 +1,9 @@
 """Clients of untrusted carriers, secured by the daemon itself, as its secrets change under them.
 
-A daemon of this process (`daemon`), each client carried to it as a connector or a listener
-carries one (`admit_untrusted`), and its secrets changed as `secrets.*` change them: a session
-is served only until the value of the secret its TLS proved is rotated or revoked, and a client
-is secured only in time, and only as one of so many at once.
+A daemon of this process (`daemon`), each client carried to its ingress socket as a connector
+carries one (`admit_ingress`), and its secrets changed as `secrets.*` change them: a session is
+served only until the value of the secret its TLS proved is rotated or revoked, and a client is
+secured only in time, and only as one of so many at once.
 """
 
 from __future__ import annotations
@@ -34,11 +34,15 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.timeout(60)]
 
+#: The line a connector writes first on the ingress socket, as asyncapi.yaml states it.
+HANDSHAKE = b'{"hmz":"ingress/1","carrier":"tcp"}\n'
+
 
 def secured(daemon: Private, secret: Secret) -> psk.Secured:
     """A client's TLS under a secret, completed with the daemon it was carried to."""
     ours, theirs = socket.socketpair()
-    daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
+    ours.sendall(HANDSHAKE)
     return psk.dial(SocketPipe(ours, trusted=False), secret, "there")
 
 
@@ -46,7 +50,7 @@ def placed(daemon: Private) -> bool:
     """Whether a client the daemon is handed is being secured, rather than refused at once."""
     ours, theirs = socket.socketpair()
     with ours:
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
         ours.settimeout(0.2)
         try:
             return ours.recv(1) != b""
@@ -75,10 +79,8 @@ def late(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     now.set()
     watch = Secrets.watch
 
-    def watched(
-        self: Secrets, told: Callable[[str | None], None]
-    ) -> Callable[[], None]:
-        def later(gone: str | None) -> None:
+    def watched(self: Secrets, told: Callable[[str], None]) -> Callable[[], None]:
+        def later(gone: str) -> None:
             now.wait(30)
             told(gone)
 
@@ -185,7 +187,8 @@ def test_a_session_whose_client_reads_nothing_is_closed_all_the_same(
     laptop = daemon.secrets.generate("laptop")
     ours, theirs = socket.socketpair()
     unread = _Unread(SocketPipe(theirs, trusted=False))
-    daemon.admit_untrusted(unread, "tcp")
+    daemon.admit_ingress(unread)
+    ours.sendall(HANDSHAKE)
     client = psk.dial(SocketPipe(ours, trusted=False), laptop, "there")
     if not answered:
         unread.stopped.set()
@@ -222,7 +225,7 @@ def test_a_client_not_secured_in_time_is_closed(
 ) -> None:
     monkeypatch.setattr(routing, "_SECURING_SECONDS", 1.0)
     ours, theirs = socket.socketpair()
-    daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
 
     # It says nothing: waited for a while, then closed once its time is up.
     ours.settimeout(0.5)
@@ -238,14 +241,15 @@ def test_a_client_is_closed_in_time_whatever_else_the_daemon_waits_on(
     monkeypatch.setattr(routing, "_SECURING_SECONDS", 0.5)
     stuck = threading.Event()
 
-    def relistens(_: routing.Router) -> None:
-        # Its own loop waits on its listeners, as on secrets slow to read.
+    def idle(_: routing.Router) -> bool:
+        # Its own loop waits, as on whatever it looks at each time round.
         stuck.wait(30)
+        return False
 
-    monkeypatch.setattr(routing.Router, "_relistens", relistens)
+    monkeypatch.setattr(routing.Router, "_idle", idle)
     try:
         ours, theirs = socket.socketpair()
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
         ours.settimeout(5)
         assert ours.recv(1) == b""
     finally:
@@ -280,7 +284,7 @@ def test_nothing_waits_on_the_log(
         # A client refused, which the daemon is writing to its log when the next ones come.
         ours, theirs = socket.socketpair()
         ours.close()
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
         assert stuck.writing.wait(10)
 
         # One secured under a secret, and one of the daemon's socket, are answered all the
@@ -288,7 +292,7 @@ def test_nothing_waits_on_the_log(
         taken(daemon, made)
         hello(Peer(dial("unix:")), "near", "cli", timeout=10)
         ours, theirs = socket.socketpair()
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
         ours.settimeout(5)
         assert ours.recv(1) == b""
     finally:
@@ -373,7 +377,7 @@ def test_a_client_closed_for_being_late_holds_its_place_until_its_thread_ends(
             first.result(10)
         monkeypatch.setattr(routing, "_SECURING_SECONDS", 30.0)
         ours, theirs = socket.socketpair()
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
         # No place for another until that thread ends.
         ours.settimeout(10)
         assert ours.recv(1) == b""
@@ -401,7 +405,8 @@ def test_closing_closes_a_client_secured_but_not_yet_taken_on(
     monkeypatch.setattr(daemon.secrets, "find", find)
     ours, theirs = socket.socketpair()
     ours.settimeout(5)
-    daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
+    ours.sendall(HANDSHAKE)
     client = psk.dial(SocketPipe(ours, trusted=False), made, "there")
     assert found.wait(10)
     try:
@@ -418,7 +423,7 @@ def test_no_more_clients_are_secured_at_once_than_the_daemon_takes(
     monkeypatch.setattr(routing, "_SECURING_MOST", 2)
     pairs = [socket.socketpair() for _ in range(3)]
     for _, theirs in pairs:
-        daemon.admit_untrusted(SocketPipe(theirs, trusted=False), "tcp")
+        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
 
     # The third is closed at once; the first two still wait for their TLS.
     late = pairs[2][0]

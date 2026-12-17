@@ -163,6 +163,7 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
+| `connector` | the network connector, `hmz daemon serve`'s child: the `tcp` and `p2p` listeners, each client carried as bytes to the daemon's ingress socket | `p2p`, `reach`, `rpc`, `trust` |
 | `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `reach.ssh`, `reach.unix`, `rpc` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
@@ -271,13 +272,13 @@ loaded before any engine registered itself to Humanize's own, in `daemon`.
 | `client` | `cli`, `sdk` |
 | `tui` | `tui` |
 | `web` | `web` |
-| `network` | the network connectors: `p2p` |
+| `network` | the network connector and `p2p`: `connector`, `p2p` |
 
 The driver APIs ship with the daemon, which finds and loads drivers: Humanize's own are inside
 them, and the harness driver API is `coganchor`'s engine. `p2p` is both ends of its carrier in
-one module, the dial and the serving, and ships with the network connectors, aiortc and the
-media's clients behind its extra `p2p`. Two imports reach it across the split today, both in
-`EDGES`: the daemon's listener, which its connector takes over, and the dial of `reach.daemons`.
+one module, the dial and the serving, and ships with the network connector, aiortc and the
+media's clients behind its extra `p2p`. One import reaches it across the split today, in `EDGES`:
+the dial of `reach.daemons`. The daemon imports neither: it listens on no network.
 
 An import across the split passes only where `EDGES` in the test names it, each module a layer
 still imports outside its row, named exactly, with what for; or as a hand-off `HANDOFFS` lists. One its layer no longer imports

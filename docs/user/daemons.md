@@ -24,11 +24,14 @@ Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installe
 
 ## Make a secret
 
-On the machine you want to reach, make a named secret, then open a listener:
+On the machine you want to reach, start the daemon with a listener, then make a named secret from another terminal there:
+
+```sh
+hmz daemon serve --listen tcp://0.0.0.0:41817
+```
 
 ```sh
 hmz daemon secrets generate laptop
-hmz daemon serve --listen tcp://0.0.0.0:41817
 ```
 
 `generate` prints the secret once, as 8 groups of 4 letters and digits joined by `-`, such as `k3vq-7m2a-…`. Copy it now: Humanize never shows it again. Make one secret for each machine or browser you let in, named for it, so that you can take one away without the others.
@@ -42,7 +45,7 @@ hmz daemon serve --listen tcp://0.0.0.0:41817
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener opens only while at least one secret exists; until then its state says why it is closed. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](/reference/settings) instead: the running daemon opens the listener, and keeps it open every time it starts.
+A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz daemon serve` says why on its standard error. Only `hmz daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz daemon serve` running there, or install it as a service with `hmz daemon install`. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](/reference/settings) to keep listeners every time `hmz daemon serve` starts: it opens and closes them as the setting changes.
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
@@ -52,9 +55,10 @@ listen = ["tcp://0.0.0.0:41817", "p2p"]
 
 A `tcp` route reaches the daemon of another machine on your tailnet by that machine's Tailscale
 name or address, as long as the tailnet's access rules and the machine's firewall let the port
-through. On the machine you want to reach, make a secret as above, and listen on its Tailscale
-address rather than on every address it has. Put that address, which `tailscale ip -4` prints
-and the Tailscale app's menu shows, in place of `100.101.102.103` below:
+through. On the machine you want to reach, listen on its Tailscale address rather than on every
+address it has: start the daemon as above, but with this command in place of the `serve` there, then
+make the secret from another terminal. Put that address, which `tailscale ip -4` prints and the
+Tailscale app's menu shows, in place of `100.101.102.103` below:
 
 ```sh
 hmz daemon serve --listen tcp://100.101.102.103:41817

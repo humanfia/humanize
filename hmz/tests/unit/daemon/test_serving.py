@@ -68,22 +68,23 @@ def test_serve_says_a_listener_it_cannot_open(
     assert said.err == f"hmz: the daemon cannot be reached: {failed}\n"
 
 
-def test_serve_says_each_route_it_listens_on(
+def test_serve_hands_its_listeners_to_its_connector_and_ends_with_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     settled: mock.Mock,
 ) -> None:
-    def serves(**said: Any) -> None:
+    def serves(**said: Any) -> bool:
         # The environment every host takes is settled before the daemon serves.
         settled.assert_called_once_with()
-        assert said["listen"] == ["tcp://127.0.0.1:0"]
-        assert said["kept"] is True
-        said["opened"]("tcp://127.0.0.1:4100")
+        assert said == {"connector": ["tcp://127.0.0.1:0"]}
+        # Its network connector ended by itself.
+        return True
 
     monkeypatch.setattr(hmz.daemon.routing, "serves", serves)
 
-    assert serve(["tcp://127.0.0.1:0"]) == 0
-    assert capsys.readouterr().out == "hmz daemon: listening on tcp://127.0.0.1:4100\n"
+    assert serve(["tcp://127.0.0.1:0"]) == 1
+    said = capsys.readouterr()
+    assert said.err == "hmz: the network connector ended; so did the daemon\n"
 
 
 @pytest.mark.usefixtures("settled")

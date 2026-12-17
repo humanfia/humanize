@@ -114,6 +114,7 @@ jobs:
             unit-trust: [*unit, hmz/src/hmz/trust/**, hmz/tests/unit/trust/**]
             unit-reach: [*unit, hmz/src/hmz/reach/**, hmz/tests/unit/reach/**]
             unit-p2p: [*unit, hmz/src/hmz/p2p/**, hmz/tests/unit/p2p/**]
+            unit-connector: [*unit, hmz/src/hmz/connector/**, hmz/tests/unit/connector/**]
             integration-agents:
               - *shared
               - *kernel
@@ -130,7 +131,8 @@ jobs:
             integration-daemon:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              # hmz.connector, which `hmz daemon serve` runs beside the daemon.
+              - hmz/src/hmz/{cli,connector,daemon,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
