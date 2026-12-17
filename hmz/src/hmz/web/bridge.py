@@ -9,12 +9,18 @@ page is told how it goes in text messages.
 
 The WebSocket is spoken over the connection the HTTP server accepted, by `websockets`' protocol
 without I/O of its own: `/rpc` and `/dial` are on the page's own port, beside its files.
+
+What the page sends is a session's lines, which may carry what no one is to keep, so what either
+way carries is let go of once it is carried, before the next read waits, and no frame is ever
+logged: the protocol's logger (:data:`_UNLOGGED`) is never enabled for DEBUG, the one level
+`websockets` logs frames at.
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 import socket
 import threading
@@ -30,7 +36,7 @@ from websockets.server import ServerProtocol
 from hmz.rpc.lines import LONGEST
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Generator, Iterator, Mapping
     from http.server import BaseHTTPRequestHandler
 
     from hmz.reach.daemons import Dialing
@@ -59,6 +65,21 @@ def _cut(reason: str) -> str:
     return reason.encode()[:_REASON].decode(errors="ignore")
 
 
+class _Unlogged(logging.LoggerAdapter[logging.Logger]):
+    """`websockets`' logger, never enabled for DEBUG, whatever level the program sets.
+
+    A protocol logs each frame at DEBUG where its logger is enabled for it as it is made.
+    """
+
+    def isEnabledFor(self, level: int) -> bool:  # noqa: N802 -- the logging API's name
+        """Whether a record of `level` is written: never one of DEBUG or below."""
+        return level > logging.DEBUG and self.logger.isEnabledFor(level)
+
+
+#: What every protocol of the page's WebSockets logs through.
+_UNLOGGED = _Unlogged(logging.getLogger("websockets.server"))
+
+
 class WebSocket:
     """One WebSocket of the page, over the connection one request upgraded.
 
@@ -83,7 +104,7 @@ class WebSocket:
           headers: What every answer carries beside its own.
         """
         # The request is read already: one protocol answers it, and one past it carries frames.
-        handshake = ServerProtocol()
+        handshake = ServerProtocol(logger=_UNLOGGED)
         request = Request(handler.path, Headers(handler.headers.items()))
         response = handshake.accept(request)
         if response.status_code != 101:  # noqa: PLR2004 -- Switching Protocols
@@ -93,45 +114,45 @@ class WebSocket:
         handshake.send_response(response)
         for data in handshake.data_to_send():
             handler.connection.sendall(data)
-        opened = cls(handler, ServerProtocol(state=State.OPEN, max_size=LONGEST + 1))
+        opened = cls(
+            handler,
+            ServerProtocol(state=State.OPEN, max_size=LONGEST + 1, logger=_UNLOGGED),
+        )
         # A WebSocket may be quiet for as long as it likes.
         handler.connection.settimeout(None)
         return opened
 
-    def messages(self) -> Iterator[bytes | str]:
+    def messages(self) -> Generator[bytes | str]:
         """Each message the page sends, a binary one in as many parts as it came in.
 
-        Ends once the page closes the WebSocket, or the connection goes.
+        Ends once the page closes the WebSocket, or the connection goes. What one read brought
+        is let go of before the next read waits.
         """
         while True:
-            try:
-                read = self._handler.rfile.read1(_CHUNK)
-            except OSError:
-                read = b""
-            with self._lock:
-                if read:
-                    self._protocol.receive_data(read)
-                else:
-                    self._protocol.receive_eof()
-                frames = [
-                    one
-                    for one in self._protocol.events_received()
-                    if isinstance(one, Frame)
-                ]
-            self._flush()
-            text = False
-            for frame in frames:
-                if frame.opcode is Opcode.BINARY or (
-                    frame.opcode is Opcode.CONT and not text
-                ):
-                    yield bytes(frame.data)
-                elif frame.opcode is Opcode.TEXT:
-                    text = True
-                    yield bytes(frame.data).decode(errors="replace")
-                elif frame.opcode is Opcode.CLOSE:
-                    return
+            frames, read = self._received()
+            if (yield from _said(frames)):
+                return
             if not read or self._protocol.close_expected():
                 return
+
+    def _received(self) -> tuple[list[Frame], bool]:
+        """Reads once: the frames now whole, and whether the read brought anything."""
+        try:
+            read = self._handler.rfile.read1(_CHUNK)
+        except OSError:
+            read = b""
+        with self._lock:
+            if read:
+                self._protocol.receive_data(read)
+            else:
+                self._protocol.receive_eof()
+            frames = [
+                one
+                for one in self._protocol.events_received()
+                if isinstance(one, Frame)
+            ]
+        self._flush()
+        return frames, bool(read)
 
     def binary(self, data: bytes) -> None:
         """Sends bytes, as one binary message; nothing once it is closing."""
@@ -191,6 +212,30 @@ class Dials:
             one.close()
 
 
+def _said(frames: list[Frame]) -> Generator[bytes | str, None, bool]:
+    """What the page's frames say, each as it came; returns whether one closed the WebSocket.
+
+    Each frame is emptied once all are carried, or the carrying stops: the protocol keeps the
+    last frame it parsed until another comes.
+    """
+    text = False
+    try:
+        for frame in frames:
+            if frame.opcode is Opcode.BINARY or (
+                frame.opcode is Opcode.CONT and not text
+            ):
+                yield bytes(frame.data)
+            elif frame.opcode is Opcode.TEXT:
+                text = True
+                yield bytes(frame.data).decode(errors="replace")
+            elif frame.opcode is Opcode.CLOSE:
+                return True
+    finally:
+        for frame in frames:
+            frame.data = b""
+    return False
+
+
 def _back(socket_: WebSocket, pipe: Pipe) -> None:
     """Carries every byte from a daemon's end back to the page, on a thread of its own.
 
@@ -209,6 +254,8 @@ def _back(socket_: WebSocket, pipe: Pipe) -> None:
                 socket_.close(_DONE, said or "The daemon closed.")
                 return
             socket_.binary(read)
+            # Carried: let go of before the next read waits.
+            del read
 
     threading.Thread(target=carries, daemon=True, name="hmz-web-back").start()
 
@@ -242,6 +289,8 @@ def _forth(
         if held is None and answer is not None:
             install = _given(said, "install")
             if isinstance(install, bool):
+                # Taken: let go of before the next message is waited for.
+                del said
                 answer(install)
                 continue
         if isinstance(said, str) or held is None:
@@ -250,6 +299,8 @@ def _forth(
             held.sendall(said)
         except OSError:
             return
+        # Carried: let go of before the next message is waited for.
+        del said
 
 
 def rpc(socket_: WebSocket) -> None:
@@ -325,6 +376,8 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     try:
         _forth(messages, lambda: opened[0] if opened else None, dialing.answer)
     finally:
+        # What the page said and nothing carried is let go of first: stopping the rest may wait.
+        messages.close()
         # However it ended, what was started for it is stopped.
         for pipe in opened:
             with contextlib.suppress(OSError):

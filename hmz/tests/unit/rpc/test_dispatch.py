@@ -150,16 +150,39 @@ def test_a_handlers_refusal_is_the_answer(pipes: Pipes) -> None:
     assert (error.code, error.message) == (404, "There is no file h.")
 
 
-def test_a_failure_nobody_anticipated_is_answered_32603(pipes: Pipes) -> None:
+class _Halt(BaseException):
+    """What cuts short whatever is going, as an exit or an interrupt does."""
+
+
+class _UnsayableError(Exception):
+    """A failure whose words cannot be had: saying them fails too."""
+
+    def __str__(self) -> str:
+        raise ValueError("no words")
+
+
+class _HaltingWordsError(Exception):
+    """A failure whose words cut short whatever says them."""
+
+    def __str__(self) -> str:
+        raise _Halt
+
+
+@pytest.mark.parametrize(
+    "failure", [ZeroDivisionError, _UnsayableError, _HaltingWordsError]
+)
+def test_a_failure_nobody_anticipated_is_answered_32603(
+    pipes: Pipes, failure: type[Exception]
+) -> None:
     def broken(call: Call) -> None:
-        raise ZeroDivisionError
+        raise failure
 
     dispatcher = greeting()
     dispatcher.register("files.close", broken)
     error = refusal(served(pipes, dispatcher), "files.close", {"handle": "h"})
     assert (error.code, error.message) == (
         -32603,
-        "Something went wrong here: ZeroDivisionError",
+        f"Something went wrong here: {failure.__name__}",
     )
 
 
