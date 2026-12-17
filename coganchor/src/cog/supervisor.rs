@@ -663,7 +663,7 @@ impl Running {
                             "ABI 4 and seccomp, or a bwrap that starts there with a network \
                              namespace of its own"
                         } else {
-                            "ABI 3, or a bwrap that starts there"
+                            "ABI 3 and seccomp, or a bwrap that starts there"
                         }
                     ),
                 ));

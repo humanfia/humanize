@@ -5,7 +5,8 @@
 //! whoever asks names it at, with nothing made and no link followed. A fence protects what it
 //! names ([`Fence::protection`]), what a backend reserves, masks or withdraws being the fence's
 //! own decision; the cog acting outside a fence for the program in it keeps clear of every one
-//! ([`Outside`]).
+//! ([`Outside`]). The same protection keeps the machine's crash stores out of a fence's wider
+//! grants ([`CRASHES`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -20,6 +21,20 @@ use super::policy::{PROC, absolute, spelled, under};
 use super::seatbelt::realpath;
 use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, wrap};
 use crate::transport::{road, ship};
+
+/// Where a machine keeps what crashed processes leave behind: their core dumps, as
+/// `systemd-coredump`, apport, ABRT and macOS keep them, and the system journal, which records
+/// crashes too. Not Humanize's own: a fence keeps them out of reach without refusing a grant of
+/// one (`Fence::withhold`).
+pub(crate) const CRASHES: &[&str] = &[
+    "/var/lib/systemd/coredump",
+    "/var/log/journal",
+    "/run/log/journal",
+    "/var/crash",
+    "/var/lib/apport/coredump",
+    "/var/spool/abrt",
+    "/cores",
+];
 
 /// The catalogue of stores (`private.json`): the names of each kind's stores in a directory
 /// of that kind, `.` for the whole directory.
@@ -398,7 +413,67 @@ impl Fence {
             held.exclude(&at, &real, backend, &leads, &mut withdrawn)
                 .map_err(|why| store.refusing(why))?;
         }
+        held.withhold(CRASHES, &leads)?;
         Ok((held.with_leads(&leads), withdrawn))
+    }
+
+    /// Keep each of `crashes` out of this fence, whatever its rules say: each that is a
+    /// directory this user may search, and so whose files a fenced program could open. A grant
+    /// at it or inside it, as named or where it leads, is dropped, and it is carved out of every
+    /// grant above it, as named or where the grant's links lead; so what a fence reaches never
+    /// depends on whether its rules name one. Unlike a store of Humanize's, it refuses no grant
+    /// and withdraws no write that holds it.
+    ///
+    /// # Errors
+    /// `PermissionDenied` where the fence's scratch, which it writes whatever its grants say,
+    /// would hold one or lie inside one: the scratch it names, as named or where it leads, or,
+    /// where it names none, the temporary directory a scratch is made in.
+    fn withhold(&mut self, crashes: &[&str], leads: &Leads) -> io::Result<()> {
+        use nix::unistd::{AccessFlags, access};
+
+        let made = self.tmp.is_empty();
+        let base = if made {
+            std::env::temp_dir().to_string_lossy().into_owned()
+        } else {
+            self.tmp.clone()
+        };
+        let scratch = [realpath(&base), leads.to(&base).to_owned(), base];
+        for at in crashes {
+            if !Path::new(at).is_dir() || access(*at, AccessFlags::X_OK).is_err() {
+                continue;
+            }
+            let real = realpath(at);
+            let store = [*at, real.as_str()];
+            let overlaps = |tmp: &String| {
+                store
+                    .iter()
+                    .any(|one| under(tmp, one) || (!made && under(one, tmp)))
+            };
+            if let Some(tmp) = scratch.iter().find(|tmp| overlaps(tmp)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{at}: the fence's scratch cannot overlap a crash store, and {tmp} does; \
+                         give the fence a scratch, or set TMPDIR to a directory, outside it"
+                    ),
+                ));
+            }
+            let inside = |grant: &String| {
+                let led = leads.to(grant);
+                store.iter().any(|one| under(grant, one) || under(led, one))
+            };
+            self.read.retain(|grant| !inside(grant));
+            self.write.retain(|grant| !inside(grant));
+            let led = self.led(leads);
+            for path in store {
+                if (self.allows(path, false) || led.allows(path, false))
+                    && !self.deny.iter().any(|one| one == path)
+                {
+                    self.deny.push(path.to_owned());
+                }
+            }
+        }
+        Ok(())
     }
 
     /// This fence with every path where it leads.
@@ -643,6 +718,86 @@ mod tests {
             ]),
             None,
         )
+    }
+
+    /// A crash store this user may search is out of every fence's reach, whatever its rules
+    /// say: carved out of a grant above it, and a grant at it or inside it dropped, in a fence
+    /// that reads everything and in one that reads only a path inside it. One this user cannot
+    /// search is left to its permissions. Every one of this machine's that is so is out of the
+    /// reach of a fence that reads everything.
+    #[test]
+    fn crash_stores_are_out_of_every_fences_reach() {
+        use nix::unistd::{AccessFlags, access};
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["dumps", "journal", "logs/mine", "shut"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(0o600)).unwrap();
+        let named = [
+            path("dumps"),
+            path("journal"),
+            path("logs"),
+            path("shut"),
+            path("missing"),
+        ];
+        let crashes: Vec<&str> = named.iter().map(String::as_str).collect();
+        let held = |rules: &[(String, &str)]| {
+            let rules: Vec<(String, String)> = rules
+                .iter()
+                .map(|(rule, access)| (rule.clone(), (*access).to_owned()))
+                .collect();
+            let fence = Fence::of(&rules, true, "/w", "/h", "", &[], &[], &[]).unwrap();
+            let mut held = fence.clone();
+            held.withhold(&crashes, &Leads::of(&fence)).unwrap();
+            held
+        };
+        let wide = held(&[
+            ("/".to_owned(), "read"),
+            (path("journal"), "read"),
+            (path("logs/mine"), "read"),
+        ]);
+        for inside in [
+            "dumps/core",
+            "journal/user.journal",
+            "logs/mine/x",
+            "logs/other",
+        ] {
+            assert!(!wide.allows(&path(inside), false), "{inside}");
+        }
+        assert!(wide.allows(&path("other"), false));
+        let narrow = held(&[(path("logs/mine"), "read")]);
+        assert!(!narrow.allows(&path("logs/mine/x"), false));
+        // The scratch, which the fence writes whatever its grants say, never overlaps one.
+        for tmp in [path("dumps/scratch"), root.to_string_lossy().into_owned()] {
+            let mut scratched = Fence {
+                tmp: tmp.clone(),
+                ..Fence::default()
+            };
+            let leads = Leads::of(&scratched);
+            let refused = scratched.withhold(&crashes, &leads).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied, "{tmp}");
+        }
+        if !nix::unistd::geteuid().is_root() {
+            assert!(wide.allows(&path("shut"), false));
+        }
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(0o700)).unwrap();
+
+        let everything = Fence {
+            read: vec!["/".into()],
+            ..Fence::default()
+        }
+        .protected(Backend::Landlock)
+        .unwrap();
+        for crash in CRASHES {
+            if Path::new(crash).is_dir() && access(*crash, AccessFlags::X_OK).is_ok() {
+                assert!(!everything.allows(crash, false), "{crash}");
+            }
+        }
     }
 
     #[test]

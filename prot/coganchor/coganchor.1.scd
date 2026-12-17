@@ -29,6 +29,11 @@ and *internal*. No mode, or an unknown one, is a usage error. The help lists
 *cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
 starting itself and is not an interface.
 
+Every mode first sets the process's core size limit (*RLIMIT_CORE*), soft and
+hard, to one byte, or to zero where its hard limit is zero; every program
+*coganchor* starts inherits it. Where the limit cannot be set, the mode logs
+why and goes on.
+
 *controller*
 	The one process other programs of the user speak to. It serves the
 	JSON-RPC methods of _openrpc.json_ on the Unix-domain socket *--socket*

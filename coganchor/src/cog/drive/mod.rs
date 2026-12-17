@@ -644,7 +644,7 @@ fn fenced(remote: &dyn Remote, fence: Option<&Fence>, home: &str) -> anyhow::Res
     }
     if !hello_fences(&remote.info(), !fence.online) {
         let more = if fence.online {
-            " ABI 3, or a bwrap that starts there"
+            " ABI 3 and seccomp, or a bwrap that starts there"
         } else {
             " ABI 4 and seccomp, or a bwrap that starts there with a network namespace of its own"
         };

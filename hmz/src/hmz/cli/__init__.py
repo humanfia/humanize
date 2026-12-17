@@ -615,12 +615,19 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     """Runs the command named on the command line, or opens the interface if none is.
 
+    Run as this process's own command -- `argv` None -- it first keeps itself, and every
+    program it starts, from leaving core files (:func:`hmz.memory.withheld`).
+
     Args:
       argv: The arguments to parse, defaulting to this process's own.
 
     Returns:
       The command's exit status.
     """
+    if argv is None:
+        from hmz import memory
+
+        memory.withheld()
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments:
         return _tui()
