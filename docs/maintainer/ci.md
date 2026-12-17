@@ -1,6 +1,6 @@
 ---
 title: CI
-description: Read what CI runs on a pull request, after a merge and before a release, when each job runs, and how to follow a failure.
+description: Read what CI runs on a pull request, in the merge queue, every night and before a release, when each job runs, and how to follow a failure.
 ---
 
 # CI
@@ -11,8 +11,8 @@ how much of it a commit gets:
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
-| `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed for `main` and for the tagged commit |
+| `check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on `main`'s current commit and on the tagged commit |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
@@ -38,24 +38,32 @@ whose `test_core_ci_filters.py` holds them to the tests.
 ## What merges without macOS
 
 macOS, the Landlock kernels and the desktop apps are not in `pr.yml`, so a pull request merges
-after Linux alone passes. `check.yml` runs them on `main` once it merges, and `publish.yml` on
-the tag before it publishes anything, so no release skips them. Where a change is likely to
-break one of them, run `check.yml` on its branch before merging:
+after Linux alone passes. `check.yml` runs them every night on `main` (at 10:17 UTC), and
+`publish.yml` on the tag before it publishes anything, so no release skips them. A merge runs no
+full matrix: the merge queue has already run the Linux checks the change could alter, on the very
+commit that lands. Where a change is likely to break macOS, Windows or a Landlock kernel, run
+`check.yml` on its branch before merging:
 
 ```sh
 gh workflow run check.yml --ref <branch>
 ```
 
-A red `check.yml` on `main` is fixed by the next pull request, before anything else merges.
-`alert.yml` opens an issue when the newest `check.yml` run on `main` fails, a job never got a
-runner (re-run it), or the run is cancelled, such as by a job's time limit; when that run passes it
-closes the issue. Only the newest run speaks: one a newer push cancelled stays silent.
+A full run asks for several macOS jobs, and macOS runners are the scarcest, so `check.yml` and
+`publish.yml` share one concurrency group: one full run at a time, and up to 100
+more wait their turn instead of being cancelled. A job GitHub could not give a runner ends with
+"The job was not acquired by Runner of type hosted even after multiple attempts" (in our runs,
+after 15 minutes or more): rerun the failed jobs.
+
+A red nightly is fixed forward, by a pull request of its own on `main`; a release needs a full
+run that passed on `main`'s current commit. `alert.yml` opens an issue when the newest `check.yml` run on
+`main` fails, a job never got a runner (re-run it), or the run is cancelled, such as by a job's time
+limit; when that run passes it closes the issue. Only the newest run on `main` speaks.
 
 ## Caches
 
 GitHub lets a run read the caches of its own branch and of `main`. `check.yml`'s runs on `main`
-write them, so every pull request, merge queue and tag starts warm. Each is keyed by what it is
-built from, and a run that hits a cache writes nothing:
+write them, nightly, and pull requests, the merge queue and tags read them. Each is keyed by what
+it is built from, and a run that hits a cache writes nothing:
 
 | Cache | Keyed by |
 | --- | --- |
