@@ -16,8 +16,8 @@ not pay for the terminal interface it is not opening.
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
 `exec` has none:
-the line it takes is read by :func:`hmz.runtime.runner.read_line`, since the terminal
-interface starts a flow from the same parts.
+the line it takes is the SDK's to read (:mod:`hmz.sdk.lines`), since `Hmz.exec` takes the same
+line.
 
 :mod:`hmz.cli.output` is the one module every command may reach: who is reading -- somebody at
 a terminal, or a program -- is one question rather than one per command, and it costs nothing
@@ -131,17 +131,18 @@ def _executes(argv: list[str]) -> int:
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
-    line = hmz.read(argv)
+    with _before():
+        line = hmz.read(argv)
     from hmz.runtime.migration import notice
 
     notice(lambda said: print(said, file=sys.stderr))
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
-    from hmz.model.budget import BudgetExceeded
+    from hmz.model.budget import BudgetExceeded, FlowException
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
-        try:
+        with _before():
             # Nobody is at a prompt, so whoever is outside the epic is away: a flow that asks
             # the person anything is answered with nothing, or its schema's defaults.
             running = hmz.run(
@@ -156,15 +157,6 @@ def _executes(argv: list[str]) -> int:
                 resume=line.resume,
                 backup=line.backup,
             )
-        except Refused as error:
-            # A flow that is not there, or one given other roles than it declares, is a
-            # command line that was wrong before anything ran, so it exits as argparse's
-            # own rejections do. What the flow raises for itself is the flow's.
-            print(f"hmz exec: error: {error}", file=sys.stderr)
-            raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         ended: list[int] = []
         running.watch(shown.heard)
         running.opened(shown.opened)
@@ -184,9 +176,6 @@ def _executes(argv: list[str]) -> int:
             # needs, which is only known once it has been asked -- still before the flow ran.
             print(f"hmz exec: error: {error}", file=sys.stderr)
             raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         except (KeyboardInterrupt, SystemExit):
             # Somebody stopping a run is not a run that went wrong.
             raise
@@ -196,7 +185,9 @@ def _executes(argv: list[str]) -> int:
             # which is what having one is for -- so it is said in a line rather than reported
             # as a crash and printed as a traceback nobody has anything to do about.
             out.aside(f"hmz exec: stopped -- {why}")
-        except (RuntimeError, asyncio.CancelledError) as why:
+        except (RuntimeError, asyncio.CancelledError, FlowException) as why:
+            # Before `OSError`: what the epic ended with is the flow API's class, and a
+            # spent duration or an environment's failing is an `OSError` as well.
             if ended:
                 # Nor is one an interrupt, a terminate or a hangup stopped, once it has let go
                 # of what it made: it exits as the signal would have had it.
@@ -205,6 +196,9 @@ def _executes(argv: list[str]) -> int:
             # which the host has reported where reporting was answered yes -- said as it was.
             out.aside(str(why) or type(why).__name__)
             return 1
+        except OSError as error:
+            print(unreached(error), file=sys.stderr)
+            raise SystemExit(1) from error
         finally:
             # Not after a signal, on which it exits as soon as the epic has ended.
             if not ended:
@@ -212,6 +206,28 @@ def _executes(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+@contextlib.contextmanager
+def _before() -> Generator[None]:
+    """Says what stopped a line before its epic started, and exits as `hmz exec` does.
+
+    A refusal -- a flow that is not there, one given other roles than it declares, whatever
+    else the daemon refuses -- is a command line that was wrong before anything ran, so it
+    exits as argparse's own rejections do. What the flow raises for itself is the flow's.
+    """
+    from hmz.model import Refused
+
+    from .output import unreached
+
+    try:
+        yield
+    except Refused as error:
+        print(f"hmz exec: error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    except OSError as error:
+        print(unreached(error), file=sys.stderr)
+        raise SystemExit(1) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
@@ -512,6 +528,23 @@ def main(argv: list[str] | None = None) -> int:
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments:
         return _tui()
+    from . import spellings
+
+    try:
+        # A spelling of the release before this one is taken as its new spelling is.
+        arguments, old = spellings.respelled(arguments)
+    except spellings.Unlisted as why:
+        from hmz.words import t
+
+        new = " ".join(("hmz", *spellings.OLD[why.old]))
+        print(
+            f"{' '.join(('hmz', *why.old))}: {t('no command named {name}', name=why.word)}\n"
+            f"{t('Run `{line}` for help.', line=f'{new} --help')}",
+            file=sys.stderr,
+        )
+        return 2
+    if old is not None and not spellings.machine(arguments):
+        print(f"hmz: {spellings.notice(old)}", file=sys.stderr, flush=True)
     if arguments[0] not in COMMANDS:
         from . import tree
 

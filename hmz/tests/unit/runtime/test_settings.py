@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.machines import store as machines
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
 from tests.unit.runtime import doubles_u12 as doubles
@@ -18,11 +17,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> doubles.Store:
     return doubles.store(monkeypatch)
-
-
-def _respelled(spec: str) -> str:
-    """An environment kept the old way, as `-e` spells it now."""
-    return spec.replace("@local", "")
 
 
 def _entry(held: doubles.Store, workspace: Path) -> dict[str, Any]:
@@ -326,14 +320,6 @@ def test_another_workspace_is_forgotten_by_name(
     assert Settings(tmp_path).flow == ""
 
 
-def test_every_write_says_how_it_spells_an_environment(
-    held: doubles.Store, tmp_path: Path
-) -> None:
-    Settings(tmp_path).detailing(on=True)
-
-    assert held.held["spelling"] == machines.SPELLING
-
-
 @pytest.mark.parametrize("why", [OSError("read-only"), ValueError("garbled")])
 def test_a_file_that_cannot_be_written_is_remembered_for_as_long_as_this_is(
     why: Exception, held: doubles.Store, tmp_path: Path
@@ -348,49 +334,6 @@ def test_a_file_that_cannot_be_written_is_remembered_for_as_long_as_this_is(
     assert said.agents("ralph") == {"builder": Runs("claude/opus:high")}
     assert said.details is True
     assert held.held == {}
-
-
-def test_environments_kept_the_old_way_are_respelled_once_on_reading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    where = str(tmp_path.resolve())
-    held = doubles.store(
-        monkeypatch,
-        {
-            "workspaces": {
-                where: {
-                    "flows": {
-                        "ralph": {"envs": {"box": "docker@local/srv", "x": "local/y"}}
-                    }
-                }
-            }
-        },
-    )
-    monkeypatch.setattr(machines, "respelled", _respelled)
-
-    said = Settings(tmp_path)
-
-    assert said.envs("ralph") == {"box": "docker/srv", "x": "local/y"}
-    assert held.held["spelling"] == machines.SPELLING
-    assert held.writes == 1
-    # Marked, so it is never respelled again.
-    Settings(tmp_path)
-    assert held.writes == 1
-
-
-def test_a_file_with_nothing_to_respell_is_not_written_on_reading(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    where = str(tmp_path.resolve())
-    held = doubles.store(
-        monkeypatch,
-        {"workspaces": {where: {"flows": {"ralph": {"envs": {"x": "local/y"}}}}}},
-    )
-    monkeypatch.setattr(machines, "respelled", str)
-
-    Settings(tmp_path)
-
-    assert held.writes == 0
 
 
 def test_a_workspace_kept_is_offered_until_it_is_forgotten(

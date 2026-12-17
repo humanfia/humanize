@@ -63,7 +63,7 @@ hmz chat say --json "$id" "And how is it tested?" | jq -r .answer
 | `hmz chat list` | List this directory's chats, newest first: id, state, title. |
 | `hmz chat show CHAT` | Print one chat. `--json` gives its `state` for a script to poll. |
 | `hmz chat stop CHAT` | Stop the turn a chat is taking. |
-| `hmz chat rename`, `fork`, `archive`, `unarchive`, `delete` | Manage a chat without taking a turn. See [Organise chats](/user/manage-chats). |
+| `hmz chat rename`, `fork`, `archive`, `unarchive`, `rm` | Manage a chat without taking a turn. See [Organise chats](/user/manage-chats). |
 
 | Option of `start` and `say` | What it does |
 | --- | --- |
@@ -138,16 +138,16 @@ hmz epic stop
 
 Roles, params and the budget are written as for `hmz exec`. Unlike `hmz exec`, roles are not away: a question waits until you answer it with `hmz epic answer`, in the app or in the terminal. Pass `--away` to have nobody asked, and `--follow` to stay until the epic ends.
 
-Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz exec` or with `--slot exec:`. `hmz hosts list` prints every workspace and slot, and `hmz hosts stop` closes one.
+Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz exec` or with `--slot exec:`. `hmz host list` prints every workspace and slot, and `hmz host stop` closes one.
 
 | To | Run |
 | --- | --- |
 | Save the page a flow drew for a waiting question | `hmz epic face q3 > face.html` |
-| Start a workspace's host without starting an epic | `hmz hosts open` |
-| Let go every app, terminal and command following a host, leaving its epic running | `hmz hosts detach` |
+| Start a workspace's host without starting an epic | `hmz host open` |
+| Let go every app, terminal and command following a host, leaving its epic running | `hmz host detach` |
 | Close the host from one of its own frontends | `hmz epic quit` |
 
-Every `hmz epic` and `hmz hosts` command takes `--json` and documents itself under `--help`. See [`hmz epic`](/reference/cli#hmz-epic).
+Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](/reference/cli#hmz-epic).
 
 ## Stop a run with a signal
 
@@ -179,7 +179,7 @@ Exhausting the budget is a normal exit. `hmz exec` prints `hmz exec: stopped -- 
 To teach your coding agents the `hmz` command line, install the hmz skill:
 
 ```sh
-hmz skills add
+hmz skill add
 ```
 
 It writes one skill, `hmz`, into the skills folder of each installed CLI. See [Teach an agent to use hmz](/user/skills#teach-an-agent-to-use-hmz).
@@ -190,14 +190,14 @@ It writes one skill, `hmz`, into the skills folder of each installed CLI. See [T
 
 ```bash
 hmz --help                  # every command, grouped
-hmz daemons add --help      # everything about one command
-hmz help daemons add        # the same
+hmz remote add --help       # everything about one command
+hmz help remote add         # the same
 hmz help --all              # every command's help, one after another
 ```
 
 The help of a command is enough to use it: its arguments and options, lines to type, what it prints, each field of its `--json`, and its exit statuses.
 
-An agent can load the whole command line in one call. `hmz help --json` prints one JSON document with the version, the shared conventions, and every command with its arguments, examples, JSON fields and exit statuses. `hmz help --json daemons` prints the same document for one command.
+An agent can load the whole command line in one call. `hmz help --json` prints one JSON document with the version, the shared conventions, and every command with its arguments, examples, JSON fields and exit statuses. `hmz help --json remote` prints the same document for one command.
 
 ```bash
 hmz help --json | jq -r '.commands[].command'

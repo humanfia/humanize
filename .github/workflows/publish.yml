@@ -1,8 +1,10 @@
 # Publishes a release: a push of any tag that starts with `v`, `v0.2.0` or `v0.2.0-beta.1`,
 # releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
-# version where it builds. It first waits for the gate: the newest `check.yml` run for `main`'s
-# commit and the one for the tagged commit have both passed. Then it runs every check suite.yml
-# holds on that commit, builds the package, carrying coganchor built for each platform, and the desktop app -- the macOS disk
+# version where it builds. It first waits for the gate: `check.yml`, the full matrix, has passed
+# on the tagged commit, pushed to its `release/X.Y` branch (a tag on any other commit: on `main`'s
+# current commit, and on the tagged commit), which the release keeps as its baseline. Then it
+# runs every check suite.yml holds on that commit, builds the package,
+# carrying coganchor built for each platform, and the desktop app -- the macOS disk
 # image, the Windows installer, and the signed updates the installed apps fetch through the
 # release's `latest.json` -- publishes the package to PyPI, then creates the GitHub release,
 # its notes generated from the pull requests since the last.
@@ -20,38 +22,40 @@ on:
 
 permissions: {}
 
-# One run at a time a tag, and never one cancelled half-way through an upload.
+# One full run at a time with check.yml, up to 100 waiting their turn, and none cancelled half-way
+# through an upload.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: full-matrix
+  queue: max
 
 jobs:
-  # Two runs of check.yml, the full matrix, must have passed: the newest one for a push to `main`
-  # (a release waits for it, even for a commit it does not contain), and the newest one for the
-  # tagged commit, on `main` or on its `release/X.Y` branch. Whatever is missing, running,
-  # cancelled or failed stops the release before anything is built. The jobs that publish ask for
-  # the first again, right before they act.
+  # check.yml, the full matrix, must have passed on the commit the release rests on, its baseline.
+  # A tag `vX.Y.*` on a commit of its line's branch `release/X.Y` rests on that commit: the newest
+  # run a push to the branch started on it decides, whatever `main` is. Any other tag is a tag on
+  # `main`: the newest run for `main`'s current commit, the baseline then, and the newest run for
+  # the tagged commit, on `main` or pushed to `release/X.Y`, must both have passed. Whatever is
+  # missing, running, cancelled or failed stops the release before anything is built. The jobs
+  # that publish ask again about the baseline, right before they act.
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       actions: read # the runs of check.yml
+    outputs:
+      branch: ${{ steps.gate.outputs.branch }}
+      baseline: ${{ steps.gate.outputs.baseline }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: The newest run for main passed
+      - name: check.yml passed for this tag
+        id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-gate.sh main
-
-      - name: The run for the tagged commit passed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-gate.sh tag
+        run: .github/scripts/release-gate.sh admit
 
   # Everything suite.yml holds, on every system, on the commit the tag names, before anything is
   # built: a tag publishes nothing that fails it.
@@ -219,7 +223,7 @@ jobs:
 
   publish:
     name: publish to PyPI
-    needs: build
+    needs: [gate, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -241,10 +245,12 @@ jobs:
           path: dist/
 
       # After the environment's approval, if it asks for one, and right before the upload.
-      - name: The newest run for main passed
+      - name: The baseline's newest run still passed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-gate.sh main
+          BRANCH: ${{ needs.gate.outputs.branch }}
+          BASELINE: ${{ needs.gate.outputs.baseline }}
+        run: .github/scripts/release-gate.sh baseline "$BRANCH" "$BASELINE"
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -434,7 +440,7 @@ jobs:
   release:
     name: publish the release
     # After PyPI, so the release is never out before its package, and after the apps.
-    needs: [publish, desktop, desktop-windows]
+    needs: [gate, publish, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -455,11 +461,13 @@ jobs:
           merge-multiple: true
           path: dist/
 
-      # Right before the release is created: main may have moved on since the gate.
-      - name: The newest run for main passed
+      # Right before the release is created: a rerun of the baseline may have failed since the gate.
+      - name: The baseline's newest run still passed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-gate.sh main
+          BRANCH: ${{ needs.gate.outputs.branch }}
+          BASELINE: ${{ needs.gate.outputs.baseline }}
+        run: .github/scripts/release-gate.sh baseline "$BRANCH" "$BASELINE"
 
       # An alpha, beta or rc is a pre-release; the latest release is the newest that is not
       # one, so a patch to an older line never takes it.

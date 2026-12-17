@@ -3,6 +3,7 @@
 import pytest
 
 from hmz.reach import KINDS, TRUSTED, Route
+from hmz.reach.routes import listener
 
 
 @pytest.mark.parametrize(
@@ -112,3 +113,41 @@ def test_a_name_holding_a_colon_is_written_encoded_not_as_an_ip_literal() -> Non
     assert route.host == "a:b"
     assert str(route) == "tcp://a%3Ab:1"
     assert Route.parse(str(route)) == route
+
+
+@pytest.mark.parametrize(
+    ("text", "read"),
+    [
+        ("tcp://0.0.0.0:0", ("0.0.0.0", 0)),  # noqa: S104 -- a spec, not a bind
+        ("tcp://[::1]:8080", ("::1", 8080)),
+        ("tcp://box.example:41817", ("box.example", 41817)),
+        ("p2p", ("", 0)),
+    ],
+)
+def test_a_listener_spec_is_a_tcp_address_and_port_or_p2p(
+    text: str, read: tuple[str, int]
+) -> None:
+    assert listener(text) == read
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "unix:",
+        "ssh://box",
+        "ws://127.0.0.1:8080",
+        "relay:wss://relay.example/x",
+        "webrtc:ws://relay.example",
+        "easytier:home",
+        "tcp://h",
+        "tcp://h:70000",
+        # Digits of another script, which the settings schema's `[0-9]` does not take.
+        "tcp://h:\u0664\u0661",
+        "tcp://h:1/x",
+        "p2p:x",
+        "",
+    ],
+)
+def test_anything_else_is_no_listener(text: str) -> None:
+    with pytest.raises(ValueError, match=f"^{text} is not a listener.$"):
+        listener(text)

@@ -54,13 +54,13 @@ def _typed(
 def test_a_conversation_is_scoped_to_the_daemon_until_something_narrower_is_named(
     ai: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["ai", "new", "hello"]) == 0
+    assert main(["ai", "start", "hello"]) == 0
     assert capsys.readouterr().out == "3\n"
     ai.create.assert_called_with(
         "hello", scope="daemon", workspace=None, epic=None, nous=None, preset=None
     )
 
-    assert main(["ai", "new", "hello", "-w", "/w", "--nous", "claude/haiku"]) == 0
+    assert main(["ai", "start", "hello", "-w", "/w", "--nous", "claude/haiku"]) == 0
     ai.create.assert_called_with(
         "hello",
         scope="workspace",
@@ -71,7 +71,7 @@ def test_a_conversation_is_scoped_to_the_daemon_until_something_narrower_is_name
     )
 
     # An epic of the folder this is typed in, where no workspace is named.
-    assert main(["ai", "new", "hello", "--epic", "e1", "--preset", "read-only"]) == 0
+    assert main(["ai", "start", "hello", "--epic", "e1", "--preset", "read-only"]) == 0
     ai.create.assert_called_with(
         "hello",
         scope="epic",
@@ -82,7 +82,7 @@ def test_a_conversation_is_scoped_to_the_daemon_until_something_narrower_is_name
     )
 
     # A scope said is the scope asked for, and what it does not take is the daemon's to refuse.
-    assert main(["ai", "new", "hello", "--scope", "daemon", "-w", "~/w"]) == 0
+    assert main(["ai", "start", "hello", "--scope", "daemon", "-w", "~/w"]) == 0
     ai.create.assert_called_with(
         "hello", scope="daemon", workspace="~/w", epic=None, nous=None, preset=None
     )
@@ -94,11 +94,11 @@ def test_a_new_conversation_is_waited_on_where_asked(
 ) -> None:
     ai.heard.return_value = mock.Mock(text="hi there", mode="listen")
 
-    assert main(["ai", "new", "hello", "--wait", "--timeout", "5"]) == 0
+    assert main(["ai", "start", "hello", "--wait", "--timeout", "5"]) == 0
     assert capsys.readouterr().out == "3\nhi there\n"
     ai.heard.assert_called_once_with(3, wait=5.0)
 
-    assert main(["ai", "new", "hello", "--wait", "--json"]) == 0
+    assert main(["ai", "start", "hello", "--wait", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "id": 3,
         "workspace": "/ai",
@@ -107,7 +107,7 @@ def test_a_new_conversation_is_waited_on_where_asked(
         "mode": "listen",
     }
 
-    assert main(["ai", "new", "hello", "--json"]) == 0
+    assert main(["ai", "start", "hello", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["answer"] is None
 
 
@@ -160,18 +160,18 @@ def test_forgetting_asks_first_and_takes_only_a_yes(
     ai.get.return_value = _conversation()
     _typed(monkeypatch, "n\n")
 
-    assert main(["ai", "forget", "3"]) == 1
+    assert main(["ai", "rm", "3"]) == 1
 
     said = capsys.readouterr()
     assert said.err == (
         "Delete conversation 3 (hello) with Ai-chan? It cannot be brought back. [y/N] "
-        "hmz ai forget: Nothing was changed.\n"
+        "hmz ai rm: Nothing was changed.\n"
     )
     assert said.out == ""
     ai.forget.assert_not_called()
 
     _typed(monkeypatch, "Yes\n")
-    assert main(["ai", "forget", "3"]) == 0
+    assert main(["ai", "rm", "3"]) == 0
     assert capsys.readouterr().out == "Deleted\n"
     ai.forget.assert_called_once_with(3)
 
@@ -182,14 +182,14 @@ def test_forgetting_asks_nobody_who_is_not_there(
     ai.get.return_value = _conversation()
     _typed(monkeypatch, "y\n", terminal=False)
 
-    assert main(["ai", "forget", "3"]) == 1
+    assert main(["ai", "rm", "3"]) == 1
     assert capsys.readouterr().err == (
-        "hmz ai forget: Nobody is at a terminal to ask; run it again with `-y`.\n"
+        "hmz ai rm: Nobody is at a terminal to ask; run it again with `-y`.\n"
     )
 
     # Nor under `--json`, which says nothing on standard error.
     _typed(monkeypatch, "y\n")
-    assert main(["ai", "forget", "3", "--json"]) == 1
+    assert main(["ai", "rm", "3", "--json"]) == 1
     said = capsys.readouterr()
     assert said.err == ""
     assert json.loads(said.out)["error"]["message"] == (
@@ -197,7 +197,7 @@ def test_forgetting_asks_nobody_who_is_not_there(
     )
     ai.forget.assert_not_called()
 
-    assert main(["ai", "forget", "3", "-y", "--json"]) == 0
+    assert main(["ai", "rm", "3", "-y", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"id": 3}
     ai.forget.assert_called_once_with(3)
 

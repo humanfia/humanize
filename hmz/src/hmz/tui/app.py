@@ -53,7 +53,7 @@ from hmz.model.chat import resolve
 from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
 from hmz.tui.complete import flow_names
-from hmz.tui.flows import VERSES
+from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
 from hmz.tui.monitoring import (
     Drawn,
@@ -1146,7 +1146,7 @@ class Humanize(_Flows):
         """Asks every request put in, in order, until the interface goes: the one thread."""
         while (asked := self._requests.get()) is not None:
             if callable(asked):
-                asked()  # moving to another host, before whatever is asked of it
+                asked()
                 continue
             request, answered, refused, hushed, failed = asked
             try:
@@ -1218,9 +1218,7 @@ class Humanize(_Flows):
         if said is None:
             return  # asked again next time: walking away is not an answer
         try:
-            await asyncio.to_thread(
-                keeps_here, str(self.hmz.workspace), reports=said == "on"
-            )
+            await asyncio.to_thread(keeps_here, str(Path.cwd()), reports=said == "on")
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self.show(f"hmz: {escape(str(why))}", "red")
             return  # not written down, so asked again next time
@@ -1571,7 +1569,7 @@ def _machine() -> dict[str, object]:
     """
     import platform
 
-    from .flows import source_of
+    from .flows.shelf import source_of
 
     found: dict[str, object] = {
         "python": platform.python_version(),

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
     from hmz.model.accounts import Provider, Way
 
-__all__ = ["make", "signing", "way_of"]
+__all__ = ["kept", "make", "signing", "way_of"]
 
 #: What a shell takes for the name of a variable.
 _VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -66,22 +66,36 @@ def make(
       OSError: If the directory cannot be made.
     """
     said = {one.env: one.fixed for one in way.asks if one.fixed} | dict(answers or {})
-    # Only what is kept: a key read off stdin by the CLI's own login ends up inside that
-    # CLI's store, and a second copy of it in an environment would be a second place to leak.
-    keeping = {one.env for one in way.asks if one.keep}
-    env = {
-        name_: value
-        for name_, value in said.items()
-        if value and (way is ENV or name_ in keeping)
-    }
-    env |= dict(way.sets)
     return add(
         cli,
         name,
         way=way.name,
-        env=env,
+        env=kept(way, said),
         args=tuple(filled(one, said) for one in way.args),
     )
+
+
+def kept(way: Way, said: Mapping[str, str]) -> dict[str, str]:
+    """What an account made by a way sets, out of what the way was answered with.
+
+    Only what is kept: a key read off stdin by the CLI's own login ends up inside that CLI's
+    store, and a second copy of it in an environment would be a second place to leak. Every
+    variable of your own is, and what the way sets whatever the answers are.
+
+    Args:
+      way: The way in.
+      said: What was answered, by variable, a fixed answer nobody was asked included.
+
+    Returns:
+      The variables, as a turn under the account is given them.
+    """
+    keeping = {one.env for one in way.asks if one.keep}
+    env = {
+        name: value
+        for name, value in said.items()
+        if value and (way is ENV or name in keeping)
+    }
+    return env | dict(way.sets)
 
 
 def signing(

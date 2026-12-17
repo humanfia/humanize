@@ -11,7 +11,7 @@
    "text": "With no command, `hmz` opens the terminal interface in this folder."
   },
   {
-   "wants": "heading over the commands for talking to agents and running flows: chat, exec, epic, hosts",
+   "wants": "heading over the commands for talking to agents and running flows: chat, exec, epic, host",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Chats and epics"
   },
@@ -21,17 +21,17 @@
    "text": "Past work and backups"
   },
   {
-   "wants": "heading over the commands that set things up: flows, flowverses, workspaces, settings, accounts, nous, runtimes, easytier",
+   "wants": "heading over the commands that set things up: flows, flowverses, workspace, settings, account, nous, runtime",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Setting things up"
   },
   {
-   "wants": "heading over the commands for notices, Ai-chan and side questions",
+   "wants": "heading over the commands for side questions, Ai-chan and notices",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
-   "text": "Notices and questions"
+   "text": "Questions and notices"
   },
   {
-   "wants": "heading over the commands about the hmz program itself: skills, help, update, internal",
+   "wants": "heading over the commands about the hmz program itself: skill, help, update, migrate",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "This program"
   },
@@ -311,14 +311,14 @@
    "text": "the request was refused and the reason was printed"
   },
   {
-   "wants": "example `hmz help daemons add`; keep the backticks",
+   "wants": "example `hmz help remote add`; keep the backticks",
    "where": "what an example line in --help does",
-   "text": "show everything about `hmz daemons add`"
+   "text": "show everything about `hmz remote add`"
   },
   {
-   "wants": "example `hmz help --json daemons`; keep the backticks",
+   "wants": "example `hmz help --json remote`; keep the backticks",
    "where": "what an example line in --help does",
-   "text": "print `hmz daemons` and the commands under it as one JSON document"
+   "text": "print `hmz remote` and the commands under it as one JSON document"
   }
  ]
 }

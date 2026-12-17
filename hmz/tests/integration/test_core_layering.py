@@ -61,8 +61,9 @@ ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
     # The machine directory the daemon's is in, and the state directory beside it.
     "hmz.where": {"hmz.places"},
-    # Written whole, in the config directory.
-    "hmz.settings": {"hmz.atomic", "hmz.places"},
+    # Written whole, in the config directory; read and written with its own fixes, an `-e`
+    # kept the old way respelled as the runtimes' model says.
+    "hmz.settings": {"hmz.atomic", "hmz.model.machines", "hmz.places"},
     # Whether to report, as the settings file says.
     "hmz.telemetry": {"hmz.settings"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing, at a
@@ -94,7 +95,7 @@ ALLOWED: dict[str, set[str]] = {
     # errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
-    "hmz.runtime.settings": {"hmz.runtime.kept", "hmz.coganchor.machines.store"},
+    "hmz.runtime.settings": {"hmz.runtime.kept"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
     "hmz.runtime.migration": {"hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
@@ -211,6 +212,10 @@ ALLOWED: dict[str, set[str]] = {
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
     # secret derives; the pipe it hands back is the one every carrier is.
     "hmz.p2p": {"hmz.rpc", "hmz.trust"},
+    # The network connector, `hmz daemon serve`'s child: it listens over `reach` and `p2p` and
+    # carries each client to the daemon's ingress socket as bytes, reading whether a secret is
+    # held and the rooms of p2p, never the daemon itself.
+    "hmz.connector": {"hmz.p2p", "hmz.reach", "hmz.rpc", "hmz.trust"},
     # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
     # with a PSK one of them derives, over the one pipe a carrier is.
     "hmz.trust": {"hmz.rpc.pipe"},
@@ -265,10 +270,10 @@ SPLIT: dict[str, tuple[str, ...]] = {
     "client": ("hmz.cli", "hmz.sdk"),
     "tui": ("hmz.tui",),
     "web": ("hmz.web",),
-    # The network connectors: p2p, both ends of its carrier in one -- the rooms, the sealing and
-    # the media are the same at each -- with aiortc and the media's clients behind its extra
+    # The network connector, and p2p: both ends of its carrier in one -- the rooms, the sealing
+    # and the media are the same at each -- with aiortc and the media's clients behind its extra
     # `p2p`, imported only once a channel is dialled or served.
-    "network": ("hmz.p2p",),
+    "network": ("hmz.connector", "hmz.p2p"),
 }
 
 #: The hand-offs across the split: each the module that makes it and the module it reaches, by
@@ -281,6 +286,8 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
         # A flow defined or loaded before any engine registered itself: Humanize's own.
         ("hmz.flows.engine", "hmz.runtime.flowing.engine"),
+        # A role given as a driver object: a private daemon, in the program's own process.
+        ("hmz.sdk.running", "hmz.daemon.faking"),
     }
 )
 
@@ -294,10 +301,10 @@ EDGES: dict[str, set[str]] = {
         # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
         # daemon itself.
         "hmz.daemon.serving",
-        # `hmz`, `hmz daemon connect --stdio` and `hmz daemons`: `dial`, `Route`, `SYNC`,
+        # `hmz`, `hmz daemon connect --stdio` and `hmz remote`: `dial`, `Route`, `SYNC`,
         # `splice`, `stdio`, the carriers to a daemon.
         "hmz.reach",
-        # `hmz daemon connect --stdio --route` and `hmz daemons`: `secured`, `Daemons`, `secret`.
+        # `hmz daemon connect --stdio --route` and `hmz remote`: `secured`, `Daemons`, `secret`.
         "hmz.reach.daemons",
         # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
         # `hmz daemon connect --stdio` starting this machine's daemon: `start`.
@@ -311,17 +318,11 @@ EDGES: dict[str, set[str]] = {
         # `hmz web`: the page's server, and the origins it answers.
         "hmz.web",
     },
-    # The p2p listener, which its connector takes over.
-    "hmz.daemon": {"hmz.p2p"},
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},
     "hmz.sdk": {
-        # `Hmz`, the runtime's workspace with its epics run by a daemon; and the stores, the
-        # runner and the daemon a program's private daemon is made of, for a role given as a
-        # driver object.
-        "hmz.daemon.private",
+        # `Hmz`, the runtime's workspace with its epics run by a daemon.
         "hmz.runtime",
-        "hmz.runtime.runner",
         # A role given as a driver object: the drivers; and `fakes`, the drivers a flow is
         # tested on, and the pools they are handed in.
         "hmz.runtime.flowing",
@@ -342,7 +343,8 @@ EDGES: dict[str, set[str]] = {
         "hmz.coganchor.backends",
         "hmz.coganchor.harnessed",
         "hmz.coganchor.providers",
-        # `Hmz`, the one object every sheet reaches a store through, in this process.
+        # `Hmz`, for how a flow named by its path is set up here, which no daemon loads, and
+        # the backup targets a resumed epic's flow was set up with.
         "hmz.daemon",
         # An `-e` read as the runtime reads it: `parse_envs`.
         "hmz.runtime.flowing",
@@ -1119,7 +1121,15 @@ def _loaded(*statements: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "front",
-    ["hmz.flows", "hmz.runtime", "hmz.coganchor", "hmz.daemon", "hmz.sdk", "hmz.cli"],
+    [
+        "hmz.flows",
+        "hmz.runtime",
+        "hmz.coganchor",
+        "hmz.daemon",
+        "hmz.connector",
+        "hmz.sdk",
+        "hmz.cli",
+    ],
 )
 def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""

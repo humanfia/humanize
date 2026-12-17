@@ -1,9 +1,8 @@
-"""What starts a flow: the line naming it, the drivers it is handed, and the run written down.
+"""What starts a flow: the drivers it is handed, and the run written down.
 
-The line is read here rather than beside the command that carries it out, because the terminal
-interface starts a flow from the same parts: a flow, what each of its agent and environment
-roles is given, its params, and what the run may spend. A reader that lived in the command line
-would be one the interface had to reach up into.
+A flow is started from the same parts wherever it is started -- a flow, what each of its agent
+and environment roles is given, its params, and what the run may spend -- whether an `hmz exec`
+line (:mod:`hmz.sdk.lines`) or the terminal interface named them.
 
 A run is four steps, and the first three refuse before anything runs. The flow is loaded and
 what it declares is read (:mod:`hmz.runtime.flowing.finding`); what each role is given is
@@ -32,7 +31,7 @@ import threading
 import time
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz import telemetry
 from hmz.model import Refused
@@ -44,7 +43,7 @@ if TYPE_CHECKING:
     import pydantic
 
     from hmz.coganchor.agents import AgentBase, SessionBase
-    from hmz.flows import Budget, EnvError, FlowParams, Usage
+    from hmz.flows import Budget, EnvError, FlowException, FlowParams, Usage
     from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
         AgentDriver,
@@ -64,173 +63,12 @@ if TYPE_CHECKING:
 
     from .epic import Epic
 
-__all__ = ["Line", "Runner", "read_line"]
+__all__ = ["Runner"]
 
 #: What is told of each session a run opens, as it is opened: the role it was opened for, the
 #: coganchor agent and conversation behind it, and where it works -- or None for a driver that
 #: does not say.
 type Opened = Callable[[str, AgentBase, SessionBase, Placement | None], None]
-
-
-class Line(NamedTuple):
-    """An `hmz exec` line, read.
-
-    Attributes:
-      flow: The flow, as the line named it.
-      task: What it is to do.
-      agents: What each agent role is given, in the order the line wrote them.
-      envs: What each environment role is given, likewise.
-      params: Each param as the line wrote it, which the flow's own model reads.
-      budget: What the run may spend, as its `-p budget.<limit>=` said, or None where the
-        line said nothing of it.
-      profile_flow: Whether to sample the flow's own Python while the run goes.
-      profile_environment: Whether to profile the programs the run's agents start, as well as
-        trace them.
-      resume: Whether to pick up the newest run of the flow here that can be.
-      as_json: Whether a program is reading the run rather than a person.
-      backup: The backup targets the epic goes to, by name, or None for the defaults.
-    """
-
-    flow: str
-    task: str
-    agents: tuple[AgentSpec, ...] = ()
-    envs: tuple[EnvSpec, ...] = ()
-    params: dict[str, str] = {}  # noqa: RUF012 -- a NamedTuple's default, never written to
-    budget: Budget | None = None
-    profile_flow: bool = False
-    profile_environment: bool = False
-    resume: bool = False
-    as_json: bool = False
-    backup: tuple[str, ...] | None = None
-
-
-def read_line(argv: list[str]) -> Line:
-    """Reads an `hmz exec` line.
-
-    Only the line: which roles the flow has, and whether it needs a budget, are asked of the
-    flow by :class:`Runner`, so that `--help` loads no flow and pays for no driver.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      The line.
-
-    Raises:
-      SystemExit: For a line that is not one, as argparse rejects it -- an unknown flag, no
-        flow or task, or an `-a`, `-e` or `-p` that cannot be read.
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        prog="hmz exec",
-        description="Run an agent flow in this directory.",
-        allow_abbrev=False,
-    )
-    parser.add_argument(
-        "-f",
-        "--flow",
-        required=True,
-        metavar="FLOW",
-        help="the flow to run: a name (ralph_loop, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
-        "starting with ., / or ~, or git+URL#subdir; NAME:OTHER for another flow of its "
-        "module",
-    )
-    parser.add_argument(
-        "-a",
-        "--agents",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="what an agent role runs: ROLE=CLI[@PROVIDER]/MODEL[:EFFORT], where CLI is "
-        "e.g. claude or codex; comma-separate or repeat for more roles",
-    )
-    parser.add_argument(
-        "-e",
-        "--envs",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="where an environment role works: ROLE=DRIVER[@PROVIDER][/WORKDIR], "
-        "PROVIDER a saved runtime or, for ssh only, a host in brackets "
-        "(ssh@[me@box:22]/srv); none, except for ssh, is this machine",
-    )
-    parser.add_argument(
-        "-p",
-        "--params",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE[,...]",
-        help="a flow param, read as its type or as JSON; budget.duration, budget.cost "
-        "(USD), budget.output_tokens and budget.graceful -- or budget.graceful.<limit> "
-        "for one limit -- set what the run may spend, which is required",
-    )
-    parser.add_argument(
-        "--profile-flow",
-        action="store_true",
-        help="sample the flow's own Python while the run goes, so the run's trace shows "
-        "where the flow spent its time between and around the turns",
-    )
-    parser.add_argument(
-        "--profile-environment",
-        action="store_true",
-        help="sample the programs the agents start while the run goes, so the run's trace "
-        "shows what each turn spent its time on beside the turn",
-    )
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="pick up the newest run of this flow here, if the flow can be picked up",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="as_json",
-        help="write the run to stdout as NDJSON, one object per event, for a program "
-        "to read",
-    )
-    parser.add_argument(
-        "--backup",
-        action="append",
-        metavar="NAME",
-        help="a backup target in settings to back the epic up to, repeatable; none "
-        "alone disables backups and cannot be combined with named targets; the "
-        "default targets when not given",
-    )
-    parser.add_argument(
-        "task",
-        help="what the flow is to do, after -- if it starts with a dash",
-    )
-    args = parser.parse_args(argv)
-    backup: list[str] | None = args.backup
-    if backup is not None and "none" in backup:
-        if set(backup) != {"none"}:
-            parser.error(
-                "--backup none cannot be combined with named targets; use --backup none "
-                "alone to disable backups, or --backup NAME to select targets"
-            )
-        backup = []
-
-    from hmz.model import SpecError
-    from hmz.model.budget import parse_budget, parse_params
-    from hmz.runtime.flowing.specs import parse_agents, parse_envs
-
-    try:
-        return Line(
-            flow=args.flow,
-            task=args.task,
-            agents=tuple(parse_agents(args.agents)),
-            envs=tuple(parse_envs(args.envs)),
-            params=parse_params(args.params),
-            budget=parse_budget(args.params),
-            profile_flow=args.profile_flow,
-            profile_environment=args.profile_environment,
-            resume=args.resume,
-            as_json=args.as_json,
-            backup=None if backup is None else tuple(backup),
-        )
-    except SpecError as bad:
-        parser.error(str(bad))
 
 
 class Runner:
@@ -766,13 +604,12 @@ class Runner:
           BaseException: Whatever the flow raised, as it raised it.
         """
         from hmz.flows import (
-            BudgetExceeded,
-            FlowCancelled,
             FlowDefinitionError,
             FlowException,
             ParamsError,
             RequirementError,
         )
+        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
 
         from .backing import Keeping
@@ -870,14 +707,22 @@ class Runner:
                         recorder=recorder,
                         pools=self._pool_sources(noticed),
                     )
-                except (RequirementError, ParamsError, FlowDefinitionError) as why:
+                except BaseException as why:
+                    # Written down as its end is said: stopped for one stopped or spent,
+                    # failed for any other, named alike.
+                    how, typed, within = ending(why)
+                    epic.raised("" if typed is None else named(typed, within))
+                    if how in ("stopped", "budget"):
+                        epic.stopped()
                     # Refused by the engine before the flow was called: the drivers do not
                     # meet what it declares, or a skill a role names is not to be had.
-                    if not recorder.started:
+                    elif (
+                        isinstance(
+                            why, RequirementError | ParamsError | FlowDefinitionError
+                        )
+                        and not recorder.started
+                    ):
                         raise Refused(str(why)) from why
-                    raise
-                except (asyncio.CancelledError, FlowCancelled, BudgetExceeded):
-                    epic.stopped()
                     raise
                 finally:
                     spent(epic, recorder.finished())
@@ -1101,17 +946,13 @@ class Recorder:
         )
 
     def left(self, call: LiveCall, error: BaseException | None) -> None:
-        """A flow call ended, which closes its record."""
-        from hmz.flows import BudgetExceeded, FlowCancelled
-
+        """A flow call ended, which closes its record: as an epic's end says it (:func:`ending`)."""
         from .epic import Sub
 
         record = self._records.pop(id(call), None)
         if not isinstance(record, Sub):
             return
-        stopped = isinstance(
-            error, asyncio.CancelledError | FlowCancelled | BudgetExceeded
-        )
+        stopped = error is not None and ending(error)[0] in ("stopped", "budget")
         record.ended(
             None if error is None else type(error), "stopped" if stopped else ""
         )
@@ -1283,7 +1124,10 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver],
+    name: str = "",
+    *,
+    memory: bool = False,
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1291,6 +1135,8 @@ def agent_drivers(
       given: What each role was given: a spec, or a driver already made.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
+      memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
+        chat's does and a flow's does not: see :func:`~hmz.runtime.flowing.harnesses.open_agent`.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1304,7 +1150,11 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
+            role: (
+                open_agent(said, name, memory=memory)
+                if isinstance(said, AgentSpec)
+                else said
+            )
             for role, said in given.items()
         }
     except FlowException as why:
@@ -1322,6 +1172,42 @@ async def closed(drivers: Iterable[AgentDriver | EnvDriver | None]) -> None:
             continue
         with contextlib.suppress(Exception):
             await driver.close()
+
+
+def ending(
+    error: BaseException,
+) -> tuple[str, BaseException | None, type[FlowException]]:
+    """How an exception ends an epic: one reading, for its end said and its records alike.
+
+    The first of these it is: `stopped` -- cancelled, interrupted or stopped from outside;
+    `refused`; `budget`; `failed`, any other exception of the flow API; and `crashed`,
+    anything else. A flow's own exception that is two of them is the first. Asks nothing of
+    the exception itself: what its end names is read off what is returned
+    (:func:`hmz.flows.errors.named`, :func:`hmz.flows.errors.fields`).
+
+    Args:
+      error: What ended the epic.
+
+    Returns:
+      How, as an epic's end says it; the exception of the flow API the end names -- a
+      refusal's by the one outside `BudgetExceeded` it was raised from -- or None; and the
+      branch it is named within.
+    """
+    from hmz.coganchor.agents import Stopped
+    from hmz.flows import BudgetExceeded
+    from hmz.flows import FlowException as Flow
+
+    if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | Stopped):
+        return "stopped", None, Flow
+    if isinstance(error, Refused):
+        cause = error.__cause__
+        typed = isinstance(cause, Flow) and not isinstance(cause, BudgetExceeded)
+        return "refused", cause if typed else None, Flow
+    if isinstance(error, BudgetExceeded):
+        return "budget", error, BudgetExceeded
+    if isinstance(error, Flow):
+        return "failed", error, Flow
+    return "crashed", None, Flow
 
 
 def spent(epic: Epic, usage: Usage) -> None:

@@ -357,6 +357,27 @@ def _json(model: Any) -> Any:
     return None if model is None else json.loads(model.model_dump_json())
 
 
+#: A class's own name, read past whatever a metaclass of a flow's own says it is.
+_NAME = type.__dict__["__name__"]
+
+
+def _words(error: BaseException, *, named: bool = False) -> str:
+    """Why an exception ended a run, as its end says it: its message, after its class's name.
+
+    Never in the way of the end being said: a flow's own exception that will not say its
+    message says none.
+
+    Args:
+      error: The exception.
+      named: Whether its class's name goes first, as `<class>: <message>`.
+    """
+    try:
+        said = str(error)
+    except BaseException:  # noqa: BLE001 -- whatever a flow's own exception does, the end is said
+        said = ""
+    return f"{_NAME.__get__(type(error))}: {said}" if named else said
+
+
 def _returned(value: Any) -> Any:
     """What a flow returned, as JSON: every value that is not JSON-native as its text."""
     try:
@@ -1941,16 +1962,18 @@ class Host:
 
         A chat ends `stopped` however it is left, short of failing: what it returns says which.
         """
-        import asyncio
         import traceback
 
         from hmz import telemetry
-        from hmz.coganchor.agents import Stopped
-        from hmz.flows import BudgetExceeded, FlowException
-        from hmz.model import Refused
+        from hmz.flows.errors import fields, named
         from hmz.runtime.chatting import ChatEnd
+        from hmz.runtime.runner import ending
 
+        # What ended it, as the class of the flow API it raised and the fields that class
+        # adds: what a frontend in another process raises again, to tell one limit, or one
+        # harness's failing, from another.
         how, why, result = "done", "", None
+        error, said = "", {}
         try:
             # Said where every frontend reads it, as a command line says it on its stderr.
             if blind := current.run.unreadable():
@@ -1964,18 +1987,19 @@ class Host:
                 how, why = returned.state, returned.why
             else:
                 result = _returned(returned)
-        except (asyncio.CancelledError, Stopped):
-            how = "stopped"
-        except Refused as refused:
-            how, why = "refused", str(refused)
-        except BudgetExceeded as over:
-            # The ordinary end of a budgeted loop rather than a crash.
-            how, why = "budget", str(over)
-        except FlowException as failed:
-            how, why = "failed", f"{type(failed).__name__}: {failed}"
-        except BaseException as crashed:  # noqa: BLE001 -- said, and reported, rather than lost
-            telemetry.crash(crashed, doing=f"a {current.run.kind}")
-            how, why = "crashed", traceback.format_exc().strip()
+        except BaseException as ended:  # noqa: BLE001 -- said, and reported, rather than lost
+            # As its record says it: one reading of what ended it (`ending`).
+            how, typed, within = ending(ended)
+            if typed is not None:
+                error, said = named(typed, within), fields(typed, within)
+            if how == "crashed":
+                telemetry.crash(ended, doing=f"a {current.run.kind}")
+                why = traceback.format_exc().strip()
+            elif how != "stopped":
+                # A spent budget is the ordinary end of a budgeted loop rather than a crash.
+                why = _words(ended, named=how == "failed")
+        # Text a line can carry, whatever an exception said: what will not encode, escaped.
+        why = why.encode("utf-8", "backslashreplace").decode("utf-8")
         spent: dict[str, Any] | None = None
         with contextlib.suppress(Exception):
             spent = {
@@ -2004,6 +2028,8 @@ class Host:
             self._ended = {
                 "how": how,
                 "why": why,
+                "error": error,
+                "fields": said,
                 "epic": _epic_of(current),
                 "chat": _epic_of(current, "chat"),
                 "at": time.time(),
@@ -2018,6 +2044,8 @@ class Host:
                     "run": current.number,
                     "how": how,
                     "why": why,
+                    "error": error,
+                    "fields": said,
                     "mono": time.monotonic(),
                     "result": result,
                 }

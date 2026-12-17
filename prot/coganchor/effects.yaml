@@ -48,6 +48,9 @@ filesystem:
     - "{arg:project}/**"  # under --native: each regular file beneath a --project directory, reached from it through no link, carried to the target
     - "{arg:home-skills}/**"  # the same, beneath each directory --home's skills name, a relative one taken from the turn's directory
     - "{arg:bring-dir}/**"  # under --native: what is already beneath a --bring directory as a turn's files are brought back, looked at and its links read through no link as each member is judged, and a hard link's file opened to set its mode and times
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
+    - /tmp/hmz-ssh-{uid}/  # the same
   write:
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal

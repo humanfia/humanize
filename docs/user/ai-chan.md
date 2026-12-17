@@ -86,7 +86,7 @@ Press <kbd>f3</kbd> to keep the same list open to the right of the log. There, <
 `hmz ai` talks to Ai-chan from a shell. Each conversation has a number.
 
 ```sh
-hmz ai new "Which epics failed today?" --nous claude/claude-sonnet-4-5 --wait
+hmz ai start "Which epics failed today?" --nous claude/claude-sonnet-4-5 --wait
 ```
 
 This starts a conversation, prints its number, waits for her answer and prints it. Without `--wait` it prints the number and returns at once.
@@ -106,7 +106,7 @@ hmz ai say 3 "And yesterday?"
 | `hmz ai wait ID` | Waits until her turn ends and prints what she said. |
 | `hmz ai stop ID` | Stops her open turn. The conversation stays. |
 | `hmz ai rename ID TITLE` | Changes the title. |
-| `hmz ai forget ID` | Deletes the conversation for good. It asks first; `-y` skips the question. |
+| `hmz ai rm ID` | Deletes the conversation for good. It asks first; `-y` skips the question. |
 
 If Ai-chan asks you something mid-turn, `say` and `wait` print her question, and the next `hmz ai say` answers it. With `--json`, `mode` is `listen` when her turn is over and something else when she is asking. Waiting gives up after `--timeout` seconds (600 by default) and exits with status 3; the conversation carries on, and `hmz ai wait` picks it up again.
 

@@ -102,8 +102,12 @@ Every history record has `seq`, an integer that increases by one with each recor
 | `printed` | `text`: one line printed in the host process. |
 | `notice` | `text`. |
 | `stopping` | `by`, `client`. |
-| `ended` | `how` (`done`, `stopped`, `budget`, `refused`, `failed` or `crashed`), `why`, `mono`, `result` (what the flow returned for `done`, otherwise `null`). |
+| `ended` | `how` (`done`, `stopped`, `budget`, `refused`, `failed` or `crashed`), `why`, `error` and `fields` (see below), `mono`, `result` (what the flow returned for `done`, otherwise `null`). |
 | `env_used` | `env`, `by` (the frontend's name), `what`, and `path` where one was named. |
+
+`how` is `done` where the flow returned, and otherwise the first of these the exception that ended it is: `stopped` (cancelled, interrupted or stopped from outside), `refused`, `budget`, `failed` (any other exception of `hmz.flows`) and `crashed` (anything else).
+
+`error` names the exception class of `hmz.flows` the epic ended with, the most derived one of its branch the exception is an instance of, a flow's own exception named as the class it derives from: for `budget`, the limit that ran out (`DurationExceeded`, `CostExceeded` or `OutputTokensExceeded`); for `failed`, any other class, such as `HarnessThrottled` or `HarnessContended`; for `refused`, the class outside `BudgetExceeded` the refusal was raised from, where it was one: what refused the epic before its flow was called, or what the flow refused it for. It is `""` for `done`, `stopped` and `crashed`. `fields` holds what that class adds to its message, each of exactly the type the class gives it: `own` of a spent budget, `returncode` of a command that failed; `{}` for none. A field that a flow's own exception hides, or gives another type, is left out. The two keys come together: a runner of an earlier Humanize, still going after its daemon was upgraded, sends neither, read as `""` and `{}`.
 
 In `env_used`, `what` is `wrote`, `made`, `renamed`, `removed`, `opened a terminal`, `staged`, `unstaged`, `discarded`, `committed` or `rewound`. The host writes one record for each change a frontend makes from the Files, Terminal and Changes panels.
 
@@ -135,7 +139,7 @@ Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on
 | `epic.<flow>_<id>.jsonl` | One call of a flow by a flow inside the epic. `<id>` is six hex digits. A flow called twice has two. |
 | `chat.jsonl` | One chat. |
 
-Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events.
+Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events. The lines of an epic record and of a call record are stated in [`prot/daemon/schemas/epic-record.schema.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/schemas/epic-record.schema.json).
 
 ![The four events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
 
@@ -148,7 +152,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `called` | The flow calls a flow. | `flow` (the called flow's reference), `task`, `epic` (the file name of the call record). |
 | `returned` | That call ends, however it ends. | `flow` and `epic`, equal to those of its `called`. |
 | `usage` | Just before each `ended`. | `cost` (US dollars, left out where it is not a finite number), `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
-| `ended` | The flow stops. | `how`: `done`, `failed` or `stopped`. |
+| `ended` | The flow stops. | `how`: `done`, `failed` or `stopped`. `error`: the exception class of `hmz.flows` it ended with, named as in the `ended` message above. Only where one ended it. |
 | `backed` | Each time the epic is backed up. | `to` (the target), `ok`, `error` (`""` when `ok`), `why`: `session`, `interval`, `end` or `manual`. |
 | `imported` | The epic is imported or downloaded from a backup. | `from` (the archive's file name, or the backup it came from), `head` (the workspace commit the archive states, or `""`). |
 
@@ -232,7 +236,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ## Notices
 
-The daemon raises a notice when an epic or chat changes state. `hmz notices list` and `hmz notices follow` print them: see the [CLI reference](/reference/cli#hmz-notices). [Notifications](/user/notifications) describes how each interface displays them.
+The daemon raises a notice when an epic or chat changes state. `hmz notice list` and `hmz notice follow` print them: see the [CLI reference](/reference/cli#hmz-notice). [Notifications](/user/notifications) describes how each interface displays them.
 
 ### Kinds
 
@@ -265,6 +269,6 @@ A chat never raises `stopped` or `listening`. An epic that runs out of budget ra
 ### Rules
 
 - The daemon keeps the latest 200 notices. Pass the last `id` you saw to `--after` to resume from there.
-- `hmz notices follow` that falls too far behind follows again from the last notice it printed.
+- `hmz notice follow` that falls too far behind follows again from the last notice it printed.
 - State from before the daemon started is not noticed, and each question is noticed once.
 - The daemon does not filter by kind. Each interface chooses which kinds to show.

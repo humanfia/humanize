@@ -97,6 +97,14 @@ Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
 listen = ["tcp://0.0.0.0:41817"]
 ```
 
+Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
+
+```sh
+hmz daemon install
+```
+
+Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+
 Make a secret for the computer that runs `hmz web`, named for it:
 
 ```sh

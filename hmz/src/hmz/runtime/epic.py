@@ -728,7 +728,7 @@ class Epic:
                 **({"env": env} if env else {}),
             )
             return
-        from hmz.coganchor.machines.store import SPELLING
+        from hmz.model.machines import SPELLING
 
         self.write(
             "began",
@@ -776,6 +776,8 @@ class Epic:
         #: How it ended, where whoever is running it has said: "stopped" for a run stopped
         #: by hand or by what it was allowed to spend, rather than one that failed.
         self._how = ""
+        #: The exception class of the flow API that ended it, by name, where one did.
+        self._error = ""
         #: What says the run is going, held by a run and never by a call inside one.
         self._held: int | None = None
 
@@ -817,6 +819,16 @@ class Epic:
         failure to report.
         """
         self._how = "stopped"
+
+    def raised(self, error: str) -> None:
+        """Says which exception class of the flow API ended the run, for the line it ends with.
+
+        What tells one limit, or one harness's failing, from another once the run is over.
+
+        Args:
+          error: The class, by name, or "" for an exception that is none of the flow API's.
+        """
+        self._error = error
 
     def _profiling(self) -> Profiler | None:
         """The sampler this run is profiled by, started, or None where there is none.
@@ -906,6 +918,7 @@ class Epic:
             "ended",
             how=self._how
             or ("stopped" if stopped else "failed" if kind is not None else "done"),
+            **({"error": self._error} if self._error else {}),
         )
         # Let go of once it says how it ended, never before: a run read as over while its
         # end is still being written is a run picked up from the line before its last.
@@ -1656,7 +1669,7 @@ def read(epic: Path) -> Ran | None:
     used = began.get("used")
     # As it was written, where it says how; one written before an `@` was a provider's alone
     # as `-e` spells it now, which is what picking it up hands `-e` again.
-    from hmz.coganchor.machines.store import SPELLING
+    from hmz.model.machines import SPELLING
 
     spelled = str if began.get("spelling") == SPELLING else _respelled
     params = began.get("params")
@@ -1672,6 +1685,7 @@ def read(epic: Path) -> Ran | None:
         began=str(began.get("at") or ""),
         ended=str(ended.get("at") or "") if ended else "",
         how=str(ended.get("how") or "") if ended else "",
+        error=str(ended.get("error") or "") if ended else "",
         agents=tuple(agents),
         sessions=tuple(sessions(epic)),
         called=tuple(_calls(events)),

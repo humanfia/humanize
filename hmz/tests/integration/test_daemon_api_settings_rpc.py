@@ -133,6 +133,35 @@ def test_settings_are_read_and_forgotten_where_no_directory_is_left(
     )
 
 
+def test_what_changes_nothing_reads_a_file_fixed_and_leaves_it_as_it_is(
+    client: Peer, tmp_path: Path
+) -> None:
+    workspace = str(tmp_path.resolve())
+    at = config() / "settings.toml"
+    at.write_text(
+        at.read_text(encoding="utf-8")
+        + '\n[clis.my-agent]\ncommand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
+        f'\n[workspaces."{workspace}".flows.ralph.envs]\nbox = "docker@local/srv"\n',
+        encoding="utf-8",
+    )
+    written = at.read_text(encoding="utf-8")
+
+    listed = _call(client, "accounts.list")["backends"]
+    assert "my-agent" in {one["cli"] for one in listed}
+    _call(client, "settings.get", workspace=workspace)
+    _call(client, "nous.list")
+    _call(client, "runtimes.list")
+    assert at.read_text(encoding="utf-8") == written
+
+    # What may change something writes the file fixed.
+    _call(client, "settings.set", workspace=workspace, details=True)
+    fixed = _file()
+    assert fixed["clis"]["my-agent"]["hosts"] == ["api.mine"]
+    assert fixed["workspaces"][workspace]["flows"]["ralph"]["envs"] == {
+        "box": "docker/srv"
+    }
+
+
 def test_settings_are_written_read_back_and_never_echo_a_secret(
     client: Peer, tmp_path: Path
 ) -> None:
@@ -307,6 +336,10 @@ def test_accounts_are_made_corrected_and_removed_without_their_values(
     claude = next(one for one in backends if one["cli"] == "claude")
     way = next(one for one in claude["ways"] if not one["terminal"] and one["asks"])
     asks = {one["env"]: _KEY for one in way["asks"] if not one["fixed"]}
+    drafted = _conforms(
+        "accounts.preview",
+        _call(client, "accounts.preview", cli="claude", way=way["name"]),
+    )
 
     made = _call(
         client,
@@ -318,7 +351,18 @@ def test_accounts_are_made_corrected_and_removed_without_their_values(
     )
 
     assert _KEY not in json.dumps(_conforms("accounts.create", made))
-    assert ("claude", "work") in {(one["cli"], one["name"]) for one in made["accounts"]}
+    work = next(one for one in made["accounts"] if one["name"] == "work")
+    # Where a draft could be copied is where the account made from it can.
+    assert drafted["serves"] == work["serves"]
+    assert drafted["serves"]
+    by_hand = _call(
+        client, "accounts.preview", cli="claude", way="env", names=sorted(work["sets"])
+    )
+    assert by_hand == drafted
+    assert _call(client, "accounts.preview", cli="claude", way="env") == {"serves": []}
+    _refused(client, 400, "accounts.preview", cli="claude", way="nothing")
+    for name in [42, {"A": "1"}]:
+        _refused(client, 400, "accounts.preview", cli="claude", way="env", names=[name])
     _refused(
         client,
         409,

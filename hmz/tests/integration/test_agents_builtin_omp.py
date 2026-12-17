@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
 from hmz.coganchor import fence
 from hmz.coganchor.agents import Failed, driver
@@ -289,6 +290,20 @@ def test_the_command_line_is_the_model_and_its_effort(
     _turn(agent.new(tmp_path))
 
     assert spawned[0].args[1:] == [*_BARE, *flags]
+
+
+def test_a_turn_that_keeps_memory_out_is_started_with_an_overlay_saying_it_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent = _agent(memory=False)
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    overlay = option(spawned[0].args, "--config")
+    assert overlay is not None
+    assert yaml.safe_load(Path(overlay).read_text()) == {"memory": {"backend": "off"}}
 
 
 @pytest.mark.parametrize("writes", [False, True])

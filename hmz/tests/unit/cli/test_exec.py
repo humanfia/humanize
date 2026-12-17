@@ -125,10 +125,12 @@ def test_what_the_host_printed_is_put_on_stdout(
     assert capsys.readouterr() == ("answered\n", "")
 
 
+@pytest.mark.parametrize("asked", ["read", "run"])
 def test_a_daemon_that_cannot_be_reached_is_said_and_exits_one(
-    runtime: mock.Mock, capsys: pytest.CaptureFixture[str]
+    asked: str, runtime: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    runtime.run.side_effect = OSError("no socket")
+    # Reading `-a` and `-e` asks the daemon too, before the epic is checked.
+    getattr(runtime, asked).side_effect = OSError("no socket")
 
     with pytest.raises(SystemExit) as raised:
         main(["exec", "x"])

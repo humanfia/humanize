@@ -121,9 +121,9 @@ def test_the_files_of_an_environment_are_browsed_written_and_removed(
     )
     assert _refused(capsys, "stat", "nope") == "hmz env stat: No such file: nope\n"
 
-    read = _said(capsys, "cat", "README.md")
+    read = _said(capsys, "read", "README.md")
     assert (read["text"], read["size"], read["eof"]) == ("hello\n", 6, True)
-    assert cli.main(["env", "cat", "README.md"]) == 0
+    assert cli.main(["env", "read", "README.md"]) == 0
     assert capsys.readouterr().out == "hello\n"
 
     # Written against what was read: once, and not again over what the first left.
@@ -132,7 +132,7 @@ def test_the_files_of_an_environment_are_browsed_written_and_removed(
     line = ("write", "README.md", "--from", str(local), "--if-match", read["etag"])
     wrote = _said(capsys, *line)
     assert (workspace / "README.md").read_text() == "hello again\n"
-    assert wrote["etag"] == _said(capsys, "cat", "README.md")["etag"] != read["etag"]
+    assert wrote["etag"] == _said(capsys, "read", "README.md")["etag"] != read["etag"]
     assert _refused(capsys, *line) == (
         "hmz env write: README.md changed since you read it.\n"
     )

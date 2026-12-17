@@ -34,7 +34,7 @@ from hmz.model.agents import Runs, read_back
 from hmz.model.figures import short
 from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
-from hmz.tui.envs import Reach
+from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
 from hmz.tui.monitoring import Monitoring
@@ -550,7 +550,8 @@ class _State(App[None]):
         self._linked_ai: dict[str, Any] | None = None
         #: Requests waiting to be asked, in order, on the one thread that asks them: a line
         #: typed twice is two lines in the order they were typed -- and moving to another host
-        #: is one of them, so that what is asked after it is asked of that one.
+        #: is one of them, so that what is asked after it is asked of that one, as is reading
+        #: which backup targets a start may still name, just before the start names them.
         self._requests: queue.SimpleQueue[
             tuple[
                 dict[str, Any],
@@ -655,11 +656,10 @@ class _State(App[None]):
         #: has, as the web keeps its badge: said once in the transcript is said to whoever
         #: was looking then.
         self._updates = 0
-        #: Humanize, as the one object what the interface reads and writes on this machine
-        #: goes through: the flows there are, the agents and accounts they run as, the runs
-        #: already made here. Reached through the daemon, as the interface reaches everything
-        #: of the runtime; the runs themselves are asked of through the link instead. A
-        #: command line holds the same object, reached the short way.
+        #: Humanize in this process, for what no daemon is asked yet: how a flow named by its
+        #: path is set up here, which no daemon loads, and the backup targets a resumed
+        #: epic's flow was set up with. Everything else this interface reads and writes is
+        #: this machine's daemon's, or the daemon it follows.
         self.hmz = Hmz()
         #: Whether the working of each turn is shown, as this machine keeps it.
         self._details = self._opened_on.get("details") is True
@@ -780,7 +780,7 @@ class _State(App[None]):
 
     def _kept_here(self) -> dict[str, Any]:
         """What this machine's daemon has written down for this workspace: `settings.get`."""
-        return kept_here(str(self.hmz.workspace))
+        return kept_here(str(Path.cwd()))
 
     def _chat_agent(
         self,

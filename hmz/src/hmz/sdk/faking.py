@@ -98,8 +98,7 @@ async def run_fake(
     from hmz.flows import Budget
     from hmz.model import Refused
     from hmz.runtime.flowing.engine import fits
-    from hmz.sdk.private import Fakes
-    from hmz.sdk.running import Run, checked
+    from hmz.sdk.running import Run, checked, private
 
     caller: dict[str, Any] = {}
     if isinstance(flow, ModuleType):
@@ -115,7 +114,7 @@ async def run_fake(
         flow, agents=agents, envs=envs, outworlder=outworlder, caller=caller
     )
     environments.update(fake_pools(loaded, pools))
-    fakes = Fakes()
+    fakes = private()
     fakes.local = FakeEnvDriver(workdir="/here") if local is None else local
     fakes.journal = None if journal is None else (journal, resume)
 

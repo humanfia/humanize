@@ -112,7 +112,7 @@ def _refused_start(link: Attached, machine: str) -> None:
     assert "earlier release" in message
     assert f"pid {os.getpid()}" in message
     assert "once its runs end" in message.lower()
-    stop = f"hmz hosts stop -w {shlex.quote(link.workspace)}"
+    stop = f"hmz host stop -w {shlex.quote(link.workspace)}"
     if link.slot:
         stop += f" --slot {link.slot}"
     assert f"`{stop}` on the daemon's machine ({machine})" in message

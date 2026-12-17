@@ -15,7 +15,8 @@ from textual import on, work
 
 from hmz.model.accounts import written as effort_written
 from hmz.model.agents import Runs, written
-from hmz.tui.flows import INSTALLED, Flows, Lists
+from hmz.tui.flows.menu import INSTALLED, Flows, Lists
+from hmz.tui.flows.shelf import Shelf
 from hmz.tui.pick.calls import (
     _UNREACHED,
     LOCAL_DAEMON,
@@ -55,6 +56,26 @@ __all__ = ["_Flows"]
 #: How long this machine's daemon is given to fetch one flowverse as the interface opens: a
 #: first clone or download, on a slow connection, is a while.
 _FETCHING = 600.0
+
+
+def _still_there(chosen: list[str]) -> None:
+    """Drops from the backup targets chosen on `/flow` those taken away since, in place.
+
+    On the thread that asks the runs, just before the start that names them: a target taken
+    away on `/settings` since it was chosen is one an epic can no longer go to, rather than a
+    reason to refuse starting one. Where this machine's daemon does not say which there are,
+    every one chosen is kept, for the start to say what is wrong with it.
+
+    Args:
+      chosen: The targets the start names, by name.
+    """
+    from hmz.tui.stored import targets
+
+    try:
+        there = set(targets())
+    except _UNREACHED:
+        return
+    chosen[:] = [one for one in chosen if one in there]
 
 
 class _Flows(_Chats):
@@ -440,17 +461,24 @@ class _Flows(_Chats):
         path = "/" in named and await asyncio.to_thread(
             lambda: Path(named).expanduser().exists()
         )
-        if not path and not any(one.name == named for one in self.hmz.flows.all()):
+        # The flows on offer, as this machine's daemon lists them, off the screen's thread:
+        # one not reached is said so, and nothing is chosen.
+        shelf = Shelf(workspace=str(Path.cwd()))
+        offered = () if path else await asyncio.to_thread(shelf.all)
+        if shelf.failed:
+            self.show(f"hmz: {escape(shelf.failed)}", "red")
+            return
+        if not path and named not in {one.name for one in offered}:
             # Said the way `/nosuchcommand` is: the sigil was meant, and the name after it is
             # the half to correct. A path is not one of the answers -- it would swallow the
             # prose after it -- so `/flow` is where a flow of your own by path is reached.
-            from hmz.model.verses import renamed
+            from hmz.model.verses import MINE, OFFICIAL, renamed
 
             # And a name said the way it was before the `@` is told what it is now, as `-f`
-            # tells it.
-            there = await asyncio.to_thread(
-                lambda: [one.name for one in self.hmz.verses.all()]
-            )
+            # tells it: of the three flowverses always there, or of one the daemon lists.
+            there = [OFFICIAL, *MINE]
+            if "/" in named:
+                there += [one.name for one in await asyncio.to_thread(shelf.verses)]
             now, whose = renamed(named, there), named.partition("/")[0]
             said = (
                 t(
@@ -663,7 +691,7 @@ class _Flows(_Chats):
           **said: What it is set up with, as `flows.setup` takes it.
         """
         try:
-            await asyncio.to_thread(sets_up_here, str(self.hmz.workspace), flow, **said)
+            await asyncio.to_thread(sets_up_here, str(Path.cwd()), flow, **said)
             # What the daemon said this workspace last set the flow up with is that no longer.
             forget_declared(flow)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
@@ -941,6 +969,12 @@ class _Flows(_Chats):
         import json
 
         self._starting = True
+        backup = None if self._backup is None else list(self._backup)
+        if backup:
+            # Of the targets chosen on `/flow`, those taken away since are dropped from this
+            # list on the thread that asks, just before the start below carries it: the daemon
+            # says which there are, and is not waited on here.
+            self._requests.put(lambda: _still_there(backup))
         self._asks(
             "start",
             refused=self._not_started,
@@ -965,21 +999,10 @@ class _Flows(_Chats):
             else None,
             profile_flow=self._profile_flow,
             profile_environment=self._profile_environment,
-            backup=self._backed_up(),
+            backup=backup,
             resume=str(resume) if resume is not None else False,
         )
         self._draw()
-
-    def _backed_up(self) -> list[str] | None:
-        """The backup targets chosen on `/flow` that settings still has, or None for the defaults.
-
-        A target taken away on `/settings` since it was chosen is one an epic can no longer
-        go to, rather than a reason to refuse starting one.
-        """
-        if self._backup is None:
-            return None
-        there = {one.name for one in self.hmz.backups.targets()}
-        return [one for one in self._backup if one in there]
 
     def _starts(self, task: str) -> None:
         """Starts the flow that is chosen on what was said, which is what saying it does.

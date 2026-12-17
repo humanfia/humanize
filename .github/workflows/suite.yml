@@ -3,8 +3,8 @@
 #
 # - pr.yml, on a pull request and in the merge queue: on Linux alone, and only what the change
 #   could alter, so a pull request merges in minutes;
-# - check.yml, on a push to `main` or a `release/**` branch: all of it, on every system, the
-#   newest commit of a branch at a time;
+# - check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of it,
+#   on every system, one full run at a time;
 # - publish.yml, on a tag: all of it again, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
@@ -58,7 +58,10 @@ jobs:
         id: filter
         if: ${{ !inputs.full }}
         with:
-          # A pull request against its base, the merge queue against `main`.
+          # A pull request against its base. A merge queue entry against `main`, rather than the
+          # entry ahead of it, which the action would take: an entry's passing run can merge the
+          # entries ahead of it with it, so that run answers for what each of them changed.
+          base: ${{ github.event.merge_group.base_ref }}
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
@@ -92,6 +95,8 @@ jobs:
               - *shared
               - hmz/tests/unit/conftest.py
               - hmz/tests/standing.py
+              # The search for what still holds a marker, which several packages' tests import.
+              - hmz/tests/held.py
             unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
@@ -114,6 +119,7 @@ jobs:
             unit-trust: [*unit, hmz/src/hmz/trust/**, hmz/tests/unit/trust/**]
             unit-reach: [*unit, hmz/src/hmz/reach/**, hmz/tests/unit/reach/**]
             unit-p2p: [*unit, hmz/src/hmz/p2p/**, hmz/tests/unit/p2p/**]
+            unit-connector: [*unit, hmz/src/hmz/connector/**, hmz/tests/unit/connector/**]
             integration-agents:
               - *shared
               - *kernel
@@ -127,10 +133,13 @@ jobs:
               - hmz/src/hmz/envdrivers/**
               - hmz/src/hmz/reach/**
               - hmz/src/hmz/rpc/**
+              # The SDK's reader of an `hmz exec` line, which the agents' tests read `-a` through.
+              - hmz/src/hmz/sdk/**
             integration-daemon:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              # hmz.connector, which `hmz daemon serve` runs beside the daemon.
+              - hmz/src/hmz/{cli,connector,daemon,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
@@ -160,6 +169,7 @@ jobs:
               # page of prot/cli/.
               - prot/cli/**
               - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
+              - prot/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
               # test_core_protocol_openrpc.py holds hmz.rpc's document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
@@ -181,6 +191,8 @@ jobs:
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
               - .github/test-shards.yml
+              # test_core_release_gate.py runs publish.yml's gate against made-up runs.
+              - .github/scripts/release-gate.sh
             integration-anchor:
               - *shared
               - hmz/src/hmz/**
@@ -258,7 +270,9 @@ jobs:
       # A change to this file runs a job only where it changed what that job runs: the job's own
       # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
       # filters, a job's `if` and the job that only decides what runs change no job's result. A
-      # base this cannot read runs everything.
+      # base this cannot read runs everything. A merge queue entry's base is the commit the filter
+      # compared it with, where it leaves `main` as the filter fetched it: `main` itself may have
+      # moved on since, as the queue merges.
       #
       # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
       # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
@@ -268,7 +282,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_ref || github.event.before }}
           FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
@@ -281,7 +295,10 @@ jobs:
           if [[ $FULL == true ]]; then
             changed+=('*')
           elif [[ $WORKFLOW == true ]]; then
-            if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
+            if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+              BASE=$(git merge-base "refs/remotes/origin/${BASE#refs/heads/}" HEAD) || BASE=""
+            fi
+            if [[ -n $BASE ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
               same '.env' && same '.permissions' && same '.on' || changed+=('*')
               for job in tests js vendor coganchor; do

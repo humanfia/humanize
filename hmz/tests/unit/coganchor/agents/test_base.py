@@ -1439,6 +1439,21 @@ def test_runs_on_is_only_for_an_agent_that_has_opened_nothing() -> None:
         agent.runs_on(None)
 
 
+def test_a_memory_kept_out_only_here_refuses_a_machine_whose_own_cli_runs_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As the agent is made, and as it is put on a machine (`runs_on`)."""
+    monkeypatch.setattr(Scripted, "forgets_afar", False)
+    native = AnchoredConfig(anchor=AnchorConfig(target="ssh://box", native=True))
+    with pytest.raises(Unserved, match="memory"):
+        Scripted(AgentConfig(model="m", effort="", memory=False, machine=native))
+    Scripted(AgentConfig(model="m", effort="", machine=native))
+    agent = Scripted(AgentConfig(model="m", effort="", memory=False))
+    with pytest.raises(Unserved, match="memory"):
+        agent.runs_on(native)
+    assert agent.config.machine is None
+
+
 def test_a_clone_is_another_agent_set_up_the_same(tmp_path: Path) -> None:
     agent = Scripted(AgentConfig(model="m", effort=""), name="a")
     agent.loads([Loaded("s", tmp_path)])

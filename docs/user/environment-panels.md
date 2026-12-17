@@ -184,7 +184,7 @@ Each pane lists its keys at its foot.
 | To | Run |
 | --- | --- |
 | List the environments | `hmz env list` |
-| Browse and read files | `hmz env ls src`, `hmz env cat src/app.py` |
+| Browse and read files | `hmz env ls src`, `hmz env read src/app.py` |
 | Find a file or search for text | `hmz env find app`, `hmz env search TODO --glob '*.py'` |
 | Write a file | `hmz env write notes.txt --from notes.txt` |
 | Create, rename or delete | `hmz env mkdir docs`, `hmz env mv a.txt b.txt`, `hmz env rm build` |
@@ -197,7 +197,7 @@ Each pane lists its keys at its foot.
 To avoid overwriting a change made since you read a file, pass the file's etag back when you write it:
 
 ```sh
-ETAG=$(hmz env cat README.md --json | jq -r .etag)
+ETAG=$(hmz env read README.md --json | jq -r .etag)
 hmz env write README.md --from README.md --if-match "$ETAG"
 ```
 

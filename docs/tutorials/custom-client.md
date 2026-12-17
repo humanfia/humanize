@@ -167,7 +167,7 @@ node client.mjs
 
 ```text
 hello: hmz 0.0.0, protocol 4.3.0, device local
-discover: 154 methods
+discover: 155 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
 event: clients
@@ -201,11 +201,14 @@ node client.mjs ssh://alex@studio /home/alex/shop
 ```
 
 Over TCP, the route is wrapped in TLS 1.3 keyed by a named secret of that daemon. On
-`studio`, make one for your client, and listen on a port:
+`studio`, listen on a port, then make a secret for your client from another terminal there:
+
+```sh
+hmz daemon serve --listen tcp://0.0.0.0:41817
+```
 
 ```sh
 hmz daemon secrets generate shop-client
-hmz daemon serve --listen tcp://0.0.0.0:41817
 ```
 
 Then, on your machine, hand the script the secret it printed:
@@ -216,7 +219,7 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 
 ```text
 hello: hmz 0.0.0, protocol 4.3.0, device shop-client
-discover: 154 methods
+discover: 155 methods
 runs: 0 epics in /home/alex/shop
 event: welcome
 event: clients

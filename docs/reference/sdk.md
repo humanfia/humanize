@@ -20,7 +20,7 @@ For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from P
 | `Hmz` | class | One workspace and everything you can do in it. |
 | `Run` | class | One epic held by a daemon and followed. |
 | `Ask` | frozen dataclass | One question put to an `Outworlder` role. |
-| `Refused` | exception | A run or request refused before anything ran. |
+| `Refused` | exception | A run or request refused before anything ran, or an epic its flow refused as it ran. |
 | `Flows` | class | Available flows. `Hmz().flows`. |
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
@@ -69,7 +69,7 @@ class Hmz:
 | --- | --- | --- |
 | `run(flow, task, *, ...)` | `Run` | Has the daemon check an epic without starting it. See [Hmz.run](#hmz-run). |
 | `runner(flow, *, ...)` | `Runner` | Runs the same check without `task` and `outworlder`. Returns a `Runner`, whose contents are internal. |
-| `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read. |
+| `read(argv)` | `Line` | Parses an `hmz exec` argument list (without `exec`). Loads no flow. The daemon reads `-a` and `-e` for this workspace, and is started if none runs; a line with neither reaches no daemon. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read, and `OSError` if the daemon cannot be reached. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
 | `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
 | `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
@@ -183,10 +183,15 @@ How the epic ends determines `raised`:
 | --- | --- |
 | Done | `None` |
 | Stopped | `asyncio.CancelledError` |
-| Budget spent | `hmz.flows.BudgetExceeded` |
-| Refused by the host | `Refused`, code 409 |
-| Failed | `RuntimeError` with the reason |
+| Budget spent | The limit's class: `hmz.flows.DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
+| Refused by the host, or by the flow as it ran | `Refused`, code 409; its `__cause__` the class of `hmz.flows` outside `BudgetExceeded` the refusal was raised from, where the ending names one |
+| Failed with an exception of `hmz.flows` | That class, such as `HarnessThrottled` or `HarnessContended`; a flow's own exception as the class of `hmz.flows` it derives from |
+| Failed otherwise, or crashed | `RuntimeError` with the reason |
 | The daemon was lost | `RuntimeError("the daemon went away")` |
+
+The exception carries the reason as its message, and `own` (of a spent budget) and `returncode` (of an `EnvCommandFailed`) as the flow's exception had them; a command's `stdout` and `stderr` are not carried. The epic's record keeps the class's name (`Ran.error`). An ending of an older runner names none: a spent budget then raises `BudgetExceeded`. Catch `hmz.flows.FlowException` before `OSError`: some of its classes are `OSError`s too, as `DurationExceeded` is a `TimeoutError`.
+
+A start the daemon refuses, or that cannot reach the daemon, ends the run at once: `running` is `False`, and `raised` is what `start()` raised. Where the epic's end came before the answer to its start did, that end stands and `start()` returns.
 
 Behavior notes:
 
@@ -261,7 +266,7 @@ class Refused(ValueError):
     data: dict[str, Any]
 ```
 
-Raised when a run or a daemon/host request is refused before execution. `str(error)` matches the `hmz exec` message. `code` is 0 for a refusal made in this process, else the daemon's error code: 400 for a request that is wrong (such as a missing budget), 409 for host refusals, and 503 where what is needed cannot be reached now. `data` holds any extra error fields, or `{}`.
+Raised when a run or a daemon/host request is refused before execution, and when an epic's flow raises it as it runs, after work of the epic was done. `str(error)` matches the `hmz exec` message. `code` is 0 for a refusal made in this process, else the daemon's error code: 400 for a request that is wrong (such as a missing budget), 409 for host refusals, and 503 where what is needed cannot be reached now. `data` holds any extra error fields, or `{}`.
 
 ## Flows {#flows}
 
@@ -448,7 +453,7 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `bundled(epic, *, output)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. Returns the archive path and manifest. |
 | `imported(archive)` | `str` | Sends a `.hmzepic` archive to the daemon, which imports it into its original workspace. Returns the epic's name. Raises `Refused` if invalid (400) or already present (409). |
 
-`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup` and `backed`. `ended` and `how` are `""` while the epic runs.
+`Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed` and `error` (the exception class of `hmz.flows` it ended with, or `""`). `ended`, `how` and `error` are `""` while the epic runs.
 
 See [Trace formats](/reference/tracing) and [Export and import a run](/user/export).
 
@@ -555,7 +560,7 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Graph` | `start`, `nodes`; methods `node(id)`, `names()`, `chained()` |
 | `Node` | `id`, `use`, `balance`, `among`, `spread`, `on` |
 | `Policy`, `Strategy` | `name`, `about` |
-| `Ran` | `at`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `used`, `params`, `budget`, `picked_up`, `reopened`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `kind`, `prefer`, `permission`, `title`, `archived`, `workdir`, `env`, `forked`, `adopted`, `updated`; properties `name`, `chat` |
+| `Ran` | `at`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `used`, `params`, `budget`, `picked_up`, `reopened`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `kind`, `prefer`, `permission`, `title`, `archived`, `workdir`, `env`, `forked`, `adopted`, `updated`, `error`; properties `name`, `chat` |
 | `Drove` | `agent`, `backend`, `model`, `effort`, `provider`, `name`; property `spec` |
 | `Called` | `flow`, `task`, `record`, `began`, `ended`, `how`, `calls` |
 | `Session` | `agent`, `backend`, `provider`, `ident`, `name`, `at`, `flow`, `parent`, `record`, `where`, `harness` |

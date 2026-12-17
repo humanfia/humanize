@@ -6,7 +6,7 @@ own workdir and fallback list beside it. `runtimes.drivers` says, for every driv
 may be written down for, what one is made of -- the JSON Schema of its `Config`, which is the
 form a client draws -- and the rest list, write, check and discover runtimes, each validated by
 its driver. The runtimes page `/settings` opens in the terminal interface, the web page and
-`hmz runtimes` all go through the same object and into the same store: what a client writes is
+`hmz runtime` all go through the same object and into the same store: what a client writes is
 a runtime the next run offers, and what a check says is what a run reaching it would find.
 """
 

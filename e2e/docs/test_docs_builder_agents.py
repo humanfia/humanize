@@ -169,7 +169,7 @@ def test_the_app_asks_for_an_agent_per_role(world: World) -> None:
 
 
 async def test_the_terminal_asks_for_an_agent_per_role(world: World) -> None:
-    from hmz.tui.flows import Flows
+    from hmz.tui.flows.menu import Flows
 
     _own(world)
     async with world.tui() as (app, pilot):

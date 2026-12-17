@@ -23,9 +23,9 @@ You do not need to start or stop the daemon by hand.
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
-| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface, holds no Ai-chan conversation and has no listener for other machines. |
+| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface and holds no Ai-chan conversation. |
 | A host crashes | The daemon writes each epic or chat the host held as `failed`, and says why in that epic's `host.log`: at once, or as the next daemon starts if none was running. A host told to close that has not gone 20 seconds later is ended, with what it started, by force. |
-| The daemon stays up | While it has a listener for other machines, or when you ran it with `hmz daemon serve` or installed the service. |
+| The daemon stays up | When you ran it with `hmz daemon serve` or installed the service, which are also what open its listeners for other machines. |
 
 A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.
 
@@ -53,7 +53,7 @@ Use `hmz daemon` to manage the daemon process directly.
 
 ![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
 
-This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz daemons` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
+This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
 
 ### Run it in the foreground
 
@@ -144,11 +144,11 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 
 Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
 
-- An on-demand daemon steps aside once no interface is connected, it holds no Ai-chan conversation and it has no listener for other machines.
+- An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you use the Linux login service, let runs finish before restarting the daemon because systemd stops the hosts the service started.
 - If you run `hmz daemon serve` in a terminal or use the macOS login service, restart the daemon to switch versions. Its hosts keep running.
 
-If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). Plain `hmz` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz hosts list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
+If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). Plain `hmz` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz host list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 
 ```text
 hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version
@@ -158,7 +158,7 @@ hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it
 
 The new daemon picks up any hosts still running from the earlier release. You can attach to their epics and chats. Further chat turns and side questions about sessions they hold still run on the earlier release. Even when an older host is idle, the new daemon won't start another epic or chat on it. It also refuses side questions that need a new agent on that host.
 
-**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz hosts list` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. If `hmz hosts list --json` still shows the host's process ID from the 409 refusal, run `hmz hosts stop -w <workspace>`, adding `--slot <slot>` for a named slot. Then try again.
+**Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz host list` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. If `hmz host list --json` still shows the host's process ID from the 409 refusal, run `hmz host stop -w <workspace>`, adding `--slot <slot>` for a named slot. Then try again.
 
 The `coganchor controller`, through which Humanize runs every agent and reaches other machines, also outlives an update, until nothing has used it for ten minutes. If it speaks a protocol that the new `hmz` cannot use, agents fail to start with `This machine's coganchor controller (pid <pid>) speaks protocol ...`. Let the old runs finish, then stop it with `kill <pid>`. The next agent starts a new controller.
 

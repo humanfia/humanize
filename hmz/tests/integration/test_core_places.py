@@ -107,12 +107,12 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> No
     # closes.
     import tempfile
 
-    from hmz.sdk.private import Fakes
+    from hmz.daemon.faking import Fakes
 
     cache, mine = hmz.places.cache(), hmz.places.machine()
     temporary = Path(tempfile.gettempdir())
     fakes = Fakes()
-    client = fakes.client()
+    pipe = fakes.paired()
     try:
         home = hmz.places.config().parent
         machine = hmz.places.machine()
@@ -128,7 +128,7 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> No
             ("machine", mine, None),
         } <= roots
     finally:
-        client.close()
+        pipe.close()
         fakes.close()
     assert not any(one.exists() for one in (home, machine, held))
     assert hmz.places.machine() == mine
@@ -152,7 +152,7 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
 
     from hmz.coganchor import controller
     from hmz.coganchor.fence import Fence, stores
-    from hmz.sdk.private import Fakes
+    from hmz.daemon.faking import Fakes
 
     if os.geteuid() == 0:
         pytest.skip("no mode keeps root out")
@@ -162,7 +162,7 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
 
     temporary, mine = Path(tempfile.gettempdir()), hmz.places.machine()
     fakes = Fakes()
-    client = fakes.client()
+    pipe = fakes.paired()
     try:
         fence = Fence(read=("/",), deny=(str(hmz.places.data()),))
         with monkeypatch.context() as patched:
@@ -177,7 +177,7 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
             finally:
                 temporary.chmod(0o700)
     finally:
-        client.close()
+        pipe.close()
         fakes.close()
 
     assert isinstance(looked[mine], PermissionError)
@@ -185,24 +185,24 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
 
 
 def test_a_private_daemon_not_placed_leaves_nothing_and_the_next_is() -> None:
-    from hmz.sdk.private import Fakes
+    from hmz.daemon.faking import Fakes
 
     config, cache, mine = hmz.places.config(), hmz.places.cache(), hmz.places.machine()
     # In the way of its machine directory, which is made once its home is.
     (mine / "sdk").touch()
     with pytest.raises(FileExistsError):
-        Fakes().client()
+        Fakes().paired()
     assert list((cache / "sdk").iterdir()) == []
     assert hmz.places.config() == config
 
     (mine / "sdk").unlink()
     fakes = Fakes()
-    client = fakes.client()
+    pipe = fakes.paired()
     try:
         assert hmz.places.config().parent.parent == cache / "sdk"
         assert hmz.places.machine().parent == mine / "sdk"
     finally:
-        client.close()
+        pipe.close()
         fakes.close()
 
 

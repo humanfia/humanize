@@ -124,7 +124,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
 | `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz exec`, and the SDK. See [`daemons`](#daemons). |
-| `listen` | list of strings | `[]` | Extra listeners opened by this machine's daemon beside its socket. See [`listen`](#listen). |
+| `listen` | list of strings | `[]` | Listeners `hmz daemon serve` opens for this machine's daemon. See [`listen`](#listen). |
 | `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
 | `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](/user/environment-panels). |
@@ -140,7 +140,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
 | `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
-| `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
+| `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
 
@@ -175,7 +175,7 @@ Any other value reads as the default. `TEXTUAL_THEME` and `NO_COLOR` override `t
 
 ### `daemons` {#daemons}
 
-Add remote daemons with `/settings daemons` or `hmz daemons add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
+Add remote daemons with `/settings daemons` or `hmz remote add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -187,14 +187,14 @@ Entries with unknown keys, invalid values, or duplicate names are ignored and re
 
 ### `listen` {#listen}
 
-Each item is a listener spec. If empty, the daemon listens only on its local socket.
+Each item is a listener spec, which the network connector of `hmz daemon serve`, or of the service `hmz daemon install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
 
 | Spec | Listener |
 | --- | --- |
 | `tcp://<address>:<port>` | TCP, under TLS with a secret |
 | `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
 
-Port `0` selects any free port. Invalid specs are skipped and logged by the daemon. A listener opens only while the daemon has at least one secret; make one with `hmz daemon secrets generate <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
+Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz daemon secrets generate <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
 
 ### `ice_servers` {#ice-servers}
 
@@ -300,11 +300,11 @@ A value is either a command (list of strings) or a mapping:
 
 Editing a CLI in the interfaces preserves `hosts` and `state`.
 
-When the file is read, Humanize fixes two kinds of mistakes in it and logs each fix: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
+Humanize fixes two kinds of mistakes in it: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Reading the file never changes it: an entry is read fixed, and the next write of the file, of any setting, writes it fixed and logs each fix. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
 
 ## `runtimes`
 
-Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtimes drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
+Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtime drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
 
 Every runtime has these fields:
 

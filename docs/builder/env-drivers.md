@@ -90,8 +90,8 @@ runtime may leave it out. A key the model does not declare is refused, so a miss
 said rather than ignored. `Config.name` is the runtime's name, filled in by hmz.
 
 The model's JSON Schema is the form the terminal interface and the web page draw for a runtime:
-the daemon's `runtimes.drivers` (and `hmz runtimes drivers`) hands it out for every driver.
-`hmz runtimes add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
+the daemon's `runtimes.drivers` (and `hmz runtime drivers`) hands it out for every driver.
+`hmz runtime add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
 `Config` has read it, refusing it in the `Config`'s own words otherwise.
 `hints(...)`, as a field's `json_schema_extra`, says how to draw it:
 

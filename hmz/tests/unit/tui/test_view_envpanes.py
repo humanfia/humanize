@@ -12,15 +12,10 @@ from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
 
 from hmz.tui import humanfia, shell
-from hmz.tui.envs import (
-    ChangesPane,
-    Commit,
-    FilesPane,
-    Reach,
-    Sure,
-    TerminalPane,
-    Tty,
-)
+from hmz.tui.envs.panes import ChangesPane, FilesPane
+from hmz.tui.envs.reach import Reach
+from hmz.tui.envs.sheets import Commit, Sure
+from hmz.tui.envs.terminal import TerminalPane, Tty
 from hmz.tui.shell import Hints, Shell, Zone
 from hmz.tui.views import envpanes
 

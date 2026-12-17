@@ -313,7 +313,7 @@ _STARTING: Final = frozenset(
 HOOK_TIMEOUT: float = 900.0
 
 
-def open_agent(spec: AgentSpec, name: str = "") -> FlowHarness:
+def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> FlowHarness:
     """Makes the driver for one `-a`.
 
     Starts nothing and looks for nothing: the CLI is reached when the first session opens,
@@ -324,6 +324,9 @@ def open_agent(spec: AgentSpec, name: str = "") -> FlowHarness:
       spec: The agent.
       name: What the agent is called, for one that goes on being an agent an epic has
         written down already, or "" for a codename of its own.
+      memory: Whether its sessions keep the CLI's own memory across sessions as its user set
+        it up, which a chat's do; False, for a flow's, keeps it out of every turn
+        (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`).
 
     Returns:
       A driver of `spec.harness` whose capabilities are exactly that harness's in
@@ -350,6 +353,7 @@ def open_agent(spec: AgentSpec, name: str = "") -> FlowHarness:
             effort=spec.effort,
             provider=spec.provider,
             nous=spec.nous,
+            memory=memory,
             **identifying(made, spec.cli),
         )
         # Built once and let go, which is where coganchor refuses an effort or a tier the
@@ -588,6 +592,8 @@ class FlowHarness:
         Raises:
           See :meth:`open`.
         """
+        from hmz.coganchor.agents.base import afar
+
         if carry_on is not None:
             if carry_on.harness != self.harness:
                 raise UnsupportedOperation(
@@ -605,7 +611,7 @@ class FlowHarness:
             parent=parent,
             carrying=carry_on is not None,
         )
-        if carry_on is not None and _afar(machine):
+        if carry_on is not None and afar(machine):
             # Kept here, and carried on here: by a CLI here, in its mirror of the work where
             # that is on another machine. One run there would look for it there.
             raise UnsupportedOperation(
@@ -764,6 +770,11 @@ class FlowHarness:
             flow's tools and command lines are not among what keeps a CLI here: they reach the
             flow from wherever it runs, carried back by the controller.
 
+        A session that keeps its CLI's own memory out (`config.memory`), of a CLI that keeps
+        it out only where this machine starts it
+        (:attr:`~hmz.coganchor.agents.AgentBase.forgets_afar`), has its harness here too, as
+        one a gating hook is hung on has.
+
         Returns:
           The machine, None for this one with the harness here as well.
 
@@ -773,8 +784,9 @@ class FlowHarness:
           HarnessUnrecoverable: If the environment's machine cannot be asked.
           UnsupportedOperation: If `env` is asked and a hook gates the session's tools;
             another machine is asked for work on this one; anything is asked of a harness
-            that starts no program; or `parent`'s harness runs elsewhere than this one's
-            would.
+            that starts no program; `parent`'s harness runs elsewhere than this one's
+            would; or the harness is asked on another machine for a session that keeps a
+            memory out which only one started here can keep out.
         """
         from hmz.coganchor.machines import AnchoredConfig
 
@@ -797,6 +809,20 @@ class FlowHarness:
                 )
             return machine
         was = None if parent is None else parent.agent.config.machine
+        stays = not config.memory and not self._kind.forgets_afar
+        if stays and (
+            asked.kind == "env"
+            or (asked.on is not None and isinstance(asked.on.machine, AnchoredConfig))
+        ):
+            # Refused before anything is asked of that machine or built for it.
+            raise self.refusal(
+                placement,
+                UnsupportedOperation(
+                    f"{self.harness} keeps its own memory out of a flow's turn only "
+                    "where this machine starts it; pass no harness_runtime, or "
+                    "<a LocalEnv>.machine"
+                ),
+            )
         try:
             put = await self._put(
                 placement,
@@ -804,7 +830,7 @@ class FlowHarness:
                 config,
                 hung,
                 was=was,
-                here=bool(hung & _GATES) or carrying,
+                here=bool(hung & _GATES) or carrying or stays,
             )
         except (HarnessError, UnsupportedOperation) as why:
             raise self.refusal(placement, why) from why
@@ -1198,22 +1224,6 @@ def _ungated(hung: frozenset[HookKind], capabilities: frozenset[type]) -> None:
         )
 
 
-def _afar(machine: MachineConfig | None) -> bool:
-    """Whether a CLI whose turns land on `machine` runs there, rather than here.
-
-    There: the machine's own CLI, driven natively, and one under a harness put on another
-    machine, each keeping its conversations in its home on that machine. Here: every other,
-    one whose work is on another machine included -- run here in its mirror of that work,
-    keeping its conversations where a CLI working here does.
-    """
-    from hmz.coganchor.anchor import elsewhere
-    from hmz.coganchor.machines import AnchoredConfig
-
-    return isinstance(machine, AnchoredConfig) and (
-        machine.anchor.native or elsewhere(machine.anchor)
-    )
-
-
 def _apart(machine: MachineConfig | None) -> bool:
     """Whether a CLI whose turns land on `machine` runs here in a mirror apart from the work.
 
@@ -1222,9 +1232,10 @@ def _apart(machine: MachineConfig | None) -> bool:
     at the work's own path. A CLI there finds a conversation by the mirror's path, which a
     later run's environment names anew.
     """
+    from hmz.coganchor.agents.base import afar
     from hmz.coganchor.machines import AnchoredConfig
 
-    if not isinstance(machine, AnchoredConfig) or _afar(machine):
+    if not isinstance(machine, AnchoredConfig) or afar(machine):
         return False
     anchor = machine.anchor
     if anchor.shadow is None:
@@ -1477,10 +1488,10 @@ class HarnessSession:
         import shutil
         import uuid
 
-        from hmz.coganchor.agents.base import KEPT
+        from hmz.coganchor.agents.base import KEPT, afar
 
         harness = self._driver.harness
-        if _afar(self._agent.config.machine):
+        if afar(self._agent.config.machine):
             raise UnsupportedOperation(
                 f"{harness} keeps a conversation on another machine, not here"
             )

@@ -2,13 +2,17 @@
 
 import errno
 import json
+import queue
+import secrets
 import threading
+import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
 from hmz.rpc import LONGEST, Call, Closed, Code, Peer, Pipe, RpcError, encode
+from tests import held
 
 type Pipes = Callable[[], tuple[Pipe, Pipe]]
 type Received = Callable[[Pipe], dict[str, Any]]
@@ -463,3 +467,192 @@ def test_lines_whole_ahead_of_one_too_long_are_still_handed_out(
     far.sendall(encode({"jsonrpc": "2.0", "method": "first"}) + b" " * (LONGEST + 1))
     assert peer.wait(5)
     assert served == ["first"]
+
+
+def _quoted() -> tuple[str, bytes]:
+    """A text, and what it is as JSON writes it inside a line: a quote in it is escaped there.
+
+    So the text, which the caller holds and passes, never holds what is looked for; only a line
+    written from it does.
+    """
+    token = secrets.token_hex(12)
+    text = f'{token}"{token}'
+    return text, json.dumps(text)[1:-1].encode()
+
+
+def _gone(ident: int, marker: bytes) -> list[str]:
+    """What still holds `marker` in thread `ident`, once whatever holds it in passing is past."""
+    deadline = time.monotonic() + 5
+    while (found := held.in_thread(ident, marker)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return found
+
+
+def test_a_line_handed_on_is_held_no_longer_by_the_reader() -> None:
+    text, marker = _quoted()
+    lines: queue.Queue[bytes] = queue.Queue()
+    readers: list[int] = []
+    handed = threading.Event()
+
+    class Reading:
+        """A pipe read off a queue, which says which thread reads it."""
+
+        def recv(self, size: int) -> bytes:
+            del size
+            readers.append(threading.get_ident())
+            return lines.get()
+
+        def sendall(self, data: bytes) -> None:
+            del data
+
+        def close(self) -> None:
+            lines.put(b"")
+
+    peer = Peer(Reading(), lambda call: handed.set())
+    lines.put(encode({"jsonrpc": "2.0", "method": "told", "params": {"text": text}}))
+    assert handed.wait(5)
+    assert _gone(readers[0], marker) == []
+    peer.close()
+
+
+def _broken() -> NoReturn:
+    """What a carrier that takes no more raises."""
+    raise BrokenPipeError(errno.EPIPE, "Broken pipe")
+
+
+def _as_it_is(failed: OSError) -> OSError:
+    return failed
+
+
+def _wrapped(failed: OSError) -> OSError:
+    return ConnectionError(failed)
+
+
+def _wrapped_with_its_number(failed: OSError) -> OSError:
+    return ConnectionError(errno.EPIPE, failed)
+
+
+@pytest.mark.parametrize("carried", [_as_it_is, _wrapped, _wrapped_with_its_number])
+@pytest.mark.parametrize("send", [Peer.request, Peer.notify])
+def test_a_message_that_cannot_be_sent_keeps_no_copy_of_its_line(
+    send: Callable[[Peer, str, dict[str, Any]], object],
+    carried: Callable[[OSError], OSError],
+) -> None:
+    text, marker = _quoted()
+    shut = threading.Event()
+
+    class Broken:
+        """A pipe whose carrier takes no more, the line it was given in its own frame."""
+
+        def recv(self, size: int) -> bytes:
+            del size
+            shut.wait(5)
+            return b""
+
+        def sendall(self, data: bytes) -> None:
+            try:
+                _broken()
+            except BrokenPipeError as failed:
+                # Raised as it is, or wrapped, as a carrier over another may: what failed holds
+                # this frame.
+                raise carried(failed) from None
+
+        def close(self) -> None:
+            shut.set()
+
+    # This test's own frame holds the text it asked with: it is not looked in.
+    asking = test_a_message_that_cannot_be_sent_keeps_no_copy_of_its_line.__code__
+    peer = Peer(Broken())
+    with pytest.raises(Closed) as refused:
+        send(peer, "say", {"text": text})
+    assert (
+        held.in_error(refused.value, marker, skip=lambda one: one.f_code is asking)
+        == []
+    )
+    # What the carrier said is said all the same.
+    assert "[Errno 32] Broken pipe" in str(refused.value.__cause__)
+
+
+@pytest.mark.parametrize("send", [Peer.request, Peer.notify])
+def test_a_message_on_a_closed_session_keeps_no_copy_of_its_line(
+    send: Callable[[Peer, str, dict[str, Any]], object], pipes: Pipes
+) -> None:
+    text, marker = _quoted()
+    near, _ = pipes()
+    peer = Peer(near)
+    peer.close()
+    # This test's own frame holds the text it asked with: it is not looked in.
+    asking = test_a_message_on_a_closed_session_keeps_no_copy_of_its_line.__code__
+    with pytest.raises(Closed) as refused:
+        send(peer, "say", {"text": text})
+    assert (
+        held.in_error(refused.value, marker, skip=lambda one: one.f_code is asking)
+        == []
+    )
+
+
+def test_a_call_holding_text_that_is_not_utf8_is_refused_keeping_none_of_it(
+    pipes: Pipes,
+) -> None:
+    text, marker = _quoted()
+    near, _ = pipes()
+    # This test's own frame holds the text it asked with: it is not looked in.
+    asking = (
+        test_a_call_holding_text_that_is_not_utf8_is_refused_keeping_none_of_it.__code__
+    )
+    with pytest.raises(ValueError, match="not UTF-8") as refused:
+        Peer(near).request("say", {"text": text + "\udcff"})
+    assert (
+        held.in_error(refused.value, marker, skip=lambda one: one.f_code is asking)
+        == []
+    )
+
+
+def test_a_call_too_large_to_carry_is_refused_keeping_none_of_its_line(
+    pipes: Pipes,
+) -> None:
+    text, marker = _quoted()
+    near, _ = pipes()
+    # This test's own frame holds the text it asked with: it is not looked in.
+    asking = test_a_call_too_large_to_carry_is_refused_keeping_none_of_its_line.__code__
+    with pytest.raises(RpcError) as refused:
+        Peer(near).request("say", {"text": text + " " * LONGEST})
+    assert refused.value.code == Code.TOO_LARGE
+    assert (
+        held.in_error(refused.value, marker, skip=lambda one: one.f_code is asking)
+        == []
+    )
+
+
+def test_why_the_pipe_failed_is_kept_as_its_words_and_nothing_being_read() -> None:
+    text, marker = _quoted()
+
+    class Failing:
+        """A pipe that fails as it reads, its own frame holding a line it was reading."""
+
+        def recv(self, size: int) -> bytes:
+            del size
+            # Held here as it raises, as by a pipe partway through a read.
+            _reading = encode({"jsonrpc": "2.0", "method": "told", "params": text})
+            raise ConnectionResetError(errno.ECONNRESET, "reset")
+
+        def sendall(self, data: bytes) -> None:
+            del data
+
+        def close(self) -> None:
+            pass
+
+    # This test's own frame holds the text the pipe read: it is not looked in.
+    asking = (
+        test_why_the_pipe_failed_is_kept_as_its_words_and_nothing_being_read.__code__
+    )
+    peer = Peer(Failing())
+    assert peer.wait(5)
+    with pytest.raises(Closed) as refused:
+        peer.request("say")
+    assert (
+        held.in_error(refused.value, marker, skip=lambda one: one.f_code is asking)
+        == []
+    )
+    # What the carrier said is said all the same.
+    assert str(refused.value.__cause__) == f"[Errno {errno.ECONNRESET}] reset"

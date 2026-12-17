@@ -9,7 +9,8 @@ import pytest
 from textual.app import App
 from textual.widgets import OptionList, Static
 
-from hmz.tui import flows, humanfia, shell
+from hmz.tui import humanfia, shell
+from hmz.tui.flows import menu, questions, shelf
 from hmz.tui.shell import Hints
 from hmz.tui.views.flowspage import VIEWS, FlowsPage
 
@@ -139,7 +140,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
     held = _Daemon()
 
     def asks(
-        _shelf: flows.Shelf,
+        _shelf: shelf.Shelf,
         method: str,
         params: Mapping[str, Any] | None = None,
         *,
@@ -147,7 +148,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Daemon:
     ) -> dict[str, Any]:
         return held.asks(method, params, writes=writes)
 
-    monkeypatch.setattr(flows.Shelf, "asks", asks)
+    monkeypatch.setattr(shelf.Shelf, "asks", asks)
     return held
 
 
@@ -166,7 +167,7 @@ class _Stands(App[None]):
     def flow_running(self) -> bool:
         return self.going
 
-    def on_flows_told(self, event: flows.Flows.Told) -> None:
+    def on_flows_told(self, event: menu.Flows.Told) -> None:
         self.told.extend(event.lines)
 
 
@@ -237,7 +238,7 @@ async def test_uninstall_asks_first_by_name_and_keeps_the_flow_on_cancel(
         await pilot.press("x")
         await pilot.pause()
         asked = app.screen
-        assert isinstance(asked, flows.Uninstalls)
+        assert isinstance(asked, questions.Uninstalls)
         assert asked.asked == "Uninstall @theirs/kernel?"
         await pilot.press("escape")
         await _settled(pilot, app)
@@ -245,7 +246,7 @@ async def test_uninstall_asks_first_by_name_and_keeps_the_flow_on_cancel(
 
         await pilot.press("x")
         await pilot.pause()
-        cast("flows.Uninstalls", app.screen).dismiss("yes")
+        cast("questions.Uninstalls", app.screen).dismiss("yes")
         await _settled(pilot, app)
 
         assert app.screen is page

@@ -16,6 +16,8 @@ fails on any other difference, and on an entry left once its command is written.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import re
 import shutil
@@ -27,9 +29,9 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from hmz import cli
-from hmz.cli import tree
+from hmz.cli import spellings, tree
 from hmz.cli.commands.secrets import DAEMON
-from hmz.runtime.runner import read_line
+from hmz.sdk import Hmz
 from hmz.words import t
 
 if TYPE_CHECKING:
@@ -66,8 +68,6 @@ UNPAGED = frozenset({"internal"})
 #: commands of one group that two pages share. A page whose command the code has already takes it
 #: over too.
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
-    "account": {"": ("accounts",)},
-    "aside": {"": ("btw",)},
     "daemon": {"": ("daemon",)},
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
     "epic": {"On a host": ("epic",), "Kept by the daemon": ("runs",)},
@@ -85,14 +85,8 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
             "flowverses remove",
         )
     },
-    "host": {"": ("hosts",)},
-    "notice": {"": ("notices",)},
-    "remote": {"": ("daemons",)},
     "run": {"": ("exec",)},
-    "runtime": {"": ("runtimes",)},
     "secret": {"": ("daemon secrets",)},
-    "skill": {"": ("skills",)},
-    "workspace": {"": ("workspaces",)},
 }
 
 #: The new summary of each page of `AHEAD` that keeps none of the summaries it takes over.
@@ -286,11 +280,74 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         }
     if name in cli.COMMANDS:
         # `hmz exec` asks about error reports before it reads its line; the line alone is wanted.
-        reads = read_line if name == "exec" else cli.COMMANDS[name][0]
+        reads = Hmz().read if name == "exec" else cli.COMMANDS[name][0]
         return set(_options(_built(monkeypatch, lambda: reads([]))))
     if " " in name:
         return set(_declared(*_found(name)))
     return set(_declared((name,), tree.commands()[name]))
+
+
+def _named_in(text: str) -> list[tuple[str, ...]]:
+    """Every command line a text of `hmz(1)` names in bold, as its words after `hmz`."""
+    return [tuple(line.split()) for line in re.findall(r"\*hmz ([^*]+)\*", text)]
+
+
+def _words_in(text: str) -> list[str]:
+    """Every word a text of `hmz(1)` names in bold alone, a command under a group."""
+    return re.findall(r"\*([\w-]+)\*", text)
+
+
+def _old_spellings() -> dict[tuple[str, ...], tuple[str, ...]]:
+    """The old spellings `hmz(1)` lists, each with its new one, as words after `hmz`.
+
+    Each entry is old spellings and their new ones in order; or an old group with the commands
+    it had, its new group "with the same" (but those it says are renamed, `*a* being *b*`) or
+    with the commands under the new group in the same order, and those that went elsewhere
+    (`; *a* and *b* are *hmz x a* and *hmz y b*`).
+    """
+    listed = _section(_page("hmz").read_text("utf-8"), "DESCRIPTION")
+    listed = listed[listed.index("## Old spellings") :]
+    found: dict[tuple[str, ...], tuple[str, ...]] = {}
+    for term, lines in re.findall(r"^(\*hmz .*)\n((?:\t.*\n)+)", listed, re.MULTILINE):
+        said = " ".join(line.strip() for line in lines.splitlines()).removesuffix(".")
+        said, _, went = said.partition("; ")
+        news, _, under = said.partition(" with ")
+        olds, _, had = term.partition(" with ")
+        old, new = _named_in(olds), _named_in(news)
+        if not had:
+            found.update(zip(old, new, strict=True))
+            continue
+        moved, _, to = went.partition(" are ")
+        away = dict(zip(_words_in(moved), _named_in(to), strict=True))
+        kept = [one for one in _words_in(had) if one not in away]
+        if under.startswith("the same"):
+            renamed = dict(re.findall(r"\*([\w-]+)\* being \*([\w-]+)\*", under))
+            names = [renamed.get(one, one) for one in kept]
+        else:
+            names = _words_in(under)
+        ((group,), (into,)) = old, new
+        found[group] = into
+        found.update(
+            {
+                (*group, one): (*into, name)
+                for one, name in zip(kept, names, strict=True)
+            }
+        )
+        found.update({(*group, one): path for one, path in away.items()})
+    return found
+
+
+def _written(line: tuple[str, ...]) -> bool:
+    """Whether the code has a command line: its help is there to read."""
+    with (
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        try:
+            status = cli.main([*line, "--help"])
+        except SystemExit as done:
+            status = done.code
+    return status == 0
 
 
 def test_every_command_has_its_page_and_every_page_a_command() -> None:
@@ -298,6 +355,47 @@ def test_every_command_has_its_page_and_every_page_a_command() -> None:
 
     assert paged - commands == set(AHEAD) - commands
     assert commands - paged == _taken_over()
+
+
+def test_the_code_takes_the_old_spellings_hmz_lists_once_their_new_ones_are_written() -> (
+    None
+):
+    listed = _old_spellings()
+    leaves = {
+        old: new
+        for old, new in listed.items()
+        if not any(len(one) > len(old) and one[: len(old)] == old for one in listed)
+    }
+    written = {old for old, new in leaves.items() if _written(new)}
+    written |= {
+        old
+        for old in set(listed) - set(leaves)
+        if all(one in written for one in leaves if one[: len(old)] == old)
+    }
+
+    assert spellings.OLD.items() <= listed.items(), (
+        "an old spelling hmz(1) does not list"
+    )
+    assert written <= set(spellings.OLD), (
+        "an old spelling not taken, its new one written"
+    )
+
+
+@pytest.mark.parametrize("old", sorted(spellings.OLD), ids=" ".join)
+def test_an_old_spelling_and_its_new_one_write_the_same_help(
+    old: tuple[str, ...], capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = spellings.OLD[old]
+    written: list[str] = []
+    for line in ([*new, "--help"], [*old, "--help"], ["help", *old]):
+        try:
+            status = cli.main(line)
+        except SystemExit as done:
+            status = done.code
+        assert status == 0
+        written.append(capsys.readouterr().out)
+
+    assert written[1] == written[2] == written[0]
 
 
 def test_a_page_ahead_of_its_code_is_so_until_its_command_is_written() -> None:
