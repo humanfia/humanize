@@ -592,14 +592,23 @@ async def on[T](pilot: Pilot[None], sheet: type[T]) -> T:
     return held
 
 
-def rows(app: Humanize) -> list[str]:
-    """The ids of the rows the sheet on top lists, in order: the flows, the pages, the fields."""
-    listing = app.screen.query_one("#choices", OptionList)
-    return [str(one.id).removeprefix("=") for one in listing.options]
+def rows(app: Humanize, listing: str = "#choices") -> list[str]:
+    """The ids of the rows a list on the screen on top holds, in order.
+
+    Args:
+      app: The interface.
+      listing: The list, as a selector: the rows of a sheet -- the flows, the pages, the
+        fields -- unless it says otherwise.
+    """
+    held = app.screen.query_one(listing, OptionList)
+    return [str(one.id).removeprefix("=") for one in held.options]
 
 
 async def onto(pilot: Pilot[None], row: str, listing: str = "#choices") -> None:
     """Walks the cursor of a list on the screen on top on to one row, with the arrow keys.
+
+    Once the list holds the row: a page a worker draws, as a flow's own page is drawn after
+    enter on the flow, lists its rows a moment after the key that asked for it.
 
     Args:
       pilot: What drives the interface.
@@ -607,8 +616,9 @@ async def onto(pilot: Pilot[None], row: str, listing: str = "#choices") -> None:
       listing: The list, as a selector: the rows of a sheet unless it says otherwise.
     """
     app = _app(pilot)
+    await until(pilot, lambda: row in rows(app, listing), f"the row {row!r}")
     listed = app.screen.query_one(listing, OptionList)
-    ids = [str(one.id).removeprefix("=") for one in listed.options]
+    ids = rows(app, listing)
     at = ids.index(row)
     for _ in range(len(ids) + 1):
         if listed.highlighted == at:
@@ -649,20 +659,23 @@ async def picks(pilot: Pilot[None], row: str, value: str) -> None:
 async def leaves(pilot: Pilot[None], *, saving: bool = True) -> None:
     """Presses esc until every sheet is closed, saving or dropping what they hold when asked.
 
+    For as long as anything here waits, not a number of times: a sheet that saves what it
+    holds closes only once the save has finished, which a busy machine takes its time over.
+
     Args:
       pilot: What drives the interface.
       saving: Whether to answer the question about unsaved changes with save.
     """
     app = _app(pilot)
-    for _ in range(12):
-        if len(app.screen_stack) == 1:
-            return
+    deadline = time.monotonic() + PATIENCE
+    while len(app.screen_stack) > 1:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"could not leave a screen showing:\n{screen(app)}")
         if isinstance(app.screen, Confirms):
             await pilot.press(*(("enter",) if saving else ("down", "enter")))
         else:
             await pilot.press("escape")
         await pilot.pause()
-    raise AssertionError(f"could not leave a screen showing:\n{screen(app)}")
 
 
 def _app(pilot: Pilot[None]) -> Humanize:
