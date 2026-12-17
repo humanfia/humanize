@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -280,6 +281,62 @@ def test_noninteractive_migrate_reports_once_and_never_takes_piped_consent(
     assert capsys.readouterr().err == "Migration record: pending.\n"
     assert old.exists()
     assert not (config() / "settings.toml").exists()
+
+
+def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr("hmz.cli.opens", _opens)
+    lock = state() / ".migration.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert main(["migrate"]) == 1
+        assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+        # The notice before the interface says nothing of it, and keeps out of the way.
+        assert main([]) == 0
+        assert "Another Humanize migration" not in capsys.readouterr().err
+    # Once a check has been written down, status is still not read past the lock, nor is a
+    # receipt that cannot be read.
+    assert main(["migrate"]) == 0
+    assert receipt() == "pending"
+    capsys.readouterr()
+    written = state() / "migration.json"
+    for kept in (written.read_text(), ""):
+        written.write_text(kept)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            assert main(["migrate"]) == 1
+            assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+
+
+def test_migrate_with_nobody_to_ask_that_cannot_take_the_lock_says_so(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr("hmz.cli.opens", _opens)
+    assert main(["migrate"]) == 0
+    assert receipt() == "pending"
+    capsys.readouterr()
+    # A lock nobody can open, whoever runs this: a directory in its place.
+    lock = state() / ".migration.lock"
+    lock.unlink()
+    lock.mkdir()
+
+    assert main(["migrate"]) == 1
+    told = capsys.readouterr().err
+    assert told.startswith("hmz migrate: ")
+    assert told.endswith("Run `hmz migrate` to continue later.\n")
+    # Nothing is asked of the lock before the interface where the check is written down.
+    assert main([]) == 0
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("terminal", [False, True])

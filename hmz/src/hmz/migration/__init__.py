@@ -885,28 +885,40 @@ def migrate(
 
 
 def notice(say: Callable[[str], None], *, status: bool = False) -> None:
-    """Report status and discover earlier homes when the receipt lacks a check."""
+    """Report status and discover earlier homes when the receipt lacks a check.
+
+    Raises:
+      BlockingIOError: With `status`, where another migration holds the lock.
+      OSError: With `status`, where the lock or the receipt cannot be had, a receipt that
+        cannot be read among them, or the check cannot be made.
+
+    Without `status`, a notice says what went wrong, if anything, and nothing of the lock.
+    """
     try:
         at = state()
         homes = former_homes()
-        record = _record(at)
-        if _needs_check(record, homes):
-            destination = _receipt_dir(at, say, explicit=status)
-            if destination is None:
-                return
-            with _locked(destination) as existing:
-                record = existing or Record()
-                if _needs_check(existing, homes):
-                    record.found = any(one.action is not Action.KEEP for one in _plan())
-                    record.checked_homes = homes
-                    _save(destination, record)
-                    if record.found:
-                        say(f"Earlier Humanize paths were found. {RETRY}")
-        if status and record is not None:
+        # A notice nobody asked for leaves the lock alone where there is nothing to check;
+        # status is read only under it, which a migration under way holds.
+        if not status and not _needs_check(_record(at), homes):
+            return
+        destination = _receipt_dir(at, say, explicit=status)
+        if destination is None:
+            return
+        with _locked(destination) as existing:
+            record = existing or Record()
+            if _needs_check(existing, homes):
+                record.found = any(one.action is not Action.KEEP for one in _plan())
+                record.checked_homes = homes
+                _save(destination, record)
+                if record.found:
+                    say(f"Earlier Humanize paths were found. {RETRY}")
+        if status:
             say(f"Migration record: {record.phase}.")
             _show(record.items, say)
     except BlockingIOError:
         if status:
-            say("Another Humanize migration is running.")
+            raise
     except (OSError, ValueError) as why:
+        if status:
+            raise
         say(f"Could not check for earlier Humanize paths: {why}")
