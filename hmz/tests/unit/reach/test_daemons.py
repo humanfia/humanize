@@ -710,3 +710,14 @@ def test_a_batch_carries_no_reports_where_none_were_ever_answered() -> None:
     assert carried(["general"], settings=settings, nous={}, runtimes={}) == [
         ("settings.set", {"details": False})
     ]
+
+
+def test_a_daemon_that_closes_before_it_says_hello_is_a_reset_not_a_refusal() -> None:
+    from hmz.reach.daemons import Client
+    from hmz.rpc.pipe import SocketPipe
+
+    ours, theirs = socket.socketpair()
+    theirs.close()
+
+    with pytest.raises(ConnectionResetError, match="closed before it said hello"):
+        Client.over(SocketPipe(ours, trusted=True))

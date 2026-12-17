@@ -810,13 +810,15 @@ class Client:
             never did: what `newer` is to be read for, waiting a few seconds at most.
 
         Raises:
+          ConnectionResetError: If the daemon closed before it said hello: it went as it was
+            reached.
           OSError: If the daemon refused hello or did not answer it -- `EADDRINUSE`, saying
             why, where it speaks another protocol.
         """
         import errno
 
         from hmz.reach import Route
-        from hmz.rpc import Code, RpcError
+        from hmz.rpc import Closed, Code, RpcError
 
         try:
             session = _Session(
@@ -831,6 +833,8 @@ class Client:
             cause = why.__cause__
             if isinstance(cause, RpcError) and cause.code == Code.PROTOCOL_MISMATCH:
                 raise OSError(errno.EADDRINUSE, str(why)) from why
+            if isinstance(cause, Closed):
+                raise ConnectionResetError(errno.ECONNRESET, str(why)) from why
             raise OSError(str(why)) from why
         return cls(session, owned=True)
 

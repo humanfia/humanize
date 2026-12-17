@@ -284,18 +284,30 @@ class Router:
         self._listening.settimeout(_TICK)
         touched = time.monotonic()
         try:
-            while not self._done.is_set() and not self._idle():
+            while not self._done.is_set():
+                # Gone idle, it takes at once whoever connected as it looked, and goes only
+                # where nobody did: a client queued behind the accept is served, not dropped as
+                # the socket closes.
+                going = self._idle()
                 if time.monotonic() - touched > _RETOUCH:
                     touched = time.monotonic()
                     for name in (*_FILES, "."):
                         with contextlib.suppress(OSError):
                             os.utime(self._at / name)
+                if going:
+                    # Not waited on: whoever is there already, or nobody.
+                    self._listening.settimeout(0)
                 try:
                     one, _ = self._listening.accept()
+                except BlockingIOError:
+                    break
                 except TimeoutError:
                     continue
                 except OSError:
                     break
+                finally:
+                    if going:
+                        self._listening.settimeout(_TICK)
                 if not unix.admits(one):
                     continue
                 one.settimeout(None)
