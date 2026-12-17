@@ -27,7 +27,7 @@ from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.chats import Resumes
-from hmz.tui.envs import Envs
+from hmz.tui.envs.pages import Envs
 from hmz.tui.flows import Flows
 from hmz.tui.monitoring import Monitoring
 from tests.homes import QUIET

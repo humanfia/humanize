@@ -15,7 +15,9 @@ import pytest
 from textual.widgets import OptionList
 
 from hmz.tui import Humanize
-from hmz.tui.envs import ChangesPane, Commit, FilesPane, TerminalPane, Tty
+from hmz.tui.envs.panes import ChangesPane, FilesPane
+from hmz.tui.envs.sheets import Commit
+from hmz.tui.envs.terminal import TerminalPane, Tty
 from hmz.tui.shell import Zone
 from tests.integration.doubles_tui import (
     SIZE,

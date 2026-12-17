@@ -34,7 +34,7 @@ from hmz.model.agents import Runs, read_back
 from hmz.model.figures import short
 from hmz.model.notices import preferences
 from hmz.tui import humanfia, own
-from hmz.tui.envs import Reach
+from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
 from hmz.tui.monitoring import Monitoring
