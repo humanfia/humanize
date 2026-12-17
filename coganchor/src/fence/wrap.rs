@@ -70,7 +70,7 @@ pub fn main(args: FenceArgs) -> i32 {
         return exit::USAGE;
     }
     if let (Some(through), Some(report)) = (&args.relay, args.report) {
-        return crate::fence::relay::main(through.as_deref(), report, &argv);
+        return crate::fence::relay::main(through.as_deref(), report, args.inward, &argv);
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
