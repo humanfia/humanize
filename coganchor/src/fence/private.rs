@@ -191,7 +191,7 @@ pub(crate) fn stores(var: impl Fn(&str) -> Option<OsString>) -> io::Result<Vec<S
 /// `cache` (`cache=` of an `exec://` target): a private directory of this user's, never a
 /// shared directory, `/` or the user's `home` just because the build runs there.
 fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
-    let Ok(exe) = std::env::current_exe() else {
+    let Ok(exe) = ship::my_path() else {
         return Ok(None);
     };
     let Some(dir) = exe

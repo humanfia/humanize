@@ -95,7 +95,7 @@ pub fn main(args: FenceArgs) -> i32 {
         .iter()
         .filter_map(|allocated| allocated.path().parent())
         .flat_map(|dir| {
-            let me = std::env::current_exe()
+            let me = crate::transport::ship::my_path()
                 .map(|me| me.to_string_lossy().into_owned())
                 .ok();
             std::iter::once(dir.to_string_lossy().into_owned()).chain(me)
@@ -122,7 +122,7 @@ pub fn main(args: FenceArgs) -> i32 {
 /// The command line that runs `argv` inside `fence`: this binary's own `internal fence`.
 pub fn command(fence: &Fence, argv: &[OsString], sandbox: Option<&str>) -> Vec<OsString> {
     let mut line: Vec<OsString> = vec![
-        std::env::current_exe().map_or_else(|_| "coganchor".into(), OsString::from),
+        crate::transport::ship::my_path().map_or_else(|_| "coganchor".into(), OsString::from),
         "internal".into(),
         "fence".into(),
         format!("--policy={}", fence.dumps()).into(),
