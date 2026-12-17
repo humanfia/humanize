@@ -65,7 +65,12 @@ if not session:
 model = flags["--model"]
 if model == "claude-gone":
     sys.exit("claude: no such model")
+# Claude writes a conversation's totals down, and a process resuming it goes on from them.
+kept = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude")
+kept = kept / "projects" / "here" / f"{session}.jsonl"
 totals = {}
+if "--resume" in flags and kept.exists():
+    totals = json.loads(kept.read_text().splitlines()[-1])["modelUsage"]
 
 def system(kind, **data):
     out(dict(type="system", subtype=kind, session_id=session, **data))
@@ -138,6 +143,9 @@ def result(text, task="", cost=3, inputs=0, **data):
     spend(cost, inputs)
     if task:
         data["origin"] = origin(task)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    with kept.open("a") as written:
+        written.write(json.dumps(dict(type="cost-state", modelUsage=totals)) + "\n")
     out(dict(type="result", subtype="success", result=text,
              modelUsage={named: dict(usage) for named, usage in totals.items()}, **data))
 

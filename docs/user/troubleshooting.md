@@ -48,6 +48,8 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(killed: …)` | The CLI was killed, often because the machine ran out of memory. | Free memory. Humanize retries once. |
 | `(dropped)` | The connection was lost. | Humanize retries once. |
 
+On `claude`, a retry of a conversation's first turn after `(dropped)`, `(killed)`, `(throttled)` or `(spent)` goes on in the conversation the failed try opened, where Claude runs on this machine and the model had answered there: Claude is told to carry on rather than given the prompt again. Any other failure, a try the model never answered, and a watchdog stop, which is not retried, start over as before.
+
 To switch accounts or models automatically on failure, set up a fallback: see [Nous: models, retries and fallback](/user/nous).
 
 ## Fix a missing agent

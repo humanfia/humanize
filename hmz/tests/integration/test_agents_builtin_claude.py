@@ -1338,6 +1338,71 @@ def test_a_second_copy_of_a_conversation_is_refused_where_the_first_was_brought_
     assert _transcript(home, there).read_text() == "one\n"
 
 
+def test_a_fork_counts_its_own_turn_and_none_of_its_parents(
+    spawner: Spawner, claude: _Claude, home: Path, tmp_path: Path
+) -> None:
+    """Its process goes on from the totals Claude restores from the parent's transcript."""
+    session = _agent().new(tmp_path)
+    one = {"claude-x": {"inputTokens": 10, "outputTokens": 5}}
+    on = {"claude-x": {"inputTokens": 30, "outputTokens": 12}}
+    claude.answers = [
+        _says(_result("one", modelUsage=one)),
+        _says(_result(modelUsage=on)),
+    ]
+    session("one")
+    written = _transcript(home, tmp_path).with_name(f"{session.id}.jsonl")
+    written.parent.mkdir(parents=True)
+    written.write_text(json.dumps({"type": "cost-state", "modelUsage": one}) + "\n")
+
+    child = session.fork()
+    child("two")
+
+    assert (child.spent().input, child.spent().output) == (20, 7)
+
+
+def test_a_session_started_again_goes_on_from_its_own_transcript(
+    spawner: Spawner,
+    claude: _Claude,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not from a copy a fork carried elsewhere, whichever the file system lists first."""
+    agent = _agent()
+    session = agent.new(tmp_path)
+    claude.answers = [
+        _says(_result("one", modelUsage={"claude-x": _totals(10)})),
+        _says(_result("two", modelUsage={"claude-x": _totals(12, inputs=20)})),
+    ]
+    session("one")
+    name = f"{session.id}.jsonl"
+    own, stale = (
+        _transcript(home, tmp_path).with_name(name),
+        home / "projects" / "-x" / name,
+    )
+    for at, out in ((own, 10), (stale, 5)):
+        at.parent.mkdir(parents=True)
+        cost = {"type": "cost-state", "modelUsage": {"claude-x": _totals(out)}}
+        at.write_text(json.dumps(cost) + "\n")
+    paths = type(tmp_path)
+    listed = paths.glob
+
+    def glob(at: Path, *said: Any, **how: Any) -> Any:
+        return iter(sorted(listed(at, *said, **how), key=stale.__ne__))
+
+    monkeypatch.setattr(paths, "glob", glob)
+    agent.reconfigure(replace(agent.config, web_search=False))
+
+    said = list(session.stream("two"))
+
+    assert len(spawner.started) == 2
+    assert said[-1].tokens == {"claude-x": 12}
+
+
+def _totals(output: int, *, inputs: int = 10) -> dict[str, int]:
+    return {"inputTokens": inputs, "outputTokens": output}
+
+
 def _shadowed(
     tmp_path: Path, *, native: bool = False, harness: str = "local"
 ) -> tuple[ClaudeCodeAgent, Path]:

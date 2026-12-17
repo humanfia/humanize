@@ -464,6 +464,114 @@ _AS_IT_GOES = {
 #: them, since it is part of `cache_write` and differs from the rest only in its price.
 _HOUR = "1h"
 
+#: The model Claude names on a message it wrote itself rather than the model: the one it
+#: puts in the conversation for a request that failed, among others.
+_SYNTHETIC = "<synthetic>"
+
+
+def _model_said(said: dict[str, Any]) -> bool:
+    """Whether an `assistant` message Claude wrote down is the model's own.
+
+    A request that failed -- refused, dropped, overloaded -- is written into the
+    conversation as a message all the same, under :data:`_SYNTHETIC` and with the error
+    beside it (2.1.345): the model said nothing there.
+
+    Args:
+      said: The `assistant` line, as written down.
+
+    Returns:
+      Whether the model wrote it.
+    """
+    message = cast("dict[str, Any]", said.get("message") or {})
+    return not said.get("error") and message.get("model") != _SYNTHETIC
+
+
+#: What a try going on in a failed try's conversation is told in place of the ask, which that
+#: conversation holds already.
+_PICKING_UP = (
+    "Your last reply was cut off by a failure between you and this session. Carry on with "
+    "the request above from where you left off."
+)
+
+#: The failures a try is taken again in the conversation it left work in, rather than
+#: started over: the connection's, the service's or the account's, which the conversation had
+#: no part in. A request the API refused -- a conversation too long to go on with, a part of
+#: it the API will not take -- would be refused again in it.
+_RESUMES = frozenset({"dropped", "killed", "throttled", "spent"})
+
+
+def _lines(written: Path) -> Iterator[dict[str, Any]]:
+    """Each line of a conversation Claude wrote down, as read; none of one not there."""
+    try:
+        with written.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                try:
+                    one: object = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(one, dict):
+                    yield cast("dict[str, Any]", one)
+    except OSError:
+        return
+
+
+def _answered(written: Path, besides: frozenset[str] = frozenset()) -> bool:
+    """Whether a conversation Claude wrote down holds an answer of the model's.
+
+    Claude writes a conversation down a moment after it happens, so a process ended in
+    that moment can leave a file holding none of it, which `--resume` cannot go on in.
+
+    Args:
+      written: The conversation's file.
+      besides: The lines not to count, by uuid: a fork's file starts with a copy of its
+        parent's, under the same uuids, whose answers are the parent's.
+
+    Returns:
+      Whether a message of the model's is in it.
+    """
+    return any(
+        one.get("type") == "assistant"
+        and _model_said(one)
+        and one.get("uuid") not in besides
+        for one in _lines(written)
+    )
+
+
+def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
+    """What each model has cost a conversation, by kind, as Claude states its totals."""
+    totals: dict[str, Counter[str]] = {}
+    for model, usage in used.items():
+        counted = Counter(
+            {
+                kind: int(usage.get(named) or 0)
+                for kind, named in _KINDS.items()
+                if usage.get(named)
+            }
+        )
+        if hour := int(usage.get("cacheCreationEphemeral1hInputTokens") or 0):
+            counted[_HOUR] = hour
+        totals[model] = counted
+    return totals
+
+
+def _restored(written: Path) -> dict[str, Counter[str]]:
+    """The totals Claude 2.1.345 restores as it resumes a conversation it wrote down.
+
+    Its last `cost-state`, which Claude writes as a process ends cleanly and not when it is
+    killed: a conversation holding none is resumed at nothing.
+
+    Args:
+      written: The conversation's file.
+
+    Returns:
+      What each model had cost it, by kind.
+    """
+    last: dict[str, Any] = {}
+    for one in _lines(written):
+        if one.get("type") == "cost-state":
+            last = cast("dict[str, Any]", one.get("modelUsage") or {})
+    return _totals(last)
+
 
 def _usage(counts: Mapping[str, float]) -> Usage:
     """What has been counted here, as the kinds with the one-hour cache writes beside them.
@@ -684,9 +792,16 @@ class ClaudeCodeSession(StreamSessionBase):
           cwd: The directory this conversation works in, as for `SessionBase`.
         """
         super().__init__(agent, cwd)
-        #: What each model has cost so far, by kind, as Claude counts it: a running total per
-        #: process, so what a turn cost is the rise across it.
+        #: What each model has cost so far, by kind, as Claude counts it: a running total for
+        #: the conversation, so what a turn cost is the rise across it. A process that resumes
+        #: the conversation goes on from the total it was left at (:meth:`_restarted`).
         self._counted: dict[str, Counter[str]] = {}
+        #: The conversation the process starting now resumes, or forks, by id: whose totals it
+        #: starts from (:meth:`_restarted`). None for one it opens.
+        self._resumed: str | None = None
+        #: Whether the process starting now goes on in a failed try's conversation, where the
+        #: ask is in already: told to go on rather than asked again (:meth:`_write`).
+        self._picking_up = False
         #: What the turn now running has already been counted as spending, from the messages
         #: it answered with -- so that the total it states at the end adds only the rest --
         #: and what each of those messages last said it had cost.
@@ -711,6 +826,13 @@ class ClaudeCodeSession(StreamSessionBase):
         self._skilled: frozenset[str] = frozenset()
         #: The id Claude says this session has, taken only once a turn has landed in it.
         self._named: str | None = None
+        #: The conversation a try at this session's opening turn opened, by the ask it was a
+        #: try at: should it fail once the model has answered there, the next try at the same
+        #: ask goes on in it (:meth:`_holding`) rather than starting the work over.
+        self._tried_in: tuple[int, str] | None = None
+        #: The conversation the process starting now was told to go on in for that, until
+        #: Claude says it has: one it never does could not be resumed, and is let go of.
+        self._resuming: str | None = None
         #: Whether an answer is owed and not yet given: from the turn's prompt, or a word put
         #: in that Claude has taken, to the `result` that closes it. A word Claude says it
         #: has taken while one is open -- read with what a tool returned, or merged into a
@@ -791,12 +913,102 @@ class ClaudeCodeSession(StreamSessionBase):
           The flags, to go on the command line as they are.
         """
         if self._id is not None:
+            self._resumed = self._id
             return ["--resume", self._id]
+        if (worked := self._resumable()) is not None:
+            # Another try at an opening turn the model had already worked on: that work is in
+            # the conversation the failed try opened, which this one goes on in -- a turn of
+            # hours lost to a dropped connection is not to be started over. Named before it
+            # starts, so that a turn cut off while it does lands in it rather than nowhere.
+            self._tells(worked)
+            self._resumed = worked
+            return ["--resume", worked]
+        self._resumed = self._forked_from
         if self._forked_from is not None:
             return ["--resume", self._forked_from, "--fork-session"]
         # A fresh id per attempt: an opening turn that failed may still have left Claude
         # holding the id it was given, and retrying under that one would collide forever.
-        return ["--session-id", str(uuid.uuid4())]
+        # Taken as the try's own as it starts, whether or not Claude gets to say so.
+        fresh = str(uuid.uuid4())
+        self._tried_in = (self._nth_ask, fresh)
+        return ["--session-id", fresh]
+
+    def _resumable(self) -> str | None:
+        """The conversation a failed try at the ask now being tried left work in, if any.
+
+        Only the ask's own: an ask that failed every try leaves the session unopened, and the
+        next starts a conversation of its own, as it always has. Only one the model answered
+        in, as Claude wrote it down -- a try the model never answered left nothing worth going
+        on with, and a conversation Claude never wrote down is one `--resume` cannot find.
+        And only where Claude runs on this machine, which is where what it wrote down can be
+        read: a home on another machine is the next process's own, and need not hold it.
+
+        Returns:
+          Its id, or None for none.
+        """
+        if (
+            self._tried_in is None
+            or self._tried_in[0] != self._nth_ask
+            or self._faulted not in _RESUMES
+        ):
+            return None
+        named = self._tried_in[1]
+        if self._resuming == named:
+            # The last try was told to go on in it and Claude never said it had: what it
+            # wrote down holds no conversation to go on with. Started over, as before.
+            self._tried_in = self._resuming = None
+            return None
+        written = self._written(named)
+        # A fork's file starts with its parent's lines, whose answers are not the fork's.
+        parent = None if self._forked_from is None else self._written(self._forked_from)
+        besides = frozenset(
+            str(one.get("uuid")) for one in (() if parent is None else _lines(parent))
+        )
+        if written is None or not _answered(written, besides):
+            return None
+        self._resuming = named
+        return named
+
+    def _written(self, named: str) -> Path | None:
+        """The file Claude wrote a conversation down in, where it can be read from here.
+
+        Only where Claude runs on this machine: a home on another one is that process's own.
+
+        Args:
+          named: The conversation's id.
+
+        Returns:
+          Its file, or None for none to read.
+        """
+        import glob
+
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
+
+        anchor = self._agent.anchor
+        if anchor is not None and (anchor.native or elsewhere(anchor)):
+            return None
+        kept = self._agent.kept()
+        if kept is None:
+            return None
+        # Under the directory this session works in first: an earlier fork carried elsewhere
+        # left a copy of it there, as it stood then, which is not where it stands now. And
+        # then anywhere, the id matched as it is rather than as a pattern.
+        projects, name = kept / "projects", f"{named}.jsonl"
+        return next(
+            (
+                found
+                for spelled in self._spelled(self.cwd)
+                if (found := projects / _project(spelled) / name).is_file()
+            ),
+            None,
+        ) or next(projects.glob(f"*/{glob.escape(name)}"), None)
+
+    def _spelled(self, where: str) -> tuple[str, ...]:
+        """The directory Claude is run in for work in `where`, as either spelling of it."""
+        at = os.path.abspath(where)  # noqa: PTH100
+        if (anchor := self._agent.anchor) is not None:
+            at = self._mirrored(anchor, at)
+        return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _environment(self) -> dict[str, str]:
         """What the turn runs with, plus :data:`_TURN_ENV`, which nothing else outranks."""
@@ -1151,14 +1363,74 @@ class ClaudeCodeSession(StreamSessionBase):
             # answer is told apart from that of a turn Claude starts by itself.
             self._ticket = said["uuid"] = str(uuid.uuid4())
             self._answering = True
+            if self._picking_up:
+                # In a failed try's conversation, which holds the ask and what the model did
+                # about it: asked again, a step it took would be taken twice.
+                self._picking_up = False
+                said["message"]["content"][0]["text"] = _PICKING_UP
             if self._switch != "1":
                 self._background = Background(self._detached)
         return json.dumps(said) + "\n"
 
+    def _salvaged(self) -> None:
+        """Counts what a process that failed saved it had spent beyond what was heard.
+
+        Claude writes a conversation's totals down as its process ends, and a process whose
+        output was lost on the way -- a connection or a pipe gone -- may have spent more than
+        it said. Counted in the turn it was spent in, once: the next process goes on from
+        those totals (:meth:`_restarted`), and counting them there would charge them to
+        whichever turn starts it. The conversation is the session's own once it is open;
+        before that, the one this ask's try was told to open or go on in, or a fork's once
+        Claude has named it (:attr:`_tried_in`).
+
+        Not a `result`, though: the process may live on -- a prompt Claude took into a turn of
+        its own is tried again in it -- with totals newer than the ones written down. So the
+        count never goes back, what was heard live beyond the totals is kept for its next
+        result, and nothing beyond them is nothing to charge, or to hold a budget against.
+        """
+        tried = self._tried_in
+        named = self._id or (
+            tried[1] if tried is not None and tried[0] == self._nth_ask else None
+        )
+        written = None if named is None else self._written(named)
+        if written is None:
+            return
+        beyond: Counter[str] = Counter()
+        for model, total in _restored(written).items():
+            before = self._counted.get(model) or Counter()
+            beyond += total - before
+            self._counted[model] = before | total
+        rest, self._fed = beyond - self._fed, self._fed - beyond
+        if rest:
+            self._spends(_usage(rest), turn=False)
+
     def _restarted(self) -> None:
-        """Forgets what the last process had spent, which the new one has not counted."""
-        self._counted, self._fed, self._seen = {}, Counter(), {}
+        """Forgets what the last process had spent, unless the new one goes on counting it.
+
+        Claude 2.1.345 restores what a conversation had cost as it resumes it -- the last
+        `cost-state` it wrote down (:func:`_restored`) -- and states its totals from there: a
+        process resuming or forking a conversation starts where those stood, or the whole of
+        the conversation so far would be counted a second time. One that opens a
+        conversation starts from nothing.
+        """
+        carried: dict[str, Counter[str]] = {}
+        if self._resumed is not None:
+            written = self._written(self._resumed)
+            if written is not None:
+                # Exactly what Claude restores: a fork its parent's, a process killed before
+                # it could say what it had spent nothing of that.
+                carried = _restored(written)
+            elif self._resumed == self._id:
+                # Not readable here: a process on another machine, ended cleanly between
+                # turns, whose totals the last `result` stated.
+                carried = {
+                    model: Counter(total) for model, total in self._counted.items()
+                }
+        self._counted, self._fed, self._seen = carried, Counter(), {}
         self._messages.clear()
+        self._picking_up = (
+            self._resuming is not None and self._resumed == self._resuming
+        )
         # And whatever was under the turn the last process was taking: it went with it.
         self._fleet = {}
         self._detached.clear()
@@ -1299,17 +1571,7 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         spent: dict[str, int] = {}
         risen: Counter[str] = Counter()
-        used: dict[str, Any] = said.get("modelUsage") or {}
-        for model, usage in used.items():
-            counted = Counter(
-                {
-                    kind: int(usage.get(named) or 0)
-                    for kind, named in _KINDS.items()
-                    if usage.get(named)
-                }
-            )
-            if hour := int(usage.get("cacheCreationEphemeral1hInputTokens") or 0):
-                counted[_HOUR] = hour
+        for model, counted in _totals(said.get("modelUsage") or {}).items():
             before = self._counted.get(model) or Counter()
             moved = Counter(
                 {
@@ -2064,7 +2326,7 @@ class ClaudeCodeSession(StreamSessionBase):
             return
         began = False
         try:
-            for event in self._attempt(prompt, schema):
+            for event in self._launched(prompt, schema):
                 began = True
                 yield event
         except Unrecoverable:
@@ -2080,7 +2342,15 @@ class ClaudeCodeSession(StreamSessionBase):
                 yield Event(kind="notice", text=refused)
             if not isinstance(self._agent, ClaudeCodeAgent):
                 raise
+            yield from self._launched(prompt, schema)
+
+    def _launched(self, prompt: str, schema: type[BaseModel] | None) -> Iterator[Event]:
+        """One process taking the turn, and what it saved counted if it fails."""
+        try:
             yield from self._attempt(prompt, schema)
+        except Failed:
+            self._salvaged()
+            raise
 
     def _read(self, line: str) -> Iterator[Event]:
         """Reads one event Claude wrote, as the things it says the agent did.
@@ -2201,8 +2471,13 @@ class ClaudeCodeSession(StreamSessionBase):
             # wrong, and a session is only opened by a turn that lands in it. But the run's
             # from here, whose log this is from its first line whether or not the turn lands.
             self._named = str(said["session_id"])
+            self._resuming = None  # whatever it was told to go on in, it has
             if self._id is None:
                 self._tells(self._named)
+                if self._named != self._forked_from:
+                    # Never the conversation a fork was cut from: going on in that would be
+                    # writing the fork's turn into its parent.
+                    self._tried_in = (self._nth_ask, self._named)
             if said.get("subtype") == "init":
                 self._listed(said)
             if said.get("subtype") == "init" and (
@@ -2592,13 +2867,6 @@ class ClaudeCodeSession(StreamSessionBase):
                 "claude cannot carry a conversation into another directory on another machine"
             )
 
-        def run(where: str) -> tuple[str, ...]:
-            # The directory Claude is run in for work in `where`, as either spelling of it.
-            at = os.path.abspath(where)  # noqa: PTH100
-            if anchor is not None:
-                at = self._mirrored(anchor, at)
-            return tuple(dict.fromkeys((at, os.path.realpath(at))))
-
         # Where this agent's sessions are, which is its run's directory for them rather than
         # Claude's home wherever a turn keeps them there.
         kept = self._agent.kept()
@@ -2612,19 +2880,10 @@ class ClaudeCodeSession(StreamSessionBase):
             longest = max(copies, key=lambda one: one.stat().st_size, default=None)
             found = None if longest is None else projects / longest.parent.name / name
         else:
-            # Where this conversation is held first: an earlier fork carried elsewhere left a
-            # copy of it there, as it stood then, which is not where it stands now.
-            found = next(
-                (
-                    kept
-                    for spelled in run(self.cwd)
-                    if (kept := projects / _project(spelled) / name).is_file()
-                ),
-                None,
-            ) or next(projects.glob(f"*/{literal}"), None)
+            found = self._written(self.id)
         if found is None or not found.is_file():
             raise RuntimeError(f"claude: no conversation {self.id} under {projects}")
-        for spelled in run(cwd):
+        for spelled in self._spelled(cwd):
             there = projects / _project(spelled)
             there.mkdir(parents=True, exist_ok=True)
             copy = there / name
