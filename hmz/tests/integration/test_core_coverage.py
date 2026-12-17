@@ -63,6 +63,11 @@ UNTYPED = {
     "hosts.env.write": (
         "`hmz env write` writes the same file through `env.write`, against what was read"
     ),
+    "accounts.preview": (
+        "says where an account not made yet could be copied, for a frontend's form as it is "
+        "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
+        "list --json` says where it can be copied"
+    ),
     "accounts.login": (
         "hands back the command a harness's own sign-in runs, for a frontend holding a "
         "terminal to run: `/settings` in hmz runs it, and `hmz account add` makes an "

@@ -14,14 +14,14 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.model.accounts import asks
+from hmz.model.accounts import Provider, asks
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from hmz.coganchor.harnessed import Accounting
-    from hmz.model.accounts import Provider, Way
+    from hmz.model.accounts import Way
     from hmz.rpc import Handler
 
 __all__ = [
@@ -32,6 +32,7 @@ __all__ = [
     "listed",
     "login",
     "models",
+    "preview",
     "remove",
 ]
 
@@ -333,6 +334,45 @@ def copy(hmz: Any, cli: str, name: str, into: str) -> dict[str, Any]:
     return listed(hmz)
 
 
+def preview(hmz: Any, cli: str, named: str, names: Sequence[object]) -> dict[str, Any]:
+    """Where an account not made yet could be copied, as `serves` says of one once it is.
+
+    For a form being filled in. Only the names of the variables the account would set are
+    read, as the store would write them down: nothing is made, signed into, asked or written.
+
+    Args:
+      hmz: Humanize.
+      cli: The backend it would be for.
+      named: The way in it would be made by.
+      names: The variables it would set, for the way of variables of your own; any other way
+        sets those it asks for and keeps, and those it sets.
+
+    Returns:
+      `serves`: the other backends, in the order they are listed.
+
+    Raises:
+      RpcError: 400 for a backend nothing drives, a way in it does not offer, or a name
+        that is not text.
+    """
+    from hmz.coganchor.providers.login import kept
+
+    said = [one for one in names if isinstance(one, str)]
+    if len(said) != len(names):
+        raise _refused("Say each name as text.")
+    try:
+        way = hmz.accounts.way(cli, named)
+    except ValueError as why:
+        raise _refused(str(why)) from why
+    if way is None:
+        raise _refused(f"{cli} has no way in called {named}.")
+    # Answered as accounts.create has a way answered, every variable it asks, and with the
+    # names given, which only the way of variables of your own keeps. What each holds is
+    # nothing anybody reads here.
+    answered = dict.fromkeys([*(one.env for one in way.asks), *said], "_")
+    drafted = Provider(cli, "", way.name, kept(way, answered))
+    return {"serves": list(hmz.accounts.serves(drafted))}
+
+
 def _answers(answers: Mapping[str, object]) -> dict[str, str]:
     """The answers sent, each of which must be text."""
     if not all(isinstance(one, str) for one in answers.values()):
@@ -378,5 +418,8 @@ METHODS: Mapping[str, Handler] = {
     ),
     "accounts.copy": lambda call: copy(
         _hmz(), call.params["cli"], call.params["name"], call.params["into"]
+    ),
+    "accounts.preview": lambda call: preview(
+        _hmz(), call.params["cli"], call.params["way"], call.params.get("names", [])
     ),
 }

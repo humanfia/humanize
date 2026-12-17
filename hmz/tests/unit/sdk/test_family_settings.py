@@ -422,6 +422,7 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "accounts.remove",
         "accounts.models",
         "accounts.copy",
+        "accounts.preview",
     )
     assert Nous.METHODS == (
         "nous.list",
