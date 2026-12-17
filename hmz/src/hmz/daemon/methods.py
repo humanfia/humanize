@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import where
 from hmz.daemon.carrying import RELEASE
 from hmz.daemon.reach import KIND
+from hmz.model.epics import AN_ATTEMPT, ATTEMPT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -112,6 +113,37 @@ _ENDING = 10.0
 
 #: Why a chat whose host folded it away takes nothing more.
 _FOLDED = "this chat has folded away; carry it on with chat.start"
+
+
+#: The first protocol whose runners say what each start they take is called. Its runners also
+#: pick an epic up once, exclusively and strictly, which the ones before 4.4 did not.
+_NAMING = (4, 5)
+
+
+def _names_starts(said: Mapping[str, Any]) -> None:
+    """Refuses a start to a host whose runner cannot say what each start it takes is called.
+
+    Args:
+      said: What the host's runner said of itself; a host of this process says nothing.
+
+    Raises:
+      RpcError: 409 for such a runner.
+    """
+    from semver import Version
+
+    spoken = str(said.get("protocol") or "")
+    if not spoken:
+        return
+    try:
+        version = Version.parse(spoken)
+    except ValueError:
+        version = None
+    if version is None or (version.major, version.minor) < _NAMING:
+        raise _refused(
+            409,
+            f"This host's runner speaks protocol {spoken}, which cannot say what a start "
+            "is called: stop the host, and start the epic again.",
+        )
 
 
 def _refused(code: int, message: str, data: dict[str, Any] | None = None) -> Exception:
@@ -367,6 +399,13 @@ class _Methods:
             raise _refused(-32602, "epic.attach needs workspace.")
         slotted = slot(params.get("slot"), new=True)
         since = params.get("since")
+        attempt = params.get("attempt")
+        if attempt is not None and not (
+            isinstance(attempt, str) and ATTEMPT.fullmatch(attempt)
+        ):
+            raise _refused(400, AN_ATTEMPT)
+        if attempt is not None and slotted.startswith(("chat:", "ai:")):
+            raise _refused(409, "a start is reserved on a host of flows")
         while True:
             hosted = router.hosts.opened(named, slotted)
             sub = Subscription(
@@ -403,6 +442,12 @@ class _Methods:
         if session.closed:
             sub.dropped()
             raise _refused(409, "the frontend went while it was saying hello")
+        if isinstance(attempt, str):
+            try:
+                self._reserves(hosted, attempt, sub)
+            except BaseException:
+                sub.dropped()
+                raise
         result = {
             "sub": sub.sub,
             "client": sub.client,
@@ -412,6 +457,21 @@ class _Methods:
         call.answer(result)
         sub.opened()
         return result
+
+    def _reserves(self, hosted: Hosted, attempt: str, sub: Subscription) -> None:
+        """Reserves a start of an epic for the subscription that is to ask it.
+
+        Raises:
+          RpcError: 409 for a name started or reserved already.
+        """
+        runs = importlib.import_module("hmz.daemon.api.runs")
+        self._router.hosts.reserve(hosted.workspace, attempt, sub)
+        # Looked for once reserved, not before: a start of that name handed to its host
+        # meanwhile, its reservation let go, is among that host's starting by then, or its
+        # epic in place. A refusal ends the subscription, and the reservation with it.
+        if why := runs.taken(hosted.workspace, attempt):
+            raise _refused(409, why)
+        sub.attempt = attempt
 
     # -- chats
 
@@ -427,12 +487,10 @@ class _Methods:
         session = self._router.session(call)
         answer = hosted.chat({**said, "by": session.name or f"somebody@{session.kind}"})
         if not answer.get("ok"):
-            code = answer.get("code")
-            raise _refused(
-                code if isinstance(code, int) else 409,
-                str(answer.get("why") or "refused"),
-            )
-        return {k: v for k, v in answer.items() if k not in ("ok", "why", "code")}
+            raise _host_refused(answer)
+        return {
+            k: v for k, v in answer.items() if k not in ("ok", "why", "code", "data")
+        }
 
     def _chat_held(self, call: Call) -> Hosted:
         """The host of the chat a call names.
@@ -472,7 +530,12 @@ class _Methods:
         slotted = slot(given, new=True)
         checked = chat_checked(Hmz(Path(named)), params)
         if not checked["ok"]:
-            raise _refused(int(checked["code"]), str(checked["why"]))
+            data = checked.get("data")
+            raise _refused(
+                int(checked["code"]),
+                str(checked["why"]),
+                cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+            )
         # An Ai-chan conversation is carried on by attaching to its slot, and is none of a
         # workspace's chats.
         carried = checked["resume"]
@@ -644,23 +707,46 @@ class _Methods:
         def asks(call: Call) -> dict[str, Any]:
             sub = self.subscription(call)
             said = {k: v for k, v in call.params.items() if k not in ("sub", "idem")}
-            remembers = None
-            if do == "start":
-                if sub.hosted.slot.startswith("chat:"):
-                    # Before the flow is looked for: a chat host starts no flow of any name.
-                    raise _refused(409, "a chat is started with chat.start")
-                remembers = self._checks(call, sub.hosted.workspace, said)
-            answer = sub.hosted.ask(sub.client, {"do": do, **said})
-            if not answer.get("ok"):
-                raise _host_refused(answer)
+            if do != "start":
+                return self._asked(sub, do, said)
+            if sub.hosted.slot.startswith("chat:"):
+                # Before the flow is looked for: a chat host starts no flow of any name.
+                raise _refused(409, "a chat is started with chat.start")
+            # What the start is called is the one its frontend attached with, and once.
+            said.pop("attempt", None)
+            attempt, sub.attempt = sub.attempt, ""
+            workspace_ = sub.hosted.workspace
+            with (
+                self._router.hosts.handing(workspace_, attempt, sub)
+                if attempt
+                else contextlib.nullcontext()
+            ):
+                # A host of an earlier release is refused every start alike, once the start
+                # is checked (Hosted.check_start).
+                if not sub.hosted.older:
+                    _names_starts(sub.hosted.said)
+                remembers = self._checks(call, workspace_, said)
+                answer = self._asked(
+                    sub, do, {**said, **({"attempt": attempt} if attempt else {})}
+                )
             if remembers is not None:
                 remembers()
-            result = {k: v for k, v in answer.items() if k != "ok"}
-            if do == "start":
-                result |= {"slot": sub.hosted.slot, "workspace": sub.hosted.workspace}
-            return result
+            return answer | {"slot": sub.hosted.slot, "workspace": workspace_}
 
         return asks
+
+    def _asked(
+        self, sub: Subscription, do: str, said: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Asks the host attached what one frontend asked, answering as it answered.
+
+        Raises:
+          RpcError: As the host refused it.
+        """
+        answer = sub.hosted.ask(sub.client, {"do": do, **said})
+        if not answer.get("ok"):
+            raise _host_refused(answer)
+        return {k: v for k, v in answer.items() if k != "ok"}
 
     def env(self, do: str) -> Handler:
         """The handler of one call to an environment, which the host attached carries out.
@@ -699,7 +785,7 @@ class _Methods:
         Raises:
           RpcError: 409, with what `flows.check` or `flows.setup` refused it with.
         """
-        from hmz.rpc import Call, RpcError
+        from hmz.rpc import Call, Code, RpcError
         from hmz.runtime import Hmz
 
         flow = said.get("flow")
@@ -721,6 +807,9 @@ class _Methods:
                 flows = importlib.import_module("hmz.daemon.api.flows")
                 return flows.remembers(Hmz(Path(workspace)), said)
         except RpcError as why:
+            # A record that cannot be read now is said as such: unknown, not refused.
+            if why.code == Code.UNAVAILABLE:
+                raise
             raise _refused(409, why.message) from why
         return None
 

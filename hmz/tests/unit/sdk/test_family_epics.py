@@ -92,7 +92,12 @@ def test_starting_says_only_what_was_given_and_answers_the_epic(
     client: mock.Mock,
 ) -> None:
     attached = _attached(client)
-    client.call.return_value = {"run": 3, "slot": "exec:ab", "workspace": "/w"}
+    client.call.return_value = {
+        "run": 3,
+        "slot": "exec:ab",
+        "workspace": "/w",
+        "attempt": "a1b2c3d4e5",
+    }
 
     started = attached.start(
         "goal",
@@ -103,7 +108,7 @@ def test_starting_says_only_what_was_given_and_answers_the_epic(
         backup=[],
     )
 
-    assert started == Started(3, "exec:ab", "/w")
+    assert started == Started(3, "exec:ab", "/w", "a1b2c3d4e5")
     client.call.assert_called_once_with(
         "epic.start",
         {

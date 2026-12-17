@@ -102,7 +102,7 @@ def _typed(line: str) -> list[list[str]]:
 
 
 def test_there_are_commands_to_ask_this_of() -> None:
-    assert "daemons list" in LEAVES
+    assert "remote list" in LEAVES
     assert "help" in LEAVES
 
 
@@ -257,14 +257,14 @@ def _completed(script: str, *line: str) -> list[str]:
 def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     script = completions.script("bash")
 
-    assert _completed(script, "hmz", "daemons") == ["daemons"]
-    assert _completed(script, "hmz", "daemons", "") == ["list", "add", "remove", "show"]
-    assert _completed(script, "hmz", "runtimes", "discover", "--s") == ["--source"]
+    assert _completed(script, "hmz", "remote") == ["remote"]
+    assert _completed(script, "hmz", "remote", "") == ["list", "add", "rm", "show"]
+    assert _completed(script, "hmz", "runtime", "discover", "--s") == ["--source"]
     # The value of an option is not a command: what follows it is still under `import`.
     assert _completed(
-        script, "hmz", "runtimes", "import", "ssh", "--source", "cfg", "--u"
+        script, "hmz", "runtime", "import", "ssh", "--source", "cfg", "--u"
     ) == ["--update"]
-    assert _completed(script, "hmz", "help", "daemons", "re") == ["remove"]
+    assert _completed(script, "hmz", "help", "remote", "r") == ["rm"]
     assert _completed(script, "hmz", "help", "completions", "") == [
         "bash",
         "zsh",

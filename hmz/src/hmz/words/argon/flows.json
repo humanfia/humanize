@@ -166,6 +166,11 @@
    "text": "whether the workspace has an epic of the flow to resume now"
   },
   {
+   "wants": "JSON field resumed: the epic `--resume` resumes, by name, or an empty string for none; keep the backticks",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the epic `--resume` resumes, by name, or an empty string for none"
+  },
+  {
    "wants": "JSON field agents: the agent roles the flow declares",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the agent roles the flow declares"
@@ -416,9 +421,9 @@
    "text": "profile the programs the epic's agents start"
   },
   {
-   "wants": "the --resume switch of `hmz flows check`: check resuming the newest epic of this flow in the workspace instead of starting a new one",
+   "wants": "the --resume switch of `hmz flows check`: check resuming the epic `hmz exec --resume` would pick up instead of starting a new one; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "check resuming the newest epic of this flow in the workspace instead of starting a new one"
+   "text": "check resuming the epic `hmz exec --resume` would pick up instead of starting a new one"
   },
   {
    "wants": "the --backup NAME option: a backup target the epic is backed up to; `none` for no backup; the default targets when not given; keep the backticks",
@@ -436,9 +441,9 @@
    "text": "check an epic of `ralph_loop` with one agent and a cost limit of five dollars"
   },
   {
-   "wants": "example: check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON",
+   "wants": "example: check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON"
+   "text": "check resuming `stateful_ralph` as `hmz exec --resume` would, and print the agent filling each role as JSON"
   },
   {
    "wants": "said by `hmz flows check` when nothing was refused: an epic set up like this can start",
@@ -706,22 +711,22 @@
    "text": "uninstall the flow `review` of the flowverse `team` without asking"
   },
   {
-   "wants": "summary of `hmz workspaces`: list, add and forget workspaces, and browse the daemon's folders",
+   "wants": "summary of `hmz workspace`: list, add and forget workspaces, and browse the daemon's folders",
    "where": "command summary in a --help listing",
    "text": "list, add and forget workspaces, and browse the daemon's folders"
   },
   {
-   "wants": "paragraph for `hmz workspaces`: a workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one",
+   "wants": "paragraph for `hmz workspace`: a workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
    "text": "A workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one."
   },
   {
-   "wants": "summary of `hmz workspaces list`: list the workspaces",
+   "wants": "summary of `hmz workspace list`: list the workspaces",
    "where": "command summary in a --help listing",
    "text": "list the workspaces"
   },
   {
-   "wants": "what `hmz workspaces list` prints as text: one line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing. The current directory comes first, then the running ones, then the most recent",
+   "wants": "what `hmz workspace list` prints as text: one line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing. The current directory comes first, then the running ones, then the most recent",
    "where": "sentence in the Output section of --help",
    "text": "One line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing; the current directory comes first, then the running ones, then the most recent."
   },
@@ -786,17 +791,17 @@
    "text": "whether the folder still exists"
   },
   {
-   "wants": "summary of `hmz workspaces add PATH`: add a folder on the daemon's machine as a workspace",
+   "wants": "summary of `hmz workspace add PATH`: add a folder on the daemon's machine as a workspace",
    "where": "command summary in a --help listing",
    "text": "add a folder on the daemon's machine as a workspace"
   },
   {
-   "wants": "the PATH argument of `hmz workspaces add`: the folder, which must exist on the daemon's machine; a relative path is taken from the current directory",
+   "wants": "the PATH argument of `hmz workspace add`: the folder, which must exist on the daemon's machine; a relative path is taken from the current directory",
    "where": "argument description, lower case start, no full stop",
    "text": "the folder, which must exist on the daemon's machine; a relative path is taken from the current directory"
   },
   {
-   "wants": "what `hmz workspaces add` prints as text: the absolute path of the workspace added",
+   "wants": "what `hmz workspace add` prints as text: the absolute path of the workspace added",
    "where": "sentence in the Output section of --help",
    "text": "The absolute path of the workspace added."
   },
@@ -816,22 +821,22 @@
    "text": "the absolute path of the workspace added"
   },
   {
-   "wants": "summary of `hmz workspaces forget PATH`: forget what a workspace was set up with",
+   "wants": "summary of `hmz workspace forget PATH`: forget what a workspace was set up with",
    "where": "command summary in a --help listing",
    "text": "forget what a workspace was set up with"
   },
   {
-   "wants": "paragraph for `hmz workspaces forget`: forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched",
+   "wants": "paragraph for `hmz workspace forget`: forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
    "text": "Forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched."
   },
   {
-   "wants": "the PATH argument of `hmz workspaces forget`: the workspace, as `hmz workspaces list` prints it; the folder need not exist any more; keep the backticks",
+   "wants": "the PATH argument of `hmz workspace forget`: the workspace, as `hmz workspace list` prints it; the folder need not exist any more; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the workspace, as `hmz workspaces list` prints it; the folder need not exist any more"
+   "text": "the workspace, as `hmz workspace list` prints it; the folder need not exist any more"
   },
   {
-   "wants": "what `hmz workspaces forget` prints as text: one word saying it was forgotten",
+   "wants": "what `hmz workspace forget` prints as text: one word saying it was forgotten",
    "where": "sentence in the Output section of --help",
    "text": "One word saying it was forgotten."
   },
@@ -846,37 +851,37 @@
    "text": "forget the current directory's set-up and print the workspaces left as JSON"
   },
   {
-   "wants": "summary of `hmz workspaces browse [PATH]`: list the folders in a directory of the daemon's machine",
+   "wants": "summary of `hmz workspace browse [PATH]`: list the folders in a directory of the daemon's machine",
    "where": "command summary in a --help listing",
    "text": "list the folders in a directory of the daemon's machine"
   },
   {
-   "wants": "paragraph for `hmz workspaces browse`: lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspaces add` or `-w`. With `--env`, lists a directory of the machine a runtime is on. Keep everything in backticks",
+   "wants": "paragraph for `hmz workspace browse`: lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspace add` or `-w`. With `--env`, lists a directory of the machine a runtime is on. Keep everything in backticks",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspaces add` or `-w`. With `--env`, lists a directory of the machine a runtime is on."
+   "text": "Lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspace add` or `-w`. With `--env`, lists a directory of the machine a runtime is on."
   },
   {
-   "wants": "the optional PATH argument of `hmz workspaces browse`: the directory to list, `~` being the home directory there; the home directory when not given; keep the backticks",
+   "wants": "the optional PATH argument of `hmz workspace browse`: the directory to list, `~` being the home directory there; the home directory when not given; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the directory to list, `~` being the home directory there; the home directory when not given"
   },
   {
-   "wants": "the --files switch of `hmz workspaces browse`: list files as well as folders",
+   "wants": "the --files switch of `hmz workspace browse`: list files as well as folders",
    "where": "option description, lower case start, no full stop",
    "text": "list files as well as folders"
   },
   {
-   "wants": "the --hidden switch of `hmz workspaces browse`: list names that start with a dot as well",
+   "wants": "the --hidden switch of `hmz workspace browse`: list names that start with a dot as well",
    "where": "option description, lower case start, no full stop",
    "text": "list names that start with a dot as well"
   },
   {
-   "wants": "the --env ENV option of `hmz workspaces browse`: list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`; keep the backticks",
+   "wants": "the --env ENV option of `hmz workspace browse`: list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`; keep the backticks",
    "where": "option description, lower case start, no full stop",
    "text": "list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`"
   },
   {
-   "wants": "what `hmz workspaces browse` prints as text: one absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error (keep the backticks)",
+   "wants": "what `hmz workspace browse` prints as text: one absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error (keep the backticks)",
    "where": "sentence in the Output section of --help",
    "text": "One absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error."
   },
@@ -931,17 +936,17 @@
    "text": "how many entries were left out"
   },
   {
-   "wants": "summary of `hmz workspaces complete TYPED`: complete a partly typed folder path on the daemon's machine",
+   "wants": "summary of `hmz workspace complete TYPED`: complete a partly typed folder path on the daemon's machine",
    "where": "command summary in a --help listing",
    "text": "complete a partly typed folder path on the daemon's machine"
   },
   {
-   "wants": "the TYPED argument of `hmz workspaces complete`: the start of a path, as far as it has been typed, for example `~/co`; keep the backticks",
+   "wants": "the TYPED argument of `hmz workspace complete`: the start of a path, as far as it has been typed, for example `~/co`; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the start of a path, as far as it has been typed, such as `~/co`"
   },
   {
-   "wants": "what `hmz workspaces complete` prints as text: one folder per line that the typed text could become, written as it was typed and ending in `/`; at most 50 (keep the backticks)",
+   "wants": "what `hmz workspace complete` prints as text: one folder per line that the typed text could become, written as it was typed and ending in `/`; at most 50 (keep the backticks)",
    "where": "sentence in the Output section of --help",
    "text": "Prints one folder per line that the typed text could become, written as it was typed and ending in `/`, at most 50."
   },
@@ -951,9 +956,9 @@
    "text": "list the folders whose path starts with `~/co`"
   },
   {
-   "wants": "example: print the completions of `/srv/` as a JSON list",
+   "wants": "example: print the completions of `/srv/` as one JSON document",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "print the completions of `/srv/` as a JSON list"
+   "text": "print the completions of `/srv/` as one JSON document"
   },
   {
    "wants": "JSON field paths: the folders the typed text could become, sorted, at most 50",

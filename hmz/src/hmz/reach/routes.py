@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass
 from urllib.parse import quote, unquote
 
-__all__ = ["KINDS", "TRUSTED", "Route"]
+__all__ = ["KINDS", "TRUSTED", "Route", "listener"]
 
 #: Every kind of route there is, as :attr:`Route.kind` names it.
 KINDS = frozenset({"unix", "tcp", "ssh", "wsl", "p2p"})
@@ -54,6 +54,11 @@ _UNSAYABLE = frozenset('\n\r\0"')
 
 #: The highest port there is.
 _PORTS = 65535
+
+#: A `tcp` listener spec: an address, bracketed where it is IPv6, and a port, `0` for any.
+_LISTENER = re.compile(
+    r"tcp://(?P<host>\[[0-9A-Fa-f:.]+\]|[^\[\]/:?#@\s]+):(?P<port>[0-9]{1,5})"
+)
 
 #: What a percent-decoded part keeps unencoded when it is written back.
 _KEPT = "-._~"
@@ -230,3 +235,22 @@ def _param(keyword: str, value: str) -> str:
         if keyword == named:
             return f"{name}={said}"
     return f"option={quote(keyword, safe=_KEPT)}={said}"
+
+
+def listener(text: str) -> tuple[str, int]:
+    """Reads one listener spec: `tcp://<address>:<port>`, port `0` naming any free one, or `p2p`.
+
+    What the network connector listens on: the setting `listen`, and `hmz daemon serve --listen`.
+
+    Returns:
+      The address, without brackets, and the port of a `tcp` spec; `("", 0)` for `p2p`.
+
+    Raises:
+      ValueError: `<spec> is not a listener.`
+    """
+    if text == "p2p":
+        return "", 0
+    found = _LISTENER.fullmatch(text)
+    if found is None or int(found["port"]) > _PORTS:
+        raise ValueError(f"{text} is not a listener.")
+    return found["host"].strip("[]"), int(found["port"])

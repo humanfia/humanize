@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:humanize:epic-record",
   "title": "epic record",
-  "description": "One line of an epic's record: `epic.jsonl` in the epic's directory, or the record of a flow the epic called, `epic.<flow>_<id>.jsonl` beside it (a chat's record, `chat.jsonl`, is not one). A record is JSON Lines, UTF-8 with every non-ASCII character escaped, appended a line at a time as things happen and never rewritten, `began` first. `event` names what happened, and `at` is the UTC time the line was written, as in 2026-11-21T05:13:22.007Z. A key is of the type stated here wherever it is written. A reader ignores an event, and a key, it does not know: another version may write more of either.",
+  "description": "One line of an epic's record: `epic.jsonl` in the epic's directory, or the record of a flow the epic called, `epic.<flow>_<id>.jsonl` beside it (a chat's record, `chat.jsonl`, is not one). A record is JSON Lines, UTF-8 with every non-ASCII character escaped, appended a line at a time as things happen and never rewritten, `began` first. Every line ends in a newline: a last line without one is what a process was writing as it went, and is no line -- cut off by whatever appends next where no run holds the epic, else set apart on a line of its own -- and an empty line is no line either. The run, and a chat while it is carried on, holds an exclusive lock on the epic's `.held` for as long as it goes; whatever appends to the record from outside it takes `.held` shared, without waiting, and the record itself exclusively, so that one such writer at a time appends; where `.held` cannot be taken shared, as while a run holds it, that writer cuts nothing. A line that is not a JSON object leaves the record not whole: a record not whole, or whose first line is not `began`, cannot be read, and neither what the epic was nor what it spent is known. `event` names what happened, and `at` is the UTC time the line was written, as in 2026-11-21T05:13:22.007Z. A key is of the type stated here wherever it is written. A reader ignores an event, and a key, it does not know: another version may write more of either.",
   "type": "object",
   "required": ["event"],
   "properties": {
@@ -15,6 +15,7 @@
     {"if": {"properties": {"event": {"const": "called"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "returned"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "usage"}}}, "then": {"$ref": "#/$defs/usage"}},
+    {"if": {"properties": {"event": {"const": "spending"}}}, "then": {"$ref": "#/$defs/usage"}},
     {"if": {"properties": {"event": {"const": "ended"}}}, "then": {"$ref": "#/$defs/ended"}},
     {"if": {"properties": {"event": {"const": "backed"}}}, "then": {"$ref": "#/$defs/backed"}},
     {"if": {"properties": {"event": {"const": "imported"}}}, "then": {"$ref": "#/$defs/imported"}}
@@ -28,9 +29,13 @@
         "flow": {"type": "string", "description": "The flow as it was named; in the record of a called flow, its canonical reference."},
         "task": {"type": "string"},
         "workspace": {"type": "string", "description": "The workspace, as an absolute path."},
+        "pid": {"type": "integer", "description": "The process that wrote the epic: one whose process went without ending it is ended failed only where it is the process that went."},
         "resumable": {"type": "boolean", "description": "Whether the flow can be picked up."},
+        "attempt": {"type": "string", "description": "What the start that made the epic is called: as its starter reserved it in epic.attach, or one of its runner's own. One start makes one epic at most; a resume is a start of its own. Absent in an epic an earlier Humanize made, and in the record of a called flow."},
         "ref": {"type": "string", "description": "The flow's canonical reference, where known."},
-        "picked_up": {"type": "string", "description": "The name of the epic this one resumes, for one that resumes another."},
+        "picked_up": {"type": "string", "description": "The name of the epic this one resumes, for one that resumes another: an epic beside it, of the same workspace, where that one is here. Its `.taken` names this one, save where another had claimed it first -- an import going on from it, which forks the line there -- where the process that put this one in place went before it claimed it, or where an older Humanize picked it up."},
+        "spent_before": {"type": ["number", "null"], "minimum": 0, "description": "In an epic that resumes another: what the epics it goes on from spent, in US dollars, as their records counted it when this one began; null where that could not be counted."},
+        "held": {"type": "object", "required": ["ino"], "properties": {"ino": {"type": "integer", "minimum": 0}, "handle": {"type": "string"}}, "description": "Which file the epic's `.held` is, as its run held it when the epic began: ino, its inode number, and handle, `<type>:<hex>`, the handle the file system gives it where the platform gives one (Linux's name_to_handle_at). A `.held` that is free and is not that file -- a copy of the epic made while it ran, put where the epic was -- says nothing of whether the run goes, as no `.held` says nothing; nor does one whose handle cannot be told where held names one. A held that says neither is a record that cannot be read for whether its run goes. Absent where the run could not hold its lock, and in the record of a called flow."},
         "agents": {
           "type": "array",
           "items": {
@@ -90,7 +95,7 @@
       }
     },
     "usage": {
-      "description": "What the budget counted since the record began, written just before each ended.",
+      "description": "usage: what the budget counted since the record began, written just before each ended. spending: the same so far, written as the epic began and as each of its turns ended, which is what an epic whose process went is counted to.",
       "required": ["at"],
       "properties": {
         "cost": {"type": "number", "description": "US dollars; left out where it is not a finite number."},

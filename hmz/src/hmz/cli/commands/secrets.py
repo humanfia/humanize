@@ -124,14 +124,14 @@ SECRETS = Command(
                 ),
                 Example(
                     "ssh gpu-box hmz daemon secrets generate laptop | "
-                    "hmz daemons add gpu p2p",
+                    "hmz remote add gpu p2p",
                     "make a secret on `gpu-box` and keep its daemon as `gpu` here",
                 ),
             ),
             prints=_PRINTS_MADE,
             output=_MADE,
             methods=("secrets.generate",),
-            see=("daemon secrets list", "daemons add"),
+            see=("daemon secrets list", "remote add"),
             run=_generate,
         ),
         Command(

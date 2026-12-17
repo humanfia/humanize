@@ -130,8 +130,8 @@ A runtime is one set of a driver's settings saved under a name. Save one called 
 the default `root`, then check it:
 
 ```sh
-hmz runtimes add scratch mine
-hmz runtimes check scratch mine
+hmz runtime add scratch mine
+hmz runtime check scratch mine
 ```
 
 ```text
@@ -154,7 +154,7 @@ nodes       []
 
 ```sh
 mkdir ~/scratch
-hmz runtimes check scratch mine
+hmz runtime check scratch mine
 ```
 
 ```text
@@ -242,7 +242,7 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 - Wrote an env driver package: an `hmz.toml` with `type = "env-driver"`, and a class with a
   `config`, `open`, `close` and `check`.
 - Installed a copy from the project with `hmz env-drivers install`.
-- Saved a runtime of it and checked it with `hmz runtimes check`.
+- Saved a runtime of it and checked it with `hmz runtime check`.
 - Ran a flow in an environment your driver brought up and took down.
 
 ## Next

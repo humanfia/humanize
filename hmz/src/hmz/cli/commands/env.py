@@ -850,7 +850,7 @@ _FILES = (
             *(Field(f"entries[].{one.name}", one.kind, one.says) for one in _ENTRY),
         ),
         methods=_calls("env.list"),
-        see=("env stat", "env find", "env cat"),
+        see=("env stat", "env find", "env read"),
         run=_ls,
     ),
     Command(
@@ -880,7 +880,7 @@ _FILES = (
         run=_stat,
     ),
     Command(
-        "cat",
+        "read",
         "print a file of an environment",
         says=(
             "Prints the whole file, however long, unless `--offset` or `--length` "
@@ -900,13 +900,13 @@ _FILES = (
             *_ENV,
         ),
         examples=(
-            Example("hmz env cat README.md", "print a file"),
+            Example("hmz env read README.md", "print a file"),
             Example(
-                "hmz env cat README.md --json | jq -r .etag",
+                "hmz env read README.md --json | jq -r .etag",
                 "print the etag of a file, to write it back with `--if-match`",
             ),
             Example(
-                "hmz env cat build.log --offset 0 --length 4096",
+                "hmz env read build.log --offset 0 --length 4096",
                 "print the first 4096 bytes of a file",
             ),
         ),
@@ -1037,7 +1037,7 @@ _FILES = (
             ),
         ),
         methods=_calls("env.search"),
-        see=("env find", "env cat"),
+        see=("env find", "env read"),
         run=_search,
     ),
     Command(
@@ -1060,7 +1060,7 @@ _FILES = (
             Arg(
                 ("--if-match",),
                 "write only if the file's etag is still this one, as `hmz env "
-                "cat --json` printed it; an empty value, `--if-match ''`, "
+                "read --json` printed it; an empty value, `--if-match ''`, "
                 "writes only if there is no file yet",
                 metavar="ETAG",
             ),
@@ -1096,7 +1096,7 @@ _FILES = (
             ),
         ),
         methods=_calls("env.write"),
-        see=("env cat", "env mkdir"),
+        see=("env read", "env mkdir"),
         run=_write,
     ),
     Command(

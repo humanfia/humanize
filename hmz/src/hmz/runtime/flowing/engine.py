@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         Flow,
         Outworlder,
     )
+    from hmz.model.nous import Nous
 
     from .loading import FlowModule, Remote
     from .pooling import EnvSource
@@ -1067,6 +1068,10 @@ class Call:
         return impl
 
     @property
+    def attempt(self) -> str:
+        return self.run.attempt
+
+    @property
     def budget(self) -> Budget:
         cost = tokens = _INF
         graces = (True, True, True)
@@ -1391,9 +1396,9 @@ async def _released(res: Reversible[Releasable]) -> None:
 class Recorder(Protocol):
     """What a way in hears of a run as it goes, to write it down.
 
-    `began`, `named` and `closed` may be left out by a recorder that has no use for them:
-    :func:`run_flow` stands in for the ones missing, so one written before they were asked
-    goes on working.
+    `began`, `named`, `closed` and `turned` may be left out by a recorder that has no use
+    for them: :func:`run_flow` stands in for the ones missing, so one written before they
+    were asked goes on working.
     """
 
     def began(self, spent: Callable[[], Usage]) -> None:
@@ -1424,20 +1429,29 @@ class Recorder(Protocol):
         """A session the run opened has closed, and will spend nothing more."""
         ...
 
+    def turned(self) -> bool:
+        """A turn of the run is over, and cleaned up after: what `spent()` says now stands.
 
-#: What a recorder may leave out: the three a recorder was first written without, which one
+        Returns:
+          Whether it was written down: a run that cannot say what it spent takes no further
+          turn, which nothing could then hold a cost cap to.
+        """
+        ...
+
+
+#: What a recorder may leave out: the four a recorder was first written without, which one
 #: that has no use for them -- a test counting calls, say -- need not grow.
-_LATER = ("began", "named", "closed")
+_LATER = ("began", "named", "closed", "turned")
 
 
 class _Whole:
-    """A recorder written before `began`, `named` and `closed` were asked of one, made whole.
+    """A recorder written before `began`, `named`, `closed` and `turned` were asked, made whole.
 
-    Put in front of only such a recorder, so that one answering all six is called directly and
-    costs a run nothing to have been given.
+    Put in front of only such a recorder, so that one answering all seven is called directly
+    and costs a run nothing to have been given.
     """
 
-    __slots__ = ("began", "closed", "entered", "left", "named", "spawned")
+    __slots__ = ("began", "closed", "entered", "left", "named", "spawned", "turned")
 
     def __init__(self, recorder: object) -> None:
         self.entered = getattr(recorder, "entered", _nothing)
@@ -1446,6 +1460,7 @@ class _Whole:
         self.began = getattr(recorder, "began", _nothing)
         self.named = getattr(recorder, "named", _nothing)
         self.closed = getattr(recorder, "closed", _nothing)
+        self.turned = getattr(recorder, "turned", _nothing)
 
 
 def _nothing(*_: object) -> None:
@@ -1511,6 +1526,7 @@ class Run:
     """One run: its calls, its drivers' views, and what it keeps until it ends."""
 
     __slots__ = (
+        "attempt",
         "bringing",
         "closing",
         "conversing",
@@ -1535,6 +1551,7 @@ class Run:
         "past",
         "person",
         "pinned",
+        "reading",
         "reapers",
         "recorder",
         "released",
@@ -1545,6 +1562,7 @@ class Run:
         "tasks",
         "thread",
         "turns",
+        "unaccounted",
         "variables",
     )
 
@@ -1554,6 +1572,7 @@ class Run:
         person: Source,
         local: EnvDriver | None,
         recorder: Recorder | None,
+        reading: Mapping[str, Nous] | None = None,
     ) -> None:
         """A run about to start, on the loop running now.
 
@@ -1561,9 +1580,15 @@ class Run:
           RuntimeError: If no loop is.
         """
         self.loop = asyncio.get_running_loop()
+        #: The reading of the nous book (`hmz.coganchor.nous.book`) every session of the run
+        #: walks its turns through, whichever thread opens it (`spi.READING`); None for the
+        #: book as it stands as each turn begins.
+        self.reading = reading
         self.thread = threading.get_ident()
         self.lock = threading.Lock()
         self.live: dict[Call, None] = {}
+        #: What the start of the run is called, which every call of it reads.
+        self.attempt = ""
         self.person = person
         self.local = local
         self.opened = False
@@ -1614,6 +1639,24 @@ class Run:
         #: Every turn under way, by the session taking it, with the task asking for it: what
         #: the run interrupts as it ends, whatever has become of that task.
         self.turns: dict[int, tuple[Interruptible, asyncio.Task[Any] | None]] = {}
+        #: Whether what the run spent as a turn of it ended could not be written down: it
+        #: then takes no further turn, which nothing could hold a cost cap to afterwards.
+        self.unaccounted = False
+
+    def accounted(self, ref: str) -> None:
+        """Refuses a turn of a run that could not say what an earlier turn of it spent.
+
+        Args:
+          ref: The flow whose turn it is, for what the refusal says.
+
+        Raises:
+          FlowRuntimeError: Where it could not.
+        """
+        if self.unaccounted:
+            raise FlowRuntimeError(
+                f"{ref}: what the run spent could not be written down, so it takes no "
+                "further turn"
+            )
 
     def joined(self) -> None:
         """Counts the task running now among the flow's, until it ends.
@@ -2086,6 +2129,8 @@ async def run_flow(
     local: EnvDriver | None = None,
     recorder: Recorder | None = None,
     pools: Mapping[str, EnvSource] | None = None,
+    attempt: str = "",
+    reading: Mapping[str, Nous] | None = None,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2113,6 +2158,10 @@ async def run_flow(
       recorder: What hears of every call and session as the run goes, or None.
       pools: What opens an environment for each pool role, by role: for a flow that
         declares pools.
+      attempt: What the start of the run is called, which its flow reads; "" for none.
+      reading: The reading of the nous book (`hmz.coganchor.nous.book`) every session the
+        run opens walks its turns through, or None for the book as it stands as each turn
+        begins.
 
     Returns:
       What the flow returned.
@@ -2138,8 +2187,10 @@ async def run_flow(
         person=Source(outworlder, made=False, node=None),
         local=local,
         recorder=None if recorder is None else _whole(recorder),
+        reading=reading,
     )
     run.given = recorder
+    run.attempt = attempt
     top = Call(run, None, None, 0, budget, task)
     if run.recorder is not None:
         run.recorder.began(lambda: top.usage)

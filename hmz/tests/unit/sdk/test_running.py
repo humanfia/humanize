@@ -10,7 +10,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pydantic
 import pytest
 
-from hmz.flows import BudgetExceeded
+from hmz.flows import (
+    BudgetExceeded,
+    CostExceeded,
+    FlowDefinitionError,
+    FlowException,
+    HarnessThrottled,
+)
 from hmz.sdk import Ask, Refused, Run
 from hmz.sdk.running import Opened, Runner, backed
 
@@ -147,9 +153,10 @@ def test_starting_attaches_a_new_exec_slot_sets_everyone_away_and_starts(
     run = Run(_Runner(daemon), "do it")
     run.start()
 
+    # The start it is to ask reserved by what it is called, as it attaches.
     assert daemon.asked[0] == (
         "epic.attach",
-        {"workspace": "/w", "slot": "exec:", "since": None},
+        {"workspace": "/w", "slot": "exec:", "since": None, "attempt": run.attempt},
     )
     assert daemon.asked[1] == ("epic.afk", {"sub": "s1", "on": True})
     method, params = daemon.asked[2]
@@ -170,6 +177,11 @@ def test_a_start_refused_is_raised_and_the_daemon_let_go(daemon: _Daemon) -> Non
     with pytest.raises(Refused, match="already running"):
         run.start()
     assert daemon.closed
+    # Over, as a run refused once it started is: nothing waits on it.
+    assert (run.running, run.wait(0)) == (False, True)
+    assert isinstance(run.raised, Refused)
+    with pytest.raises(RuntimeError):
+        run.start()
 
 
 def test_the_epic_is_told_as_it_happens_and_returns_what_it_ended_with(
@@ -214,29 +226,136 @@ def test_the_epic_is_told_as_it_happens_and_returns_what_it_ended_with(
 
 
 @pytest.mark.parametrize(
-    ("how", "raised"),
+    ("how", "made", "within", "raised"),
     [
-        ("stopped", asyncio.CancelledError),
-        ("budget", BudgetExceeded),
-        ("refused", Refused),
-        ("failed", RuntimeError),
-        ("crashed", RuntimeError),
+        ("stopped", None, None, asyncio.CancelledError),
+        # The class the flow API makes of what the end names, of the branch it is of.
+        ("budget", CostExceeded, BudgetExceeded, CostExceeded),
+        # Where it names none -- an older runner's end -- the branch itself.
+        ("budget", None, BudgetExceeded, BudgetExceeded),
+        ("failed", HarnessThrottled, FlowException, HarnessThrottled),
+        # Words alone: a failure that names none, or names what a budget's end would.
+        ("failed", None, FlowException, RuntimeError),
+        ("failed", CostExceeded, FlowException, RuntimeError),
+        ("refused", FlowDefinitionError, FlowException, Refused),
+        # No budget's class refuses an epic: a refusal that names one has no cause.
+        ("refused", CostExceeded, FlowException, Refused),
+        ("crashed", None, None, RuntimeError),
     ],
 )
 def test_an_epic_that_did_not_finish_raises_what_its_end_says(
-    daemon: _Daemon, how: str, raised: type[BaseException]
+    daemon: _Daemon,
+    monkeypatch: pytest.MonkeyPatch,
+    how: str,
+    made: type[Exception] | None,
+    within: type[Exception] | None,
+    raised: type[BaseException],
 ) -> None:
+    asked: list[tuple[str, str, type[Exception], dict[str, Any]]] = []
+
+    def remade(
+        name: str,
+        message: str,
+        *,
+        within: type[Exception],
+        said: Mapping[str, Any],
+    ) -> Exception | None:
+        asked.append((name, message, within, dict(said)))
+        return None if made is None else made(message)
+
+    monkeypatch.setattr("hmz.flows.errors.remade", remade)
     run = Run(_Runner(daemon), "do it")
 
     def ends() -> None:
         while "epic.start" not in daemon.methods():
             threading.Event().wait(0.01)
-        daemon.tells(type="ended", how=how, why="why it ended", result=None)
+        daemon.tells(
+            type="ended",
+            how=how,
+            why="why it ended",
+            error="Named",
+            fields={"own": True},
+            result=None,
+        )
 
     threading.Thread(target=ends, daemon=True).start()
-    with pytest.raises(raised):
+    with pytest.raises(raised, match="why it ended" if how != "stopped" else None):
         run.run()
-    assert isinstance(run.raised, raised)
+    assert type(run.raised) is raised
+    # Made of the branch its end is of, with what the end carried.
+    assert asked == (
+        [] if within is None else [("Named", "why it ended", within, {"own": True})]
+    )
+    if isinstance(run.raised, Refused):
+        # What refused it before its flow was called, as its cause.
+        cause = run.raised.__cause__
+        assert run.raised.code == 409
+        assert (None if cause is None else type(cause)) is (
+            None if made is CostExceeded else made
+        )
+
+
+def test_an_end_that_came_before_the_answer_to_its_start_stands(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = daemon.call
+    asking, answered = threading.Event(), threading.Event()
+
+    def ends() -> None:
+        daemon.tells(
+            type="ended", how="failed", why="throttled", error="E", result=None
+        )
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.status":
+            # What its end is named by, asked as it ends: held until the start gave up.
+            asking.set()
+            answered.wait(5)
+            return {}
+        if method != "epic.start":
+            return calls(method, params, **said)
+        # Ended before the answer came, and the answer lost on its way.
+        threading.Thread(target=ends, daemon=True).start()
+        assert asking.wait(5)
+        raise Refused("the daemon went away", code=503)
+
+    monkeypatch.setattr(daemon, "call", call)
+
+    def remade(name: str, message: str, **_: Any) -> Exception:
+        del name
+        return HarnessThrottled(message)
+
+    monkeypatch.setattr("hmz.flows.errors.remade", remade)
+    run = Run(_Runner(daemon), "do it")
+
+    run.start()
+    answered.set()
+    assert run.wait(5)
+    assert (run.running, type(run.raised), run.result) == (
+        False,
+        HarnessThrottled,
+        None,
+    )
+
+
+def test_an_end_is_said_however_letting_go_of_the_daemon_goes(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    starts = threading.Thread.start
+
+    def start(self: threading.Thread) -> None:
+        if self.name == "hmz-backing":
+            raise RuntimeError("can't start new thread")
+        starts(self)
+
+    monkeypatch.setattr(threading.Thread, "start", start)
+    run = Run(_Runner(daemon), "do it")
+    run.start()
+
+    daemon.tells(type="ended", how="done", why="", result=1)
+    assert run.wait(5)
+    # Let go of at once, with no thread to wait for its backups on.
+    assert (run.running, run.result, daemon.closed) == (False, 1, True)
 
 
 class _Person:

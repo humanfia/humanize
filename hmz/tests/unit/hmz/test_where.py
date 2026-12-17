@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import re
 import shutil
 import socket
 import stat
 import struct
+import subprocess
 import tempfile
+import threading
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -140,6 +143,26 @@ def test_holds_raises_where_the_file_cannot_be_made(tmp_path: Path) -> None:
         where.holds(tmp_path / "missing")
 
 
+def test_a_runner_coming_up_waits_out_a_look_at_its_lock_and_never_another_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = tmp_path / "host.json"
+    looking = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(looking, fcntl.LOCK_SH)
+    # A look at whether a runner runs lets go in a moment: the runner coming up holds it then.
+    threading.Timer(0.05, os.close, (looking,)).start()
+    held = where.holding(record)
+    try:
+        assert held is not None
+        assert where.running(record)
+        # Another runner holding it is not waited out.
+        monkeypatch.setattr(where, "LOOKED_AT", 0.05)
+        assert where.holding(record) is None
+    finally:
+        if held is not None:
+            os.close(held)
+
+
 def test_wrote_then_held_reads_back_the_record(tmp_path: Path) -> None:
     said = {"pid": os.getpid(), "started": "2026-01-01T00:00:00Z", "protocol": 2}
     where.wrote(tmp_path, said)
@@ -261,3 +284,64 @@ def test_peer_is_the_user_id_the_system_says_whole_or_none(
     else:
         monkeypatch.delattr(socket, "SO_PEERCRED", raising=False)
     assert where.peer(cast("socket.socket", _Answers(said))) == uid
+
+
+def test_the_unit_is_in_the_user_directory_of_a_systemd_configuration(
+    tmp_path: Path,
+) -> None:
+    assert where.unit_path(tmp_path) == tmp_path / "systemd/user/hmz-daemon.service"
+    assert where.unit_path(tmp_path).name == where.UNIT
+
+
+def _manager(monkeypatch: pytest.MonkeyPatch, shows: str | None) -> list[list[str]]:
+    """`systemctl --user show-environment` answering `shows`, or failing where it is None."""
+    asked: list[list[str]] = []
+
+    def run(step: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        asked.append(step)
+        if shows is None:
+            return subprocess.CompletedProcess(step, 1, "", "Failed to connect\n")
+        return subprocess.CompletedProcess(step, 0, shows, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return asked
+
+
+def test_configured_is_the_xdg_config_home_the_user_s_manager_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shell's own is not where systemd looks.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
+    asked = _manager(
+        monkeypatch, f"HOME={tmp_path}\nXDG_CONFIG_HOME={tmp_path / 'cfg'}\n"
+    )
+
+    assert where.configured() == tmp_path / "cfg"
+    assert asked == [["systemctl", "--user", "show-environment"]]
+
+
+@pytest.mark.parametrize(
+    "shows",
+    [None, "LANG=C.UTF-8\n", "XDG_CONFIG_HOME=cfg\n"],
+    ids=["unasked", "unset", "relative"],
+)
+def test_configured_is_dot_config_where_the_manager_has_no_absolute_xdg_config_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shows: str | None
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
+    _manager(monkeypatch, shows)
+
+    assert where.configured() == tmp_path / ".config"
+
+
+def test_configured_is_dot_config_where_there_is_no_systemctl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(step: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(step[0])
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    assert where.configured() == tmp_path / ".config"

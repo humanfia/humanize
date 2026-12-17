@@ -75,6 +75,17 @@ def held(monkeypatch: pytest.MonkeyPatch) -> _Runs:
     return fake
 
 
+def _listing(
+    every: Callable[[str], list[Any]],
+) -> Callable[[str], tuple[list[Any], list[str]]]:
+    """An inventory of the epics `every` lists, every one of whose records was read."""
+
+    def inventory(workspace: str = "") -> tuple[list[Any], list[str]]:
+        return every(workspace), []
+
+    return inventory
+
+
 def _call(session: _Session, method: str, **params: Any) -> Any:
     table = {**runs.METHODS, **files.METHODS}
     return table[method](cast("Call", _Call(session, method, **params)))
@@ -107,6 +118,7 @@ def test_every_method_of_the_family_is_served() -> None:
             "backup",
             "import",
             "usage",
+            "attempt",
         )
     }
 
@@ -170,7 +182,9 @@ def test_the_epics_of_a_workspace_since_removed_are_still_read(
         )
         return {"days": [], "flows": [], "ended": {}, "whole": none}
 
-    monkeypatch.setattr(runs, "RUNS", SimpleNamespace(all=every))
+    monkeypatch.setattr(
+        runs, "RUNS", SimpleNamespace(all=every, inventory=_listing(every))
+    )
     monkeypatch.setattr(runs, "running", list)
     monkeypatch.setattr(reach, "conversations", lambda: SimpleNamespace(epics=set))
     monkeypatch.setattr(hmz.runtime.epic, "spending", spent)
@@ -180,6 +194,31 @@ def test_the_epics_of_a_workspace_since_removed_are_still_read(
 
     # The directory is not there, and what was written down of it is what is asked for.
     assert asked == [str(gone.resolve())]
+
+
+def test_epics_that_cannot_be_listed_are_refused_to_ai_chan_too(
+    session: _Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from hmz.daemon import reach
+
+    def inventory(workspace: str = "") -> tuple[list[Any], list[str]]:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(runs, "RUNS", SimpleNamespace(inventory=inventory))
+    monkeypatch.setattr(runs, "running", list)
+
+    def reached(name: str, workspace: str) -> bool:
+        del name, workspace
+        return True
+
+    monkeypatch.setattr(reach, "epics", lambda: reached)
+    monkeypatch.setattr(reach, "conversations", lambda: SimpleNamespace(epics=set))
+
+    with pytest.raises(RpcError) as refused:
+        _call(session, "runs.list", workspace="/w")
+    assert (refused.value.code, refused.value.data) == (503, {"unreadable": True})
 
 
 @pytest.mark.parametrize(
@@ -253,6 +292,9 @@ def _ran(flow: str, **said: Any) -> Any:
         spent=None,
         backup=(),
         backed={},
+        error="",
+        spent_before=0.0,
+        unread="",
         **said,
         chat=said.get("kind") == "chat",
     )
@@ -287,6 +329,40 @@ def test_an_epic_row_is_of_a_flow_and_says_how_it_went(
     assert "turn" not in said
 
 
+def test_an_epic_whose_records_cannot_all_be_listed_is_read_again_each_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    import hmz.runtime.epic
+
+    at = tmp_path / "20260101-abc"
+    at.mkdir()
+    (at / "epic.jsonl").write_text("{}\n")
+    reads: list[Path] = []
+
+    def read(epic: Path, *, strict: bool = False) -> Any:
+        del strict
+        reads.append(epic)
+        return _ran("ralph")
+
+    def hmz_of(workspace: str) -> Any:
+        raise AssertionError(workspace)
+
+    monkeypatch.setattr(hmz.runtime.epic, "read", read)
+    epics = runs.Runs(hmz_of, lambda: [at])
+    at.chmod(0o300)
+    try:
+        if os.access(at, os.R_OK):
+            pytest.skip("this user lists any directory")
+        epics.read(at)
+        epics.read(at)
+    finally:
+        at.chmod(0o700)
+    # What its records are cannot be told, so nothing read of it is kept for the next time.
+    assert reads == [at, at]
+
+
 def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_no_epic_before_it_is_moved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -297,7 +373,12 @@ def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_no_epic_before_it_is_moved(
     old, flow = _ran("", kind="chat"), _ran("ralph")
     old.at, old.name = Path("/epics/-w/old"), "old"
     read = {old.at: old, flow.at: flow}
-    monkeypatch.setattr(hmz.runtime.epic, "read", read.get)
+
+    def reads(at: Path, *, strict: bool = False) -> Any:
+        del strict
+        return read.get(at)
+
+    monkeypatch.setattr(hmz.runtime.epic, "read", reads)
 
     def hmz_of(workspace: str) -> Any:
         raise AssertionError(workspace)
@@ -365,7 +446,7 @@ def test_a_list_leaves_out_every_ai_chan_epic_one_her_host_holds_and_one_marked(
         del ran
         return False
 
-    kept = SimpleNamespace(all=every, going=goes)
+    kept = SimpleNamespace(all=every, going=goes, inventory=_listing(every))
     # Her newest conversation's host has named its epic, which no file has yet.
     going = [
         {"workspace": "/w", "epic": "c", "slot": "ai:1"},
@@ -409,7 +490,9 @@ def test_a_list_holds_every_epic_and_finds_one_by_its_flow(
         del ran
         return False
 
-    kept = cast("Any", SimpleNamespace(all=every, going=goes))
+    kept = cast(
+        "Any", SimpleNamespace(all=every, going=goes, inventory=_listing(every))
+    )
 
     said = runs.listed(kept, [])
 

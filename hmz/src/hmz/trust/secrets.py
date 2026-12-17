@@ -231,7 +231,7 @@ class Secrets:
         self._at = at
         self._clock = clock
         self._lock = threading.Lock()
-        self._watching: list[Callable[[str | None], None]] = []
+        self._watching: list[Callable[[str], None]] = []
 
     @property
     def at(self) -> Path:
@@ -272,7 +272,7 @@ class Secrets:
         return None
 
     def generate(self, name: str) -> Secret:
-        """Makes a secret under a name no secret has yet, and tells whoever is watching.
+        """Makes a secret under a name no secret has yet.
 
         Raises:
           BadNameError: If `name` is not a secret name.
@@ -310,15 +310,13 @@ class Secrets:
             gone = _identity(held.pop(name))
             self._wrote(held)
             watching = list(self._watching)
-        for told in watching:
-            told(gone)
+        _tells(watching, gone)
 
-    def watch(self, told: Callable[[str | None], None]) -> Callable[[], None]:
-        """Has every secret generated, rotated or revoked told, once it is written.
+    def watch(self, told: Callable[[str], None]) -> Callable[[], None]:
+        """Has every secret rotated or revoked told, once it is written.
 
-        Told the identity of the value it replaced or removed -- None for one generated, or one
-        whose old value was no secret -- of which a daemon closes the sessions; it opens or
-        closes what listens on whether any secret is left.
+        Told the identity of the value it replaced or removed, of which a daemon closes the
+        sessions; a value that was no secret tells nothing.
 
         Args:
           told: Called with that identity, in the thread that changed it.
@@ -350,8 +348,7 @@ class Secrets:
             held[name] = {"secret": secret.text, "created": self._now(), "used": None}
             self._wrote(held)
             watching = list(self._watching)
-        for told in watching:
-            told(gone)
+        _tells(watching, gone)
         return secret
 
     def used(self, identity: str) -> None:
@@ -485,6 +482,13 @@ def _finite(said: str) -> float:
     if not math.isfinite(number):
         raise ValueError(f"{said} is not a number this reads")
     return number
+
+
+def _tells(watching: list[Callable[[str], None]], gone: str | None) -> None:
+    """Tells each watcher the identity of a value no longer held, where it was a secret."""
+    if gone is not None:
+        for told in watching:
+            told(gone)
 
 
 def _identity(said: object) -> str | None:

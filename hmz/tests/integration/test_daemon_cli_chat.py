@@ -199,9 +199,9 @@ def test_a_chat_is_renamed_forked_archived_and_deleted_by_its_id(
     assert _json(capsys, "list", "-q", "parser")["total"] == 2
 
     # Nobody is at a terminal here, so nothing is asked and nothing deleted without a yes.
-    assert cli.main(["chat", "delete", fork]) == 1
+    assert cli.main(["chat", "rm", fork]) == 1
     assert "`-y`" in capsys.readouterr().err
-    assert _json(capsys, "delete", "--yes", fork) == {"deleted": fork}
+    assert _json(capsys, "rm", "--yes", fork) == {"deleted": fork}
     assert _json(capsys, "show", fork, status=1) == {
         "error": {"code": 404, "message": f"There is no chat {fork}."}
     }

@@ -51,6 +51,9 @@ class Listing:
     """How many epics there are of each ending, over every epic."""
     flows: list[str]
     """Every flow an epic ran, sorted."""
+    unreadable: list[str] | None = None
+    """Every epic whose record is there and cannot be read now, by name, oldest first,
+    which no page lists nor any figure counts; None where the daemon says nothing of them."""
 
 
 @dataclass(frozen=True)
@@ -123,6 +126,7 @@ class Runs(Family):
         "runs.backup",
         "runs.import",
         "runs.usage",
+        "runs.attempt",
     )
 
     def list(
@@ -162,7 +166,17 @@ class Runs(Family):
             int(said["limit"]),
             dict(said["counts"]),
             list(said["flows"]),
+            [str(one) for one in said["unreadable"]] if "unreadable" in said else None,
         )
+
+    def attempt(self, workspace: str, attempt: str) -> dict[str, Any]:
+        """Where one start of an epic of a workspace is: `state`, `epic` and `why`.
+
+        `state` is `present` (`epic` names the epic it made), `pending` (under way, no epic
+        made yet), `absent` (none under way and none made) or `unknown` (`why` says what
+        could not be looked at).
+        """
+        return dict(self._call("runs.attempt", workspace=workspace, attempt=attempt))
 
     def get(self, name: str) -> dict[str, Any]:
         """One epic, whole: its row, its whole task, its agents, sessions and flow calls.

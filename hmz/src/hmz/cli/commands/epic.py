@@ -595,7 +595,8 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--resume",),
-                        "pick up the newest epic of this flow in the workspace",
+                        "pick up the epic `hmz exec --resume` would: the newest of its line "
+                        "in the workspace",
                     ),
                     Arg(
                         ("--resume-from",),
@@ -647,8 +648,9 @@ COMMANDS = (
                         "ask, and write its messages as JSON lines until it ends",
                     ),
                     Example(
-                        "hmz epic start goal --resume -p budget.duration=1h",
-                        "pick up the newest epic of `goal` here with an hour more",
+                        "hmz epic start stateful_ralph --resume -p budget.duration=1h",
+                        "resume `stateful_ralph` here as `hmz exec --resume` would, with "
+                        "an hour more",
                     ),
                 ),
                 prints="One line naming the epic's number, workspace and slot. With "

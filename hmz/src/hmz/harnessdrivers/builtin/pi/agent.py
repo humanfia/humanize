@@ -889,10 +889,9 @@ class PiSession(StreamSessionBase):
     def _tries(
         self,
         prompt: str,
+        step: Any,
         *,
         schema: type[BaseModel] | None = None,
-        at: str = "",
-        deadline: float | None = None,
     ) -> Iterator[Event]:
         """Snapshot after submit hooks, once per prompt including all its retries."""
         self._turn_config = self._agent.config
@@ -908,7 +907,7 @@ class PiSession(StreamSessionBase):
         with self._gate:
             self._waiting = deque()
         try:
-            yield from super()._tries(prompt, schema=schema, at=at, deadline=deadline)
+            yield from super()._tries(prompt, step, schema=schema)
         finally:
             with self._gate:
                 self._waiting = None

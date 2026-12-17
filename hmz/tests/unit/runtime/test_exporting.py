@@ -167,7 +167,10 @@ def ran(tmp_path: Path) -> Path:
         one.session("ghost", "nobody", "", "s3")
         inner = one.called("inner", "a part")
         inner.ended()
-        (one.resume).write_text('{"t": "call"}\n')
+        (one.resume).write_text(
+            '{"t": "journal", "v": 1}\n'
+            '{"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0}\n'
+        )
         logs = one.keeps / "claude" / "projects" / "p"
         logs.mkdir(parents=True)
         (logs / "s1.jsonl").write_text(
@@ -438,7 +441,10 @@ def test_a_bundle_reads_back_in_as_the_epic_it_was(
         "abc123",
     )
     assert (back / MANIFEST).is_file()
-    assert [one.name for one in back.parent.iterdir()] == [ran.name]
+    # Beside the lock the epics there were held still by as it was put among them.
+    assert [one.name for one in back.parent.iterdir() if one.name[0] != "."] == [
+        ran.name
+    ]
     assert foreign(back) == ""
     assert picks_up(back)
 
@@ -568,9 +574,7 @@ def test_a_resumed_import_exports_its_kept_logs_and_the_new_local_session(
 
     (chat.path / MANIFEST).write_text("{}")
     note(chat.path, "imported")
-    with Epic(
-        "", "again", tmp_path, kind="chat", picked_up=chat.path, reopened=True
-    ) as resumed:
+    with Epic("", "again", tmp_path, kind="chat", reopens=chat.path) as resumed:
         resumed.session("a", "claude", "", "new", where=home)
 
     archive, _ = bundle(chat.path, tmp_path)
@@ -634,10 +638,10 @@ def test_an_invalid_path_in_a_child_record_refuses_the_whole_import(
         tmp_path / "run.hmzepic",
         (
             f"e/{JOURNAL}",
-            json.dumps({"event": "began", "workspace": str(tmp_path)}).encode(),
+            json.dumps({"event": "began", "workspace": str(tmp_path)}).encode() + b"\n",
         ),
         _MANIFEST,
-        (f"e/{record}", json.dumps(event).encode()),
+        (f"e/{record}", json.dumps(event).encode() + b"\n"),
     )
 
     with pytest.raises(ValueError, match=rf"\b{event['event']}\.{field}\b") as refused:
@@ -660,6 +664,9 @@ def test_an_invalid_path_in_a_child_record_refuses_the_whole_import(
         ((("../epic.jsonl", _BEGAN), ("../manifest.json", b"{}")), "named '..'"),
         ((("/epic.jsonl", _BEGAN), ("/manifest.json", b"{}")), "named ''"),
         ((("e/epic.jsonl", b'{"event": "began"}\n'), _MANIFEST), "no workspace"),
+        # A record is read whole, as anything here reads one, or the epic is not imported.
+        ((("e/epic.jsonl", _BEGAN[:-1]), _MANIFEST), "cannot be read"),
+        ((("e/epic.jsonl", _BEGAN + b"{half\n"), _MANIFEST), "cannot be read"),
     ],
 )
 def test_anything_but_one_plain_epic_is_refused(

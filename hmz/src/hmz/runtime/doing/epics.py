@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from typing import Any
 
-    from hmz.model.epics import Called, Ran, Session
+    from hmz.model.epics import Called, Liveness, Ran, Session
     from hmz.runtime.tracing.timeline import Timeline
 
 __all__ = ["Epics", "kind", "transcribed"]
@@ -70,11 +70,15 @@ class Epics:
 
         return every()
 
-    def read(self, epic: Path) -> Ran | None:
-        """What one run was: when, which flow, on what, how it went, and what it opened."""
+    def read(self, epic: Path, *, strict: bool = False) -> Ran | None:
+        """What one run was: when, which flow, on what, how it went, and what it opened.
+
+        Raises:
+          OSError: Where `strict`, for a record there that cannot be read.
+        """
         from hmz.runtime.epic import read
 
-        return read(epic)
+        return read(epic, strict=strict)
 
     def tree(self, epic: Path) -> tuple[Called, ...]:
         """Every flow one run called, as the tree of calls it was: each call's under it."""
@@ -95,7 +99,10 @@ class Epics:
         return opened(epic)
 
     def resumed(self, flow: str) -> Path | None:
-        """The newest run of one flow here that can be picked up, which `--resume` picks up.
+        """The epic `--resume` of one flow here picks up (:func:`hmz.runtime.epic.resumed`).
+
+        The newest epic of the flow here that is the newest of its line, passing over one
+        running and one that saved no progress: what else stands in its way refuses the run.
 
         Args:
           flow: The flow, by its canonical ref or as it was named when it was run.
@@ -123,7 +130,7 @@ class Epics:
         return next((one for one in self.chats() if one.name == said), None)
 
     def picks_up(self, epic: Path) -> bool:
-        """Whether a run can be picked up from one epic: it kept a journal, and wrote in it."""
+        """Whether a run can pick one epic up now: it saved progress, and nothing is in the way."""
         from hmz.runtime.epic import picks_up
 
         return picks_up(epic)
@@ -135,22 +142,35 @@ class Epics:
         return foreign(epic)
 
     def going(self, epic: Path) -> bool:
-        """Whether one epic's run is still going, in this process or any other."""
+        """Whether one epic's run may still be going: it is, or nothing can say it is not."""
         from hmz.runtime.epic import going
 
         return going(epic)
+
+    def liveness(self, epic: Path) -> Liveness:
+        """Whether one epic's run is going, has stopped, or cannot be said to have."""
+        from hmz.runtime.epic import liveness
+
+        return liveness(epic)
 
     def ending(self, ran: Ran) -> str:
         """How one run went, as a list of them is found by: `running` while it is still going."""
         from hmz.runtime.epic import ending, going
 
-        return ending(ran, going=not ran.how and going(ran.at))
+        return ending(ran, going=going(ran.at))
 
-    def state(self, epic: Path, flow: str = "") -> dict[str, Any]:
-        """What a resumable flow kept in one run: the run's own flow, or one it called by ref."""
+    def state(
+        self, epic: Path, flow: str = "", *, strict: bool = False
+    ) -> dict[str, Any]:
+        """What a resumable flow kept in one run: the run's own flow, or one it called by ref.
+
+        Raises:
+          OSError: Where `strict`, for what it kept that cannot be told
+            (:func:`hmz.runtime.epic.state`).
+        """
         from hmz.runtime.epic import state
 
-        return state(epic, flow)
+        return state(epic, flow, strict=strict)
 
     def traced(
         self,

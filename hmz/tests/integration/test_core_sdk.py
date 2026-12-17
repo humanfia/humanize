@@ -142,6 +142,42 @@ def test_run_fake_takes_the_flow_a_module_holds(imported: ModuleType) -> None:
     assert worker.prompts == ["/goal win"]
 
 
+#: A module of a program's own: a flow, and running it by a ref relative to the module, the
+#: way a program runs it, in an event loop of its own.
+RELATIVE = """
+import asyncio
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+from hmz.sdk import fakes
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def echo(task, *, agents, envs, params, ctx):
+    return "echo:" + task
+
+
+def runs(task):
+    return asyncio.run(fakes.run_fake(":echo", task))
+"""
+
+
+def test_run_fake_reads_a_relative_ref_where_it_is_called(tmp_path: Path) -> None:
+    at = tmp_path / "relative_caller.py"
+    at.write_text(RELATIVE)
+    name = "sdk_test_relative_caller"
+    spec = importlib.util.spec_from_file_location(name, at)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+
+        assert module.runs("hi") == "echo:hi"
+    finally:
+        sys.modules.pop(name, None)
+
+
 def test_a_flow_made_inside_a_function_is_refused(project: Path) -> None:
     class Agents(AgentCollection):
         worker: Agent

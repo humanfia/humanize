@@ -9,7 +9,7 @@ import pytest
 
 import hmz.coganchor.models
 from hmz.tui import Humanize
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from tests.integration.doubles_tui import (
     MODEL,

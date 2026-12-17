@@ -1253,7 +1253,7 @@ def _made(app: App[None]) -> NewEpic:
         _ON.pop(app, None)
         raise SkipAction
     host = cast("Humanize", app)
-    here = str(Path(host.hmz.workspace).resolve())
+    here = str(Path.cwd().resolve())
 
     def refuses() -> str:
         if host._afar is not None:

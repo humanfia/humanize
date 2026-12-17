@@ -37,7 +37,7 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `envs` | Mapping of environment roles to `-e` values (after `<role>=`) or driver objects. |
 | `params` | Flow parameters as a mapping or model. Defaults to the flow's defaults. |
 | `budget` | Spending limit as a mapping or `Budget`. Required for every flow. |
-| `resume` | `True` to resume the newest resumable epic of this flow here, or an epic's directory to resume that one. |
+| `resume` | `True` to resume the newest epic of this flow here that no epic resumed yet, or an epic's name or directory to resume that one. An epic is resumed once. |
 | `outworlder` | Object that answers the flow's questions. Defaults to nobody answering. |
 | `backup` | Names of backup targets for the epic. Defaults to the default targets. |
 | `profile_flow` | `True` to sample the flow's Python code while it runs. |
@@ -117,9 +117,10 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | --- | --- |
 | finished | returns the flow's return value |
 | was stopped | raises `asyncio.CancelledError` |
-| ran out of budget | raises `hmz.flows.BudgetExceeded` |
-| was refused at the start | raises `Refused` with code 409 |
-| failed, or its daemon went away | raises `RuntimeError` |
+| ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
+| was refused, at the start or by the flow as it ran | raises `Refused` with code 409 |
+| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 
@@ -235,9 +236,9 @@ Use `hmz.epics` to inspect epics by name. This machine's daemon answers every ca
 | --- | --- |
 | `all()`, `every()` | Names of the epics in this workspace or across the machine, oldest first. |
 | `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, spend, and backups. |
-| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic is still running. |
+| `ending(epic)`, `going(epic)`, `liveness(epic)` | Outcome (`running` if active), whether the epic may still be running, and `running`, `stopped` or `unknown`. |
 | `tree(epic)`, `sessions(epic)`, `opened(epic)` | Called flows, sessions, and agent session IDs. |
-| `resumed(flow)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | Newest resumable epic for a flow, whether an epic can resume, why an imported epic cannot, and the state its flow saved. |
+| `resumed(flow)`, `picks_up(epic)`, `barred(epic)`, `line(epic)`, `foreign(epic)`, `state(epic)` | The epic `resume=True` picks up for a flow, whether an epic can be resumed now and why not, the epics of its line, why an imported epic cannot, and the state its flow saved. |
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
 | `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |
@@ -278,7 +279,7 @@ Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns
 
 ## Good to know
 
-- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted and nothing outlives your process.
+- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted, and nothing outlives your process but what you keep under `hmz.state(lasting=True)`: your own state directory, where `hmz.state()` answers the temporary home's while a private daemon is up.
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.

@@ -31,7 +31,7 @@ from jsonschema import Draft202012Validator
 from hmz import cli
 from hmz.cli import spellings, tree
 from hmz.cli.commands.secrets import DAEMON
-from hmz.runtime.runner import read_line
+from hmz.sdk import Hmz
 from hmz.words import t
 
 if TYPE_CHECKING:
@@ -68,8 +68,6 @@ UNPAGED = frozenset({"internal"})
 #: commands of one group that two pages share. A page whose command the code has already takes it
 #: over too.
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
-    "account": {"": ("accounts",)},
-    "aside": {"": ("btw",)},
     "daemon": {"": ("daemon",)},
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
     "epic": {"On a host": ("epic",), "Kept by the daemon": ("runs",)},
@@ -87,13 +85,8 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
             "flowverses remove",
         )
     },
-    "notice": {"": ("notices",)},
-    "remote": {"": ("daemons",)},
     "run": {"": ("exec",)},
-    "runtime": {"": ("runtimes",)},
     "secret": {"": ("daemon secrets",)},
-    "skill": {"": ("skills",)},
-    "workspace": {"": ("workspaces",)},
 }
 
 #: The new summary of each page of `AHEAD` that keeps none of the summaries it takes over.
@@ -287,7 +280,7 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         }
     if name in cli.COMMANDS:
         # `hmz exec` asks about error reports before it reads its line; the line alone is wanted.
-        reads = read_line if name == "exec" else cli.COMMANDS[name][0]
+        reads = Hmz().read if name == "exec" else cli.COMMANDS[name][0]
         return set(_options(_built(monkeypatch, lambda: reads([]))))
     if " " in name:
         return set(_declared(*_found(name)))

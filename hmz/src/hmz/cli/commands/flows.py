@@ -507,6 +507,11 @@ _DECLARED = (
         "boolean",
         "whether the workspace has an epic of the flow to resume now",
     ),
+    Field(
+        "resumed",
+        "string",
+        "the epic `--resume` resumes, by name, or an empty string for none",
+    ),
     Field("agents", "list", "the agent roles the flow declares"),
     Field("agents[].name", "string", "the role, as `-a ROLE=` names it"),
     Field("agents[].required", "boolean", "whether the role must be given an agent"),
@@ -824,8 +829,8 @@ COMMANDS = (
                     *_SET_UP,
                     Arg(
                         ("--resume",),
-                        "check resuming the newest epic of this flow in the "
-                        "workspace instead of starting a new one",
+                        "check resuming the epic `hmz exec --resume` would pick up instead "
+                        "of starting a new one",
                     ),
                     WORKSPACE,
                 ),
@@ -837,10 +842,10 @@ COMMANDS = (
                         "limit of five dollars",
                     ),
                     Example(
-                        "hmz flows check ralph_loop --resume -p budget.cost=5 --json "
+                        "hmz flows check stateful_ralph --resume -p budget.cost=5 --json "
                         "| jq .names",
-                        "check resuming the newest epic of `ralph_loop` and print "
-                        "the agent filling each role as JSON",
+                        "check resuming `stateful_ralph` as `hmz exec --resume` would, and "
+                        "print the agent filling each role as JSON",
                     ),
                 ),
                 prints="A line saying the epic can start, then the flow's ref, the "
@@ -911,7 +916,7 @@ COMMANDS = (
                 prints="One line saying the set-up was saved.",
                 output=_DECLARED,
                 methods=("flows.get", "flows.setup"),
-                see=("flows show", "flows check", "workspaces forget"),
+                see=("flows show", "flows check", "workspace forget"),
                 run=_setup,
             ),
             Command(

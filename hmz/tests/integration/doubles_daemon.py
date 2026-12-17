@@ -344,8 +344,7 @@ class StandIn(chatting.Chat):
             self.spec.workspace,
             kind="chat",
             agents=[Drove("assistant", backend, model.partition(":")[0], "")],
-            picked_up=carried,
-            reopened=carried is not None,
+            reopens=carried,
         ) as epic:
             self._at = epic.path
             if started is not None:

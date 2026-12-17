@@ -122,8 +122,11 @@ def test_what_an_earlier_hmz_kept_of_a_chat_is_read_and_never_carried_on(
     ("epic", "chat"),
     [
         ({"kind": "chat", "flow": ""}, True),
+        ({"kind": "chat", "flow": "", "ref": ""}, True),
         ({"epic_kind": "chat", "kind": "host", "flow": ""}, True),
+        ({"epic_kind": "chat", "flow": ""}, True),
         ({"kind": "flow", "flow": "ralph"}, False),
+        ({"flow": "ralph"}, False),
         # A flow that happens to be called `chat` is a flow, once its kind says so.
         ({"kind": "flow", "flow": "chat"}, False),
         ({"flow": "chat"}, True),

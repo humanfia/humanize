@@ -19,8 +19,8 @@ from hmz.runtime.doing.epics import Epics as Kept
 from hmz.runtime.epic import Epic, chats, epics
 from hmz.tui import Humanize
 from hmz.tui.epic import Graph, SessionRead
-from hmz.tui.exomyth import Exomyth
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.exomyth.screen import Exomyth
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.pick.runs import Exporting, ImportingEpic
 from tests.integration.doubles_core import hmz_exec, write_flow
@@ -134,7 +134,8 @@ async def test_a_run_another_process_holds_is_listed_as_still_going(
             await typed(pilot, "/epics")
             await on(pilot, Epics)
 
-            await shows(pilot, "elsewhere · 0 sessions · still going")
+            # What it has spent so far, as it said as it began: nothing.
+            await shows(pilot, "elsewhere · $0.00 · 0 sessions · still going")
 
 
 async def test_a_run_exported_from_epics_is_an_archive_where_it_was_asked_for(

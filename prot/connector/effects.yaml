@@ -14,15 +14,13 @@
 # The p2p media are reached through aiortc, aioice, paho-mqtt, httpx and websockets: what each of
 # those does of its own is declared here as this unit's, saying whose it is. The TLS of a
 # client's session is the daemon's, inside the bytes this unit carries.
-# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# serve runs it in the machine directory, ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that
+# is not set, where it reaches `ingress.sock` by its name.
 version: 1
 unit: connector
 
 filesystem:
   read:
-    - ${XDG_RUNTIME_DIR}/  # whether it names a directory of this user's, which the machine directory is in
-    - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, checked as every process of hmz checks it
-    - ${TMPDIR}/hmz-{uid}/
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # listen and ice_servers, read again as it changes
     - ${XDG_DATA_HOME}/hmz/secrets.json  # whether the daemon holds a secret, and the p2p rooms and signal keys of each; read afresh, never written
     - "{tls:ca}"  # certifi's bundle (httpx), OpenSSL's default store, or what SSL_CERT_FILE and SSL_CERT_DIR name
@@ -32,7 +30,7 @@ filesystem:
   create:
     - ${SSLKEYLOGFILE}
   delete: []
-  tmpdir: true  # the effective temporary directory is probed where the machine directory uses it
+  tmpdir: true  # by ctypes.util where ldconfig finds no C library: the file it has gcc write
 
 network:
   outbound:
@@ -76,8 +74,7 @@ env:
   read:
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
-    - XDG_RUNTIME_DIR
-    - TMPDIR
+    - TMPDIR  # by tempfile, for that file
     - TEMP
     - TMP
     - HOME

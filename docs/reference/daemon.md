@@ -79,7 +79,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 
 ## Listeners
 
-Alongside its local socket, a daemon listens on the addresses configured in the `listen` key of [settings.toml](/reference/settings) or passed to repeatable `hmz daemon serve --listen SPEC` flags. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](/reference/settings) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
@@ -90,11 +90,12 @@ Alongside its local socket, a daemon listens on the addresses configured in the 
 listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
-- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and logged to `daemon.log`.
-- A listener opens only while the daemon has at least one secret. Until then its state says why it is closed.
+- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and said on the standard error of `hmz daemon serve`.
+- A listener opens only while the daemon has at least one secret. Until then, `hmz daemon serve` says why on its standard error.
 - Listeners in the `listen` setting open and close live as the setting changes.
-- If a listener fails to open, the daemon logs the failure to `daemon.log` and retries after 1 second, doubling up to 60 seconds.
-- A daemon with a listener, or started by `hmz daemon serve`, never exits when idle.
+- If a listener fails to open, the connector says so on the standard error of `hmz daemon serve` and retries after 1 second, doubling up to 60 seconds.
+- As each listener opens, `hmz daemon serve` writes `hmz daemon: listening on <route>` to its standard output.
+- A daemon started by `hmz daemon serve` never exits when idle. If its network connector ends by itself, `hmz daemon serve` stops the daemon and exits 1.
 
 ## Named secrets
 
@@ -150,7 +151,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 ## Versions
 
-A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.3.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.5.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

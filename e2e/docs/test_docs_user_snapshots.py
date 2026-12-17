@@ -17,7 +17,8 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import flow_files
 from e2e.web.doubles_browser import go
-from hmz.tui.envs import Envs, Snapshots, Sure
+from hmz.tui.envs.pages import Envs, Snapshots
+from hmz.tui.envs.sheets import Sure
 from tests.integration.doubles_tui import on, shows
 
 if TYPE_CHECKING:

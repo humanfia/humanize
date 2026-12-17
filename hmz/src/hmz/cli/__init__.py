@@ -16,8 +16,8 @@ not pay for the terminal interface it is not opening.
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
 `exec` has none:
-the line it takes is read by :func:`hmz.runtime.runner.read_line`, since the terminal
-interface starts a flow from the same parts.
+the line it takes is the SDK's to read (:mod:`hmz.sdk.lines`), since `Hmz.exec` takes the same
+line.
 
 :mod:`hmz.cli.output` is the one module every command may reach: who is reading -- somebody at
 a terminal, or a program -- is one question rather than one per command, and it costs nothing
@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from argparse import ArgumentParser
     from collections.abc import Callable, Generator, MutableMapping
+    from types import ModuleType
 
     from hmz.sdk import Run
 
@@ -40,6 +41,9 @@ __all__ = ["COMMANDS", "main", "many", "opens", "summaries"]
 
 #: How long a second interrupt waits for the daemon to say it forced the epic.
 _FORCING = 5.0
+
+#: The terminal interface, handed off to by name: it ships with the interface of hmz.
+_INTERFACE = "hmz.tui"
 
 #: How often `hmz exec` asks whether the backups of its epic are done.
 _LOOKING = 0.5
@@ -131,17 +135,18 @@ def _executes(argv: list[str]) -> int:
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
-    line = hmz.read(argv)
+    with _before():
+        line = hmz.read(argv)
     from hmz.runtime.migration import notice
 
     notice(lambda said: print(said, file=sys.stderr))
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
-    from hmz.model.budget import BudgetExceeded
+    from hmz.model.budget import BudgetExceeded, FlowException
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
-        try:
+        with _before():
             # Nobody is at a prompt, so whoever is outside the epic is away: a flow that asks
             # the person anything is answered with nothing, or its schema's defaults.
             running = hmz.run(
@@ -156,15 +161,6 @@ def _executes(argv: list[str]) -> int:
                 resume=line.resume,
                 backup=line.backup,
             )
-        except Refused as error:
-            # A flow that is not there, or one given other roles than it declares, is a
-            # command line that was wrong before anything ran, so it exits as argparse's
-            # own rejections do. What the flow raises for itself is the flow's.
-            print(f"hmz exec: error: {error}", file=sys.stderr)
-            raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         ended: list[int] = []
         running.watch(shown.heard)
         running.opened(shown.opened)
@@ -184,9 +180,6 @@ def _executes(argv: list[str]) -> int:
             # needs, which is only known once it has been asked -- still before the flow ran.
             print(f"hmz exec: error: {error}", file=sys.stderr)
             raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         except (KeyboardInterrupt, SystemExit):
             # Somebody stopping a run is not a run that went wrong.
             raise
@@ -196,7 +189,9 @@ def _executes(argv: list[str]) -> int:
             # which is what having one is for -- so it is said in a line rather than reported
             # as a crash and printed as a traceback nobody has anything to do about.
             out.aside(f"hmz exec: stopped -- {why}")
-        except (RuntimeError, asyncio.CancelledError) as why:
+        except (RuntimeError, asyncio.CancelledError, FlowException) as why:
+            # Before `OSError`: what the epic ended with is the flow API's class, and a
+            # spent duration or an environment's failing is an `OSError` as well.
             if ended:
                 # Nor is one an interrupt, a terminate or a hangup stopped, once it has let go
                 # of what it made: it exits as the signal would have had it.
@@ -205,6 +200,9 @@ def _executes(argv: list[str]) -> int:
             # which the host has reported where reporting was answered yes -- said as it was.
             out.aside(str(why) or type(why).__name__)
             return 1
+        except OSError as error:
+            print(unreached(error), file=sys.stderr)
+            raise SystemExit(1) from error
         finally:
             # Not after a signal, on which it exits as soon as the epic has ended.
             if not ended:
@@ -212,6 +210,28 @@ def _executes(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+@contextlib.contextmanager
+def _before() -> Generator[None]:
+    """Says what stopped a line before its epic started, and exits as `hmz exec` does.
+
+    A refusal -- a flow that is not there, one given other roles than it declares, whatever
+    else the daemon refuses -- is a command line that was wrong before anything ran, so it
+    exits as argparse's own rejections do. What the flow raises for itself is the flow's.
+    """
+    from hmz.model import Refused
+
+    from .output import unreached
+
+    try:
+        yield
+    except Refused as error:
+        print(f"hmz exec: error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    except OSError as error:
+        print(unreached(error), file=sys.stderr)
+        raise SystemExit(1) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
@@ -434,16 +454,38 @@ def _tui() -> int:
     """
     from .migrate import INTERRUPTED, offer
 
+    # Textual reads this once, while it is imported, so the terminal must be prepared before
+    # the interface is reached; and the interface is reached before anything else is asked,
+    # so that one not installed is said as itself.
+    _prepare_textual_terminal()
+    interface = _interface()
+    if interface is None:
+        return 1
     if offer() == INTERRUPTED:
         return INTERRUPTED
-    # Textual reads this once, while it is imported, so the terminal must be prepared before
-    # reaching the lazily imported interface below.
-    _prepare_textual_terminal()
-
-    return opens()
+    return opens(interface.Humanize)
 
 
-def opens() -> int:
+def _interface() -> ModuleType | None:
+    """The terminal interface, reached by name: None where it is not installed, said so."""
+    import importlib
+
+    try:
+        return importlib.import_module(_INTERFACE)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _INTERFACE):
+            raise
+        print(
+            f"hmz: {_INTERFACE} is not installed: install the terminal interface of hmz, "
+            "which ships it",
+            file=sys.stderr,
+        )
+        return None
+
+
+def opens(humanize: Callable[..., Any]) -> int:
     """Opens the interface, in this process, as a frontend of this machine's daemon.
 
     Epics outlive the terminal they were started from, which is what makes leaving one
@@ -451,6 +493,9 @@ def opens() -> int:
     nothing has to be reading them, and every interface opened here -- this one, one in the
     next terminal, one a colleague opened over ssh -- is one more frontend of the same epics,
     each whole and each its own. The daemon is started where none runs.
+
+    Args:
+      humanize: The interface's app, made with the link it is a frontend over.
 
     Returns:
       Zero, once the interface has been closed; one where the daemon let go of it first, or
@@ -475,9 +520,7 @@ def opens() -> int:
     except OSError as failed:
         print(f"hmz: the daemon cannot be reached: {failed}", file=sys.stderr)
         return 1
-    from hmz.tui import Humanize
-
-    app = Humanize(link=link)
+    app = humanize(link=link)
     # The epics it backs up are the daemon's, which pushes and waits for their backups
     # itself: nothing is queued in this process for it to wait on as it closes.
     app.run()

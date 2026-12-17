@@ -1,39 +1,32 @@
 """`hmz.sdk.fakes`: the in-memory drivers a flow is tested on, and running it on them.
 
-The drivers are :mod:`hmz.runtime.flowing.fakes`'s, handed through as themselves. Running a
-flow on them is not done here: :func:`run_fake` runs it as every epic is run, through a daemon
--- a private daemon of this program's own, in this process, which alone can hold the objects
-given.
+They are the daemon of hmz's (:mod:`hmz.runtime.doing.faking`), handed off to by name the
+first time any of them is asked for: a program with only the client of hmz imports this module
+all the same, and asking it for one of its names says what to install. A flow is run on them
+as every epic is run, through a daemon -- a private daemon of this program's own, in this
+process, which alone can hold the objects given, made here (:func:`hmz.sdk.running.private`).
 """
+
+# ruff: noqa: F822
+# pyright: reportUnsupportedDunderAll=false
+# The kit's names but `run_fake` are the daemon's own objects, looked up as they are asked for
+# (`__getattr__`), and so not names of this module to a checker. What the module needs itself is
+# imported where it is needed, or under a private name, so that its names are the kit's.
 
 from __future__ import annotations
 
-import asyncio
-import inspect
-import math
-from types import ModuleType
-from typing import TYPE_CHECKING, Any
-
-from hmz.runtime.flowing.fakes import (
-    Answer,
-    Command,
-    FakeAgentDriver,
-    FakeEnvDriver,
-    FakeOutworlder,
-    FakeSession,
-    Handler,
-    Reply,
-    fake_pools,
-    filled,
-)
+import inspect as _inspect
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Coroutine, Mapping
     from pathlib import Path
+    from types import ModuleType
+    from typing import Any
 
     from hmz.flows import Budget, Flow, FlowParams
-    from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
-    from hmz.runtime.flowing.pooling import EnvSource
+    from hmz.model.asks import OutworlderDriver
+    from hmz.sdk.running import Run
 
 __all__ = [
     "Answer",
@@ -47,22 +40,63 @@ __all__ = [
     "run_fake",
 ]
 
+#: The module of the daemon of hmz the kit is, handed off to by name.
+_KIT = "hmz.runtime.doing.faking"
 
-async def run_fake(
+
+def __getattr__(name: str) -> Any:
+    """One of the kit's names: the daemon's own object, or :func:`run_fake`, run through it.
+
+    Raises:
+      AttributeError: For a name the kit does not offer.
+      RuntimeError: If the daemon of hmz, which ships the kit, is not installed.
+    """
+    if name not in __all__:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    kit = _kit()
+    return _run_fake if name == "run_fake" else getattr(kit, name)
+
+
+def _kit() -> ModuleType:
+    """The kit, the first time it is needed.
+
+    Raises:
+      RuntimeError: If the daemon of hmz, which ships it, is not installed.
+    """
+    import importlib
+
+    try:
+        return importlib.import_module(_KIT)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _KIT):
+            raise
+        raise RuntimeError(
+            f"the fakes of hmz.sdk are {_KIT}'s, which is not installed: install the "
+            "daemon of hmz, which ships it"
+        ) from missing
+
+
+def _run_fake(
     flow: Flow | ModuleType | str,
     task: str = "",
     *,
-    agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None = None,
-    envs: Mapping[str, EnvDriver | Mapping[str, bytes | str]] | None = None,
+    agents: Mapping[str, object] | None = None,
+    envs: Mapping[str, object] | None = None,
     params: FlowParams | Mapping[str, Any] | None = None,
     budget: Budget | None = None,
     outworlder: OutworlderDriver | None = None,
-    local: EnvDriver | None = None,
+    local: object = None,
     journal: Path | None = None,
     resume: bool = False,
-    pools: Mapping[str, EnvSource] | None = None,
-) -> Any:
+    pools: Mapping[str, Callable[[Any], Awaitable[object]]] | None = None,
+) -> Coroutine[Any, Any, Any]:
     """Runs a flow on fakes, through a private daemon, with a fake for every role left out.
+
+    Called as a coroutine function is, and answering the run to await: what a ref is read
+    against is taken where it is called, rather than where the run is first awaited, which
+    may be a task of the event loop's.
 
     Args:
       flow: The flow, a ref to load from where this is called, or a module: the flow a
@@ -85,47 +119,40 @@ async def run_fake(
         :class:`FakeEnvDriver` per acquire, as large as the acquire asks.
 
     Returns:
-      What the flow returned, the object itself.
+      The run, which answers what the flow returned, the object itself.
 
     Raises:
-      FlowNotFound: If a module holds no flow a bare ref of it picks.
-      RequirementError: If the drivers do not meet what the flow declares. Nothing has run.
-      ParamsError: If the params do not validate.
-      BaseException: What the flow raised, the exception itself.
+      RuntimeError: If the daemon of hmz, which ships the kit, is not installed.
     """
-    from pathlib import Path
-
-    from hmz.flows import Budget
-    from hmz.model import Refused
-    from hmz.runtime.flowing.engine import fits
-    from hmz.sdk.running import Run, checked, private
-
     caller: dict[str, Any] = {}
-    if isinstance(flow, ModuleType):
-        from hmz.runtime.flowing.loading import of_module
-
-        flow = of_module(flow)
     if isinstance(flow, str):
-        frame = inspect.currentframe()
+        frame = _inspect.currentframe()
         asking = frame.f_back if frame is not None else None
         caller = asking.f_globals if asking else {}
         del frame, asking
-    loaded, drivers, environments, outworlder = await filled(
-        flow, agents=agents, envs=envs, outworlder=outworlder, caller=caller
-    )
-    environments.update(fake_pools(loaded, pools))
-    fakes = private()
-    fakes.local = FakeEnvDriver(workdir="/here") if local is None else local
-    fakes.journal = None if journal is None else (journal, resume)
 
-    held: list[Run] = []
+    def make_run(
+        loaded: object,
+        drivers: Mapping[str, object],
+        environments: Mapping[str, object],
+        sources: Mapping[str, object],
+        held: OutworlderDriver | None,
+        here: object,
+    ) -> Run:
+        import math
+        from pathlib import Path
 
-    def runs() -> Any:
+        from hmz.flows import Budget
+        from hmz.sdk.running import Run, checked, private
+
+        fakes = private()
+        fakes.local = here
+        fakes.journal = None if journal is None else (journal, resume)
         runner = checked(
             str(Path.cwd()),
             loaded,
             agents=drivers,
-            envs=environments,
+            envs={**environments, **sources},
             params=params,
             budget=Budget(cost=math.inf) if budget is None else budget,
             profile_flow=False,
@@ -134,20 +161,22 @@ async def run_fake(
             backup=[],
             fakes=fakes,
         )
-        held.append(Run(runner, task, outworlder=outworlder))
-        return held[-1].run()
+        return Run(runner, task, outworlder=held)
 
-    try:
-        return await asyncio.to_thread(runs)
-    except Refused:
-        # Refused before the flow was called, which a daemon says as a sentence: the flow
-        # API's own exception for it is raised, by the check the engine makes of the same.
-        fits(loaded, agents=drivers, envs=environments, params=params or {})
-        raise
-    except asyncio.CancelledError:
-        # Given up on: the epic is forced and its daemon goes, rather than going on unread.
-        for one in held:
-            one.close()
-        raise
-    finally:
-        fakes.close()
+    return _kit().run_fake(
+        make_run,
+        flow,
+        caller=caller,
+        agents=agents,
+        envs=envs,
+        params=params,
+        outworlder=outworlder,
+        local=local,
+        pools=pools,
+    )
+
+
+_inspect.markcoroutinefunction(_run_fake)
+
+if TYPE_CHECKING:
+    run_fake = _run_fake

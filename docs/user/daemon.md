@@ -23,9 +23,9 @@ You do not need to start or stop the daemon by hand.
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
-| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface, holds no Ai-chan conversation and has no listener for other machines. |
+| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface and holds no Ai-chan conversation. |
 | A host crashes | The daemon writes each epic or chat the host held as `failed`, and says why in that epic's `host.log`: at once, or as the next daemon starts if none was running. A host told to close that has not gone 20 seconds later is ended, with what it started, by force. |
-| The daemon stays up | While it has a listener for other machines, or when you ran it with `hmz daemon serve` or installed the service. |
+| The daemon stays up | When you ran it with `hmz daemon serve` or installed the service, which are also what open its listeners for other machines. |
 
 A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.
 
@@ -53,7 +53,7 @@ Use `hmz daemon` to manage the daemon process directly.
 
 ![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
 
-This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz daemons` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
+This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
 
 ### Run it in the foreground
 
@@ -144,7 +144,7 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 
 Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
 
-- An on-demand daemon steps aside once no interface is connected, it holds no Ai-chan conversation and it has no listener for other machines.
+- An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you use the Linux login service, let runs finish before restarting the daemon because systemd stops the hosts the service started.
 - If you run `hmz daemon serve` in a terminal or use the macOS login service, restart the daemon to switch versions. Its hosts keep running.
 
@@ -166,6 +166,7 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 
 - Each user on a machine has one daemon. Two users on the same machine have separate daemons.
 - `hmz daemon install` runs on macOS and Linux only.
+- `hmz daemon install` refuses, exits with status 1 and writes nothing when the daemon of hmz is not installed in the Python environment `hmz` runs from. The `hmz` package ships it: install that package in full into the same environment, or run `hmz daemon install` again from an `hmz` that has it, such as the one `uv tool install --python '>=3.13' hmz` installs. The check covers only the invoking environment, not the `hmz` binary the service will run. `hmz daemon uninstall` works without it.
 - The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service.
 - Running `hmz daemon uninstall` when no service is installed prints `hmz: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.

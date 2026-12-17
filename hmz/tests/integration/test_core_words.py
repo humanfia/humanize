@@ -36,7 +36,7 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/views",
     "hmz/src/hmz/tui/settings.py",
     "hmz/src/hmz/tui/usage.py",
-    "hmz/src/hmz/tui/flows.py",
+    "hmz/src/hmz/tui/flows",
     "hmz/src/hmz/tui/stored.py",
     "hmz/src/hmz/tui/dropdown.py",
     "hmz/src/hmz/tui/selecting.py",
@@ -47,9 +47,9 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/app.py",
     "hmz/src/hmz/tui/interface",
     "hmz/src/hmz/tui/pick",
-    "hmz/src/hmz/tui/envs.py",
-    "hmz/src/hmz/tui/monitoring.py",
-    "hmz/src/hmz/tui/exomyth.py",
+    "hmz/src/hmz/tui/envs",
+    "hmz/src/hmz/tui/monitoring",
+    "hmz/src/hmz/tui/exomyth",
 )
 
 #: What is held to more than that: no literal text reaches the screen of these but through

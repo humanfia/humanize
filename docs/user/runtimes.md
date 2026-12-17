@@ -128,37 +128,37 @@ You can omit the directory only when the runtime has a saved **Workdir**. In the
 
 ### Manage runtimes
 
-`hmz runtimes` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
+`hmz runtime` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
-hmz runtimes drivers
-hmz runtimes discover ssh
-hmz runtimes import ssh gpu-box
-hmz runtimes add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
-hmz runtimes show docker sandbox
-hmz runtimes check ssh gpu-box
-hmz runtimes add ssh gpu-box --replace workdir=~/shop
-hmz runtimes remove docker sandbox
+hmz runtime drivers
+hmz runtime discover ssh
+hmz runtime import ssh gpu-box
+hmz runtime add docker sandbox endpoint=ssh:gpu-box image=ubuntu:24.04
+hmz runtime show docker sandbox
+hmz runtime check ssh gpu-box
+hmz runtime add ssh gpu-box --replace workdir=~/shop
+hmz runtime rm docker sandbox
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runtimes list` | Lists this machine and every saved runtime. |
-| `hmz runtimes drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
-| `hmz runtimes show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
-| `hmz runtimes add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtimes check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
-| `hmz runtimes discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
-| `hmz runtimes import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
-| `hmz runtimes remove DRIVER NAME` | Removes a runtime. |
+| `hmz runtime list` | Lists this machine and every saved runtime. |
+| `hmz runtime drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
+| `hmz runtime show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
+| `hmz runtime add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
+| `hmz runtime check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
+| `hmz runtime discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
+| `hmz runtime import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
+| `hmz runtime rm DRIVER NAME` | Removes a runtime. |
 
-Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtimes).
+Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtime).
 
 ### Env drivers
 
 Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
 says `type = "env-driver"`. Humanize ships its own (`hmz env-drivers list` shows `ssh` as
-`builtin`; it also reads the hosts `hmz runtimes discover ssh` lists from your SSH config, and checks
+`builtin`; it also reads the hosts `hmz runtime discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
@@ -191,13 +191,15 @@ The run output shows which runtime took the work:
 
 ## Where the agent's CLI runs
 
-Agent files and commands always stay on the runtime. Where the agent's CLI process, its harness, runs is the flow's choice for each session, not a setting of the runtime. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+The project stays on the runtime, and the agent's commands normally run there too. Where the
+agent's CLI process, its harness, runs is the flow's choice for each session, not a setting of
+the runtime. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 
 Unless the flow chooses, and in every chat:
 
 | The CLI runs | When | Needs |
 | --- | --- | --- |
-| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, does not carry on a kept session, and is not a flow's turn of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code, whose memory Humanize keeps out only on this machine. | The CLI signed in there, or an account sent per turn. |
+| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, does not carry on a kept session, and is not a flow's turn of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code, whose memory Humanize keeps out only on this machine. | The CLI signed in there, or a named account sent when the CLI starts. |
 | On this machine | Otherwise. Humanize runs its own CLI with your local sign-in, while the runtime handles its file reads and commands. | Linux on this machine. |
 
 So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
@@ -208,10 +210,69 @@ The kernel resolves the CLI's own file calls with the CLI's permissions and any 
 
 On the runtime, Humanize carries out the agent's file requests beneath the project directory, which it holds open while the session runs. A request whose path a link would lead outside the project fails with `EXDEV`, and nothing is done outside it; a link with an absolute target counts as inside only when it names the project by the path the runtime was given for it. A mode change, a time change, or a hard link whose path ends at a symbolic link on the runtime fails with `EOPNOTSUPP`.
 
+### What the CLI has in each place
+
+| | The CLI installed on the runtime | Humanize's CLI on this machine |
+| --- | --- | --- |
+| Your skills and the CLI's settings, MCP servers included | Normally those of the user who runs the CLI on the runtime | Normally those of the user who runs the CLI on this machine |
+| The flow's skills | Copied into a temporary home, except for `agy`, `devin`, `dsh`, `opencode`, `mimo` and added ACP CLIs, which run without them | Usually linked beside yours; `opencode` and `mimo` get their paths in configuration, `dsh` a copy of its own, and `devin` and added ACP CLIs none |
+| Programs the CLI starts: the agent's commands, stdio MCP servers, command hooks, skill scripts | On the runtime | Usually on the runtime, with the exceptions below |
+
+On this machine, an `agy` account that names its own app data directory runs without the flow's
+skills, and `devin` normally gets a configuration of Humanize's that turns off its imports from
+other tools, so skills under `~/.codex/skills/` and MCP servers in `~/.claude.json` can be left
+out.
+
+Humanize does not copy your personal skill folders or the CLI's settings files to the runtime;
+only a named account's files can go there, as described below. To give a CLI installed on the
+runtime your skills and MCP configuration, set them up for the user who runs it there or
+include them in the container image, and keep those copies up to date yourself. Settings passed
+in environment variables, such as `OPENCODE_CONFIG_CONTENT`, can still cross to the runtime.
+
+For Humanize's CLI on this machine, the CLI and its launcher stay here, and so do Humanize's
+own helpers for the flow's tools and hooks. Any other program the CLI starts runs on the
+runtime, unless Humanize recognizes its path: an interpreter or program of the CLI's install,
+or a program under some of the CLI's folders, such as `~/.claude/` for Claude Code. So
+`node server.js` runs here when the CLI starts it directly with a Node that Humanize
+recognizes, such as the one an npm-installed CLI runs on, and on the runtime when a shell there
+runs it. Make sure a program and what it needs are available where it runs. A network MCP
+server runs wherever it is hosted, and the CLI normally connects to it from its own machine,
+which must be able to reach it.
+
+In both places, a [named account](/user/accounts) can supply the CLI's sign-in; a profile or
+file that one of its variables names must be available where the CLI runs. On this machine,
+Humanize redirects each of the CLI's usual credential paths to the account's copy of that file,
+and the CLI finds no file there when the account has no copy. For a CLI installed on the
+runtime, Humanize sends only those of the account's folders that the CLI can be pointed at
+there, and refuses the turn when the account keeps credential files, has no such folder and
+sets no variables. For an account that keeps a file under `~/.config`, such as a Cursor account
+made by its own sign-in on Linux, the CLI there and the commands it starts run with
+`XDG_CONFIG_HOME` set to a folder holding only the account's files, so programs that follow
+that variable miss the runtime user's own settings under `~/.config`.
+
+Claude Code normally keeps the MCP servers you add for yourself in `.claude.json`, one of the
+credential files an [account keeps copies of](/reference/files#account-directory). On this
+machine, the CLI then normally reads the account's copy, so the servers in your own file are
+missing unless the account's copy has them too. Humanize never sends the account's copy of
+`~/.claude.json` to the runtime. When it sends the account's Claude Code folder, Claude Code
+there reads only the `.claude.json` in that folder, or none if the folder has none, and never
+the runtime user's. When it sends no such folder, as for an account that only sets an API key,
+Claude Code uses the runtime user's own file.
+
+Humanize's CLI on another machine, which only a flow can ask for, runs with the settings and
+skills of the user who runs it there, and the programs it starts follow the rules above with
+that machine in place of this one. See
+[Where the harness runs](/builder/turns#where-the-harness-runs).
+
 ## What crosses to the runtime
 
 - **Environment variables.** Commands on the runtime inherit your local environment variables on top of the runtime's own, excluding machine-specific variables (`HOME`, `PATH`, `USER`, `SHELL`, `PWD`, `TMPDIR`, `DISPLAY`, and similar) and variables starting with `HUMANIZE_`, `SSH_`, `LD_`, `DYLD_`, or `XDG_`.
-- **Credentials.** When the CLI installed on the runtime runs under a named account, Humanize copies the account's variables and credential files to the runtime for the turn and removes them afterward. Self-refreshing logins are sent to only one turn at a time.
+- **Credentials.** When the CLI installed on the runtime runs under a named account, Humanize
+  passes it the account's variables, with the exclusions above, and copies to the runtime only
+  the account's credential folders that the CLI can be pointed at there. The copies stay there
+  while the CLI runs, which with some CLIs, such as Codex, can span several turns, and Humanize
+  tries to remove them when the CLI exits. It normally sends a self-refreshing login to only
+  one running CLI at a time.
 - **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](/user/sandbox).
 - **Project settings.** When the CLI runs on a different machine from the work, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as Claude Code hooks of any type would act on the CLI's machine.
 

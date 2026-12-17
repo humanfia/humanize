@@ -1077,7 +1077,7 @@ class Epics(Sheet[Doing]):
                 self._fill()
                 return
             if said == _EXOMYTH:
-                from hmz.tui.exomyth import Exomyth
+                from hmz.tui.exomyth.screen import Exomyth
 
                 await showing.push_screen_wait(Exomyth(ran, daemon=self._daemon))
                 continue

@@ -10,6 +10,7 @@
     "started": {"type": "number", "description": "The Unix time the runner started."},
     "workspace": {"type": "string", "description": "The workspace it holds runs of, as an absolute path."},
     "slot": {"type": "string", "description": "Which of the workspace's hosts it is: \"\", chat:<hex>, ai:<hex> or exec:<hex>."},
+    "data": {"type": "string", "description": "The data directory its epics are written under, as an absolute path: to a daemon reading another, what this runner holds is not known."},
     "state": {"enum": ["running", "ended"]},
     "status": {"type": ["integer", "null"], "description": "The runner's exit status once it ended; null while it runs."}
   },

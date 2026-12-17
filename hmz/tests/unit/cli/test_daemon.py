@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import subprocess
 import sys
+import types
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -12,8 +13,11 @@ from unittest import mock
 import pytest
 
 import hmz.daemon.serving
+import hmz.places
 import hmz.reach
 import hmz.reach.local
+import hmz.sdk.running
+import hmz.where
 from hmz.cli.daemon import daemon
 
 
@@ -87,6 +91,22 @@ def test_connect_to_a_daemon_of_another_protocol_says_how_it_refuses(
     )
 
 
+def test_serve_where_the_daemon_is_not_installed_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
+
+    assert daemon(["serve", "--listen", "p2p"]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: hmz.daemon.serving is not installed: install the daemon of hmz, which "
+        "ships it\n"
+    )
+    # The line's own help needs none of it.
+    with pytest.raises(SystemExit) as ended:
+        daemon(["serve", "--help"])
+    assert ended.value.code == 0
+
+
 def test_serve_hands_its_listeners_to_the_daemon(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -100,34 +120,45 @@ def test_serve_hands_its_listeners_to_the_daemon(
 class _Systemd:
     """`subprocess.run` as systemctl and launchctl answer it.
 
-    `environment` is what the user's systemd manager shows (`None` where it cannot be asked),
-    `failed` what every other command fails with, if anything.
+    `failed` is what every command fails with, if anything.
     """
 
     def __init__(self) -> None:
-        self.environment: str | None = ""
         self.failed = ""
         self.calls: list[list[str]] = []
 
     def __call__(self, step: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(step)
-        if step[-1] == "show-environment":
-            if self.environment is None:
-                return subprocess.CompletedProcess(step, 1, "", "Failed to connect\n")
-            return subprocess.CompletedProcess(step, 0, self.environment, "")
         return subprocess.CompletedProcess(
             step, int(bool(self.failed)), "", self.failed
         )
 
-    def ran(self) -> list[list[str]]:
-        """What ran but asking the manager its environment."""
-        return [step for step in self.calls if step[-1] != "show-environment"]
+
+def _unit_path(config: Path) -> Path:
+    """Where the unit goes in a systemd configuration directory, as `hmz.where` says."""
+    return config / "systemd/user/hmz-daemon.service"
+
+
+def _locations() -> dict[str, str | None]:
+    """The caller's locations, as `hmz.places` reads them: here, none of them set."""
+    return {"HUMANIZE_HOME": None}
+
+
+def _absent(missing: ModuleNotFoundError, module: str) -> bool:
+    """A module not found is the one asked for, as `hmz.sdk.running` tells it."""
+    del missing, module
+    return True
 
 
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Systemd:
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    # Where the user's systemd manager looks, and where the unit goes there: `hmz.where`'s.
+    monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path / ".config")
+    monkeypatch.setattr(hmz.where, "unit_path", _unit_path)
+    # The daemon the service runs, there to be found, and the caller's locations.
+    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", types.ModuleType("serving"))
+    monkeypatch.setattr(hmz.places, "location_environment", _locations)
     ran = _Systemd()
     monkeypatch.setattr(subprocess, "run", ran)
     return ran
@@ -155,7 +186,7 @@ def test_install_writes_the_service_and_uninstall_removes_it(
     written = (tmp_path / at).read_text()
     assert "daemon" in written
     assert "serve" in written
-    assert home.ran()[-1][0] == command
+    assert home.calls[-1][0] == command
     assert capsys.readouterr().out == f"hmz daemon: installed {tmp_path / at}\n"
 
     assert daemon(["uninstall"]) == 0
@@ -164,47 +195,22 @@ def test_install_writes_the_service_and_uninstall_removes_it(
     assert daemon(["uninstall"]) == 1
 
 
-def test_the_unit_goes_under_the_xdg_config_home_systemd_has(
+def test_the_unit_goes_where_the_user_s_systemd_manager_looks(
     home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
-    # The shell's own is not where systemd looks.
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
-    home.environment = f"HOME={tmp_path}\nXDG_CONFIG_HOME={tmp_path / 'cfg'}\n"
+    monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path / "cfg")
 
     assert daemon(["install"]) == 0
     assert (tmp_path / "cfg/systemd/user/hmz-daemon.service").exists()
     assert not (tmp_path / ".config").exists()
-    assert not (tmp_path / "shell").exists()
-
-
-@pytest.mark.parametrize(
-    "environment",
-    [None, "HOME=/home/u\n", "XDG_CONFIG_HOME=cfg\n"],
-    ids=["unasked", "unset", "relative"],
-)
-def test_the_unit_goes_under_dot_config_where_systemd_has_no_absolute_xdg_config_home(
-    home: _Systemd,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    environment: str | None,
-) -> None:
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
-    home.environment = environment
-
-    assert daemon(["install"]) == 0
-    assert (tmp_path / ".config/systemd/user/hmz-daemon.service").exists()
-    assert not (tmp_path / "cfg").exists()
-    assert not (tmp_path / "shell").exists()
 
 
 @pytest.fixture
 def released(home: _Systemd, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A unit a released hmz wrote under `~/.config`, enabled, with XDG_CONFIG_HOME elsewhere."""
     monkeypatch.setattr(sys, "platform", "linux")
-    home.environment = f"XDG_CONFIG_HOME={tmp_path / 'cfg'}\n"
+    monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path / "cfg")
     unit = tmp_path / ".config/systemd/user/hmz-daemon.service"
     (unit.parent / "default.target.wants").mkdir(parents=True)
     unit.write_text("[Unit]\n")
@@ -219,7 +225,7 @@ def test_install_keeps_the_unit_a_released_hmz_left(
     assert (tmp_path / "cfg/systemd/user/hmz-daemon.service").exists()
     assert released.exists()
     assert (released.parent / "default.target.wants/hmz-daemon.service").is_symlink()
-    assert [step[2] for step in home.ran()] == ["daemon-reload", "enable"]
+    assert [step[2] for step in home.calls] == ["daemon-reload", "enable"]
 
 
 def test_a_released_unit_is_kept_while_the_install_fails(
@@ -252,3 +258,48 @@ def test_a_service_that_will_not_start_is_said_so(
 
     assert daemon(["install"]) == 1
     assert capsys.readouterr().err == "hmz: Failed to connect\n"
+
+
+@pytest.mark.parametrize(
+    ("platform", "at", "stop"),
+    [
+        (
+            "darwin",
+            "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist",
+            ["launchctl", "bootout"],
+        ),
+        (
+            "linux",
+            ".config/systemd/user/hmz-daemon.service",
+            ["systemctl", "--user", "disable", "--now"],
+        ),
+    ],
+)
+def test_install_where_the_daemon_is_not_installed_writes_nothing_and_uninstall_still_works(
+    home: _Systemd,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    platform: str,
+    at: str,
+    stop: list[str],
+) -> None:
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
+    # A missing module is the daemon's not being installed, as `hmz.sdk.running` tells.
+    monkeypatch.setattr(hmz.sdk.running, "absent", _absent)
+
+    assert daemon(["install"]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: hmz.daemon.serving is not installed: install the daemon of hmz, which "
+        "ships it\n"
+    )
+    assert not (tmp_path / at).parent.exists()
+    assert not home.calls
+
+    # One installed before the daemon of hmz went is still stopped and removed.
+    (tmp_path / at).parent.mkdir(parents=True)
+    (tmp_path / at).write_text("installed\n")
+    assert daemon(["uninstall"]) == 0
+    assert not (tmp_path / at).exists()
+    assert home.calls[0][: len(stop)] == stop

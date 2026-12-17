@@ -267,21 +267,22 @@ def test_a_file_json_does_not_read_alike_admits_nothing_and_is_never_written_ove
     assert store.at.read_text() == text
 
 
-def test_watchers_are_told_each_change_and_the_identity_it_left_behind(
+def test_watchers_are_told_the_identity_each_rotation_and_revocation_left_behind(
     store: secrets.Secrets,
 ) -> None:
-    told: list[str | None] = []
+    told: list[str] = []
     unwatch = store.watch(told.append)
     made = store.generate("laptop")
     rotated = store.rotate("laptop")
     store.revoke("laptop")
     unwatch()
     store.generate("phone")
-    assert told == [None, made.identity(), rotated.identity()]
+    store.revoke("phone")
+    assert told == [made.identity(), rotated.identity()]
 
 
 def test_a_refused_change_tells_nobody(store: secrets.Secrets) -> None:
-    told: list[str | None] = []
+    told: list[str] = []
     store.watch(told.append)
     with pytest.raises(secrets.UnknownError):
         store.revoke("laptop")

@@ -1,6 +1,6 @@
 """`harnesses.*`: the harnesses of the daemon's machine, as a client needs to know them.
 
-Where each harness finds its user's skills, which is what `hmz skills` writes the hmz skill
+Where each harness finds its user's skills, which is what `hmz skill` writes the hmz skill
 into: read off each harness's profile, whose globs are written down nowhere else, under the
 homes the harnesses' own variables move. Names and paths and nothing more: no skill is read,
 and none is written -- what goes into those folders is the client's to write.

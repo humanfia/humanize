@@ -84,6 +84,8 @@ def _ran(name: str = "20260101-abc", **said: Any) -> Any:
         "env": "",
         "forked": "",
         "adopted": "",
+        "error": "",
+        "spent_before": 0.0,
     }
     return SimpleNamespace(**read | said)
 

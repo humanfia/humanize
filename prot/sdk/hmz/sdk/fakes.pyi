@@ -11,7 +11,11 @@ listens on no socket, and leaves the process's `XDG_*` variables unchanged. It i
 down, its temporary directories removed with the epics written there, when `run_fake`
 returns or raises, or when the `Run` is closed or its ended result has been read.
 
-`__all__` lists exactly the names offered.
+`__all__` lists exactly the names offered. They ship with the daemon of hmz: where that
+is not installed, this module still imports, and looking up any of its names, `run_fake`
+included, raises `RuntimeError` saying to install it. Looking up a name outside `__all__`
+reaches for nothing of the daemon of hmz: one the module does not have raises
+`AttributeError`.
 """
 
 from typing import Any

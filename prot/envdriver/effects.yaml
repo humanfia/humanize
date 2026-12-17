@@ -5,7 +5,7 @@
 # directory what it depends on is installed into -- as the process importing it finds them,
 # and as the bridge is started with them (PACKAGE, --site DIR) -- {rpc:source} the `source`
 # a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
-# keeps it.
+# keeps it, and {rpc:runtime} one `runtimes.check` is given unsaved.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in
 # whichever process imports a driver: each process of hmz's that opens environments of it --
@@ -31,6 +31,9 @@ filesystem:
     - "{rpc:source}"  # used by hmz's built-in ssh driver: the ssh config discover is given, and the files it includes
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor
     - bin/*/coganchor  # used by hmz's built-in docker driver: the build shipped into a container, beside the package hmz.coganchor
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
+    - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
   write:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
@@ -57,6 +60,8 @@ filesystem:
 network:
   outbound:
     - docker+{settings:runtimes}  # used by hmz's built-in swarm driver, by `docker`: a swarm's manager, and its nodes' daemons; used by hmz's built-in docker driver: a runtime's daemon, tcp://, ssh://, a context or a Unix socket
+    - ssh://{settings:runtimes}:*  # used by hmz's built-in ssh driver: check, over ssh to a saved runtime's host
+    - ssh://{rpc:runtime}:*  # used by hmz's built-in ssh driver: the same, for one runtimes.check is given unsaved
   listen: []
 
 env:
@@ -92,6 +97,8 @@ subprocess:
   ipc:
     - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker driver: the coganchor controller, asked to reach a new container
+    - signal:SIGKILL  # used by hmz's built-in ssh driver: check's ssh, where it outlives its time or is cancelled
+    - pipe:ssh  # used by hmz's built-in ssh driver: check's output, read; and `ssh -G`'s, which connection sharing reads
 
 system:
   clock: true  # used by hmz's built-in swarm driver: how long a manager has taken to answer; used by hmz's built-in docker driver: how long a daemon has taken to answer a check; used by hmz's built-in slurm driver: how long a job has waited, against max_wait

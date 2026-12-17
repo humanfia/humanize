@@ -85,7 +85,7 @@ def test_help_says_every_command_of_the_group(
     out = capsys.readouterr().out
     for name in (
         "start", "say", "list", "show", "rename", "fork", "archive", "unarchive",
-        "delete", "stop", "set", "move", "agent", "commands", "backup", "harness",
+        "rm", "stop", "set", "move", "agent", "commands", "backup", "harness",
     ):  # fmt: skip
         assert f"\n  {name} " in out
 
@@ -436,7 +436,7 @@ def test_deleting_asks_first_and_deletes_on_a_yes(
     chats.get.return_value = _chat()
     _stdin(monkeypatch, "Yes\n", terminal=True)
 
-    assert main(["chat", "delete", ID]) == 0
+    assert main(["chat", "rm", ID]) == 0
 
     said = capsys.readouterr()
     assert said.out == ""
@@ -454,15 +454,15 @@ def test_a_chat_is_not_deleted_for_want_of_a_yes(
     chats.get.return_value = _chat()
     _stdin(monkeypatch, "\n", terminal=True)
 
-    assert main(["chat", "delete", ID]) == 1
-    assert capsys.readouterr().err.endswith("hmz chat delete: Nothing was changed.\n")
+    assert main(["chat", "rm", ID]) == 1
+    assert capsys.readouterr().err.endswith("hmz chat rm: Nothing was changed.\n")
 
     # Nobody at a terminal is nobody to ask, and neither is a program reading a document.
     _stdin(monkeypatch, "yes\n", terminal=False)
-    assert main(["chat", "delete", ID]) == 1
+    assert main(["chat", "rm", ID]) == 1
     assert "run it again with `-y`" in capsys.readouterr().err
     _stdin(monkeypatch, "yes\n", terminal=True)
-    assert main(["chat", "delete", ID, "--json"]) == 1
+    assert main(["chat", "rm", ID, "--json"]) == 1
     assert "`-y`" in json.loads(capsys.readouterr().out)["error"]["message"]
     chats.delete.assert_not_called()
 
@@ -474,7 +474,7 @@ def test_yes_deletes_without_asking(
 ) -> None:
     _stdin(monkeypatch, "", terminal=False)
 
-    assert main(["chat", "delete", "-y", ID, "--json"]) == 0
+    assert main(["chat", "rm", "-y", ID, "--json"]) == 0
 
     assert json.loads(capsys.readouterr().out) == {"deleted": ID}
     chats.get.assert_not_called()

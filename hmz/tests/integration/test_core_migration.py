@@ -16,6 +16,7 @@ import pytest
 
 from hmz import atomic
 from hmz.cli import main
+from hmz.model.machines import SPELLING
 from hmz.places import config, data, state
 from hmz.runtime import epic
 
@@ -70,6 +71,12 @@ def receipt() -> str:
     return json.loads((state() / "migration.json").read_text())["phase"]
 
 
+def _opens(humanize: object) -> int:
+    """The interface as opening it leaves it here: closed at once."""
+    del humanize
+    return 0
+
+
 def test_copy_consent_and_later_cleanup_are_separate(
     home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -100,7 +107,11 @@ def test_copy_consent_and_later_cleanup_are_separate(
     assert "every machine sharing these paths" in told
     assert "later to clean up" in told
     assert receipt() == "copied"
-    assert tomllib.loads((config() / "settings.toml").read_text()) == {"a": 1}
+    # Written as a write writes it: in the spelling of now.
+    assert tomllib.loads((config() / "settings.toml").read_text()) == {
+        "a": 1,
+        "spelling": SPELLING,
+    }
     assert copied.read_text() == account.read_text()
     assert copied.stat().st_mode & 0o777 == 0o600
     assert not copied.with_name("outside").is_symlink()
@@ -129,7 +140,7 @@ def test_declining_the_automatic_offer_gives_one_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old = put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         stderr = Terminal()
         patch.setattr(sys, "stdin", Terminal("n\n"))
@@ -286,7 +297,7 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
         sys, "stdin", Terminal("yes\n") if terminal else io.StringIO("yes\n")
     )
     monkeypatch.setattr(sys, "stderr", tty)
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
 
     assert main([] if terminal else ["migrate"]) == 0
 
@@ -324,7 +335,7 @@ def test_no_earlier_paths_are_checked_once(
     # Normal startup uses the completed check. An explicit invocation can discover
     # paths that became visible since then.
     put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\n"))
@@ -358,7 +369,7 @@ def test_a_new_humanize_home_reopens_the_automatic_check(
         assert capsys.readouterr().err == "Migration record: pending.\n"
         assert not (data() / "providers").exists()
 
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\nno\n"))
@@ -469,8 +480,15 @@ def test_copied_flow_with_an_existing_project_cannot_resume(
         "flow": "sample",
         "workspace": str(workspace),
     }
-    put(old / epic.JOURNAL, json.dumps(began) + "\n").chmod(0o400)
-    journal = put(old / epic.RESUME, '{"t":"call","ref":"sample"}\n')
+    ended = {"event": "ended", "how": "stopped"}
+    put(old / epic.JOURNAL, json.dumps(began) + "\n" + json.dumps(ended) + "\n").chmod(
+        0o400
+    )
+    journal = put(
+        old / epic.RESUME,
+        '{"t":"journal","v":1}\n'
+        '{"t":"call","id":1,"parent":0,"digest":"d","seq":0,"ref":"sample"}\n',
+    )
     work = put(home / ".hmz/envs/project/clones/sample/work", "edited in the old run")
     assert epic.picks_up(old)
 

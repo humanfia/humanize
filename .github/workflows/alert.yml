@@ -1,16 +1,18 @@
 # Tells the maintainers that `main` is red. Whenever a `check.yml` run on `main` ends, whichever it
-# was, this looks at the newest `check.yml` push run on `main`, at its newest attempt, and does
-# nothing while that one is still running. Once it has ended: a failed job, a job that never got a
-# runner, a cancellation (an execution timeout) or no jobs at all opens an issue, or comments on the
-# one that is open, once for that attempt; a pass closes the issue. So an older run, such as one a
-# newer push cancelled, never speaks for `main`, and an alert that GitHub drops while another waits
+# was, .github/scripts/alert.sh looks at the newest `check.yml` run on `main`, nightly or by hand,
+# at its newest attempt, and does nothing while that one is still running or waiting its turn. Once
+# it has ended in failure, cancellation (such as by a job's time limit), timeout or startup failure,
+# it opens an issue, or comments on the one that is open, once for that attempt; a pass closes the
+# issue. So an older run never speaks for `main`, and an alert that GitHub drops while another waits
 # loses nothing: the one that runs does the same look, and the newest run's own end triggers one
-# after it.
+# after it. What it posts is fixed text and the run's id, attempt, commit, conclusion and URL, each
+# checked against its form first; which jobs failed, and why, is read on the run.
 # docs/maintainer/ci.md has the rest.
 #
 # `workflow_run` runs this file as it is on `main`, with a token that can write, whatever the run it
-# reports on was: so this reads that run's metadata through the API and never checks anything out,
-# downloads its artifacts or runs its code.
+# reports on was: so this makes a sparse checkout of `.github/scripts` from the commit of `main` it
+# runs, runs only alert.sh from it, reads that run's metadata through the API, and never checks out,
+# downloads or runs anything of that run.
 
 name: alert
 
@@ -33,70 +35,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      actions: read # the run's jobs
-      checks: read # their annotations: why each ended
+      contents: read # the script
+      actions: read # the runs of check.yml
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Open, update or close the issue
-        shell: bash # with -e and pipefail, which the default shell lacks
-        run: |
-          title="main is red: check.yml did not pass"
-          # The newest run on a push to main, at its newest attempt.
-          newest="$(gh api "repos/$GH_REPO/actions/workflows/check.yml/runs?event=push&branch=main&per_page=1" \
-            --jq '.workflow_runs[0] | [.id, .run_attempt, .status, .conclusion // "none", .html_url, .head_sha] | @tsv')"
-          IFS=$'\t' read -r RUN_ID RUN_ATTEMPT status RUN_CONCLUSION RUN_URL SHA <<< "$newest"
-          [[ "$status" == completed ]] || exit 0
-
-          issue="$(gh issue list --author 'github-actions[bot]' --state open --limit 1000 --json number,title \
-            | jq -r --arg t "$title" 'map(select(.title == $t))[0].number // empty')"
-          if [[ "$RUN_CONCLUSION" == success ]]; then
-            if [[ -n "$issue" ]]; then
-              gh issue close "$issue" --comment "check.yml passed on $SHA: $RUN_URL"
-            fi
-            exit 0
-          fi
-          case "$RUN_CONCLUSION" in failure | cancelled | timed_out | startup_failure) ;; *) exit 0 ;; esac
-
-          # An attempt is reported once, however many alerts look at it.
-          marker="run $RUN_ID attempt $RUN_ATTEMPT"
-          if [[ -n "$issue" ]]; then
-            seen="$(gh issue view "$issue" --json body,comments --jq '[.body, (.comments[].body)] | join("\n")')"
-            [[ "$seen" != *"($marker)"* ]] || exit 0
-          fi
-
-          # Each job that ended badly, as `id<TAB>name<TAB>conclusion<TAB>runner`, as GitHub's
-          # annotations say it ended: no runner took it (infrastructure), it was cancelled (a time
-          # limit, say), or it failed. The reasons are a courtesy: where a lookup fails, the issue
-          # still opens, with the run and its URL.
-          jobs="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
-            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
-                  | [.id, .name, .conclusion, (.runner_id // 0)] | @tsv')" || jobs=""
-          report=""
-          while IFS=$'\t' read -r id name conclusion runner; do
-            [[ -n "$id" ]] || continue
-            why="$(gh api "repos/$GH_REPO/check-runs/$id/annotations?per_page=100" \
-              --jq '[.[] | select(.annotation_level == "failure") | .message] | join(" / ")')" \
-              || why="annotations unavailable"
-            if [[ "$runner" == 0 ]]; then
-              kind="no runner took it (infrastructure: re-run the failed jobs)"
-            elif [[ "$conclusion" == cancelled ]]; then
-              kind="cancelled"
-            else
-              kind="failed"
-            fi
-            why="${why//[\`@]/}"
-            report+="- \`$name\`: $kind: \`${why:0:300}\`"$'\n'
-          done <<< "$jobs"
-          if [[ -z "$report" ]]; then
-            report="- no job says why (a run with no jobs, for one)"$'\n'
-          fi
-
-          body="check.yml on main ended $RUN_CONCLUSION for $SHA ($marker): $RUN_URL"$'\n\n'"${report:0:20000}"
-          if [[ -n "$issue" ]]; then
-            gh issue comment "$issue" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/alert.sh

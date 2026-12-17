@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -13,9 +14,11 @@ import pytest
 
 from hmz.coganchor import backends, machines
 from hmz.coganchor.machines import store
-from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Ran, Session
+from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Liveness, Ran, Session
+from hmz.model.machines import SPELLING
 from hmz.runtime import epic
 from hmz.runtime.epic import CHATTED, JOURNAL, LOCAL, RESUME, SESSIONS, Epic
+from hmz.runtime.epic.lines import HELD, alone
 from hmz.runtime.tracing import profile
 
 if TYPE_CHECKING:
@@ -124,7 +127,9 @@ def test_an_epic_opens_saying_what_it_is_a_run_of(workspace: Path) -> None:
         assert one.resume == one.path / RESUME
         assert one.keeps == one.path / SESSIONS
 
-    began, ended = _lines(one.journal)
+    began, spending, ended = _lines(one.journal)
+    # What it spent is said from its first line on: nothing, as it begins.
+    assert (spending["event"], spending["cost"]) == ("spending", 0.0)
     assert began["event"] == "began"
     assert began["kind"] == "flow"
     assert began["flow"] == "ralph"
@@ -146,7 +151,7 @@ def test_an_epic_opens_saying_what_it_is_a_run_of(workspace: Path) -> None:
     assert "used" not in began
     assert began["params"] == {"rounds": 3}
     assert began["budget"] == {"cost": 5.0}
-    assert began["spelling"] == store.SPELLING
+    assert began["spelling"] == SPELLING
     assert "profile_flow" not in began
     assert "profile_environment" not in began
     assert began["at"].endswith("Z")
@@ -198,38 +203,296 @@ def test_where_each_role_was_put_is_written_only_where_it_moved(
     assert "used" not in _lines(stayed.journal)[0]
 
 
-def test_a_run_picked_up_is_handed_a_copy_of_the_journal(workspace: Path) -> None:
-    with Epic("f", "t", workspace, resumable=True) as first:
-        _journal(first.resume, {"t": "call", "id": 1, "parent": 0})
+#: A journal a run going on from it replays: the header, and a call at the top.
+SAVED = (
+    {"t": "journal", "v": 1},
+    {"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0},
+)
 
-    with Epic("f", "t", workspace, resumable=True, picked_up=first.path) as second:
-        assert second.resume.read_text() == first.resume.read_text()
 
-    assert _lines(second.journal)[0]["picked_up"] == first.path.name
+def _ran(workspace: Path, cost: float | None = None, **given: Any) -> Epic:
+    """An epic of a resumable flow that saved progress and spent `cost`, over and done."""
+    with Epic("f", "t", workspace, resumable=True, **given) as one:
+        _journal(one.resume, *SAVED)
+        if cost is not None:
+            one.write("usage", cost=cost, output_tokens=1, seconds=1.0)
+    return one
+
+
+def _picks_up(workspace: Path, source: Epic, cost: float | None = None) -> Epic:
+    """An epic picking `source` up, as a run's would, which spent `cost` and is over."""
+    with (
+        epic.taking(source.path, workspace) as took,
+        Epic("f", "t", workspace, resumable=True, taken=took) as made,
+    ):
+        if cost is not None:
+            made.write("usage", cost=cost, output_tokens=1, seconds=1.0)
+    return made
+
+
+def test_a_run_picked_up_goes_on_from_a_copy_of_the_journal_and_what_its_line_spent(
+    workspace: Path,
+) -> None:
+    first = _ran(workspace, cost=7.0)
+    second = _picks_up(workspace, first, cost=2.0)
+    third = _picks_up(workspace, second)
+
+    assert second.resume.read_bytes() == first.resume.read_bytes()
+    began = _lines(second.journal)[0]
+    assert (began["picked_up"], began["spent_before"]) == (first.path.name, 7.0)
+    # Each epic's own spend, and what the line spent before it, once.
+    assert epic.read(third.path).spent_before == 9.0  # pyright: ignore[reportOptionalMemberAccess]
+    assert epic.outlay(second.path) == 9.0
+    assert [one.name for one in epic.lines.line(first.path)] == [
+        first.path.name,
+        second.path.name,
+        third.path.name,
+    ]
+
+
+def test_an_epic_is_picked_up_once_and_the_newest_of_its_line_is_named(
+    workspace: Path,
+) -> None:
+    first = _ran(workspace)
+    second = _picks_up(workspace, first)
+
+    with pytest.raises(epic.Uncarried, match="picked up already") as refused:
+        _picks_up(workspace, first)
+    assert second.path.name in str(refused.value)
+    assert not epic.picks_up(first.path)
+    assert epic.picks_up(second.path)
+    kept = epic.under(workspace).iterdir()
+    assert sorted(one.name for one in kept if one.is_dir()) == sorted(
+        [first.path.name, second.path.name]
+    )
+
+
+def test_a_run_killed_is_counted_to_what_it_had_spent_as_its_last_turn_ended(
+    workspace: Path,
+) -> None:
+    killed = _ran(workspace)
+    # As its process went: turns over, and no `usage` nor `ended` after them.
+    lines = _lines(killed.journal)[:-1]
+    lines += [
+        {
+            "event": "spending",
+            "at": "t",
+            "cost": 2.5,
+            "output_tokens": 3,
+            "seconds": 1.0,
+        },
+        {
+            "event": "spending",
+            "at": "t",
+            "cost": 4.0,
+            "output_tokens": 5,
+            "seconds": 2.0,
+        },
+    ]
+    killed.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
+
+    assert epic.outlay(killed.path) == 4.0
+    with epic.taking(killed.path, workspace) as took:
+        assert took.spent == 4.0
+    # What a record goes on to say past its last line is no figure of it yet.
+    with killed.journal.open("a") as torn:
+        torn.write('{"event": "spending", "cost": 9')
+    assert epic.outlay(killed.path) == 4.0
+
+
+def test_an_epic_whose_journal_was_put_aside_is_not_picked_up(workspace: Path) -> None:
+    lost = _ran(workspace)
+    lost.resume.rename(lost.path / "resume.lost")
+
+    with pytest.raises(epic.Uncarried, match="could not all be written down"):
+        _picks_up(workspace, lost)
+
+
+def test_a_pick_up_cut_short_on_either_side_of_its_epic_put_in_place_leaves_none(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ran(workspace)
+
+    def cut(self: Path, target: Path) -> Path:
+        raise OSError(5, "Input/output error")
+
+    def unclaimed(epic_: Path, name: str) -> bool:
+        raise OSError(28, "No space left on device")
+
+    for where, what, why in (
+        (Path, "rename", cut),
+        (epic.lines, "claims", unclaimed),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(where, what, why)
+            with pytest.raises(epic.Uncarried, match="could not be made"):
+                _picks_up(workspace, first)
+        # Nothing of the new epic is left, nor any claim: the first is there to pick up.
+        assert [
+            one.name for one in epic.under(workspace).iterdir() if one.is_dir()
+        ] == [first.path.name]
+        assert not (first.path / epic.lines.TAKEN).exists()
+        assert epic.picks_up(first.path)
+    second = _picks_up(workspace, first)
+    assert (first.path / epic.lines.TAKEN).read_text() == f"{second.path.name}\n"
+
+
+def test_a_pick_up_whose_claim_was_made_keeps_its_epic_and_one_not_in_place_claims_none(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _ran(workspace)
+    claims = epic.lines.claims
+
+    def made_then_cut(source: Path, name: str) -> bool:
+        claims(source, name)
+        raise OSError(5, "Input/output error")
+
+    # The claim made, and what follows it cut short: the epic it names stays in place.
+    with monkeypatch.context() as patched:
+        patched.setattr(epic.lines, "claims", made_then_cut)
+        with pytest.raises(epic.Uncarried, match="could not be made"):
+            _picks_up(workspace, first)
+    (second,) = (
+        one
+        for one in epic.under(workspace).iterdir()
+        if one.name[0] != "." and one != first.path
+    )
+    assert (first.path / epic.lines.TAKEN).read_text() == f"{second.name}\n"
+    with pytest.raises(epic.Uncarried, match=f"picked up already by {second.name}"):
+        _picks_up(workspace, first)
+
+    # An epic whose place cannot be made to last a crash claims nothing, and is not kept.
+    synced = epic.synced
+    third = _ran(workspace)
+
+    def unlasting(at: Path) -> None:
+        if at == epic.under(workspace):
+            raise OSError(5, "Input/output error")
+        synced(at)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(epic, "synced", unlasting)
+        with pytest.raises(epic.Uncarried, match="could not be made"):
+            _picks_up(workspace, third)
+    assert not (third.path / epic.lines.TAKEN).exists()
+    assert epic.picks_up(third.path)
+
+
+def test_an_epic_is_known_unclaimed_only_where_no_claim_or_anothers_is_there(
+    workspace: Path,
+) -> None:
+    first = _ran(workspace)
+    claim = first.path / epic.lines.TAKEN
+    assert epic.lines.unclaimed(first.path, "b")
+    for said, unclaimed in (
+        ("a\n", True),
+        ("b\n", False),
+        ("b", False),
+        ("", False),
+        ("a\x00\n", False),
+    ):
+        claim.write_text(said)
+        assert epic.lines.unclaimed(first.path, "b") is unclaimed, said
+
+
+def test_whether_an_epic_beside_it_picked_it_up_must_be_told(workspace: Path) -> None:
+    first = _ran(workspace)
+    torn = epic.under(workspace) / "20260101T000000.000Z-ffffff"
+    torn.mkdir()
+    (torn / JOURNAL).write_text('{"event": "began", "picked_')
+
+    with pytest.raises(epic.Uncarried, match="cannot be told"):
+        _picks_up(workspace, first)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_journal_that_cannot_be_copied_leaves_no_run_picked_up(
+def test_a_journal_that_cannot_be_read_leaves_no_run_picked_up(
     workspace: Path,
 ) -> None:
-    with Epic("f", "t", workspace, resumable=True) as first:
-        _journal(first.resume, {"t": "call", "id": 1, "parent": 0})
+    first = _ran(workspace)
     first.resume.chmod(0)
 
     # Refused, saying why, and leaving no epic behind that says it picked the first one up
     # while going on from nothing.
-    with pytest.raises(epic.Uncarried, match="could not be copied") as refused:
-        Epic("f", "t", workspace, resumable=True, picked_up=first.path)
-    assert isinstance(refused.value.__cause__, PermissionError)
+    with pytest.raises(epic.Uncarried, match="saved progress cannot be read"):
+        _picks_up(workspace, first)
     assert [one for one in epic.under(workspace).iterdir() if one.is_dir()] == [
         first.path
     ]
 
     # So the first is still there to be picked up, and is, from all it kept.
     first.resume.chmod(0o600)
-    assert epic.picks_up(first.path)
-    with Epic("f", "t", workspace, resumable=True, picked_up=first.path) as second:
-        assert second.resume.read_text() == first.resume.read_text()
+    second = _picks_up(workspace, first)
+    assert second.resume.read_bytes() == first.resume.read_bytes()
+
+
+def test_a_run_that_saved_no_progress_is_not_picked_up(workspace: Path) -> None:
+    with Epic("f", "t", workspace, resumable=True) as nothing:
+        pass
+
+    # Refused as nothing else is: no work of it was saved, which a run starting afresh is
+    # not stood in the way of.
+    with pytest.raises(epic.lines.Unsaved, match="no saved progress"):
+        _picks_up(workspace, nothing)
+    assert not epic.picks_up(nothing.path)
+
+
+def test_a_journal_that_is_not_there_is_progress_not_known_never_none_saved(
+    workspace: Path,
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as nothing:
+        pass
+    # Kept from the first, saving nothing yet.
+    assert (nothing.path / RESUME).is_file()
+    with pytest.raises(epic.lines.Unsaved):
+        epic.lines.checked(nothing.path)
+
+    lost = _ran(workspace)
+    lost.resume.unlink()
+    # Whatever it saved is not known: never a run that may start afresh.
+    with pytest.raises(epic.Uncarried, match="is not there") as refused:
+        epic.lines.checked(lost.path)
+    assert not isinstance(refused.value, epic.lines.Unsaved)
+
+    # A flow that keeps no journal saved nothing.
+    with Epic("f", "t", workspace) as plain:
+        pass
+    assert not (plain.path / RESUME).exists()
+    with pytest.raises(epic.lines.Unsaved):
+        epic.lines.checked(plain.path)
+
+    # One emptied has lost what it held, as one not there has.
+    lost.resume.write_bytes(b"")
+    with pytest.raises(epic.Uncarried, match="holds no line") as refused:
+        epic.lines.checked(lost.path)
+    assert not isinstance(refused.value, epic.lines.Unsaved)
+
+
+def test_saved_nothing_is_said_only_where_nothing_else_stands_in_the_way(
+    workspace: Path,
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as going:
+        # Going, and saved nothing yet: going is what stands in its way.
+        with pytest.raises(epic.Uncarried, match="still going") as refused:
+            epic.lines.checked(going.path)
+        assert not isinstance(refused.value, epic.lines.Unsaved)
+    # A record that says not whether its flow keeps a journal, or that it began twice,
+    # cannot be read.
+    began, *rest = _lines(going.journal)
+    _journal(going.journal, began | {"resumable": None}, *rest)
+    with pytest.raises(epic.lines.Unreadable):
+        epic.lines.checked(going.path)
+    _journal(going.journal, began, *rest, began)
+    with pytest.raises(epic.lines.Unreadable):
+        epic.lines.checked(going.path)
+    # Nor is one older picked up in place of one that says not plainly whether it can be,
+    # whatever it saved.
+    _journal(going.journal, began | {"resumable": None}, *rest)
+    older = _kept(workspace, "1", "f")
+    assert older.name < going.path.name
+    for saved in (SAVED, SAVED[:1]):
+        _journal(going.resume, *saved)
+        assert epic.resumed("f", workspace) == going.path
 
 
 ASSISTANT = Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
@@ -322,9 +585,7 @@ def test_a_chat_reopened_goes_on_in_the_record_it_picks_up(workspace: Path) -> N
     assert done is not None
     assert (done.how, done.reopened) == ("stopped", "")
 
-    with Epic(
-        "", "again", workspace, kind="chat", picked_up=first.path, reopened=True
-    ) as second:
+    with Epic("", "again", workspace, kind="chat", reopens=first.path) as second:
         assert second.path == first.path
         going = epic.read(first.path)
         assert going is not None
@@ -371,9 +632,7 @@ def test_a_chat_is_titled_by_its_first_line_until_it_is_set_and_says_where_it_wo
     assert ran.updated == _lines(one.journal)[-1]["at"]
 
     # Carried on, it is the chat it was named, and archived until it is said not to be.
-    with Epic(
-        "", "more", workspace, kind="chat", picked_up=one.path, reopened=True
-    ) as again:
+    with Epic("", "more", workspace, kind="chat", reopens=one.path) as again:
         again.stopped()
     epic.note(one.path, "set", archived=False)
     ran = epic.read(one.path)
@@ -559,11 +818,6 @@ def test_a_chat_with_no_conversation_kept_in_it_is_not_forked(
     with pytest.raises(ValueError, match="is not a chat"):
         epic.forked(workspace / "nothing")
     assert epic.chats(workspace) == [none.path, away.path]
-
-
-def test_a_run_picked_up_from_nothing_to_copy_still_opens(workspace: Path) -> None:
-    with Epic("f", "t", workspace, picked_up=workspace / "gone") as one:
-        assert not one.resume.exists()
 
 
 @dataclass
@@ -786,6 +1040,47 @@ def test_a_called_flow_is_written_in_a_record_of_its_own(workspace: Path) -> Non
     assert _lines(deeper.journal)[0]["under"] == inner.record
 
 
+def test_what_cannot_be_read_whole_of_an_epic_is_said_never_read_as_nothing(
+    workspace: Path,
+) -> None:
+    with Epic("outer", "t", workspace, resumable=True) as one:
+        one.session("helper", "codex", "", "s1")
+        inner = one.called("inner", "a part")
+        inner.session("helper", "codex", "", "s2")
+        inner.ended()
+        _journal(one.resume, *SAVED, {"t": "set", "id": 1, "key": "k", "value": 1})
+    read = epic.read(one.path, strict=True)
+    assert read is not None
+    assert (read.unread, len(read.sessions)) == ("", 2)
+    assert epic.state(one.path, strict=True) == {"k": 1}
+
+    # A called flow's record torn in the middle: its sessions are not known.
+    with inner.journal.open("a") as torn:
+        torn.write("not a line\n")
+    read = epic.read(one.path, strict=True)
+    assert read is not None
+    assert inner.record in read.unread
+    # A journal torn in the middle, and one that is not there, keep what cannot be told.
+    with one.resume.open("a") as torn:
+        torn.write("not a line\n")
+    with pytest.raises(OSError, match="cannot be read whole"):
+        epic.state(one.path, strict=True)
+    one.resume.unlink()
+    with pytest.raises(OSError, match="keeps no"):
+        epic.state(one.path, strict=True)
+    assert epic.state(one.path) == {}
+    # A flow that keeps no journal kept nothing.
+    with Epic("f", "t", workspace) as plain:
+        pass
+    assert epic.state(plain.path, strict=True) == {}
+    # Its own record reached through a link is no record's file: not read as one.
+    (plain.path / JOURNAL).rename(workspace / "elsewhere.jsonl")
+    (plain.path / JOURNAL).symlink_to(workspace / "elsewhere.jsonl")
+    read = epic.read(plain.path, strict=True)
+    assert read is not None
+    assert "no file of a record" in read.unread
+
+
 def test_a_called_flow_stopped_says_so_whatever_raised(workspace: Path) -> None:
     with Epic("outer", "t", workspace) as one:
         inner = one.called("inner")
@@ -856,7 +1151,8 @@ def test_a_run_still_going_has_not_ended(workspace: Path) -> None:
     assert (ran.ended, ran.how) == ("", "")
     assert ran.used == ran.envs == ()
     assert ran.budget is None
-    assert ran.spent is None
+    # What it has spent so far, said as it began: nothing.
+    assert ran.spent == {"cost": 0.0, "output_tokens": 0, "seconds": 0.0}
 
 
 def test_where_a_run_is_backed_up_and_how_it_went_read_back(workspace: Path) -> None:
@@ -913,6 +1209,37 @@ def test_what_this_did_not_write_reads_as_no_run(tmp_path: Path) -> None:
     assert epic.read(tmp_path) is None
 
 
+_BEGAN = b'{"event": "began", "flow": "f"}\n'
+
+
+@pytest.mark.parametrize(
+    ("record", "why"),
+    [
+        # An empty line is no line: an earlier Humanize's migration wrote one.
+        (_BEGAN + b'\n{"event": "migrated"}\n', ""),
+        # Nor is a last line without its newline: what a process was writing as it went.
+        (_BEGAN + b'{"event": "ended", "how', ""),
+        # No line at all: no epic.
+        (b"", None),
+        (b"\n\n", None),
+        (_BEGAN + b"{half a line\n", "it is not whole"),
+        (b'{"event": "opened"}\n' + _BEGAN, "it does not say it began"),
+        (_BEGAN[:-1], "it does not say it began"),
+    ],
+)
+def test_a_record_read_strictly_is_read_whole_or_not_at_all(
+    tmp_path: Path, record: bytes, why: str | None
+) -> None:
+    (tmp_path / JOURNAL).write_bytes(record)
+    if why is None:
+        assert epic.read(tmp_path, strict=True) is None
+    elif not why:
+        assert epic.read(tmp_path, strict=True) is not None
+    else:
+        with pytest.raises(OSError, match=why):
+            epic.read(tmp_path, strict=True)
+
+
 def test_a_journal_written_by_hand_reads_back_what_it_can(tmp_path: Path) -> None:
     _journal(
         tmp_path / JOURNAL,
@@ -923,7 +1250,7 @@ def test_a_journal_written_by_hand_reads_back_what_it_can(tmp_path: Path) -> Non
             "envs": "nope",
             "params": [1],
             "budget": 3,
-            "spelling": store.SPELLING,
+            "spelling": SPELLING,
         },
         "{half a line",
         {"event": "opened", "agent": "b"},
@@ -1042,6 +1369,7 @@ def _kept(
     *,
     resumable: bool = True,
     call: bool = True,
+    ended: bool = True,
 ) -> Path:
     """An epic as a run that started at `when` left it, written by hand so the order is known."""
     at = epic.under(workspace) / f"2026010{when}T000000.000Z-abcdef"
@@ -1053,10 +1381,12 @@ def _kept(
             "flow": flow,
             "ref": f"official/{flow}",
             "resumable": resumable,
+            "workspace": str(workspace.resolve()),
         },
+        *([{"event": "ended", "how": "stopped"}] if ended else []),
     )
-    if call:
-        _journal(at / RESUME, {"t": "call", "id": 1, "parent": 0})
+    # A journal holding no call, as a run that saved nothing leaves it.
+    _journal(at / RESUME, *(SAVED if call else SAVED[:1]))
     return at
 
 
@@ -1092,22 +1422,107 @@ def test_epics_begun_inside_one_millisecond_are_listed_as_they_began(
 # ----------------------------------------------------------- picking up
 
 
-def test_only_a_journal_holding_a_call_can_be_picked_up(tmp_path: Path) -> None:
-    assert epic.picks_up(tmp_path) is False
+def test_only_a_journal_holding_a_call_can_be_picked_up(workspace: Path) -> None:
+    one = _ran(workspace)
+    _journal(one.resume, {"t": "journal", "v": 1})
+    assert epic.picks_up(one.path) is False
+    # Saved nothing, which a run starting afresh is not stood in the way of.
+    with pytest.raises(epic.lines.Unsaved):
+        epic.lines.checked(one.path)
 
-    _journal(tmp_path / RESUME, "garbage", "[1]", {"t": "set", "id": 1})
-    assert epic.picks_up(tmp_path) is False
+    # What the engine would not go on from is no journal to pick up, and says so.
+    _journal(one.resume, "garbage", "[1]", {"t": "set", "id": 1})
+    assert epic.picks_up(one.path) is False
+    with pytest.raises(epic.Uncarried, match="cannot be read whole"):
+        epic.lines.checked(one.path)
 
-    _journal(tmp_path / RESUME, {"t": "call", "id": 1, "parent": 0})
-    assert epic.picks_up(tmp_path) is True
+    _journal(one.resume, *SAVED)
+    assert epic.picks_up(one.path) is True
 
 
 def test_a_run_still_going_cannot_be_picked_up(workspace: Path) -> None:
     with Epic("f", "t", workspace, resumable=True) as going:
-        _journal(going.resume, {"t": "call", "id": 1, "parent": 0})
+        _journal(going.resume, *SAVED)
         assert epic.picks_up(going.path) is False
+        with pytest.raises(epic.Uncarried, match=r"it is still going$"):
+            epic.lines.checked(going.path)
 
     assert epic.picks_up(going.path) is True
+
+
+def test_a_copy_of_an_epic_made_while_it_ran_is_not_known_to_have_stopped(
+    workspace: Path, tmp_path: Path
+) -> None:
+    with Epic("f", "t", workspace, resumable=True) as going:
+        _journal(going.resume, *SAVED)
+        # Copied whole while it runs, and the copy put where it was: its lock is a file of
+        # its own that nothing holds, while the run goes on holding the one it began with.
+        shutil.copytree(going.path, tmp_path / "copy")
+        going.path.rename(tmp_path / "away")
+        (tmp_path / "copy").rename(going.path)
+
+        assert epic.liveness(going.path) is Liveness.UNKNOWN
+        assert epic.going(going.path)
+        with pytest.raises(epic.Uncarried, match="nothing can tell whether it is"):
+            epic.lines.checked(going.path)
+
+    # Its run wrote its end where its epic is: stopped, as it says.
+    assert epic.liveness(going.path) is Liveness.STOPPED
+
+
+def test_a_lock_is_the_one_an_epic_began_with_only_where_its_record_says_which(
+    workspace: Path,
+) -> None:
+    def unfinished(held: object) -> Path:
+        """An epic whose process went without its end, its lock free, saying `held`."""
+        at = (
+            epic.under(workspace)
+            / f"20260101T00000{len(list(epic.under(workspace).glob('2*')))}.000Z-abcdef"
+        )
+        at.mkdir(parents=True)
+        lock = os.open(at / HELD, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            said = epic.lines.guard(lock) if held == "itself" else held
+        finally:
+            os.close(lock)
+        began = {"event": "began", "flow": "f", "resumable": True, "workspace": "w"}
+        _journal(at / JOURNAL, began if held is None else began | {"held": said})
+        return at
+
+    assert epic.liveness(unfinished("itself")) is Liveness.STOPPED
+    # Written before epics said which file their lock is: as its lock says.
+    assert epic.liveness(unfinished(None)) is Liveness.STOPPED
+    # Another file than the one it says, even of the same inode number, or not said at all.
+    lock = unfinished("itself")
+    began = _lines(lock / JOURNAL)[0]
+    began["held"]["handle"] = "1:00"
+    _journal(lock / JOURNAL, began)
+    assert epic.liveness(lock) is Liveness.UNKNOWN
+    assert epic.liveness(unfinished("bad")) is Liveness.UNKNOWN
+    assert epic.liveness(unfinished({"handle": "1:00"})) is Liveness.UNKNOWN
+    lock = unfinished("itself")
+    began = _lines(lock / JOURNAL)[0]
+    began["held"]["handle"] = ""
+    _journal(lock / JOURNAL, began)
+    assert epic.liveness(lock) is Liveness.UNKNOWN
+
+
+def test_an_epic_whose_lock_cannot_be_told_apart_is_one_without_a_lock(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def untold(held: int) -> dict[str, Any]:
+        raise OSError(12, "Cannot allocate memory")
+
+    first = _ran(workspace)
+    monkeypatch.setattr(epic, "guard", untold)
+    # Made all the same, saying no lock, as one whose lock could not be held.
+    with Epic("f", "t", workspace) as plain:
+        assert not (plain.path / HELD).exists()
+    assert "held" not in _lines(plain.journal)[0]
+    # Which an epic going on from another must have.
+    with pytest.raises(epic.Uncarried, match="cannot hold its lock"):
+        _picks_up(workspace, first)
+    assert epic.picks_up(first.path)
 
 
 def test_a_run_is_going_while_its_epic_is_held(workspace: Path) -> None:
@@ -1121,10 +1536,10 @@ def test_a_run_is_going_while_its_epic_is_held(workspace: Path) -> None:
 def test_what_a_flow_kept_is_read_back_key_by_key(tmp_path: Path) -> None:
     _journal(
         tmp_path / RESUME,
-        {"t": "call", "id": 1, "parent": 0, "ref": "outer"},
+        {"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0, "ref": "outer"},
         {"t": "set", "id": 1, "key": "round", "value": 1},
         {"t": "set", "id": 1, "key": "gone", "value": True},
-        {"t": "call", "id": 2, "parent": 1, "ref": "inner"},
+        {"t": "call", "id": 2, "parent": 1, "digest": "d", "seq": 0, "ref": "inner"},
         {"t": "set", "id": 2, "key": "x", "value": "inner's"},
         {"t": "set", "id": 1, "key": "round", "value": 2},
         {"t": "del", "id": 1, "key": "gone"},
@@ -1141,7 +1556,9 @@ def test_what_a_flow_kept_is_read_back_key_by_key(tmp_path: Path) -> None:
 def test_the_run_picked_up_is_the_newest_that_can_be(workspace: Path) -> None:
     _kept(workspace, "1")
     newer = _kept(workspace, "2")
-    _kept(workspace, "3", call=False)
+    # Saved nothing: passed over whatever else is true of it -- here, that nothing can tell
+    # whether it goes, with no lock and no end.
+    _kept(workspace, "3", call=False, ended=False)
     _kept(workspace, "4", resumable=False)
     _kept(workspace, "5", "other")
     (nothing := epic.under(workspace) / "6-nothing-began").mkdir()
@@ -1150,6 +1567,12 @@ def test_the_run_picked_up_is_the_newest_that_can_be(workspace: Path) -> None:
     assert epic.resumed("ralph", workspace) == newer
     assert epic.resumed("official/ralph", workspace) == newer
     assert epic.resumed("nothing", workspace) is None
+    # Written to from outside its run, as a backup of it is, it is stopped all the same.
+    (newer / HELD).touch()
+    with alone(newer) as only:
+        assert only
+        assert epic.liveness(newer) is Liveness.STOPPED
+        assert epic.resumed("ralph", workspace) == newer
 
 
 # ----------------------------------------------------------- where it is kept
@@ -1246,7 +1669,9 @@ def test_how_a_run_went_is_its_end_or_whether_it_is_still_going(
     ended = Ran(workspace, how="stopped")
     still = Ran(workspace)
 
-    assert epic.ending(ended, going=True) == "stopped"
+    # Going, as whether it goes says, whatever its record says: one closing among them.
+    assert epic.ending(ended, going=True) == RUNNING
+    assert epic.ending(ended, going=False) == "stopped"
     assert epic.ending(still, going=True) == RUNNING
     assert epic.ending(still, going=False) == UNFINISHED
 

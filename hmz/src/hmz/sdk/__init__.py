@@ -15,7 +15,7 @@ the epic outlives the program that asked for it. An epic given driver objects --
 agents and dictionary filesystems of :mod:`fakes` -- is run by a private daemon of the
 program's own, in its own process, since nothing else can hold them.
 
-An `Outworlder` role is answered by an :class:`hmz.runtime.flowing.OutworlderDriver` given to
+An `Outworlder` role is answered by an :class:`hmz.model.asks.OutworlderDriver` given to
 :meth:`Hmz.run`, asked each question as one :class:`Ask`: its prompt, the JSON Schema its answer
 is a value of, and the context shown with it -- the same question a person is shown.
 

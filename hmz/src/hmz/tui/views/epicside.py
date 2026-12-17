@@ -30,6 +30,7 @@ import secrets
 import time
 import webbrowser
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, cast
 from weakref import WeakKeyDictionary
 
@@ -44,7 +45,7 @@ from textual.widgets.option_list import Option
 from hmz.model.board import FLOW
 from hmz.tui import humanfia
 from hmz.tui.dropdown import Value
-from hmz.tui.monitoring import BoardSeen, Entry, details
+from hmz.tui.monitoring.sheets import Entry, details
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 from hmz.tui.pick.form import _STEPS, Form, Question
 from hmz.tui.pick.marks import _APART_MARK, Drop
@@ -55,12 +56,12 @@ from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
     from textual import events
     from textual.app import App, ComposeResult
 
     from hmz.tui.app import Humanize
+    from hmz.tui.monitoring.model import BoardSeen
 
 __all__ = ["TABS", "VIEWS", "Epic", "Kept", "People", "Side"]
 
@@ -1032,7 +1033,7 @@ def _made(app: App[None]) -> Side:
             asks=host._asks,
             daemon=daemon,
             workspace=lambda: (
-                host._afar[1] if host._afar is not None else str(host.hmz.workspace)
+                host._afar[1] if host._afar is not None else str(Path.cwd())
             ),
             faces=lambda: list(host._faces.items()) if epic() else [],
             face=lambda hashed: host._link.asked(

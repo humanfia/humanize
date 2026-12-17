@@ -170,6 +170,7 @@ class Carrier:
                 lambda message: _told(link, tag, message),
                 replay=said.get("replay", True) is not False,
                 since=_since(since),
+                linked=lambda: not link.closed,
             )
             self.ever = True
             return {"client": client}
@@ -190,7 +191,7 @@ class Carrier:
 
     def lets_go(self) -> int:
         """Lets every frontend go, and says how many there were."""
-        clients = [one["client"] for one in self._host.status()["clients"]]
+        clients = self._host.clients()
         for client in clients:
             self._host.detach(client)
         return len(clients)
@@ -408,9 +409,14 @@ class _Dialing:
             )
         except RpcError as why:
             peer.close()
+            # Whatever that daemon attached before it refused is let go of with its link.
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
             refused = why
         except (Closed, TimeoutError, OSError):
             peer.close()
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
             return self._again()
         else:
             self._pause = _REDIALING
@@ -447,8 +453,9 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
 
     Done by the daemon for a runner that ended with a status other than 0, or that it found
     gone without having written that it ended: each epic and chat of the workspace written
-    since that runner started, that has no end and that no process holds, ended as `failed`,
-    and how its runner died written into its `host.log`.
+    since that runner started, whose last opening that runner's process made, that has no end
+    and that no process holds, ended as `failed`, and how its runner died written into its
+    `host.log`. One no record says that process opened is left unfinished.
 
     Args:
       workspace: The workspace the runner held runs of.
@@ -457,7 +464,10 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
     """
     from hmz.runtime import epic as kept
 
-    since = where.recorded(where.hosted(where.at(), workspace, slot)).get("started")
+    record = where.recorded(where.hosted(where.at(), workspace, slot))
+    since, pid = record.get("started"), record.get("pid")
+    if not isinstance(pid, int):
+        return
     began = float(since) if isinstance(since, int | float) else 0.0
     how = "" if status is None else f" (status {status})"
     for one in [*kept.epics(workspace), *kept.chats(workspace)]:
@@ -466,10 +476,14 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
                 continue
         except OSError:
             continue
-        ran = kept.read(one)
-        if ran is None or ran.how or kept.going(one):
+        # Under its own lock, which nothing holds once its process went: one held, or that
+        # cannot be locked, may go on; one that ended, or was imported, is as it says; and
+        # one another process opened -- of another slot, or of another workspace kept under
+        # the same name -- is that process's to end.
+        if not kept.settled(one, "failed", pid=pid, workspace=workspace):
             continue
-        with contextlib.suppress(OSError):
-            kept.note(one, "ended", how="failed")
-            with (one / HOST_LOG).open("a", encoding="utf-8") as log:
-                log.write(f"the runner running this died{how}\n")
+        with (
+            contextlib.suppress(OSError),
+            (one / HOST_LOG).open("a", encoding="utf-8") as log,
+        ):
+            log.write(f"the runner running this died{how}\n")

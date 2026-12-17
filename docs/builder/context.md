@@ -21,6 +21,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), and `output_tokens`. |
 | `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, and `expected_params`. |
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
+| `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
 | `ctx.state` | `FlowState` or `None` | State kept across runs for a resumable flow, or `None` if the flow is not resumable. |
 
 `ctx.budget` holds the total limits, not the remaining budget. Subtract `ctx.usage` to find the cost or tokens that remain:
@@ -268,7 +269,7 @@ import hmz
 flows = hmz.here() / "flows"  # this project's own flows, the @local source
 ```
 
-`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread.
+`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. While private daemons of your process are up (see [The Python SDK](/builder/sdk)), `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` answer the directories of their temporary home, and `hmz.machine()` their machine directory, all removed when the last of them closes; `hmz.state(lasting=True)` answers your own state directory even then, for what must outlive the process.
 
 These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](/reference/files) for the directory layout.
 

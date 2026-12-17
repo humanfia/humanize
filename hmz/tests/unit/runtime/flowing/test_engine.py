@@ -708,6 +708,42 @@ async def test_a_resumed_run_picks_up_the_state_it_left(tmp_path: Path) -> None:
     assert await run_fake(keeps, "go", journal=journal) == (False, 1)
 
 
+@flow(agents=Solo, envs=NoEnvs, params=Nothing, resumable=True)
+async def turns_and_keeps(
+    task: str, *, agents: Solo, envs: NoEnvs, params: Nothing, ctx: FlowContext
+) -> int:
+    del envs, params
+    state = ctx.state
+    assert state is not None
+    await ask(agents["coder"], task)
+    state["turns"] = 1
+    await ask(agents["coder"], task)
+    return 2
+
+
+@pytest.mark.usefixtures("plain_writes")
+async def test_a_run_that_cannot_write_down_what_a_turn_spent_keeps_no_more(
+    tmp_path: Path,
+) -> None:
+    class Unwritten:
+        def turned(self) -> bool:
+            return False
+
+    journal = tmp_path / "run.jsonl"
+    coder = FakeAgentDriver(reply="ok")
+    with pytest.raises(FlowRuntimeError, match="could not be written down"):
+        await run_fake(
+            turns_and_keeps,
+            "go",
+            agents={"coder": coder},
+            journal=journal,
+            recorder=Unwritten(),  # pyright: ignore[reportArgumentType]
+        )
+    # Neither what it would keep after that turn, nor another turn.
+    assert len(coder.prompts) == 1
+    assert '"turns"' not in journal.read_text()
+
+
 class _Retried(FakeSession):
     """A session each try at opening goes by a name of its own, as a real CLI's does.
 

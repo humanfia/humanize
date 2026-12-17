@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from hmz.coganchor import AnchorConfig
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
-    from hmz.coganchor.nous import Answer
+    from hmz.coganchor.nous import Answer, Run
     from hmz.model.reflective import ReflectiveTool
 
     from .base import AgentBase
@@ -1682,7 +1682,10 @@ class SessionBase(ABC):
         by node, each failure following the edge its fault names. Each concrete nous after
         the first takes the turn in a session of a stand-in of its own, since no harness takes
         another's session id; this session's own nous takes it here. Every step is narrated,
-        because a recovery nobody can see is indistinguishable from a hang.
+        because a recovery nobody can see is indistinguishable from a hang. The walk and the
+        tries of every concrete nous it comes to read one reading of the nous book: the one
+        the agent's run read as it began (`AgentBase.nous_rules`), or the book as it stands as
+        this turn begins for an agent of no run.
 
         Args:
           prompt: The input prompt for this turn, as the backend is to be given it.
@@ -1701,7 +1704,9 @@ class SessionBase(ABC):
         # Taken here until it moves (:meth:`_instead`): each round of a turn starts where the
         # nous starts, and is what a cut of it lands in (:meth:`_landed`).
         self._took = None
-        walk = nous.walk(self._agent.nous, memo=self._picked)
+        walk = nous.walk(
+            self._agent.nous, memo=self._picked, rules=self._agent.nous_rules
+        )
         last: subprocess.CalledProcessError | None = None
         skipped = self._agent.nous
         failed_at: SessionBase = self
@@ -1740,17 +1745,9 @@ class SessionBase(ABC):
             started, tokens, fault = time.monotonic(), 0, None
             try:
                 taking = (
-                    self._tries(
-                        prompt, schema=schema, at=step.nous, deadline=step.deadline
-                    )
+                    self._tries(prompt, step, schema=schema)
                     if stood_in is self._agent
-                    else self._instead(
-                        stood_in,
-                        prompt,
-                        schema=schema,
-                        at=step.nous,
-                        deadline=step.deadline,
-                    )
+                    else self._instead(stood_in, prompt, step, schema=schema)
                 )
                 for event in taking:
                     if event.kind == "result":
@@ -1786,10 +1783,9 @@ class SessionBase(ABC):
     def _tries(
         self,
         prompt: str,
+        step: Run,
         *,
         schema: type[BaseModel] | None = None,
-        at: str = "",
-        deadline: float | None = None,
     ) -> Iterator[Event]:
         """One turn taken here, tried again as the concrete nous it is taken at says.
 
@@ -1800,9 +1796,10 @@ class SessionBase(ABC):
 
         Args:
           prompt: The input prompt for this turn, as the backend is to be given it.
+          step: The step of the walk it is: the concrete nous it is taken at, what is written
+            down about that nous as the walk read it, whose tries these are, and the
+            `time.monotonic()` past which no try is begun, or None for none.
           schema: The shape to answer in, or None.
-          at: The concrete nous it is taken at, whose tries are these, or "" for this agent's.
-          deadline: The `time.monotonic()` past which no try is begun, or None for none.
 
         Yields:
           What the agent said, in the order it said it.
@@ -1823,7 +1820,7 @@ class SessionBase(ABC):
                     "Start in a project directory, narrow the write rules or use bubblewrap."
                 )
             session._checked_fence = True
-        again_ = nous.rule(at or self._agent.spec)
+        again_, deadline = step.rule, step.deadline
         self._nth_ask += 1
         self._faulted = ""
         last: subprocess.CalledProcessError | None = None
@@ -2169,10 +2166,9 @@ class SessionBase(ABC):
         self,
         stood_in: AgentBase,
         prompt: str,
+        step: Run,
         *,
         schema: type[BaseModel] | None = None,
-        at: str = "",
-        deadline: float | None = None,
     ) -> Iterator[Event]:
         """This turn, taken in a session of the agent this one falls back to.
 
@@ -2196,9 +2192,8 @@ class SessionBase(ABC):
           prompt: What the flow is asking, in its own words: shaped again for the backend that
             is about to be asked, since one that can be held to a shape is told separately and
             one that cannot is asked in the prompt.
+          step: The step of the walk it is, as :meth:`_tries` takes one.
           schema: The shape to answer in, or None.
-          at: The concrete nous it is taken at.
-          deadline: The `time.monotonic()` past which no try is begun, or None for none.
 
         Yields:
           What the stand-in said, in the order it said it.
@@ -2227,7 +2222,7 @@ class SessionBase(ABC):
                 # this turn's, and nothing of it goes there.
                 raise Failed(1, [stood_in.backend], "", f"turn cut off: {self._cut}")
             self._took = session
-            yield from session._tries(prompt, schema=schema, at=at, deadline=deadline)
+            yield from session._tries(prompt, step, schema=schema)
 
     def _shaped_ask(self, prompt: str, schema: type[BaseModel] | None) -> str:
         """The prompt as the backend is to be given it, shape and all.

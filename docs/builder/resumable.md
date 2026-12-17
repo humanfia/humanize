@@ -108,7 +108,7 @@ hmz exec -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
 
 ![hmz exec --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
 
-`--resume` picks up the newest epic of this flow in the current directory that saved progress and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`.
+`--resume` picks up the newest epic of this flow in the current directory that no epic resumed yet, saved progress, and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`, or with `<flow> has no run to resume here: <epic>, the newest epic of its line, is still going` where that is why. If that epic cannot be resumed, the command fails saying why, and never falls back to an older epic.
 
 ## Save a conversation
 
@@ -135,7 +135,7 @@ Humanize writes state changes to `resume.jsonl` in the epic's directory, with on
 
 ![The journal of the first epic printed with cat: a call line, a session line, and a set line for each write of session and done](/shots/builder-resumable-journal.svg)
 
-A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified, so you can resume the same epic multiple times. See [Files on disk](/reference/files).
+A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: a resume checks it and puts the new epic in place under a lock, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](/reference/files).
 
 ## Resume subflows
 
@@ -173,8 +173,10 @@ print("returned:", run.run())
 | Call | Returns |
 | --- | --- |
 | `hmz.flows.resumes(name)` | Whether the flow is resumable. |
-| `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`. |
-| `hmz.epics.picks_up(epic)` | Whether that epic can be picked up. |
+| `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`, for a flow on offer. |
+| `hmz.epics.picks_up(epic)` | Whether that epic can be picked up now. |
+| `hmz.epics.barred(epic)` | Why it cannot be picked up now, or `""`. |
+| `hmz.epics.line(epic)` | The epics of its line, oldest first: the last is the one to pick up. |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 
 See [The Python SDK](/builder/sdk).
@@ -220,8 +222,9 @@ An `async def` test needs pytest-asyncio with `asyncio_mode = "auto"`. See [Test
 
 ## Good to know
 
-- A resumed epic is a new epic with its own name, budget, and sessions. Spend from the earlier epic does not carry over.
+- A resumed epic is a new epic with its own name, budget, and sessions. Under a finite `budget.cost`, what the epics it goes on from spent counts against that cost, so the line is held to it as one run: `ctx.budget.cost` is that cost less what the earlier epics spent, and `ctx.usage` counts this epic alone. A line that has spent its cost is refused before any work; raise `budget.cost` to go on. Duration and output tokens count from zero.
 - State writes are on disk when the line returns. Write after a step completes, not before, so a crash in between does not skip the step.
+- A state write that cannot be written raises `FlowRuntimeError`, and the epic keeps nothing more of its progress: it cannot be resumed from beyond what it kept. Only where even its journal can be neither set aside nor emptied may a resumed epic see the write that raised.
 - Reading a key returns a copy. Mutating a list or dict in place does not update the state; assign it back to the key.
 - Values round-trip through JSON on both first and resumed runs: tuples become lists, and dict keys become strings.
 - Each session write copies the conversation into the epic. In a long loop, write the session only when needed.

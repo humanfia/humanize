@@ -16,11 +16,15 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+    from types import ModuleType
 
 __all__ = ["web"]
 
 #: The ports there are.
 _PORTS = range(65536)
+
+#: The page's server, handed off to by name: it ships with the web interface of hmz.
+_PAGE = "hmz.web"
 
 
 def _port(said: str) -> int:
@@ -114,21 +118,23 @@ def _ending(*, attached: bool) -> Generator[None]:
             signal.signal(one, signal.SIG_DFL if before is None else before)
 
 
-def _origin(said: str) -> str:
-    """An origin, as `--origin` takes one.
+def _page() -> ModuleType | None:
+    """The page's server, reached by name: None where it is not installed, said so."""
+    import importlib
 
-    Raises:
-      argparse.ArgumentTypeError: For anything that is not an origin over HTTP.
-    """
-    import argparse
+    try:
+        return importlib.import_module(_PAGE)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
 
-    from hmz.web import is_origin
-
-    if not is_origin(said):
-        raise argparse.ArgumentTypeError(
-            f"{said} is not an origin: http://<host>[:<port>] or https://<host>[:<port>]"
+        if not absent(missing, _PAGE):
+            raise
+        print(
+            f"hmz: {_PAGE} is not installed: install the web interface of hmz, which "
+            "ships it",
+            file=sys.stderr,
         )
-    return said
+        return None
 
 
 def web(argv: list[str]) -> int:
@@ -157,8 +163,8 @@ def web(argv: list[str]) -> int:
     )
     parser.add_argument(
         "--origin",
-        type=_origin,
-        default=None,
+        action="append",
+        default=[],
         help="the origin a reverse proxy that rewrites Host serves the page at, as "
         "https://<host>[:<port>]; the page's requests are admitted from it too",
     )
@@ -173,6 +179,18 @@ def web(argv: list[str]) -> int:
         help="stop once standard input closes",
     )
     line = parser.parse_args(argv)
+    # Reached before anything else is asked, so that a page not installed is said as itself.
+    page = _page()
+    if page is None:
+        return 1
+    # Each one given is read, as argparse read each, and the last is the one served.
+    origins: list[str] = line.origin
+    for said in origins:
+        if not page.is_origin(said):
+            parser.error(
+                f"argument --origin: {said} is not an origin: http://<host>[:<port>] "
+                "or https://<host>[:<port>]"
+            )
 
     from .migrate import INTERRUPTED, offer
 
@@ -182,7 +200,6 @@ def web(argv: list[str]) -> int:
     import webbrowser
 
     from hmz.reach import local
-    from hmz.web import serve
 
     def shown(address: str) -> None:
         print(f"hmz web: {address}", flush=True)
@@ -190,7 +207,12 @@ def web(argv: list[str]) -> int:
     opened = webbrowser.open if not line.no_open and _shows_a_browser() else None
     try:
         with _ending(attached=line.attached):
-            serve(port=line.port, origin=line.origin or "", shown=shown, opened=opened)
+            page.serve(
+                port=line.port,
+                origin=origins[-1] if origins else "",
+                shown=shown,
+                opened=opened,
+            )
     except KeyboardInterrupt:
         # Stopped before it was serving, or while it let go: nothing is left to unwind.
         return 0

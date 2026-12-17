@@ -10,7 +10,6 @@ session and is nobody's child. Never imported: it is a process's first frame.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import signal
@@ -86,14 +85,24 @@ def _reaches_coganchor_as(kind: str) -> None:
     controller.acting_as("worker" if kind == "runner" else "daemon")
 
 
-def _records(record: str, said: dict[str, object]) -> None:
-    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says."""
+def _records(record: str, said: dict[str, object], *, must: bool = False) -> None:
+    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says.
+
+    Args:
+      record: Where.
+      said: What.
+      must: Whether one that cannot be written raises: as a runner starts, which takes no
+        work its record cannot say it holds.
+    """
     from pathlib import Path
 
     from hmz.atomic import writes
 
-    with contextlib.suppress(OSError):
+    try:
         writes(Path(record), json.dumps(said) + "\n", mode=0o600)
+    except OSError:
+        if must:
+            raise
 
 
 def _runs(workspace: str, slot: str, telling: int) -> None:
@@ -115,23 +124,23 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
         where.hosts(where.at())
         record = str(where.hosted(where.at(), workspace, slot))
         # Never handed down: a CLI it starts that outlived it must not hold its record.
-        lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if where.holding(where.hosted(where.at(), workspace, slot)) is None:
             pid = where.recorded(where.hosted(where.at(), workspace, slot)).get("pid")
             os.write(telling, f"{record} is held by pid {pid or '?'}\n".encode())
             record = ""
             return
+        from hmz.places import data
+
         said = {
             "pid": os.getpid(),
             "started": time.time(),
             "workspace": workspace,
             "slot": slot,
+            "data": str(data()),
             "state": "running",
             "status": None,
         }
-        _records(record, said)
+        _records(record, said, must=True)
         os.write(telling, f"running {os.getpid()}\n".encode())
         os.close(telling)
         telling = -1
@@ -206,11 +215,6 @@ def _main(argv: list[str]) -> None:
             os.dup2(log, 2)
         logged("these runs could not be held apart from the terminal")
     finally:
-        if "hmz.p2p" in sys.modules:
-            from hmz import p2p
-
-            # As a process exiting by itself would: its p2p closes, in their time.
-            p2p.settle()
         with contextlib.suppress(Exception):
             sys.stdout.flush()
             sys.stderr.flush()

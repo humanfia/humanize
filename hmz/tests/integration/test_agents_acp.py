@@ -25,7 +25,7 @@ from hmz.coganchor.agents import (
     Unhooked,
     driver,
 )
-from hmz.runtime.runner import read_line
+from hmz.sdk import Hmz
 from tests.integration.doubles_agents import MCP, Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -169,10 +169,11 @@ def test_an_added_cli_is_driven_by_the_protocol_s_own_driver(acp: Standins) -> N
     assert _agent().backend == "my-agent"
 
 
+@pytest.mark.usefixtures("daemon", "acp")
 def test_the_public_agent_reader_accepts_aliases_and_added_acp_clis(
-    acp: Standins,
+    tmp_path: Path,
 ) -> None:
-    line = read_line(
+    line = Hmz(tmp_path).read(
         [
             "-f",
             "chat",
@@ -188,6 +189,7 @@ def test_the_public_agent_reader_accepts_aliases_and_added_acp_clis(
     ]
 
 
+@pytest.mark.usefixtures("daemon")
 @pytest.mark.parametrize(
     ("spec", "diagnostic"),
     [
@@ -210,10 +212,10 @@ def test_the_public_agent_reader_accepts_aliases_and_added_acp_clis(
     ],
 )
 def test_the_public_agent_reader_reports_invalid_specs(
-    spec: str, diagnostic: str, capsys: pytest.CaptureFixture[str]
+    spec: str, diagnostic: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exited:
-        read_line(["-f", "chat", "-a", spec, "task"])
+        Hmz(tmp_path).read(["-f", "chat", "-a", spec, "task"])
 
     assert exited.value.code == 2
     assert (

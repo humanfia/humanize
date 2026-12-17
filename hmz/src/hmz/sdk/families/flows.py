@@ -126,6 +126,8 @@ class Declared:
     resumable: bool
     resumes: bool
     """Whether an epic of it there is to be picked up now."""
+    resumed: str
+    """The epic a run of it with `resume=True` picks up, by name, or "" for none."""
     agents: tuple[AgentRole, ...]
     envs: tuple[EnvRole, ...]
     params: dict[str, Any]
@@ -224,6 +226,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
         description=said["description"],
         resumable=bool(said["resumable"]),
         resumes=bool(said["resumes"]),
+        resumed=str(said.get("resumed") or ""),
         agents=tuple(
             AgentRole(
                 one["name"],

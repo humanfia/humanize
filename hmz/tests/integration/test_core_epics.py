@@ -16,8 +16,8 @@ import pytest
 
 from hmz.cli import main
 from hmz.runtime import Hmz as Workspace
-from hmz.runtime.epic import JOURNAL, foreign, logs, sessions
-from hmz.sdk import Hmz
+from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
+from hmz.sdk import Hmz, Refused
 from tests.homes import rehome
 from tests.integration.doubles_core import AGENT, hmz_exec, install, started
 
@@ -68,6 +68,82 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert ran is not None
     assert ran.picked_up == first
     assert set(epics.state(second)) == {"turn"}
+    # Picked up once: the line goes on from its newest, which carries what it spent.
+    assert ran.spent_before is not None
+    assert epics.line(first) == [first, second]
+    assert not epics.picks_up(first)
+    assert f"picked up already by {second}" in epics.barred(first)
+    assert epics.resumed("flame_chase") == second
+
+
+def test_an_epic_whose_record_cannot_be_read_is_listed_as_one_not_known(
+    project: Path,
+) -> None:
+    epics = Hmz(project).epics
+    with Epic("f", "t", project) as kept:
+        pass
+    with Epic("f", "t", project) as torn:
+        pass
+    torn.journal.write_text("not a line of a record\n")
+
+    # Listed, for whatever asks which epics there are to know of it: never read as none.
+    assert epics.all() == [kept.path.name, torn.path.name]
+    assert torn.path.name in epics.every()
+    with pytest.raises(OSError, match="cannot be read"):
+        epics.read(torn.path.name)
+    assert epics.liveness(torn.path.name) == "unknown"
+
+    # One whose directory cannot be looked into is one of them too, and hides no other.
+    shut = under(project) / "20990101T000000.000Z-ffffff"
+    shut.mkdir()
+    (shut / "epic.jsonl").write_text("{}\n")
+    shut.chmod(0)
+    try:
+        if not os.access(shut, os.R_OK):
+            assert epics.all() == [kept.path.name, torn.path.name, shut.name]
+    finally:
+        shut.chmod(0o700)
+
+    # And where the epics of the workspace cannot be listed at all, nothing is said of them.
+    under(project).chmod(0)
+    try:
+        if os.access(under(project), os.R_OK):
+            pytest.skip("this user reads any directory")
+        with pytest.raises(Refused) as refused:
+            epics.all()
+        assert refused.value.code == 503
+    finally:
+        under(project).chmod(0o700)
+
+
+def test_what_an_epic_kept_or_opened_that_cannot_be_read_is_said_as_such(
+    project: Path,
+) -> None:
+    epics = Hmz(project).epics
+    with Epic("f", "t", project, resumable=True) as one:
+        inner = one.called("inner", "a part")
+        inner.session("helper", "codex", "", "s1")
+        inner.ended()
+    assert epics.state(one.path.name) == {}
+    ran = epics.read(one.path.name)
+    assert ran is not None
+    assert (ran.unread, len(ran.sessions)) == ("", 1)
+
+    # Something named as a called flow's record that is none, read past the daemon's cache.
+    (one.path / "epic.inner_ffffff.jsonl").mkdir()
+    ran = epics.read(one.path.name)
+    assert ran is not None
+    assert "is no file of a record" in ran.unread
+    (one.path / "epic.inner_ffffff.jsonl").rmdir()
+
+    with inner.journal.open("a") as torn:
+        torn.write("not a line\n")
+    ran = epics.read(one.path.name)
+    assert ran is not None
+    assert inner.record in ran.unread
+    one.resume.unlink()
+    with pytest.raises(OSError, match="cannot be read"):
+        epics.state(one.path.name)
 
 
 def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
@@ -175,7 +251,6 @@ def test_an_exported_epic_imports_on_another_machine_and_picks_up_where_it_can(
         assert set(logs(after.at, now)) == set(logs(before.at, was))
         assert logs(after.at, now)
     assert epics.picks_up(back)
-    assert epics.resumed("flame_chase") == back
     with pytest.raises(ValueError, match="already here"):
         epics.imported(landed)
 

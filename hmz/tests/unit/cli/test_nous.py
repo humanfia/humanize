@@ -226,9 +226,9 @@ def test_a_nous_is_renamed_and_cleared(
     assert capsys.readouterr().out == "Renamed\n"
     nous.rename.assert_called_once_with("careful", "slow")
 
-    assert main(["nous", "clear", "slow"]) == 0
+    assert main(["nous", "rm", "slow"]) == 0
     assert capsys.readouterr().out == "Removed\n"
     nous.clear.assert_called_once_with("slow")
 
-    assert main(["nous", "clear", "slow", "--json"]) == 0
+    assert main(["nous", "rm", "slow", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == SAID

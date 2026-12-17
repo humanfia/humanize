@@ -111,7 +111,14 @@ from hmz.flows import (
 
 from . import harnessing
 from .specs import spelled
-from .spi import HARNESS_CAPABILITIES, HookBridge, Kept, away_answer, nowhere
+from .spi import (
+    HARNESS_CAPABILITIES,
+    READING,
+    HookBridge,
+    Kept,
+    away_answer,
+    nowhere,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -637,11 +644,13 @@ class FlowHarness:
         from hmz.coganchor.agents import Unfenced
 
         try:
-            return self._kind(config, name=self._name)
+            made = self._kind(config, name=self._name)
         except Unfenced as refused:
             raise HarnessSandboxed(f"{self._spec}: {refused}") from refused
         except ValueError as refused:
             raise HarnessUnrecoverable(f"{self._spec}: {refused}") from refused
+        made.nous_rules = READING.get()
+        return made
 
     def cut_from(
         self, session: HarnessSession, placement: Placement, *, doing: str

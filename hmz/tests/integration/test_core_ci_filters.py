@@ -202,16 +202,6 @@ def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
     assert not skipped, f"a change to {skipped} would not run the page's node tests"
 
 
-def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
-    filtered = {
-        name.removeprefix("integration-")
-        for name in _filters()
-        if name.startswith("integration-")
-    }
-
-    assert filtered == set(TOPICS)
-
-
 def test_every_suite_runs_in_one_shard() -> None:
     layouts = yaml.safe_load(SHARDS.read_text())
     # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS

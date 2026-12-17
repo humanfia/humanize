@@ -23,9 +23,10 @@ from textual import work
 from hmz.model.agents import NativeCommand, written
 from hmz.model.figures import short
 from hmz.tui.asking import Asks, blocks, fields, summary
-from hmz.tui.envs import opens_env, used
+from hmz.tui.envs.model import used
+from hmz.tui.envs.pages import opens_env
 from hmz.tui.followed import Followed
-from hmz.tui.monitoring import BoardSeen
+from hmz.tui.monitoring.model import BoardSeen
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
@@ -185,9 +186,7 @@ class _Hosts(_Prompt):
             return remote(remotes(), afar[0], afar[1], slot, figures=True)
         from hmz.reach.local import attach
 
-        return attach(
-            "tui", workspace=there or self.hmz.workspace, slot=slot, figures=True
-        )
+        return attach("tui", workspace=there or Path.cwd(), slot=slot, figures=True)
 
     def _forgets(self) -> None:
         """Forgets everything one host said, for another to say how its own runs stand.
@@ -570,10 +569,14 @@ class _Hosts(_Prompt):
             return ran, t(
                 "{name} cannot be resumed here: {why}", name=ran.name, why=why
             )
-        # A journal with nothing in it is a run killed before it wrote down where it had got
-        # to, and carrying it on would be a run starting from the top wearing a line that
-        # says which run it came from -- a record of something that did not happen.
         if not whole.get("picks_up"):
+            # Going, not to be told going or not, picked up already: said as the daemon says
+            # it, which is what starting it would be refused with.
+            if barred := str(whole.get("barred") or ""):
+                return ran, barred
+            # A journal with nothing in it is a run killed before it wrote down where it had
+            # got to, and carrying it on would be a run starting from the top wearing a line
+            # that says which run it came from -- a record of something that did not happen.
             return ran, t(
                 "{name} has no saved state to resume; enter a task to start the flow "
                 "from the beginning.",

@@ -16,6 +16,7 @@ from hmz.sdk.client import Client
 from hmz.sdk.epics import Backups
 from hmz.sdk.families.backups import Backups as BackupsFamily
 from hmz.sdk.families.files import Files
+from hmz.sdk.families.flows import Flows
 from hmz.sdk.families.runs import Runs
 
 if TYPE_CHECKING:
@@ -74,6 +75,7 @@ class Session_:  # noqa: N801 -- a session with the daemon, not an epic's `Sessi
         self.runs = Runs(cast("Any", self))
         self.backups = BackupsFamily(cast("Any", self))
         self.files = Files(cast("Any", self))
+        self.flows = Flows(cast("Any", self))
 
     def __enter__(self) -> Self:
         return self
@@ -98,7 +100,9 @@ def _row(name: str, **said: Any) -> dict[str, Any]:
     return {"name": name, "resumable": False, **said}
 
 
-def _listed(*rows: dict[str, Any], total: int | None = None) -> dict[str, Any]:
+def _listed(
+    *rows: dict[str, Any], total: int | None = None, unreadable: tuple[str, ...] = ()
+) -> dict[str, Any]:
     return {
         "runs": list(rows),
         "total": len(rows) if total is None else total,
@@ -106,6 +110,7 @@ def _listed(*rows: dict[str, Any], total: int | None = None) -> dict[str, Any]:
         "limit": 200,
         "counts": {},
         "flows": [],
+        "unreadable": list(unreadable),
     }
 
 
@@ -169,15 +174,40 @@ GOT: dict[str, Any] = {
     "params": {"rounds": 2},
     "budget": {"cost": 1},
     "picked_up": "e1",
+    "spent_before": 1.25,
     "profile_flow": True,
     "profile_environment": False,
     "spent": {"cost": 0.5, "money": "$0.50"},
     "backup": ["t"],
     "backed": {"t": {"at": "x", "ok": True, "error": "", "why": "end"}},
+    "error": "",
     "picks_up": False,
     "foreign": "",
+    "barred": "e2 cannot be resumed: it is still going",
+    "liveness": "running",
+    "line": ["e1", "e2"],
     "state": {"turn": 3},
 }
+
+
+def test_epics_that_change_while_listed_are_listed_again_from_the_start(
+    daemon: Daemon, tmp_path: Path
+) -> None:
+    def rows(*numbers: int) -> list[dict[str, Any]]:
+        return [_row(f"e{n:03}") for n in numbers]
+
+    daemon.answers["runs.list"] = [
+        _listed(*rows(*range(201, 1, -1)), total=201),
+        # The newest became unreadable before the next page: every row moved up one, so the
+        # page meant to begin at the last row listed begins past it.
+        _listed(*rows(1), total=200, unreadable=("e201",)),
+        _listed(*rows(*range(200, 0, -1)), total=200, unreadable=("e201",)),
+    ]
+
+    names = Epics(tmp_path).all()
+
+    assert names == [f"e{n:03}" for n in range(1, 202)]
+    assert [one["offset"] for one in daemon.asked("runs.list")] == [0, 199, 0]
 
 
 def test_the_epics_of_a_workspace_are_named_oldest_first_a_page_at_a_time(
@@ -185,14 +215,15 @@ def test_the_epics_of_a_workspace_are_named_oldest_first_a_page_at_a_time(
 ) -> None:
     daemon.answers["runs.list"] = [
         _listed(*(_row(f"e{n}") for n in range(200, 0, -1)), total=201),
-        _listed(_row("e0"), total=201),
+        # Each page after the first begins at the last row of the one before it.
+        _listed(_row("e1"), _row("e0"), total=201),
     ]
 
     names = Epics(tmp_path).all()
 
     assert names == [f"e{n}" for n in range(201)]
     asked = daemon.asked("runs.list")
-    assert [one["offset"] for one in asked] == [0, 200]
+    assert [one["offset"] for one in asked] == [0, 199]
     assert {one["workspace"] for one in asked} == {str(tmp_path.resolve())}
     assert daemon.sessions == 1
 
@@ -253,13 +284,20 @@ def test_an_epic_is_read_back_as_its_record(daemon: Daemon) -> None:
     assert epics.sessions("e2") == list(ran.sessions)
     assert epics.opened("e2") == {"NeiKos": ["s1", "s2"]}
     assert (epics.ending("e2"), epics.going("e2")) == ("running", True)
+    assert (epics.liveness("e2"), epics.line("e2")) == ("running", ["e1", "e2"])
+    assert ran.spent_before == 1.25
     assert (epics.picks_up("e2"), epics.foreign("e2")) == (False, "")
+    assert epics.barred("e2") == "e2 cannot be resumed: it is still going"
     assert epics.state("e2") == {"turn": 3}
     assert {one["name"] for one in daemon.asked("runs.get")} == {"e2"}
 
 
 def test_an_epic_that_ended_says_how(daemon: Daemon) -> None:
-    daemon.answers["runs.get"] = GOT | {"how": "failed", "ended": "z"}
+    daemon.answers["runs.get"] = GOT | {
+        "how": "failed",
+        "ended": "z",
+        "liveness": "stopped",
+    }
 
     ran = Epics().read("e2")
 
@@ -285,31 +323,36 @@ def test_another_refusal_of_a_read_is_raised(daemon: Daemon) -> None:
         Epics().read("x")
 
 
-def test_the_epic_resumed_is_the_newest_of_the_flow_that_picks_up(
+def test_the_epic_resumed_is_the_one_the_daemon_chooses_for_the_flow(
     daemon: Daemon,
 ) -> None:
-    daemon.answers["runs.list"] = _listed(
-        _row("e4", resumable=True),
-        _row("e3"),
-        _row("e2", resumable=True),
-        _row("e1", resumable=True),
-    )
-    got = {
-        "e4": {"flow": "other", "ref": "@local/other", "picks_up": True},
-        "e2": {"flow": "goal", "ref": "@local/goal", "picks_up": False},
-        "e1": {"flow": "goal", "ref": "@local/goal", "picks_up": True},
-    }
+    chosen = {"@local/goal": "e1", "@local/other": ""}
 
     def gets(params: dict[str, Any]) -> dict[str, Any]:
-        return got[params["name"]]
+        name = params["name"]
+        if name not in chosen:
+            raise Refused(f"{name} is not a flow on offer here.", code=404)
+        return {
+            "name": name,
+            "ref": name,
+            "description": "",
+            "resumable": True,
+            "resumes": bool(chosen[name]),
+            "resumed": chosen[name],
+            "agents": [],
+            "envs": [],
+            "params": {},
+            "remembered": {},
+        }
 
-    daemon.answers["runs.get"] = gets
+    daemon.answers["flows.get"] = gets
 
+    # As a run of it with `resume=True` would choose: asked of the daemon, once.
     assert Epics().resumed("@local/goal") == "e1"
-    assert Epics().resumed("goal") == "e1"
-    assert Epics().resumed("none") is None
-    # One that was not run resumable is never read.
-    assert "e3" not in {one["name"] for one in daemon.asked("runs.get")}
+    assert Epics().resumed("@local/other") is None
+    with pytest.raises(Refused, match="not a flow on offer"):
+        Epics().resumed("none")
+    assert not daemon.asked("runs.get")
 
 
 def test_a_trace_is_kept_in_the_epic_and_read_back(daemon: Daemon) -> None:

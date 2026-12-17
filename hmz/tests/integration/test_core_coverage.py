@@ -50,22 +50,27 @@ UNTYPED = {
     ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
-        "command that ends holds none, and `hmz btw` asks a side question through `btw.ask`"
+        "command that ends holds none, and `hmz aside` asks a side question through `btw.ask`"
     ),
     "epic.unaside": (
         "closes a side conversation of the frontend that opened it, which a command that "
         "ends never has open"
     ),
     "hosts.env.read": (
-        "`hmz env cat` reads the same file through `env.read`, which also reads it whole "
+        "`hmz env read` reads the same file through `env.read`, which also reads it whole "
         "against the etag it was first read with"
     ),
     "hosts.env.write": (
         "`hmz env write` writes the same file through `env.write`, against what was read"
     ),
+    "accounts.preview": (
+        "says where an account not made yet could be copied, for a frontend's form as it is "
+        "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
+        "list --json` says where it can be copied"
+    ),
     "accounts.login": (
         "hands back the command a harness's own sign-in runs, for a frontend holding a "
-        "terminal to run: `/settings` in hmz runs it, and `hmz accounts add` makes an "
+        "terminal to run: `/settings` in hmz runs it, and `hmz account add` makes an "
         "account out of answers alone"
     ),
     "nous.check": (
@@ -79,6 +84,10 @@ UNTYPED = {
         "a Chrome trace is a file a program gathers and opens in Perfetto, which "
         "`Epics.traced` of the SDK does; a person reads what each session did with "
         "`hmz runs trace` and `hmz runs timeline`"
+    ),
+    "runs.attempt": (
+        "finds a start by the name its starter gave it, which only that program holds: "
+        "`Epics.attempt` of the SDK asks it; a person finds an epic with `hmz runs list`"
     ),
 }
 

@@ -20,6 +20,7 @@ import re
 import socket
 import stat
 import struct
+import time
 import traceback
 import uuid
 from pathlib import Path
@@ -37,10 +38,12 @@ __all__ = [
     "LOG",
     "RECORD",
     "SOCKET",
+    "UNIT",
     "NotOurs",
     "alive",
     "at",
     "chat",
+    "configured",
     "connects",
     "earlier_folderless",
     "folderless",
@@ -58,6 +61,7 @@ __all__ = [
     "recorded",
     "running",
     "slot",
+    "unit_path",
     "workspace",
     "wrote",
 ]
@@ -88,6 +92,10 @@ LOG = "daemon.log"
 #: a file that is looked at: the kernel drops it when the process goes, however it goes, so
 #: there is no such thing as one left behind by a machine that was turned off.
 LOCK = "daemon.lock"
+
+#: The systemd user unit that keeps the daemon running at login, as `hmz daemon install` writes
+#: it.
+UNIT = "hmz-daemon.service"
 
 #: The longest a socket may be reached by its whole path. What a Unix socket address holds is
 #: about a hundred bytes -- 108 on Linux, 104 on macOS -- and the shorter of the two is what
@@ -573,6 +581,49 @@ def running(record: Path) -> bool:
     return False
 
 
+#: How long, in seconds, a flow runner coming up tries for its record's lock: a look at whether
+#: a runner runs (`running`) holds it shared for a moment, which is no runner holding it.
+LOOKED_AT = 0.5
+
+#: How long, in seconds, a runner coming up waits between two tries for its record's lock.
+_TRYING = 0.005
+
+
+def holding(record: Path) -> int | None:
+    """Takes the lock of a flow runner's record, for as long as that runner runs.
+
+    One coming up while its lock is looked at (:func:`running`) tries again for a while
+    (`LOOKED_AT`) rather than take the look for another runner holding it.
+
+    Args:
+      record: The runner's record.
+
+    Returns:
+      The descriptor holding it, which no program the runner starts is handed; None where
+      another runner holds it.
+
+    Raises:
+      OSError: Where the lock cannot be opened, made or taken.
+    """
+    import fcntl
+
+    lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    deadline = time.monotonic() + LOOKED_AT
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() < deadline:
+                time.sleep(_TRYING)
+                continue
+            os.close(lock)
+            return None
+        except OSError:
+            os.close(lock)
+            raise
+        return lock
+
+
 def recorded(record: Path) -> dict[str, Any]:
     """What a flow runner's record says, or nothing where it cannot be read.
 
@@ -584,3 +635,38 @@ def recorded(record: Path) -> dict[str, Any]:
     except (OSError, ValueError, UnicodeDecodeError):
         return {}
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+
+
+def unit_path(config: Path) -> Path:
+    """The daemon's unit in a systemd user configuration directory.
+
+    Args:
+      config: The configuration directory, as :func:`configured` finds it.
+    """
+    return config / "systemd" / "user" / UNIT
+
+
+def configured() -> Path:
+    """Where the user's systemd manager looks for its configuration.
+
+    Its own `XDG_CONFIG_HOME`, not this shell's, which a shell's startup files may set and the
+    manager never see; `~/.config` where the manager cannot be asked, names none, or names a
+    relative one, which the XDG Base Directory Specification says to ignore.
+    """
+    import subprocess
+
+    try:
+        ran = subprocess.run(
+            ["systemctl", "--user", "show-environment"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        ran = None
+    if ran is not None and not ran.returncode:
+        for line in ran.stdout.splitlines():
+            name, _, value = line.partition("=")
+            if name == "XDG_CONFIG_HOME" and Path(value).is_absolute():
+                return Path(value)
+    return Path.home() / ".config"

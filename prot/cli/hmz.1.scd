@@ -197,8 +197,9 @@ Of *hmz* with no command:
 	The interface closed, or the version or help was written.
 
 *1*
-	The daemon cannot be reached or started, is of an older, incompatible hmz,
-	or let go of the interface first.
+	The terminal interface of hmz is not installed, which is said on standard
+	error before anything else is asked; or the daemon cannot be reached or
+	started, is of an older, incompatible hmz, or let go of the interface first.
 
 *2*
 	Usage error.

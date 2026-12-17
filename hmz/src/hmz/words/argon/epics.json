@@ -51,9 +51,9 @@
    "text": "a param of the flow, or a limit of the budget as `budget.cost=5`, `budget.duration=30m` or `budget.output_tokens=200k`"
   },
   {
-   "wants": "the `--resume` argument of `hmz epic start`: pick up the newest epic of this flow in the workspace",
+   "wants": "the `--resume` argument of `hmz epic start`: pick up the epic `hmz exec --resume` would: the newest of its line in the workspace; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "pick up the newest epic of this flow in the workspace"
+   "text": "pick up the epic `hmz exec --resume` would: the newest of its line in the workspace"
   },
   {
    "wants": "the `--resume-from EPIC` argument of `hmz epic start`: pick up this epic, named as `hmz runs list` prints it -- keep every `{name}` in braces and everything in backticks exactly",
@@ -121,9 +121,9 @@
    "text": "start it on a new slot beside other epics, with nobody to ask, and write its messages as JSON lines until it ends"
   },
   {
-   "wants": "what the example line `hmz epic start goal --resume -p budget.duration=1h` does: pick up the newest epic of `goal` here with an hour more -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "what the example line `hmz epic start stateful_ralph --resume -p budget.duration=1h` does: resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "what an example line does, lower case start, no full stop",
-   "text": "pick up the newest epic of `goal` here with an hour more"
+   "text": "resume `stateful_ralph` here as `hmz exec --resume` would, with an hour more"
   },
   {
    "wants": "JSON field `run` (integer) of `hmz epic start --json`: the epic's number on its host",

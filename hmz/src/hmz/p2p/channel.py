@@ -43,7 +43,6 @@ __all__ = [
     "available",
     "needed",
     "offering",
-    "settle",
 ]
 
 _log = logging.getLogger(__name__)
@@ -81,11 +80,8 @@ _LOW = 256 * 1024
 
 
 @atexit.register
-def settle() -> None:
-    """Waits for the loops still stopping, :data:`_CLOSING` seconds at most in all.
-
-    A process exiting does so itself; one that ends with `os._exit` calls it first.
-    """
+def _settle() -> None:
+    """Waits, as the process exits, for the loops still stopping: :data:`_CLOSING` s at most."""
     until = time.monotonic() + _CLOSING
     for thread in list(_stopping):
         thread.join(max(until - time.monotonic(), 0))

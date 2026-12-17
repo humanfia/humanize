@@ -171,13 +171,21 @@ def test_an_origin_that_is_not_one_is_refused_before_anything_listens(
         pass
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--origin", "public.example"],
+        # Each one given is read, though only the last is served.
+        ["--origin", "public.example", "--origin", "https://example.org"],
+    ],
+)
 def test_hmz_web_refuses_an_origin_that_is_not_one_as_a_usage_error(
-    capsys: pytest.CaptureFixture[str],
+    argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     from hmz.cli.web import web
 
     with pytest.raises(SystemExit) as refused:
-        web(["--origin", "public.example"])
+        web(argv)
 
     assert refused.value.code == 2
     assert "public.example is not an origin" in capsys.readouterr().err
