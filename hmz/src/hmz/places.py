@@ -103,17 +103,22 @@ def data() -> pathlib.Path:
     return _kept("data")
 
 
-def state() -> pathlib.Path:
+def state(*, lasting: bool = False) -> pathlib.Path:
     """Where Humanize keeps what outlives a run and is no loss to lose.
 
     The prompt history, the port the web interface last listened on, what environments
     derive from a workdir, folderless workspaces: `hmz` in `XDG_STATE_HOME`, or in
     `~/.local/state` where that names no absolute path.
 
+    Args:
+      lasting: The user's own even while this process's private daemons keep one of their
+        own (:mod:`hmz.daemon.faking`), removed as the last of them closes: for what must
+        outlive this process.
+
     Returns:
       The directory. It is not made here: it is made by whatever writes into it.
     """
-    return _kept("state")
+    return _kept("state", lasting=lasting)
 
 
 def cache() -> pathlib.Path:
@@ -264,9 +269,9 @@ def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:
     return pathlib.Path(tempfile.mkdtemp(prefix=f"{_OURS}.", dir=at))
 
 
-def _kept(kind: str) -> pathlib.Path:
-    """One of the current roots, under its XDG base."""
-    if (instead := _INSTEAD.get(kind)) is not None:
+def _kept(kind: str, *, lasting: bool = False) -> pathlib.Path:
+    """One of the current roots, under its XDG base: the user's own where `lasting`."""
+    if not lasting and (instead := _INSTEAD.get(kind)) is not None:
         return instead
     variable, otherwise = _BASES[kind]
     said = pathlib.Path(os.environ.get(variable, ""))
