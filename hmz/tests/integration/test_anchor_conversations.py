@@ -12,17 +12,22 @@ brought in where that run keeps its sessions and carried into its own mirror.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor.machines import store
-from hmz.coganchor.providers import redirect
 from hmz.model import machines
 from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import AGENT, hmz_exec, install, started, write_flow
+from tests.integration.doubles_core import (
+    AGENT,
+    hmz_exec,
+    install,
+    priced,
+    started,
+    write_flow,
+)
 
 if TYPE_CHECKING:
     import subprocess
@@ -68,10 +73,8 @@ async def remembers(task, *, agents, envs, params, ctx):
     )
 """
 
-pytestmark = pytest.mark.skipif(
-    sys.platform != "linux" or not redirect.supervises(),
-    reason="a CLI here working on another machine's mirror is supervised, on linux alone",
-)
+#: A CLI here working on another machine's mirror is supervised, on linux alone.
+pytestmark = pytest.mark.usefixtures("supervised")
 
 
 def _remembers(
@@ -100,6 +103,8 @@ def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install(tmp_path, monkeypatch)
+    # The stand-in's model priced: a run held to a cost cap refuses a model nobody prices.
+    priced()
     store.write(machines.new(machines.DOCKER, "here"))
     far = fakes(tmp_path, monkeypatch)
     far.answer(

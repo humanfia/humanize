@@ -48,6 +48,9 @@ AGENT = f"claude/{MODEL}"
 #: The output tokens every turn of the stand-in reports.
 TOKENS = 7
 
+#: What `priced` lists the stand-in's model at, in US dollars per million tokens.
+RATES = {"input": 1.0, "output": 2.0}
+
 CLAUDE = r"""
 import datetime, json, os, pathlib, re, sys, uuid
 
@@ -231,6 +234,33 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     project.mkdir()
     monkeypatch.chdir(project)
     return project
+
+
+def priced(*models: str) -> None:
+    """Prices models on the price list kept on this machine, as a fetch keeps it, at `RATES`.
+
+    So that what a run of them spends is known: a model nobody lists spends what is not
+    known, which no cost cap holds.
+
+    Args:
+      models: The models, the stand-in's own where none is named.
+    """
+    from hmz.coganchor import prices
+
+    kept = prices.where()
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    listed = {"provider": "anthropic", "name": "", "per_million": RATES}
+    kept.write_text(
+        json.dumps(
+            {
+                "source": "",
+                "etag": "",
+                "fetched": 0,
+                "date": "2026-12-01",
+                "models": dict.fromkeys(models or (MODEL,), listed),
+            }
+        )
+    )
 
 
 def started(tmp_path: Path) -> list[dict[str, Any]]:
