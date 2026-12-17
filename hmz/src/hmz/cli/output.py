@@ -231,6 +231,11 @@ class Out:
         """Whether a program is reading this, rather than a person."""
         return self._json
 
+    @property
+    def clocked(self) -> bool:
+        """Whether a clock is drawn at the foot of the run, until :meth:`spins` takes it down."""
+        return self._region is not None
+
     def __enter__(self) -> Self:
         """Takes stdout for the objects, where a program is reading."""
         self._held = contextlib.ExitStack()
@@ -294,7 +299,10 @@ class Out:
         Args:
           said: The line.
         """
-        print(said, file=sys.stderr)
+        # Under the lock the clock is taken down under: what is printed while a clock is
+        # drawn is printed with it, which would draw it again once it was taken down.
+        with self._lock:
+            print(said, file=sys.stderr)
 
     @property
     def console(self) -> Console:

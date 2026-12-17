@@ -11,7 +11,12 @@ an epic. A line that is wrong is refused with exit status 2 before anything is s
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import pty
+import re
+import select
 import signal
 import subprocess
 import sys
@@ -265,7 +270,10 @@ CALLS = ("drafted", "reviewed", "watched")
 #: `done`: interrupted twice, its epic never ending, closing it done at once;
 #: `never`: the same, closing it never done;
 #: `terminated`: a terminate, then one interrupt, and the epic ending a second later;
-#: `forced`: a terminate, then two interrupts, closing it ending the epic at once.
+#: `forced`: a terminate, then two interrupts, closing it ending the epic at once;
+#: `paused`: as `done`, its terminal taking no more writes before the second interrupt, as
+#: one stopped by ctrl+s, which is said in the file `$PAUSED` names once it is so, with the
+#: time of that interrupt.
 #: The time of the second interrupt is said on stderr just before it.
 LINGERS = """
 import signal
@@ -301,6 +309,26 @@ class Run:
             time.sleep(1)
             return
         print(time.monotonic(), file=sys.stderr, flush=True)
+        if how == "paused":
+            import fcntl
+            import os
+            import termios
+
+            # Its output stopped, and what it holds of output filled, so that any more
+            # written to it waits for a ctrl+q nobody types.
+            termios.tcflow(2, termios.TCOOFF)
+            held = fcntl.fcntl(2, fcntl.F_GETFL)
+            fcntl.fcntl(2, fcntl.F_SETFL, held | os.O_NONBLOCK)
+            try:
+                while True:
+                    os.write(2, b" " * 4096)
+            except BlockingIOError:
+                pass
+            finally:
+                fcntl.fcntl(2, fcntl.F_SETFL, held)
+            # And when the second interrupt comes, which is what the deadline counts from.
+            with open(os.environ["PAUSED"], "w") as said:
+                said.write(f"paused {time.monotonic()}")
         signal.raise_signal(signal.SIGINT)
         ended.wait()
 
@@ -515,6 +543,81 @@ def test_a_second_interrupt_ends_hmz_run_whatever_its_epic_does(
         # Once the epic's sessions are closed, else as the few seconds it is given run out.
         took = time.monotonic() - float(ran.stderr.split()[0])
         assert 4.5 < took < 10 if how == "never" else took < 4.5
+
+
+@pytest.mark.parametrize("how", ["done", "never", "paused"])
+def test_a_forced_end_takes_the_clock_off_the_terminal_where_it_can(
+    tmp_path: Path, how: str
+) -> None:
+    # On a terminal, where the run is drawn with a clock at its foot, as a person sees it:
+    # one wide enough for every line, and taken for one a person is at.
+    paused = tmp_path / "paused"
+    environ = {**os.environ, "TERM": "xterm-256color", "COLUMNS": "200"}
+    environ |= {"TTY_INTERACTIVE": "1", "PAUSED": str(paused)}
+    environ.pop("NO_COLOR", None)
+    drawn = b""
+    leader, follower = pty.openpty()
+    try:
+        lingering = subprocess.Popen(
+            [sys.executable, "-c", LINGERS, how],
+            stdin=follower,
+            stdout=follower,
+            stderr=follower,
+            env=environ,
+        )
+        try:
+            os.close(follower)
+            follower = -1
+            ending = time.monotonic() + 60
+            while time.monotonic() < ending:
+                if not select.select([leader], [], [], 0.5)[0]:
+                    continue
+                try:
+                    said = os.read(leader, 1 << 16)
+                except OSError as why:
+                    # The terminal's every other end closed: the process is gone.
+                    if why.errno != errno.EIO:
+                        raise
+                    break
+                if not said:
+                    break
+                drawn += said
+            gone = time.monotonic()
+            status = lingering.wait(timeout=10)
+        finally:
+            lingering.kill()
+            lingering.wait()
+    finally:
+        os.close(leader)
+        if follower >= 0:
+            os.close(follower)
+
+    assert status == 128 + signal.SIGINT
+    (printed,) = re.findall(rb"(\d+\.\d+)\r\n", drawn)
+    second = float(printed)
+    if how == "paused":
+        # Said once the terminal took no more writes, just before the second interrupt.
+        word, said = paused.read_text().split()
+        assert word == "paused"
+        second = float(said)
+    took = gone - second
+    if how == "done":
+        assert took < 4.5
+    else:
+        # Ended at the deadline, five seconds after the second interrupt: where closing is
+        # never done, and where taking the clock down waits on the terminal for good.
+        assert 4.5 < took < 7.5
+    if how == "paused":
+        return
+    # Once all is written, whatever came last in words -- the clock -- is wiped after it, and
+    # the cursor it hid is shown again: at once, though closing is never done.
+    parts = re.findall(rb"\x1b\[[0-9;?]*[A-Za-z]|[\r\n]|[^\x1b\r\n]+", drawn)
+    words = [
+        n for n, one in enumerate(parts) if not one.startswith((b"\x1b", b"\r", b"\n"))
+    ]
+    after = parts[words[-1] + 1 :]
+    assert b"\x1b[2K" in after
+    assert b"\x1b[?25h" in after
 
 
 def test_output_tokens_spent_cut_off_the_turn_that_spends_them(tmp_path: Path) -> None:

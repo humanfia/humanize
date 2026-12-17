@@ -88,6 +88,7 @@ def _ending(*, attached: bool) -> Generator[threading.Event]:
       The word to stop, set once it has been said.
     """
     import atexit
+    import itertools
     import select
     import signal
     import threading
@@ -104,8 +105,11 @@ def _ending(*, attached: bool) -> Generator[threading.Event]:
         if first:
             stopping.set()
 
+    # Each interrupt's place among them, taken whole even by one handled inside another.
+    interrupts = itertools.count(1)
+
     def ends(signum: int, _frame: object) -> None:
-        if signum == signal.SIGINT and signal.SIGINT in said:
+        if signum == signal.SIGINT and next(interrupts) == 2:  # noqa: PLR2004
             os._exit(0)
         says(signum)
 
