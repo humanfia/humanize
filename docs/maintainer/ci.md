@@ -56,10 +56,8 @@ after 15 minutes or more): rerun the failed jobs.
 
 A red nightly is fixed forward, by a pull request of its own on `main`. A release cut from its
 `release/X.Y` branch needs no passing run on `main`: it needs the full run that a push to that
-branch started on the commit it tags ([Releasing](/maintainer/releasing)). `alert.yml` opens an issue
-when the newest `check.yml` run on `main` fails, a job never got a runner (re-run it), or the run
-is cancelled, such as by a job's time limit; when that run passes it closes the issue. Only the
-newest run on `main` speaks.
+branch started on the commit it tags ([Releasing](/maintainer/releasing)). To see how the latest
+full runs on `main` ended: `gh run list --workflow check.yml --branch main`.
 
 ## Caches
 
