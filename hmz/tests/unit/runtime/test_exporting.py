@@ -441,7 +441,10 @@ def test_a_bundle_reads_back_in_as_the_epic_it_was(
         "abc123",
     )
     assert (back / MANIFEST).is_file()
-    assert [one.name for one in back.parent.iterdir()] == [ran.name]
+    # Beside the lock the epics there were held still by as it was put among them.
+    assert [one.name for one in back.parent.iterdir() if one.name[0] != "."] == [
+        ran.name
+    ]
     assert foreign(back) == ""
     assert picks_up(back)
 

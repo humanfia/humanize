@@ -173,6 +173,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `ref` | The flow's canonical reference. Only where known. |
 | `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
 | `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |
+| `held` | Which file the epic's `.held`, the lock its run holds, is: `ino`, its inode number, and `handle`, the file system's handle for it where the platform gives one. A `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the run is going. Only where the run could hold its lock. |
 | `agents` | One object per role: `agent` (the role), `name` (the agent filling it), `backend` (the harness), `model`, `effort`, `provider` (the account, `""` for none). |
 | `envs` | The env specs given, one per env. |
 | `used` | Where each env was placed. Only where it differs from `envs`. |

@@ -579,14 +579,12 @@ def test_resuming_with_nothing_to_resume_is_refused(
     # The newest of a line still going is passed over, and nothing older of it is picked
     # up in its place: said as such, never as nothing saved.
     first = _picked_up(tmp_path)
-    with epic.Epic(
-        "ralph",
-        "t",
-        tmp_path,
-        ref="official/ralph",
-        resumable=True,
-        taken=epic.taking(first, tmp_path),
-    ) as going:
+    with (
+        epic.taking(first, tmp_path) as took,
+        epic.Epic(
+            "ralph", "t", tmp_path, ref="official/ralph", resumable=True, taken=took
+        ) as going,
+    ):
         with pytest.raises(Refused) as refused:
             _runner(resume=True, workspace=tmp_path)
         assert str(refused.value).endswith(

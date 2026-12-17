@@ -109,7 +109,7 @@ This machine's daemon holds the epic, starting first if needed. If you pass a dr
 | `budget` | `Budget` or valid mapping: `{"cost": 5}`, `{"output_tokens": 20000}`, `{"duration": 3600}`, `{"duration": "PT1H"}`. `"1h"` is rejected. `None` is refused because every epic requires a budget. |
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
 | `profile_environment` | Profile programs started by agents, like `--profile-environment`. |
-| `resume` | `False` starts fresh. `True` resumes the newest epic of this flow here that no epic resumed yet, saved progress and is not running. An epic's name, or its directory, resumes that specific epic. An epic is resumed once: the epic that resumes it claims it as it begins, and a run that lost the claim to another ends refused. Under a finite cost, what the epic's line spent counts against `budget.cost` (`Run.budget`). |
+| `resume` | `False` starts fresh. `True` resumes the newest epic of this flow here that no epic resumed yet, saved progress and is not running. An epic's name, or its directory, resumes that specific epic. An epic is resumed once: the epic that resumes it claims it as it begins, and a run that finds it resumed already ends refused. Under a finite cost, what the epic's line spent counts against `budget.cost` (`Run.budget`). |
 | `outworlder` | [Driver](#ask) that answers `Outworlder` roles. `None` marks all such roles away, as in `hmz exec`. |
 | `backup` | Backup target names for the epic. Empty means none. `None` uses the settings defaults. |
 

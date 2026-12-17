@@ -116,6 +116,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
 | `<data>/epics/<ws>/<stamp>-<hex6>/` | One epic. See [An epic's directory](#epic-directory). | umask | The epic no longer exists. |
+| `<data>/epics/<ws>/.picking` | An empty file locked while an epic of `<ws>` is resumed, from the checks to the new epic in place and its `.taken` made, and while an imported epic that goes on from one there is put in place. | `0600` | Made again. |
 
 Stop every `hmz` process and the daemon before deleting entries in the home. You can delete `history.jsonl` and `web-port` at any time.
 
@@ -220,11 +221,11 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 | --- | --- | --- |
 | `epic.jsonl` | Always | The epic record: one JSON event a line, each with `event` and `at`. Appended as things happen, never rewritten. See [Events and records](/reference/events). |
 | `epic.<flow>_<hex6>.jsonl` | One per call of a flow by a flow | The call record, in the same format. Its first event names the record it was called under. A flow called twice has two. |
-| `resume.jsonl` | Resumable flows only | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. An epic that resumes another starts from a copy of that epic's journal. |
+| `resume.jsonl` | Resumable flows only, from the moment the epic is made | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. An epic that resumes another starts from a copy of that epic's journal. An epic of a resumable flow without it cannot be resumed: what it saved is not known. |
 | `profile.jsonl` | When the environment was profiled | One JSON object a line for each process seen. |
 | `flow-profile.jsonl` | When the flow was profiled | One JSON object a line: `t`, `dt`, `stack`. Written when the epic ends. |
-| `.held` | Always | Empty, mode `0600`. The process running the epic holds an exclusive lock on it until the epic ends. Whatever writes to the epic's record from outside the run holds it shared for that moment. An exclusively locked `.held` means the epic is running. |
-| `.taken` | Once an epic resumed it | Mode `0600`: the name of the epic that resumed this one, or of one imported beside it that goes on from it, and a newline. Made once and whole, before that epic is put in place, so that an epic is resumed once. It stays when that epic is deleted, or could not be put in place: once nothing is making that epic any more, delete `.taken` to resume this one again. |
+| `.held` | Where its run could hold its lock | Empty, mode `0600`. The process running the epic holds an exclusive lock on it until the epic ends. Whatever writes to the epic's record from outside the run holds it shared for that moment. An exclusively locked `.held` means the epic is running. The record's `began` says which file it is (`held`): a `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the epic is running. On a file system that gives no file handles it is told by its inode number alone, which a copy that keeps inode numbers, as some snapshots do, is not told apart by. |
+| `.taken` | Once an epic resumed it | Mode `0600`: the name of the epic that resumed this one, or of one imported beside it that goes on from it, and a newline. Made once and whole, once that epic is in place, so that this one stays resumed when that epic is deleted: delete `.taken` too to resume this one again. |
 | `resume.lost` | Where a run could not write all it had to into its journal | `resume.jsonl`, put aside: what it holds is not all the run kept, and the epic cannot be resumed. |
 | `host.log` | Epics a daemon holds | What the daemon's host process and the CLIs it started wrote to standard error. Mode `0600`. Appended, never rotated. |
 | `sessions/<cli>/` | When sessions were kept | The sessions of that CLI, laid out as the CLI lays them out under its own home. This is the only copy. |

@@ -981,7 +981,9 @@ class Epics:
         already, naming the epic that did and the newest of its line, or, where more than
         one picked it up, each of them -- or whether it was picked up that cannot be told,
         where its claim, or an epic beside it, cannot be read. `""` also for an epic whose
-        run saved no progress, which a run started afresh is not stood in the way of.
+        run saved no progress and that nothing else stands in the way of, which a run started
+        afresh is not stood in the way of; an epic of a resumable flow whose journal is not
+        there, or holds no line, has lost what it saved, which stands in the way.
         """
 
     def line(self, epic: str) -> list[str]:

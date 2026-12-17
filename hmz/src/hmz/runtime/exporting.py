@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import gzip
 import hashlib
 import io
@@ -78,7 +79,14 @@ from hmz.runtime.epic import (
     under,
     where,
 )
-from hmz.runtime.epic.lines import claims, predecessor, recorded
+from hmz.runtime.epic.lines import (
+    claims,
+    picking,
+    predecessor,
+    recorded,
+    synced,
+    unclaimed,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -447,7 +455,8 @@ def _places(
     Raises:
       ValueError: For a record that cannot be read whole, a run that says no workspace, an
         epic already here, and one that goes on from an epic here that cannot be read.
-      OSError: Where it cannot be written, or the epic it goes on from cannot be claimed.
+      OSError: Where it cannot be written, the epics where it goes cannot be held still while
+        it is put among them, or the epic it goes on from cannot be claimed.
     """
     head = _head_of(manifest)
     kept = under(_workspace_of(name, journal))
@@ -475,17 +484,45 @@ def _places(
             into.mkdir(parents=True, exist_ok=True)
             (epic / JOURNAL).rename(epic / CHATTED)
         note(epic, "imported", **{"from": origin, "head": head})
-        # One that goes on from an epic here claims it, as one picking it up does, before
-        # it is put in place: of the two, one does, and the other forks the line there, for
-        # all to see. A claim made stays, as a pick-up's does, should it then not be put in
-        # place.
-        source = None if chatted(epic) else predecessor(epic, into)
-        if source is not None:
-            claims(source, name)
-        try:
-            epic.rename(into / name)
-        except OSError as why:
-            raise ValueError(f"{name} is already here, at {into / name}") from why
+        # An epic of a flow is put in place while the epics there are held still, as one
+        # picking another up is, and one that goes on from an epic there then claims it:
+        # where another did first, the line forks there, for all to see.
+        with contextlib.nullcontext() if chatted(epic) else picking(into):
+            source = None if chatted(epic) else predecessor(epic, into)
+            if source is not None:
+                # What says it goes on from that one lasts a crash before it is in place:
+                # its record, its journal where it keeps one, and the directory holding them.
+                synced(epic / JOURNAL)
+                with contextlib.suppress(FileNotFoundError):
+                    synced(epic / RESUME)
+                synced(epic)
+            try:
+                epic.rename(into / name)
+            except OSError as why:
+                raise ValueError(f"{name} is already here, at {into / name}") from why
+            if source is not None:
+                try:
+                    # In place for good before the claim, as a pick-up's epic is.
+                    synced(into)
+                    claims(source, name)
+                except Exception as why:
+                    # Not imported after all, where no claim of it was made: out of place
+                    # again, before anything read it as here. Where one was made, or may
+                    # have been, or it cannot be taken out, it stays -- the one it goes on
+                    # from claimed by its record -- and says so.
+                    stuck: OSError | None = None
+                    if unclaimed(source, name):
+                        try:
+                            (into / name).rename(epic)
+                        except OSError as failed:
+                            stuck = failed
+                        else:
+                            raise
+                    raise OSError(
+                        stuck.errno if stuck is not None else errno.EIO,
+                        f"{name} could not be imported whole ({why}): it stays at "
+                        f"{into / name}, going on from {source.name}",
+                    ) from why
     finally:
         shutil.rmtree(beside, ignore_errors=True)
         # The workspace's own directory, where this import was the first run in it
