@@ -28,6 +28,7 @@ __all__ = [
     "location_environment",
     "machine",
     "machine_path",
+    "private_directory",
     "private_roots",
     "scratch",
     "state",
@@ -149,16 +150,27 @@ def machine() -> pathlib.Path:
     mine = machine_path()
     with contextlib.suppress(FileExistsError):
         mine.mkdir(mode=0o700)
-    found = mine.lstat()
-    if (
-        not stat.S_ISDIR(found.st_mode)
-        or found.st_uid != os.getuid()
-        or found.st_mode & 0o022
-    ):
+    if not private_directory(mine):
         raise PermissionError(
             f"{mine} is not a directory only this user can write; remove it"
         )
     return mine
+
+
+def private_directory(path: pathlib.Path) -> bool:
+    """Whether `path`, not followed, is a directory of this user's that nobody else can write.
+
+    What :func:`machine` must be.
+
+    Raises:
+      OSError: If nothing is there, or it could not be looked at.
+    """
+    found = path.lstat()
+    return (
+        stat.S_ISDIR(found.st_mode)
+        and found.st_uid == os.getuid()
+        and not found.st_mode & 0o022
+    )
 
 
 def machine_path() -> pathlib.Path:
