@@ -122,6 +122,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
             &relay,
             told,
             None,
+            None,
             &[bwrap.clone().into_os_string(), "--version".into()],
         ))
         .stdin(std::process::Stdio::null())
@@ -180,11 +181,15 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 }
 
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
-/// `report`, carrying loopback through `through` where the network is cut, and starting `argv`.
+/// `report`, carrying loopback where the network is cut -- out through `through`, and in over
+/// `inward`, its end of the [`relay::channel`] -- and starting `argv`.
+///
+/// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
 fn relay_line(
     relay: &Path,
     report: RawFd,
+    inward: Option<RawFd>,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -194,8 +199,11 @@ fn relay_line(
         "fence".into(),
         "--report".into(),
         report.to_string().into(),
-        "--relay".into(),
     ];
+    if let Some(inward) = inward {
+        said.extend(["--inward".into(), inward.to_string().into()]);
+    }
+    said.push("--relay".into());
     said.extend(through.map(OsString::from));
     said.push("--".into());
     said.extend(argv.iter().cloned());
@@ -727,7 +735,7 @@ pub(super) fn fits(fence: &Fence) -> bool {
     };
     let inner = [bwrap.clone().into_os_string(), "--version".into()];
     // Bubblewrap writes its child information to the discarded stderr.
-    let Ok(mut probe) = mounted(&walled, &bwrap, &inner, libc::STDERR_FILENO, None, None) else {
+    let Ok(mut probe) = mounted(&walled, &bwrap, &inner, libc::STDERR_FILENO, &[], None) else {
         return false;
     };
     probe
@@ -738,15 +746,15 @@ pub(super) fn fits(fence: &Fence) -> bool {
 }
 
 /// Hold the files pinned until spawn and pass their descriptors only in
-/// the child, with `info` and the relay's `report`. The probe and the
-/// program use the same mount rules.
+/// the child, with `info` and those `handed` the relay: its report, and its end
+/// of the channel in. The probe and the program use the same mount rules.
 #[cfg(target_os = "linux")]
 fn mounted(
     walled: &Fence,
     bwrap: &Path,
     inner: &[OsString],
     info: RawFd,
-    report: Option<RawFd>,
+    handed: &[RawFd],
     seat: Option<&crate::fence::seat::Seat>,
 ) -> io::Result<std::process::Command> {
     use std::os::fd::AsRawFd;
@@ -781,17 +789,21 @@ fn mounted(
     } else {
         None
     };
+    let handed = handed.to_vec();
     // SAFETY: pthread_sigmask and fcntl are async-signal-safe.
     unsafe {
         command.pre_exec(move || {
             if let Some(mask) = &blocked {
                 mask.thread_block()?;
             }
-            // Only this child may inherit the mount descriptors and both pipes.
+            // Only this child may inherit the mount descriptors and what the relay is handed.
             let files = reached
                 .iter()
                 .filter_map(|(_, fd)| fd.as_ref().map(AsRawFd::as_raw_fd));
-            for fd in std::iter::once(info).chain(report).chain(files) {
+            for fd in std::iter::once(info)
+                .chain(handed.iter().copied())
+                .chain(files)
+            {
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -827,15 +839,27 @@ pub(crate) fn put_up(
     } else {
         None
     };
+    // Where the program also listens on ports, the channel each connection taken at one is
+    // handed in over.
+    let (inward, theirs) = (through.is_some() && !fence.listen.is_empty())
+        .then(relay::channel)
+        .transpose()
+        .map_err(|why| spelled(&why))?
+        .unzip();
     let (mut walled, ours) = with_relay(walled).map_err(|why| spelled(&why))?;
     if let Some(through) = &through {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
     }
     // What the relay says why it starts nothing on, read once bubblewrap has ended.
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
+    let handed: Vec<RawFd> = std::iter::once(&report)
+        .chain(&theirs)
+        .map(AsRawFd::as_raw_fd)
+        .collect();
     let inner = relay_line(
         &ours,
         report.as_raw_fd(),
+        theirs.as_ref().map(AsRawFd::as_raw_fd),
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -847,14 +871,15 @@ pub(crate) fn put_up(
         &bwrap,
         &inner,
         said.as_raw_fd(),
-        Some(report.as_raw_fd()),
+        &handed,
         Some(seat),
     )
     .map_err(|why| spelled(&why))?;
     command.env_clear().envs(env);
     // A rejected mount must not leave relay listeners behind.
     let bridges = if let (Some(port), Some(through)) = (port, &through) {
-        relay::outside(&through.path, port, &fence.listen).map_err(|why| spelled(&why))?
+        let inward = inward.map(|ours| (fence.listen.as_slice(), ours));
+        relay::outside(&through.path, port, inward).map_err(|why| spelled(&why))?
     } else {
         Vec::new()
     };
@@ -863,6 +888,9 @@ pub(crate) fn put_up(
     drop(forking);
     drop(said);
     drop(report);
+    // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
+    // handed in.
+    drop(theirs);
     drop(command);
     let child = match spawned {
         Ok(child) => child,

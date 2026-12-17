@@ -223,6 +223,7 @@ network:
     - ssh://{target:host}:*  # through `ssh`
     - docker+{target:endpoint}  # through `docker`
     - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
+    - tcp://127.0.0.1:{fence:listen}  # the relay inside a bubblewrap fence that cuts the network, for each connection handed in to a port its program listens on
   listen:
     - unix://{arg:socket}  # the controller's
     - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a turn under `--net remote`
@@ -238,7 +239,6 @@ network:
     - unix://${TMPDIR}/hmz-{uid}/tmp/*/s
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
-    - unix://{fence:relay}/in-*.sock
 
 env:
   read:
@@ -350,6 +350,8 @@ subprocess:
     - signal:SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended
     - fd:{info-fd}  # bubblewrap's --info-fd
     - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
+    - fd:{arg:inward}  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
+    - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:
   clock: true
