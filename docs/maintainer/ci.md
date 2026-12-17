@@ -36,6 +36,8 @@ it changed that job's own definition (its `if` aside), and every job where it ch
 whose `test_core_ci_filters.py` holds them to the tests. A pull request that changes 3,000 files
 or more reaches the most the API `plan` reads the changed files from lists, so it may be cut
 short: it runs every fast-path Linux job, and none of the Landlock, desktop or macOS ones.
+`plan` itself fails, in every run, on a topic or unit package of tests with no filter, or a
+filter with none.
 
 ## What merges without macOS
 

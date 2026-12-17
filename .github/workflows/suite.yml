@@ -276,6 +276,11 @@ jobs:
       # the most the API the filter reads lists, so it may be cut short: it runs every fast-path
       # Linux job, and not what only `full` runs.
       #
+      # It first fails on a suite with no filter, or a filter with no suite: a topic
+      # `hmz/tests/integration/test_<topic>_*.py` has the filter `integration-<topic>`, and a
+      # package `hmz/tests/unit/<package>/` the filter `unit-<package>`. Without one, a new suite
+      # would never be selected.
+      #
       # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
       # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
       # the other jobs that run.
@@ -294,6 +299,14 @@ jobs:
           here=.github/workflows/suite.yml
           shards_file=.github/test-shards.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
+          found=$( { find hmz/tests/integration -maxdepth 1 -type f -name 'test_*_*.py' | sed -E 's|.*/test_([^_]*)_.*|integration-\1|'
+                     find hmz/tests/unit -mindepth 2 -type f -name 'test_*.py' | sed -E 's|^hmz/tests/unit/([^/]*)/.*|unit-\1|'; } \
+                   | sort -u | jq -R . | jq -s .)
+          jq -n --argjson filters "$filters" --argjson found "$found" \
+            '[$filters[] | select(startswith("unit-") or startswith("integration-"))] as $declared
+             | [(($found - $declared) | select(. != []) | "suites with no filter: \(join(", "))"),
+                (($declared - $found) | select(. != []) | "filters with no suite: \(join(", "))")] as $errors
+             | if $errors != [] then error($errors | join("; ")) else empty end'
           changed=()
           if [[ $FULL == true ]] || (( ${PR_FILES:-0} >= 3000 )); then
             changed+=('*')
