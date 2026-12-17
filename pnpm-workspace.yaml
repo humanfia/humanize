@@ -6,6 +6,9 @@ packages:
   - desktop
   - docs
 
-# One d3-array in the page's vega.js, where vega's packages would otherwise each bring their own.
 overrides:
+  # One d3-array in the page's vega.js, where vega's packages would otherwise each bring their own.
   d3-array: 3.2.5
+  # One vite, the patched 6.4.6 (GHSA-p4f5-76q4-ffq7, GHSA-587h-7wmj-h5pm): vitepress 1.6 asks for vite 5,
+  # which has no fix.
+  vite: 6.4.6
