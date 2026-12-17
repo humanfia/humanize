@@ -6,12 +6,14 @@ Each run is a real `python -m hmz exec` of `ralph_loop`, for one round, driving 
 
 from __future__ import annotations
 
+import datetime
 import subprocess
-from typing import TYPE_CHECKING
+from textwrap import shorten
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
+from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE, read
 from hmz.sdk import Hmz
 from tests.integration.doubles_core import AGENT, TOKENS, hmz_exec, install
 
@@ -25,6 +27,48 @@ pytestmark = pytest.mark.usefixtures("daemon", "loops")
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return install(tmp_path, monkeypatch)
+
+
+def _earliest(document: dict[str, Any], began: str, at: Path) -> str:
+    """What a timeline starts with, for a failure that says something is older than its epic.
+
+    The three earliest processes, each with its kind, name, pid, start and role; for a program,
+    also what the sampler wrote down of it: when it began, as the timeline places it on the
+    trace's clock, and when the sampler first saw it, against the epic's own start, and the
+    start of the line it ran. The origin is the earliest start or end of any slice: where no
+    process starts at it, a slice ends before it starts, and that is said instead.
+
+    Args:
+      document: The timeline.
+      began: When the epic began, as it says.
+      at: The epic's directory, where the sampler's record is.
+    """
+    strings = document["strings"]
+    epoch = datetime.datetime.fromisoformat(began).timestamp()
+    # By the key the timeline gives a program: a pid alone may name two in one profile.
+    programs = {f"pid:{one.pid}:{one.began}": one for one in read(at / PROFILE)}
+    processes = sorted(document["processes"], key=lambda one: one["start"])
+    said = [
+        (
+            f"the epic began at {began}, {document['processes'][0]['start']} us after "
+            f"the timeline's origin at {document['origin']}; the earliest processes:"
+        )
+    ]
+    if processes[0]["start"] > 0:
+        said.append("none starts at the origin: a slice ends there, before it starts")
+    for one in processes[:3]:
+        line = f"{one['kind']} {strings[one['name']]!r}, pid {one['pid']}, from {one['start']} us"
+        if role := strings[one["role"]]:
+            line += f", role {role!r}"
+        program = programs.get(strings[one["key"]])
+        if program is not None:
+            ran = shorten(" ".join(program.argv), 120, placeholder=" ...")
+            line += (
+                f"; began {program.began - epoch:+.6f} s and first seen "
+                f"{program.seen - epoch:+.6f} s from the epic; ran {ran!r}"
+            )
+        said.append(line)
+    return "\n".join(said)
 
 
 @pytest.mark.parametrize(
@@ -93,4 +137,6 @@ def test_what_a_run_was_asked_to_profile_is_written_and_laid_out(
     assert ("os" in kinds) is environment
     assert bystander.pid not in {one["pid"] for one in document["processes"]}
     # Nothing in it is older than the epic, which is where its time starts.
-    assert document["processes"][0]["start"] == 0
+    assert document["processes"][0]["start"] == 0, _earliest(
+        document, said.began, said.at
+    )
