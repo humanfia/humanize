@@ -139,6 +139,70 @@ class Runs:
 
         return (self._every or every)()
 
+    def inventory(self, workspace: str = "") -> tuple[list[Ran], list[str]]:
+        """Every epic's run that reads as one, newest first, and every epic that does not.
+
+        One listing of the epics, each read once and found readable, unreadable or no epic:
+        so that nothing read between two listings reads as neither. Of one workspace -- its
+        runs as their records say it, and those kept where its epics are kept whose record
+        cannot be read now, whose workspace cannot be read off them, and may be this one --
+        or of every one, as far as each workspace's epics can be listed. What :meth:`all`
+        leaves out unsaid, for nothing that cannot be read to read as nothing there.
+
+        Args:
+          workspace: Only this workspace's, by its path, or "" for every workspace's.
+
+        Returns:
+          The runs, newest first; the names of those whose record cannot be read, oldest
+          first.
+
+        Raises:
+          OSError: Where the directory the workspace's epics are kept in is there and cannot
+            be listed: whatever it holds is not known.
+        """
+        from hmz.places import data
+        from hmz.runtime.epic import JOURNAL, under
+
+        wanted = resolved(workspace) if workspace else ""
+        own = under(workspace) if workspace else None
+        kept: set[Path] = set()
+        with contextlib.suppress(OSError):
+            kept.update((data() / "epics").iterdir())
+        if own is not None:
+            kept.add(own)
+        held: list[Ran] = []
+        unreadable: list[str] = []
+        for place in sorted(kept):
+            try:
+                entries = [one for one in place.iterdir() if one.name[:1] != "."]
+            except FileNotFoundError:
+                continue
+            except OSError:
+                if place == own:
+                    raise
+                continue
+            for at in entries:
+                try:
+                    (at / JOURNAL).stat()
+                    ran = self.read(at)
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    if own is None or place == own:
+                        unreadable.append(at.name)
+                    continue
+                if ran is not None and (
+                    not wanted or resolved(ran.workspace) == wanted
+                ):
+                    held.append(ran)
+        held.sort(key=lambda one: one.at.name, reverse=True)
+        if not wanted:
+            with self._lock:
+                # What the disk no longer has is not kept either.
+                for gone in set(self._read) - {one.at for one in held}:
+                    del self._read[gone]
+        return held, sorted(unreadable)
+
     def read(self, epic: Path) -> Ran | None:
         """One run, read again only where its record has changed since it was last read.
 
@@ -157,8 +221,11 @@ class Runs:
         if ran is not None and ran.chat != (self._what == "chat"):
             # A chat an earlier hmz kept as an epic, not yet moved among the chats.
             ran = None
-        with self._lock:
-            self._read[epic] = (stamp, ran)
+        if stamp and (ran is None or not ran.unread):
+            # One that could not read all of what it opened is read again the next time: what
+            # kept it from it may have passed, and its records say nothing new of that.
+            with self._lock:
+                self._read[epic] = (stamp, ran)
         return ran
 
     def _read_or_none(self, epic: Path) -> Ran | None:
@@ -639,16 +706,24 @@ def listed(
         other were: Ai-chan's reach; None for every one.
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
         one a host of an `ai:` slot says it holds.
+
+    Raises:
+      OSError: Where the epics of `workspace` cannot be listed.
     """
     from hmz.model.epics import found
 
-    every = runs.all(workspace)
+    every, unreadable = runs.inventory(workspace)
+    if kept is not None:
+        # Of no workspace that can be read off them: never told to a session of Ai-chan's
+        # reach, which a directory that cannot be listed refuses all the same.
+        unreadable = []
     if kept is not None:
         every = [ran for ran in every if kept(ran.name, ran.workspace)]
     # One her host has named and no file has yet is hers as much.
     hers = {*hers, *(one["epic"] for one in going if one["slot"].startswith("ai:"))}
     # One whose first event says so is hers as much, whatever names her conversations.
     every = [ran for ran in every if not ran.ai and ran.name not in hers]
+    unreadable = [one for one in unreadable if one not in hers]
     # Her hosts hold none of those left: one that has not named its epic is none of theirs.
     held = held_by(every, [one for one in going if not one["slot"].startswith("ai:")])
     went = [
@@ -675,6 +750,7 @@ def listed(
         "limit": limit,
         "counts": counts,
         "flows": sorted({ran.flow for ran in every}),
+        "unreadable": unreadable,
     }
 
 
@@ -731,6 +807,11 @@ def one(
         picks_up, barred = False, str(why)
     else:
         picks_up, barred = True, ""
+    try:
+        kept_state: dict[str, Any] | None = hmz.epics.state(ran.at, strict=True)
+    except OSError:
+        # What it kept that cannot be told is said as such, never as nothing kept.
+        kept_state = None
     return detail(
         ran._replace(picked_up=ran.picked_up if told(ran.picked_up) else ""),
         held=ran.at in held,
@@ -739,7 +820,8 @@ def one(
         going=live is not Liveness.STOPPED,
         **held.get(ran.at, {}),
     ) | {
-        "state": hmz.epics.state(ran.at),
+        "state": kept_state,
+        "unread": ran.unread,
         "calls": calls(hmz.epics.tree(ran.at)),
         "liveness": str(live),
         "line": [one.name for one in line(ran.at) if told(one.name)],
@@ -829,16 +911,29 @@ def _said(one: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stamp(epic: Path) -> tuple[int, ...]:
-    """What says a run's record has changed: its file, size, and last write or chmod.
+    """What says a run's records have changed: its directory's times, then each record's.
 
-    A change of its permissions is one: what can make a record read before unreadable now.
+    Each record's file, size, and last write or chmod: its own and each called flow's, whose
+    sessions are the run's too. The directory's own times change as a record is made or goes,
+    or as what may list it changes. A change of permissions is one: what can make a record
+    read before unreadable now. Nothing at all where the directory cannot be looked at, which
+    no reading is kept for.
     """
-    from hmz.runtime.epic import journal
+    from hmz.runtime.epic import RECORDS, journal
 
-    with contextlib.suppress(OSError):
-        said = journal(epic).stat()
-        return said.st_ino, said.st_mtime_ns, said.st_ctime_ns, said.st_size
-    return ()
+    own = journal(epic)
+    try:
+        held = epic.lstat()
+        listed = sorted(
+            one for one in epic.iterdir() if one != own and one.match(RECORDS)
+        )
+        stamp = [held.st_ino, held.st_mtime_ns, held.st_ctime_ns]
+        for at in [own, *listed]:
+            said = at.lstat()
+            stamp += (said.st_ino, said.st_mtime_ns, said.st_ctime_ns, said.st_size)
+    except OSError:
+        return ()
+    return tuple(stamp)
 
 
 def _epoch(stamp: str) -> float:
@@ -895,18 +990,26 @@ def _list(call: Call) -> dict[str, Any]:
     params = call.params
     offset = within(call, "offset", 0, 0)
     limit = within(call, "limit", 50, 1, PAGE)
-    return listed(
-        RUNS,
-        running(),
-        workspace=_workspace_of(call),
-        status=params.get("status", ""),
-        flow=params.get("flow", ""),
-        q=params.get("q", ""),
-        offset=offset,
-        limit=limit,
-        kept=reach.epics(),
-        hers=reach.conversations().epics(),
-    )
+    workspace = _workspace_of(call)
+    try:
+        return listed(
+            RUNS,
+            running(),
+            workspace=workspace,
+            status=params.get("status", ""),
+            flow=params.get("flow", ""),
+            q=params.get("q", ""),
+            offset=offset,
+            limit=limit,
+            kept=reach.epics(),
+            hers=reach.conversations().epics(),
+        )
+    except OSError as why:
+        raise RpcError(
+            Code.UNAVAILABLE,
+            f"The epics of {workspace} cannot be listed: {why.strerror or why}.",
+            {"unreadable": True},
+        ) from why
 
 
 def _get(call: Call) -> dict[str, Any]:

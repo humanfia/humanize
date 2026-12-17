@@ -942,10 +942,20 @@ class Epics:
         """`workspace` `None` is the current directory at each call."""
 
     def all(self) -> list[str]:
-        """The name of every epic of the workspace, oldest first."""
+        """The name of every epic of the workspace, oldest first.
+
+        One whose record cannot be read now among them, kept where the workspace's epics
+        are (`read` raises `OSError` for it): which workspace it is of cannot be read. Raises
+        `Refused` (code 503) where the directory the workspace's epics are kept in cannot be
+        listed, and `OSError` where the epics changed while they were being listed, each of
+        a few listings, or the daemon says not which epics it cannot read.
+        """
 
     def every(self) -> list[str]:
-        """The name of every epic of every workspace the daemon holds, oldest first."""
+        """The name of every epic of every workspace the daemon holds, oldest first.
+
+        One whose record cannot be read now among them; `OSError` as for `all`.
+        """
 
     def read(self, epic: str) -> Ran | None:
         """The epic, or `None` for a name no epic has."""
@@ -1016,7 +1026,11 @@ class Epics:
         """
 
     def state(self, epic: str) -> dict[str, Any]:
-        """The `ctx.state` the epic's own flow kept, `{}` for none."""
+        """The `ctx.state` the epic's own flow kept, `{}` for none.
+
+        Raises `OSError` where what it kept cannot be told: its journal cannot be read
+        whole, or is not there for a flow that keeps one.
+        """
 
     def traced(
         self,
@@ -1661,7 +1675,10 @@ class Ran(tuple[Any, ...]):
     it ended, else what it had spent as its last turn ended), or is `None`; `spent_before`
     is what its line spent before it, in US dollars, as its `began` says (`0.0` for an
     epic that picked none up, `None` for one that picked one up without counting it);
-    `backed` is as `Backups.state` says it.
+    `backed` is as `Backups.state` says it; `unread` says why not every session it opened
+    can be read -- a record of it that cannot be read whole, or a line of one opening a
+    session or calling a flow that is not one, or that the daemon says nothing of it -- `""`
+    for none: `sessions` are then those that could be read.
     """
 
     at: Path
@@ -1687,6 +1704,7 @@ class Ran(tuple[Any, ...]):
     backed: dict[str, dict[str, Any]]
     error: str
     spent_before: float | None
+    unread: str
     @property
     def name(self) -> str: ...
 

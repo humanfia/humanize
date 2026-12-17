@@ -4461,6 +4461,7 @@ One line per epic, newest first: name, status, flow, when it began, first line o
 | `runs[].asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
 | `runs[].backup` | `list` | Names of the backup targets the epic was started with. |
 | `runs[].backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
+| `runs[].error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
 | `total` | `integer` | How many epics match the filters. |
 | `offset` | `integer` | How many matching epics were skipped. |
 | `limit` | `integer` | The most epics this answer lists. |
@@ -4506,6 +4507,7 @@ Prints one line per field, the field's name and then its value, with the whole t
 | `asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
 | `backup` | `list` | Names of the backup targets the epic was started with. |
 | `backed` | `object` | The last backup to each target, by target name, each with `at`, `ok`, `error` and `why`. |
+| `error` | `string` | The exception class of `hmz.flows` the epic ended with, or an empty string. |
 | `at` | `string` | Path of the directory the epic is written down in, on the daemon's machine. |
 | `ref` | `string` | The ref the epic's flow was started by. |
 | `envs` | `list` | The environments the epic was started with. |
@@ -4522,6 +4524,8 @@ Prints one line per field, the field's name and then its value, with the whole t
 | `barred` | `string` | What stands in the way of resuming from it now, or an empty string. |
 | `foreign` | `string` | Why an imported epic cannot be resumed on this machine, or an empty string. |
 | `calls` | `list` | The tree of flows the epic called, each with `flow`, `task`, `began`, `ended`, `how` and `calls`. |
+| `state` | `object\|null` | What the epic's own flow kept, or null where that cannot be read. |
+| `unread` | `string` | Why not every session of the epic can be read, or an empty string. |
 
 ### hmz runs trace
 

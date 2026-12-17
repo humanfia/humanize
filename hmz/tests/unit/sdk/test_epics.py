@@ -100,7 +100,9 @@ def _row(name: str, **said: Any) -> dict[str, Any]:
     return {"name": name, "resumable": False, **said}
 
 
-def _listed(*rows: dict[str, Any], total: int | None = None) -> dict[str, Any]:
+def _listed(
+    *rows: dict[str, Any], total: int | None = None, unreadable: tuple[str, ...] = ()
+) -> dict[str, Any]:
     return {
         "runs": list(rows),
         "total": len(rows) if total is None else total,
@@ -108,6 +110,7 @@ def _listed(*rows: dict[str, Any], total: int | None = None) -> dict[str, Any]:
         "limit": 200,
         "counts": {},
         "flows": [],
+        "unreadable": list(unreadable),
     }
 
 
@@ -187,19 +190,40 @@ GOT: dict[str, Any] = {
 }
 
 
+def test_epics_that_change_while_listed_are_listed_again_from_the_start(
+    daemon: Daemon, tmp_path: Path
+) -> None:
+    def rows(*numbers: int) -> list[dict[str, Any]]:
+        return [_row(f"e{n:03}") for n in numbers]
+
+    daemon.answers["runs.list"] = [
+        _listed(*rows(*range(201, 1, -1)), total=201),
+        # The newest became unreadable before the next page: every row moved up one, so the
+        # page meant to begin at the last row listed begins past it.
+        _listed(*rows(1), total=200, unreadable=("e201",)),
+        _listed(*rows(*range(200, 0, -1)), total=200, unreadable=("e201",)),
+    ]
+
+    names = Epics(tmp_path).all()
+
+    assert names == [f"e{n:03}" for n in range(1, 202)]
+    assert [one["offset"] for one in daemon.asked("runs.list")] == [0, 199, 0]
+
+
 def test_the_epics_of_a_workspace_are_named_oldest_first_a_page_at_a_time(
     daemon: Daemon, tmp_path: Path
 ) -> None:
     daemon.answers["runs.list"] = [
         _listed(*(_row(f"e{n}") for n in range(200, 0, -1)), total=201),
-        _listed(_row("e0"), total=201),
+        # Each page after the first begins at the last row of the one before it.
+        _listed(_row("e1"), _row("e0"), total=201),
     ]
 
     names = Epics(tmp_path).all()
 
     assert names == [f"e{n}" for n in range(201)]
     asked = daemon.asked("runs.list")
-    assert [one["offset"] for one in asked] == [0, 200]
+    assert [one["offset"] for one in asked] == [0, 199]
     assert {one["workspace"] for one in asked} == {str(tmp_path.resolve())}
     assert daemon.sessions == 1
 

@@ -237,6 +237,10 @@ class Ran(NamedTuple):
       spent_before: What the epics of its line before it had spent as it began, in US
         dollars: nothing for one that picked none up, and None where that could not be
         counted, or an epic written before epics said it picked one up.
+      unread: Why not every session it opened can be read -- a record of it, its own or a
+        called flow's, that cannot be read whole, or a line of one saying a session was
+        opened, or a flow called, that is not one -- or "": `sessions` are then those that
+        could be read, which may be fewer than it opened.
     """
 
     at: Path
@@ -275,6 +279,7 @@ class Ran(NamedTuple):
     ai: bool = False
     error: str = ""
     spent_before: float | None = 0.0
+    unread: str = ""
 
     @property
     def chat(self) -> bool:

@@ -4540,7 +4540,7 @@
     {
       "name": "runs.list",
       "summary": "The epics written down.",
-      "description": "status is an ending (done|failed|stopped|running|unfinished); q matches task, flow or epic name; limit default 50, max 200. Answers runs (EpicRow, newest first), total, offset, limit, counts {ending: n}, flows (sorted). Leaves out chats and Ai-chan epics, and an epic whose record cannot be read now, which nothing here counts either.",
+      "description": "status is an ending (done|failed|stopped|running|unfinished); q matches task, flow or epic name; limit default 50, max 200. Answers runs (EpicRow, newest first), total, offset, limit, counts {ending: n}, flows (sorted), and unreadable: the names of the epics whose record is there and cannot be read now, oldest first, which runs, total and counts leave out -- of the workspace, every one kept in the directory its epics are kept in, whose workspace cannot be read off it; of every workspace, as far as each one's epics can be listed; none to a session of Ai-chan's reach. Leaves out chats and Ai-chan epics. Where the directory the workspace's epics are kept in is there and cannot be listed, 503 with data {unreadable: true}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4593,13 +4593,20 @@
             "offset",
             "limit",
             "counts",
-            "flows"
+            "flows",
+            "unreadable"
           ],
           "properties": {
             "runs": {
               "type": "array",
               "items": {
                 "$ref": "#/components/schemas/EpicRow"
+              }
+            },
+            "unreadable": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -4626,6 +4633,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4636,7 +4646,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
-      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up (`` to an Ai-chan session where that epic is out of its reach), spent_before (US dollars the epics of its line before it spent, as its began says: 0 for an epic that picked none up, null for one that picked one up without counting it), profile_flow, profile_environment, liveness (whether its run is going, as its lock says: running while it is held, stopped once it is free; where it cannot be asked, stopped for a record that ended and unknown for any other; where there is none, or it is free and is not the file the record's began names as held, stopped for a record that ended or was imported, and unknown for any other; never read as ended), line (the names of the epics of its line, oldest first, each picked up by the next, as far as each can be read and while one alone picked it up -- at an epic two picked up -- as an older Humanize let happen, and as an import going on from an epic another claimed does -- it stops; the last is the one to pick up, where barred is ``; to an Ai-chan session only those in its reach), picks_up (whether a run can pick it up now: barred is `` and its run saved progress), barred (what stands in the way of picking it up now, in words, `` for nothing or for a run that saved no progress and that nothing else stands in the way of, which a run started afresh is not stood in the way of: copied as history by hmz migrate, imported from what is not here, a line that is not one (going back to itself, out of its workspace, or to no epic named plainly), going or not known not to be, its saved progress that is not there or holds no line (an epic of a resumable flow keeps its journal from the moment it is made), cannot be read whole or could not all be written down, picked up already -- claimed, or named by an epic beside it of its workspace as the one it goes on from -- by name only to a session of no Ai-chan reach, or whether it was picked up that cannot be told: its claim, or an epic beside it, cannot be read, or those beside it cannot be listed), foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`; a record there that cannot be read now 503 with data {unreadable: true}.",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up (`` to an Ai-chan session where that epic is out of its reach), spent_before (US dollars the epics of its line before it spent, as its began says: 0 for an epic that picked none up, null for one that picked one up without counting it), unread (why not every session it opened can be read -- a record of it, its own or a called flow's, that cannot be read whole, or a line of one opening a session or calling a flow that is not one -- `` for none: sessions are then those that could be read), profile_flow, profile_environment, liveness (whether its run is going, as its lock says: running while it is held, stopped once it is free; where it cannot be asked, stopped for a record that ended and unknown for any other; where there is none, or it is free and is not the file the record's began names as held, stopped for a record that ended or was imported, and unknown for any other; never read as ended), line (the names of the epics of its line, oldest first, each picked up by the next, as far as each can be read and while one alone picked it up -- at an epic two picked up -- as an older Humanize let happen, and as an import going on from an epic another claimed does -- it stops; the last is the one to pick up, where barred is ``; to an Ai-chan session only those in its reach), picks_up (whether a run can pick it up now: barred is `` and its run saved progress), barred (what stands in the way of picking it up now, in words, `` for nothing or for a run that saved no progress and that nothing else stands in the way of, which a run started afresh is not stood in the way of: copied as history by hmz migrate, imported from what is not here, a line that is not one (going back to itself, out of its workspace, or to no epic named plainly), going or not known not to be, its saved progress that is not there or holds no line (an epic of a resumable flow keeps its journal from the moment it is made), cannot be read whole or could not all be written down, picked up already -- claimed, or named by an epic beside it of its workspace as the one it goes on from -- by name only to a session of no Ai-chan reach, or whether it was picked up that cannot be told: its claim, or an epic beside it, cannot be read, or those beside it cannot be listed), foreign, state (what the epic's own flow kept as ctx.state, {} for nothing, null where that cannot be told: its journal not read whole, or not there for a flow that keeps one), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`; a record there that cannot be read now 503 with data {unreadable: true}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4661,7 +4671,9 @@
                 "liveness",
                 "line",
                 "picks_up",
-                "barred"
+                "barred",
+                "state",
+                "unread"
               ],
               "properties": {
                 "spent_before": {
@@ -4687,6 +4699,15 @@
                   "type": "boolean"
                 },
                 "barred": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "unread": {
                   "type": "string"
                 }
               }

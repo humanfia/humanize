@@ -159,11 +159,18 @@ class Epics:
 
         return ending(ran, going=going(ran.at))
 
-    def state(self, epic: Path, flow: str = "") -> dict[str, Any]:
-        """What a resumable flow kept in one run: the run's own flow, or one it called by ref."""
+    def state(
+        self, epic: Path, flow: str = "", *, strict: bool = False
+    ) -> dict[str, Any]:
+        """What a resumable flow kept in one run: the run's own flow, or one it called by ref.
+
+        Raises:
+          OSError: Where `strict`, for what it kept that cannot be told
+            (:func:`hmz.runtime.epic.state`).
+        """
         from hmz.runtime.epic import state
 
-        return state(epic, flow)
+        return state(epic, flow, strict=strict)
 
     def traced(
         self,

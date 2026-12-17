@@ -51,6 +51,9 @@ class Listing:
     """How many epics there are of each ending, over every epic."""
     flows: list[str]
     """Every flow an epic ran, sorted."""
+    unreadable: list[str] | None = None
+    """Every epic whose record is there and cannot be read now, by name, oldest first,
+    which no page lists nor any figure counts; None where the daemon says nothing of them."""
 
 
 @dataclass(frozen=True)
@@ -162,6 +165,7 @@ class Runs(Family):
             int(said["limit"]),
             dict(said["counts"]),
             list(said["flows"]),
+            [str(one) for one in said["unreadable"]] if "unreadable" in said else None,
         )
 
     def get(self, name: str) -> dict[str, Any]:
