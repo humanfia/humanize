@@ -279,7 +279,7 @@ Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns
 
 ## Good to know
 
-- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted and nothing outlives your process.
+- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted, and nothing outlives your process but what you keep under `hmz.state(lasting=True)`: your own state directory, where `hmz.state()` answers the temporary home's while a private daemon is up.
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.

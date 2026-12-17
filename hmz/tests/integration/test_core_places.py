@@ -104,12 +104,12 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> No
     # Its home in `sdk/` of the user's cache directory, its machine directory in `sdk/` of the
     # user's machine directory, its temporary directory where the process's own is, and the
     # user's machine directory among what its fences keep out; nothing of it is left once it
-    # closes.
+    # closes. What must outlive the process is still kept in the user's own state directory.
     import tempfile
 
     from hmz.daemon.faking import Fakes
 
-    cache, mine = hmz.places.cache(), hmz.places.machine()
+    cache, mine, kept = hmz.places.cache(), hmz.places.machine(), hmz.places.state()
     temporary = Path(tempfile.gettempdir())
     fakes = Fakes()
     pipe = fakes.paired()
@@ -122,6 +122,8 @@ def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> No
         assert home.parent == cache / "sdk"
         assert machine.parent == mine / "sdk"
         assert held.parent == temporary
+        assert hmz.places.state() == home / "state"
+        assert hmz.places.state(lasting=True) == kept
         assert {
             ("config", home / "config", None),
             ("machine", machine, None),
