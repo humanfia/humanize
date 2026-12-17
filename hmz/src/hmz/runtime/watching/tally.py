@@ -78,10 +78,9 @@ def _tallying(backend: str) -> Tallying | None:
 def _everywhere(backend: str) -> bool:
     """Whether a backend's name for a request holds across every log, as its driver says.
 
-    As Claude's ids, which come from the API, do. Any other backend's name for a request is
-    only the thread's total so far, which says a row is the one before it said again and
-    nothing more: two threads, or one thread after it has been cut back, can come to the same
-    total over different requests.
+    As Claude's ids, which come from the API, do, and Codex's response ids. Any other
+    backend's name for a request says only that a row is the one before it said again: two
+    threads can come to the same name over different requests.
     """
     packaged = _tallying(backend)
     return packaged is not None and packaged.everywhere
@@ -155,16 +154,16 @@ def _spent(
     Every one of them is per request rather than a running total, so a session's spending is
     what its rows come to. Claude writes an assistant message with the usage of the request
     that produced it, and names the model on it -- which is how a sub-agent's cheaper model is
-    counted as itself. Codex writes a `token_count` event whose `last_token_usage` is the
-    request that just came back, the `total_token_usage` beside it being the thread so far.
-    Kimi writes a `turn.step.completed` whose usage is that step's.
+    counted as itself. Codex writes a `token_usage_record` for each response, naming the model
+    it asked for, and a row for each response a Guardian review got back on the thread's
+    behalf. Kimi writes a `turn.step.completed` whose usage is that step's.
 
     Two of them say one request more than once. Claude writes a row per block of a message --
     its thinking, its words, each tool it calls -- and puts the whole of the request's usage
-    on every one of them, under the one request id. Codex writes a `token_count` again where
-    nothing new was spent, with the same `last_token_usage` and the thread's total unmoved.
-    Either, added up row by row, is a run counted two or three times over; so each says which
-    request a row is of, and a request said again is counted once.
+    on every one of them, under the one request id. Codex may write a response in two
+    rollouts, a review's in the reviewer's own too. Either, added up row by row, is a run
+    counted two or three times over; so each says which request a row is of, and a request
+    said again is counted once.
 
     Args:
       backend: Whose log this row came out of.
