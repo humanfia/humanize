@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from argparse import ArgumentParser
     from collections.abc import Callable, Generator, MutableMapping
+    from types import ModuleType
 
     from hmz.sdk import Run
 
@@ -40,6 +41,9 @@ __all__ = ["COMMANDS", "main", "many", "opens", "summaries"]
 
 #: How long a second interrupt waits for the daemon to say it forced the epic.
 _FORCING = 5.0
+
+#: The terminal interface, handed off to by name: it ships with the interface of hmz.
+_INTERFACE = "hmz.tui"
 
 #: How often `hmz exec` asks whether the backups of its epic are done.
 _LOOKING = 0.5
@@ -450,16 +454,38 @@ def _tui() -> int:
     """
     from .migrate import INTERRUPTED, offer
 
+    # Textual reads this once, while it is imported, so the terminal must be prepared before
+    # the interface is reached; and the interface is reached before anything else is asked,
+    # so that one not installed is said as itself.
+    _prepare_textual_terminal()
+    interface = _interface()
+    if interface is None:
+        return 1
     if offer() == INTERRUPTED:
         return INTERRUPTED
-    # Textual reads this once, while it is imported, so the terminal must be prepared before
-    # reaching the lazily imported interface below.
-    _prepare_textual_terminal()
-
-    return opens()
+    return opens(interface.Humanize)
 
 
-def opens() -> int:
+def _interface() -> ModuleType | None:
+    """The terminal interface, reached by name: None where it is not installed, said so."""
+    import importlib
+
+    try:
+        return importlib.import_module(_INTERFACE)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _INTERFACE):
+            raise
+        print(
+            f"hmz: {_INTERFACE} is not installed: install the terminal interface of hmz, "
+            "which ships it",
+            file=sys.stderr,
+        )
+        return None
+
+
+def opens(humanize: Callable[..., Any]) -> int:
     """Opens the interface, in this process, as a frontend of this machine's daemon.
 
     Epics outlive the terminal they were started from, which is what makes leaving one
@@ -467,6 +493,9 @@ def opens() -> int:
     nothing has to be reading them, and every interface opened here -- this one, one in the
     next terminal, one a colleague opened over ssh -- is one more frontend of the same epics,
     each whole and each its own. The daemon is started where none runs.
+
+    Args:
+      humanize: The interface's app, made with the link it is a frontend over.
 
     Returns:
       Zero, once the interface has been closed; one where the daemon let go of it first, or
@@ -491,9 +520,7 @@ def opens() -> int:
     except OSError as failed:
         print(f"hmz: the daemon cannot be reached: {failed}", file=sys.stderr)
         return 1
-    from hmz.tui import Humanize
-
-    app = Humanize(link=link)
+    app = humanize(link=link)
     # The epics it backs up are the daemon's, which pushes and waits for their backups
     # itself: nothing is queued in this process for it to wait on as it closes.
     app.run()

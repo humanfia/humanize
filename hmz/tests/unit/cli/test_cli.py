@@ -11,6 +11,7 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli.migrate
 import hmz.reach.local
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
@@ -213,7 +214,7 @@ def test_a_daemon_of_an_older_humanize_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     attach.side_effect = hmz.reach.local.Older("held by an older Humanize")
-    assert opens() == 1
+    assert opens(app) == 1
     assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
     assert app.made == []
 
@@ -222,9 +223,46 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     attach.side_effect = OSError("no fork")
-    assert opens() == 1
+    assert opens(app) == 1
     assert capsys.readouterr().err == "hmz: the daemon cannot be reached: no fork\n"
     assert app.made == []
+
+
+def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
+    attach: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    offered = mock.Mock()
+    monkeypatch.setattr(hmz.cli.migrate, "offer", offered)
+    monkeypatch.setitem(sys.modules, "hmz.tui", None)
+
+    assert main([]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: hmz.tui is not installed: install the terminal interface of hmz, which "
+        "ships it\n"
+    )
+    offered.assert_not_called()
+    attach.assert_not_called()
+
+
+def test_web_where_the_page_is_not_installed_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    offered = mock.Mock()
+    monkeypatch.setattr(hmz.cli.migrate, "offer", offered)
+    monkeypatch.setitem(sys.modules, "hmz.web", None)
+
+    assert main(["web", "--no-open"]) == 1
+    assert capsys.readouterr().err == (
+        "hmz: hmz.web is not installed: install the web interface of hmz, which "
+        "ships it\n"
+    )
+    offered.assert_not_called()
+    # The line's own help needs none of it.
+    with pytest.raises(SystemExit) as ended:
+        main(["web", "--help"])
+    assert ended.value.code == 0
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(
@@ -237,6 +275,6 @@ def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(
 
     monkeypatch.setattr(output.Out, "spins", spins)
     attach.side_effect = lambda _, **__: said.append("attached")  # pyright: ignore[reportUnknownLambdaType]
-    assert opens() == 0
+    assert opens(app) == 0
     assert said == ["connecting to the runs held here", "attached", None]
     assert len(app.made) == 1

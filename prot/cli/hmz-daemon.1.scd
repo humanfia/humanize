@@ -92,7 +92,8 @@ and the daemons of other machines by *hmz-remote*(1).
 	or *uninstall* did what was asked; or help was written.
 
 *1*
-	A refusal; or *serve* whose network connector ended by itself.
+	A refusal; *serve* where the daemon of hmz is not installed, which is said on
+	standard error; or *serve* whose network connector ended by itself.
 
 *2*
 	Usage error.

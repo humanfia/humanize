@@ -19,8 +19,12 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
+    from types import ModuleType
 
 __all__ = ["daemon"]
+
+#: The daemon's own process, handed off to by name: it ships with the daemon of hmz.
+_SERVING = "hmz.daemon.serving"
 
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
@@ -29,15 +33,22 @@ LABEL = "ai.humanfia.hmz.daemon"
 _LINE = 4096
 
 
-def _listener(said: str) -> str:
-    import argparse
-
-    from hmz.daemon.serving import listener
+def _serving() -> ModuleType | None:
+    """The daemon's own process, reached by name: None where it is not installed, said so."""
+    import importlib
 
     try:
-        return listener(said)
-    except ValueError as why:
-        raise argparse.ArgumentTypeError(str(why)) from None
+        return importlib.import_module(_SERVING)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _SERVING):
+            raise
+        print(
+            f"hmz: {_SERVING} is not installed: install the daemon of hmz, which ships it",
+            file=sys.stderr,
+        )
+        return None
 
 
 def _route(said: str) -> str:
@@ -66,12 +77,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--listen",
-        type=_listener,
         action="append",
         default=[],
         metavar="SPEC",
         help="a listener to open beside the socket; any number of times",
     )
+    # A listener is read by the daemon's own process, once it is reached, and refused as
+    # this line's own.
+    serve.set_defaults(refuses=serve.error)
     connect = doing.add_parser(
         "connect",
         help="carry standard input and output to the daemon's socket",
@@ -113,9 +126,16 @@ def daemon(argv: list[str]) -> int:
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
-        from hmz.daemon.serving import serve
-
-        return serve(line.listen)
+        serving = _serving()
+        if serving is None:
+            return 1
+        listening: list[str] = []
+        for said in line.listen:
+            try:
+                listening.append(serving.listener(said))
+            except ValueError as why:
+                line.refuses(f"argument --listen: {why}")
+        return serving.serve(listening)
     if line.doing == "connect":
         return _connect(line.route)
     return _service(install=line.doing == "install")

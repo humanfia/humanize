@@ -102,6 +102,36 @@ print(json.dumps(said))
 """
 )
 
+#: `hmz` with only the client of hmz: each line's status, and what it said on standard error.
+COMMAND_LINE = (
+    REFUSING
+    + """
+import contextlib
+import io
+
+from hmz.cli import main
+
+said = {}
+for line in (
+    ["web", "--help"],
+    ["daemon", "--help"],
+    ["daemon", "serve", "--help"],
+    [],
+    ["web", "--no-open"],
+    ["daemon", "serve"],
+):
+    out, err = io.StringIO(), io.StringIO()
+    before = len(asked)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = main(line)
+    except SystemExit as ended:
+        status = ended.code
+    said[" ".join(line)] = [status, err.getvalue(), asked[before:]]
+print(json.dumps(said))
+"""
+)
+
 #: A program with every distribution: the kit's names are the daemon's own objects, but where
 #: a module the kit needs is missing, which is said as it is.
 EVERYTHING = """
@@ -199,6 +229,25 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["asked_for_an_object"] == []
     assert said["module"] == str(Path(where).resolve())
     assert said["ran"] == "plain:go"
+
+
+def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
+    said = _said(COMMAND_LINE, json.dumps(ABSENT))
+
+    # Each line's own help asks for nothing missing.
+    for line in ("web --help", "daemon --help", "daemon serve --help"):
+        assert said[line] == [0, "", []]
+    # Each line asks for its own part alone, and says what to install.
+    for line, what, which, asked in (
+        ("", "hmz.tui", "the terminal interface", "hmz.tui"),
+        ("web --no-open", "hmz.web", "the web interface", "hmz.web"),
+        ("daemon serve", "hmz.daemon.serving", "the daemon", "hmz.daemon"),
+    ):
+        assert said[line] == [
+            1,
+            f"hmz: {what} is not installed: install {which} of hmz, which ships it\n",
+            [asked],
+        ]
 
 
 def test_a_program_with_every_distribution_has_the_daemons_own_fakes() -> None:
