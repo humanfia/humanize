@@ -116,10 +116,10 @@ Installing copies the flow's directory at that version without running any code,
 ### In the terminal
 
 ```sh
-hmz flowverses add git+https://github.com/alex/flowverse --name team
-hmz flowverses show team
-hmz flowverses install @team/review
-hmz flowverses install @team/review --version v0.1.0
+hmz flowverse add git+https://github.com/alex/flowverse --name team
+hmz flowverse show team
+hmz flow install @team/review
+hmz flow install @team/review --version v0.1.0
 ```
 
 `show` lists every version under each flow, the ones in order newest first and the rest marked `*`, then what was skipped and why.

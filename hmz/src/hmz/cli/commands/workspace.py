@@ -190,7 +190,7 @@ COMMANDS = (
                 prints="One word saying it was forgotten.",
                 output=_KNOWN,
                 methods=("workspaces.forget",),
-                see=("workspace list", "flows setup"),
+                see=("workspace list", "flow setup"),
                 run=_forget,
             ),
             Command(

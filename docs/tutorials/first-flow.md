@@ -80,11 +80,11 @@ function = "__init__:polish"
 Humanize finds every directory under `.hmz/flows/` that holds an `hmz.toml`. Check that it finds yours:
 
 ```sh
-hmz flows list
-hmz flows show @local/polish
+hmz flow list
+hmz flow show @local/polish
 ```
 
-`hmz flows list` prints `@local/polish` among the flows on offer. `hmz flows show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flows list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
+`hmz flow list` prints `@local/polish` among the flows on offer. `hmz flow show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flow list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
 
 ## 2. Run it from the command line
 

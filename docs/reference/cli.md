@@ -38,8 +38,8 @@ python -m hmz ...
 | Questions and notices | `aside` | Ask side questions of a session of an epic or chat. |
 |  | `ai` | Talk to Ai-chan, who operates hmz for you. |
 |  | `notice` | List and follow what this daemon tells you about your epics and chats. |
-| Setting things up | `flows` | List flows, show what one declares, check and set up an epic. |
-|  | `flowverses` | Add flowverses and install, update and uninstall their flows. |
+| Setting things up | `flow` | List flows, show what one declares, check and set up an epic, and install flows. |
+|  | `flowverse` | List, add, fetch and remove the flowverses flows are installed from. |
 |  | `workspace` | List, add and forget workspaces, and browse the daemon's folders. |
 |  | `settings` | Read and write the settings this daemon keeps. |
 |  | `account` | List, add and remove the accounts agents run as. |
@@ -3314,25 +3314,27 @@ A table of flows, costliest first, a table of the days something ran, then the t
 | `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
 | `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
 
-## hmz flows
+## hmz flow
 
-A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, and copy a flow into a workspace to change it. Flows are installed with `hmz flowverses`.
+A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running.
 
 ```text
-hmz flows list [options]
-hmz flows show NAME [options]
-hmz flows backends
-hmz flows check FLOW [options]
-hmz flows setup FLOW [options]
-hmz flows fork FLOW [options]
+hmz flow list [options]
+hmz flow show NAME [options]
+hmz flow backends
+hmz flow check FLOW [options]
+hmz flow setup FLOW [options]
+hmz flow fork FLOW [options]
+hmz flow install FLOW [options]
+hmz flow rm FLOW [options]
 ```
 
-### hmz flows list
+### hmz flow list
 
 List the flows on offer in a workspace.
 
 ```text
-hmz flows list [options]
+hmz flow list [options]
 ```
 
 | Argument or option | What it is |
@@ -3341,8 +3343,8 @@ hmz flows list [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows list` | List the flows on offer in the current directory. |
-| `hmz flows list -w ~/code/app --json \| jq -r '.flows[].name'` | Print the names of the flows on offer in the folder ~/code/app, with jq. |
+| `hmz flow list` | List the flows on offer in the current directory. |
+| `hmz flow list -w ~/code/app --json \| jq -r '.flows[].name'` | Print the names of the flows on offer in the folder ~/code/app, with jq. |
 
 One line per flow: its name, where it came from, and what it does.
 
@@ -3363,23 +3365,23 @@ One line per flow: its name, where it came from, and what it does.
 | `running[].task` | `string` | The task it was given. |
 | `running[].resumable` | `boolean` | Whether its flow can be picked up again. |
 
-### hmz flows show
+### hmz flow show
 
-Prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flows backends` lists the harnesses and models.
+Prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models.
 
 ```text
-hmz flows show NAME [options]
+hmz flow show NAME [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name of the flow, as `hmz flows list` prints it. |
+| `NAME` | The name of the flow, as `hmz flow list` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows show ralph_loop` | Show what the flow `ralph_loop` declares. |
-| `hmz flows show ralph_loop --json \| jq -r '.agents[] \| select(.required and (.auto \| not)) \| .name'` | Print the names of the agent roles of `ralph_loop` that need an agent, with jq. |
+| `hmz flow show ralph_loop` | Show what the flow `ralph_loop` declares. |
+| `hmz flow show ralph_loop --json \| jq -r '.agents[] \| select(.required and (.auto \| not)) \| .name'` | Print the names of the agent roles of `ralph_loop` that need an agent, with jq. |
 
 The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in.
 
@@ -3419,18 +3421,18 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
-### hmz flows backends
+### hmz flow backends
 
 Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on.
 
 ```text
-hmz flows backends
+hmz flow backends
 ```
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows backends` | List every harness, account and model that can fill an agent role. |
-| `hmz flows backends --json \| jq -r '.clis \| keys[]'` | Print the names of the installed harnesses, with jq. |
+| `hmz flow backends` | List every harness, account and model that can fill an agent role. |
+| `hmz flow backends --json \| jq -r '.clis \| keys[]'` | Print the names of the installed harnesses, with jq. |
 
 Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes.
 
@@ -3447,17 +3449,17 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
 | `swarms` | `list` | The harnesses, installed or not, whose turns can run wide, as a fleet. |
 
-### hmz flows check
+### hmz flow check
 
 Takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached.
 
 ```text
-hmz flows check FLOW [options]
+hmz flow check FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The flow: a name `hmz flows list` prints, or a path or ref as `hmz run -f` takes one. |
+| `FLOW` | The flow: a name `hmz flow list` prints, or a path or ref as `hmz run -f` takes one. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
 | `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
@@ -3469,8 +3471,8 @@ hmz flows check FLOW [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of `ralph_loop` with one agent and a cost limit of five dollars. |
-| `hmz flows check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON. |
+| `hmz flow check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Check an epic of `ralph_loop` with one agent and a cost limit of five dollars. |
+| `hmz flow check stateful_ralph --resume -p budget.cost=5 --json \| jq .names` | Check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON. |
 
 A line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced.
 
@@ -3478,23 +3480,23 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | --- | --- | --- |
 | `flow` | `string` | The flow, as it was named. |
 | `ref` | `string` | Where the flow is loaded from. |
-| `declared` | `object` | What the flow declares, with the fields `hmz flows show --json` prints. |
+| `declared` | `object` | What the flow declares, with the fields `hmz flow show --json` prints. |
 | `names` | `object` | The name of the agent filling each agent role, by role. |
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
 | `backup` | `list` | The backup targets the epic would go to. |
 | `unreadable` | `string` | Every limit of the budget that nothing the epic runs can enforce, in words, or empty. |
 
-### hmz flows setup
+### hmz flow setup
 
 Saves the agents, environments, params, budget, profiling and backup targets a workspace runs a flow with. A new epic of that flow in the workspace opens with them filled in, on the web page and in the terminal interface. Every required agent role needs an agent and the budget needs at least one limit.
 
 ```text
-hmz flows setup FLOW [options]
+hmz flow setup FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The name of the flow, as `hmz flows list` prints it. |
+| `FLOW` | The name of the flow, as `hmz flow list` prints it. |
 | `-a, --agents ROLE=AGENT` | The agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous. May be given more than once. |
 | `-e, --envs ROLE=ENV` | The environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`. May be given more than once. |
 | `-p, --params KEY=VALUE` | One param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`. May be given more than once. |
@@ -3505,8 +3507,8 @@ hmz flows setup FLOW [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows setup ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Save that `ralph_loop` runs in this folder with one agent and a cost limit of five dollars. |
-| `hmz flows setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 -p budget.duration=2h --backup none` | Save the set-up of `ralph_loop` for the folder ~/code/app, with a time limit and no backup. |
+| `hmz flow setup ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5` | Save that `ralph_loop` runs in this folder with one agent and a cost limit of five dollars. |
+| `hmz flow setup ralph_loop -w ~/code/app -a coder=codex/gpt-5 -p budget.duration=2h --backup none` | Save the set-up of `ralph_loop` for the folder ~/code/app, with a time limit and no backup. |
 
 One line saying the set-up was saved.
 
@@ -3546,23 +3548,23 @@ One line saying the set-up was saved.
 | `params` | `object` | The flow's params as a JSON schema; each key of `properties` is a `-p KEY=VALUE`. |
 | `remembered` | `object` | What the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`. |
 
-### hmz flows fork
+### hmz flow fork
 
 Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy.
 
 ```text
-hmz flows fork FLOW [options]
+hmz flow fork FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The name of the flow to copy, as `hmz flows list` prints it. |
+| `FLOW` | The name of the flow to copy, as `hmz flow list` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flows fork ralph_loop` | Copy the flow `ralph_loop` into the current directory. |
-| `hmz flows fork ralph_loop -w ~/code/app --json \| jq -r .at` | Copy `ralph_loop` into the folder ~/code/app and print where the copy is, with jq. |
+| `hmz flow fork ralph_loop` | Copy the flow `ralph_loop` into the current directory. |
+| `hmz flow fork ralph_loop -w ~/code/app --json \| jq -r .at` | Copy `ralph_loop` into the folder ~/code/app and print where the copy is, with jq. |
 
 What was copied and where to.
 
@@ -3571,269 +3573,23 @@ What was copied and where to.
 | `said` | `string` | What was done, in words. |
 | `at` | `string` | The path of the copy. |
 
-## hmz flowverses
-
-A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running.
-
-```text
-hmz flowverses list
-hmz flowverses show NAME
-hmz flowverses add URL [options]
-hmz flowverses fetch NAME
-hmz flowverses remove NAME [options]
-hmz flowverses install FLOW [options]
-hmz flowverses uninstall FLOW [options]
-```
-
-### hmz flowverses list
-
-List the flowverses, the installed flows and their newer versions.
-
-```text
-hmz flowverses list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz flowverses list` | List the flowverses and the installed flows. |
-| `hmz flowverses list --json \| jq -r '.updates[] \| "\(.flow) \(.to)"'` | Print each installed flow that has a newer version and that version, with jq. |
-
-Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the refs to flowverses passed over and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flowverses show
-
-Show the flows one flowverse lists and every version of each.
-
-```text
-hmz flowverses show NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flowverses list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flowverses show official` | Show the flows and versions the flowverse `official` lists. |
-| `hmz flowverses show official --json \| jq -r '.flows[] \| select(.installed == "") \| .flow'` | Print the flows of `official` that are not installed, with jq. |
-
-Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v&lt;semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `name` | `string` | The name of the flowverse. |
-| `url` | `string` | Where it is fetched from, without credentials; empty for a local one. |
-| `source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `fetched` | `boolean` | Whether it has been fetched. |
-| `fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `flows` | `list` | The flows it lists. |
-| `flows[].id` | `string` | The id of the flow. |
-| `flows[].flow` | `string` | The name `hmz flowverses install` takes for it. |
-| `flows[].kind` | `string` | `flow` for one the flowverse holds, `ref` for one it points at. |
-| `flows[].name` | `string` | The name it is shown as. |
-| `flows[].description` | `string` | One line about it. |
-| `flows[].url` | `string` | Where it is, without credentials: the ref's URL, or the flowverse's. |
-| `flows[].path` | `string` | The folder of the flowverse it is in; empty for a ref to a flow. |
-| `flows[].installed` | `string` | The version installed, or empty. |
-| `flows[].default` | `string` | The version installed when none is named, or empty where one must be. |
-| `flows[].versions` | `list` | Every version, the `v&lt;semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`. |
-| `flows[].entries` | `list` | Its entry points, each `key`, `name` and `description`; empty for a ref to a flow whose default version is not fetched yet. |
-| `skipped` | `list` | What it could not list, each `at` and `why`. |
-
-### hmz flowverses add
-
-Add a flowverse by where it is.
-
-```text
-hmz flowverses add URL [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `URL` | Where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine. |
-| `--name NAME` | The name to keep the flowverse under; the name its URL ends in when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flowverses add git+https://github.com/acme/flows` | Add the flowverse kept in the GitHub repository `acme/flows`. |
-| `hmz flowverses add ./team-flows.tar.gz --name team` | Add a flowverse from an archive on this machine and keep it under the name `team`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flowverses fetch
-
-Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverses list` shows the newer versions. Fetching resets anything written into a clone.
-
-```text
-hmz flowverses fetch NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flowverses list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flowverses fetch official` | Fetch the flowverse `official` again. |
-| `hmz flowverses fetch official --json \| jq -r '.updates[].flow'` | Fetch `official` and print the flows that now have a newer version, with jq. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-### hmz flowverses remove
-
-Removes the ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz flowverses remove NAME [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `NAME` | The name of the flowverse, as `hmz flowverses list` prints it. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz flowverses remove team` | Remove the flowverse `team` after confirming. |
-| `hmz flowverses remove team -y` | Remove the flowverse `team` without asking. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `verses` | `list` | The flowverses. |
-| `verses[].name` | `string` | The name of the flowverse. |
-| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
-| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
-| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
-| `verses[].fetched` | `boolean` | Whether it has been fetched. |
-| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
-| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
-| `verses[].installed` | `integer` | How many flows are installed from it. |
-| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
-| `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
-| `installed[].verse` | `string` | The flowverse it was installed from. |
-| `installed[].id` | `string` | The id of the flow. |
-| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
-| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
-| `installed[].url` | `string` | Where it came from, without credentials. |
-| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
-| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
-| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
-| `updates[].flow` | `string` | The name of the flow. |
-| `updates[].from` | `string` | The version installed. |
-| `updates[].to` | `string` | The newest version. |
-| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The daemon refused it, or you did not answer yes. |
-
-### hmz flowverses install
+### hmz flow install
 
 Installs the newest `v&lt;semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running.
 
 ```text
-hmz flowverses install FLOW [options]
+hmz flow install FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The flow, as `hmz flowverses show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another. |
+| `FLOW` | The flow, as `hmz flowverse show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another. |
 | `--version VERSION` | The version to install; the newest `v&lt;semver>` when not given. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flowverses install ralph_loop` | Install the newest version of `ralph_loop`, or update it to that version. |
-| `hmz flowverses install @team/review --version v1.2.0` | Install version v1.2.0 of the flow `review` from the flowverse `team`. |
+| `hmz flow install ralph_loop` | Install the newest version of `ralph_loop`, or update it to that version. |
+| `hmz flow install @team/review --version v1.2.0` | Install version v1.2.0 of the flow `review` from the flowverse `team`. |
 
 Prints what was done, in one line.
 
@@ -3852,7 +3608,7 @@ Prints what was done, in one line.
 | `verses[].installed` | `integer` | How many flows are installed from it. |
 | `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
 | `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
 | `installed[].id` | `string` | The id of the flow. |
 | `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
@@ -3866,23 +3622,23 @@ Prints what was done, in one line.
 | `updates[].to` | `string` | The newest version. |
 | `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
 
-### hmz flowverses uninstall
+### hmz flow rm
 
 Uninstalls a flow installed from a flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
 
 ```text
-hmz flowverses uninstall FLOW [options]
+hmz flow rm FLOW [options]
 ```
 
 | Argument or option | What it is |
 | --- | --- |
-| `FLOW` | The installed flow, as `hmz flowverses list` prints it. |
+| `FLOW` | The installed flow, as `hmz flowverse list` prints it. |
 | `-y, --yes` | Do it without asking first. |
 
 | Example | What it does |
 | --- | --- |
-| `hmz flowverses uninstall ralph_loop` | Uninstall the flow `ralph_loop` after confirming. |
-| `hmz flowverses uninstall @team/review -y` | Uninstall the flow `review` of the flowverse `team` without asking. |
+| `hmz flow rm ralph_loop` | Uninstall the flow `ralph_loop` after confirming. |
+| `hmz flow rm @team/review -y` | Uninstall the flow `review` of the flowverse `team` without asking. |
 
 Prints what was done, in one line.
 
@@ -3900,7 +3656,251 @@ Prints what was done, in one line.
 | `verses[].installed` | `integer` | How many flows are installed from it. |
 | `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
 | `installed` | `list` | The installed flows. |
-| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flowverses install` and `uninstall` take. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
+| `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].id` | `string` | The id of the flow. |
+| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
+| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
+| `installed[].url` | `string` | Where it came from, without credentials. |
+| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
+| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
+| `updates[].flow` | `string` | The name of the flow. |
+| `updates[].from` | `string` | The version installed. |
+| `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | The daemon refused it, or you did not answer yes. |
+
+## hmz flowverse
+
+A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, and add, fetch and remove a flowverse; `hmz flow install` installs a flow out of one. A flowverse cannot be removed while an epic is running.
+
+```text
+hmz flowverse list
+hmz flowverse show NAME
+hmz flowverse add URL [options]
+hmz flowverse fetch NAME
+hmz flowverse rm NAME [options]
+```
+
+### hmz flowverse list
+
+List the flowverses, the installed flows and their newer versions.
+
+```text
+hmz flowverse list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz flowverse list` | List the flowverses and the installed flows. |
+| `hmz flowverse list --json \| jq -r '.updates[] \| "\(.flow) \(.to)"'` | Print each installed flow that has a newer version and that version, with jq. |
+
+Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the refs to flowverses passed over and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `verses` | `list` | The flowverses. |
+| `verses[].name` | `string` | The name of the flowverse. |
+| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
+| `verses[].fetched` | `boolean` | Whether it has been fetched. |
+| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
+| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
+| `verses[].installed` | `integer` | How many flows are installed from it. |
+| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
+| `installed` | `list` | The installed flows. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
+| `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].id` | `string` | The id of the flow. |
+| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
+| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
+| `installed[].url` | `string` | Where it came from, without credentials. |
+| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
+| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
+| `updates[].flow` | `string` | The name of the flow. |
+| `updates[].from` | `string` | The version installed. |
+| `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
+
+### hmz flowverse show
+
+Show the flows one flowverse lists and every version of each.
+
+```text
+hmz flowverse show NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The name of the flowverse, as `hmz flowverse list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz flowverse show official` | Show the flows and versions the flowverse `official` lists. |
+| `hmz flowverse show official --json \| jq -r '.flows[] \| select(.installed == "") \| .flow'` | Print the flows of `official` that are not installed, with jq. |
+
+Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v&lt;semver>` ones newest first and the rest marked `*`: the flow as `hmz flow install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | The name of the flowverse. |
+| `url` | `string` | Where it is fetched from, without credentials; empty for a local one. |
+| `source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
+| `fetched` | `boolean` | Whether it has been fetched. |
+| `fixed` | `boolean` | Whether it is built in and cannot be removed. |
+| `edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
+| `error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
+| `flows` | `list` | The flows it lists. |
+| `flows[].id` | `string` | The id of the flow. |
+| `flows[].flow` | `string` | The name `hmz flow install` takes for it. |
+| `flows[].kind` | `string` | `flow` for one the flowverse holds, `ref` for one it points at. |
+| `flows[].name` | `string` | The name it is shown as. |
+| `flows[].description` | `string` | One line about it. |
+| `flows[].url` | `string` | Where it is, without credentials: the ref's URL, or the flowverse's. |
+| `flows[].path` | `string` | The folder of the flowverse it is in; empty for a ref to a flow. |
+| `flows[].installed` | `string` | The version installed, or empty. |
+| `flows[].default` | `string` | The version installed when none is named, or empty where one must be. |
+| `flows[].versions` | `list` | Every version, the `v&lt;semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`. |
+| `flows[].entries` | `list` | Its entry points, each `key`, `name` and `description`; empty for a ref to a flow whose default version is not fetched yet. |
+| `skipped` | `list` | What it could not list, each `at` and `why`. |
+
+### hmz flowverse add
+
+Add a flowverse by where it is.
+
+```text
+hmz flowverse add URL [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `URL` | Where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine. |
+| `--name NAME` | The name to keep the flowverse under; the name its URL ends in when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz flowverse add git+https://github.com/acme/flows` | Add the flowverse kept in the GitHub repository `acme/flows`. |
+| `hmz flowverse add ./team-flows.tar.gz --name team` | Add a flowverse from an archive on this machine and keep it under the name `team`. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `verses` | `list` | The flowverses. |
+| `verses[].name` | `string` | The name of the flowverse. |
+| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
+| `verses[].fetched` | `boolean` | Whether it has been fetched. |
+| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
+| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
+| `verses[].installed` | `integer` | How many flows are installed from it. |
+| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
+| `installed` | `list` | The installed flows. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
+| `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].id` | `string` | The id of the flow. |
+| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
+| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
+| `installed[].url` | `string` | Where it came from, without credentials. |
+| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
+| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
+| `updates[].flow` | `string` | The name of the flow. |
+| `updates[].from` | `string` | The version installed. |
+| `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
+
+### hmz flowverse fetch
+
+Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverse list` shows the newer versions. Fetching resets anything written into a clone.
+
+```text
+hmz flowverse fetch NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The name of the flowverse, as `hmz flowverse list` prints it. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz flowverse fetch official` | Fetch the flowverse `official` again. |
+| `hmz flowverse fetch official --json \| jq -r '.updates[].flow'` | Fetch `official` and print the flows that now have a newer version, with jq. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `verses` | `list` | The flowverses. |
+| `verses[].name` | `string` | The name of the flowverse. |
+| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
+| `verses[].fetched` | `boolean` | Whether it has been fetched. |
+| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
+| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
+| `verses[].installed` | `integer` | How many flows are installed from it. |
+| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
+| `installed` | `list` | The installed flows. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
+| `installed[].verse` | `string` | The flowverse it was installed from. |
+| `installed[].id` | `string` | The id of the flow. |
+| `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |
+| `installed[].commit` | `string` | The commit it was installed at, or empty where it came from no repository. |
+| `installed[].url` | `string` | Where it came from, without credentials. |
+| `installed[].path` | `string` | The folder of the repository or flowverse it was copied out of. |
+| `installed[].skills` | `object` | Each skill URL its roles name, to the skills fetched from it. |
+| `updates` | `list` | The installed flows that have a newer `v&lt;semver>` version. |
+| `updates[].flow` | `string` | The name of the flow. |
+| `updates[].from` | `string` | The version installed. |
+| `updates[].to` | `string` | The newest version. |
+| `skipped` | `list` | The refs to flowverses passed over because their name is taken, each `at` and `why`. |
+
+### hmz flowverse rm
+
+Removes the ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+
+```text
+hmz flowverse rm NAME [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The name of the flowverse, as `hmz flowverse list` prints it. |
+| `-y, --yes` | Do it without asking first. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz flowverse rm team` | Remove the flowverse `team` after confirming. |
+| `hmz flowverse rm team -y` | Remove the flowverse `team` without asking. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `verses` | `list` | The flowverses. |
+| `verses[].name` | `string` | The name of the flowverse. |
+| `verses[].url` | `string` | Where it is, without credentials; empty for one nothing names any more. |
+| `verses[].source` | `string` | Where it comes from: `git`, `archive` or `local`; empty for one nothing names any more. |
+| `verses[].origin` | `string` | Who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other. |
+| `verses[].fetched` | `boolean` | Whether it has been fetched. |
+| `verses[].fixed` | `boolean` | Whether it is built in and cannot be removed. |
+| `verses[].edited` | `boolean` | Whether something is written into its clone, which fetching resets. |
+| `verses[].installed` | `integer` | How many flows are installed from it. |
+| `verses[].error` | `string` | Why it lists no flow: no or no valid hmz.toml at its root; empty for none. |
+| `installed` | `list` | The installed flows. |
+| `installed[].flow` | `string` | The name the flow is started by, and the name `hmz flow install` and `rm` take. |
 | `installed[].verse` | `string` | The flowverse it was installed from. |
 | `installed[].id` | `string` | The id of the flow. |
 | `installed[].version` | `string` | The version installed: a tag, a ref, or `current`. |

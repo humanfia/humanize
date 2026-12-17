@@ -116,7 +116,7 @@ Use **Copy here** to customize an installed flow without losing your changes on 
 
 Open **Browse Flowverses** to manage flowverses. **Add flowverse** prompts for `URL` and `Name`. **Fetch** fetches the selected flowverse again. **Remove** prompts `Remove <name> and every flow installed out of it?` and deletes the flowverse along with any flows installed from it.
 
-All flow and flowverse actions take effect immediately. **Save** only saves the role configuration for the flow you are setting up to run. **Save setup**, on a flow's roles, saves that configuration for the folder without choosing the flow or starting an epic, as `hmz flows setup` does.
+All flow and flowverse actions take effect immediately. **Save** only saves the role configuration for the flow you are setting up to run. **Save setup**, on a flow's roles, saves that configuration for the folder without choosing the flow or starting an epic, as `hmz flow setup` does.
 
 ### The Flows page
 
@@ -157,35 +157,35 @@ Run `hmz run -f` to execute an installed flow by name. `hmz run` never installs 
 
 ![hmz exec refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
 
-Install flows using the app, the terminal, `hmz flowverses install`, or [The Python SDK](/builder/sdk). For all `hmz run` flags, see [The command line](/user/command-line).
+Install flows using the app, the terminal, `hmz flow install`, or [The Python SDK](/builder/sdk). For all `hmz run` flags, see [The command line](/user/command-line).
 
 ### Manage flows and flowverses
 
-`hmz flows` and `hmz flowverses` do what the **Flows** page does.
+`hmz flow` and `hmz flowverse` do what the **Flows** page does.
 
 ```bash
-hmz flowverses list                          # flowverses, installed flows, newer versions
-hmz flowverses add git+https://github.com/acme/flows --name team   # add a flowverse
-hmz flowverses show team                     # its flows and every version
-hmz flowverses install @team/review          # install, or update to the newest version
-hmz flowverses install @team/review --version v1.2.0  # switch version
-hmz flowverses uninstall @team/review        # asks first; -y skips the question
-hmz flowverses fetch team                    # check for new versions
-hmz flowverses remove team                   # asks first; -y skips the question
+hmz flowverse list                          # flowverses, installed flows, newer versions
+hmz flowverse add git+https://github.com/acme/flows --name team   # add a flowverse
+hmz flowverse show team                     # its flows and every version
+hmz flow install @team/review          # install, or update to the newest version
+hmz flow install @team/review --version v1.2.0  # switch version
+hmz flow rm @team/review        # asks first; -y skips the question
+hmz flowverse fetch team                    # check for new versions
+hmz flowverse rm team                   # asks first; -y skips the question
 ```
 
 To start a flow, read what it needs, then check the line before you run it:
 
 ```bash
-hmz flows list                # the flows on offer in this folder
-hmz flows show ralph_loop     # roles, params, and an hmz run line to fill in
-hmz flows backends            # every harness, account and model, written as -a takes it
-hmz flows check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
+hmz flow list                # the flows on offer in this folder
+hmz flow show ralph_loop     # roles, params, and an hmz run line to fill in
+hmz flow backends            # every harness, account and model, written as -a takes it
+hmz flow check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
 ```
 
-`hmz flows setup` takes the same options as `check` and saves them for the folder, so a new epic of that flow opens with them filled in. `hmz flows fork ralph_loop` copies a flow into `.hmz/flows/` of the folder so you can edit it. Use `@local/ralph_loop` to run the copy.
+`hmz flow setup` takes the same options as `check` and saves them for the folder, so a new epic of that flow opens with them filled in. `hmz flow fork ralph_loop` copies a flow into `.hmz/flows/` of the folder so you can edit it. Use `@local/ralph_loop` to run the copy.
 
-Every command takes `--json` and prints its full help with `-h`. See [Command-line reference](/reference/cli#hmz-flows).
+Every command takes `--json` and prints its full help with `-h`. See [Command-line reference](/reference/cli#hmz-flow).
 
 ### Manage folders
 
@@ -203,7 +203,7 @@ hmz workspace complete '~/co'   # complete a partly typed path
 - Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](/user/security#good-to-know).
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
-- In the app and from `hmz flowverses`, installing, switching, uninstalling and removing a flowverse are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
+- In the app and from `hmz flow install`, `hmz flow rm` and `hmz flowverse rm`, installing, switching and uninstalling a flow, and removing a flowverse, are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
 - A flowverse name starts with a letter or digit, uses letters, digits, `.`, `-` and `_`, and cannot be `official`, `local` or `user`.
 - While a flow is running in the terminal, `/flow` only opens that flow's roles, and `$` returns `hmz: A flow cannot be chosen while one is running.`.
 - Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited by hand. When updates are available, the status line shows `1 flow update`.

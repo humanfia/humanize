@@ -138,7 +138,7 @@ Humanize searches each folder all the way down. Every directory holding an `hmz.
 └── _notes/                not searched: its name starts with `_`
 ```
 
-Names starting with `_` or `.` are skipped, and so is a directory with no `hmz.toml` anywhere below it. A flow whose `hmz.toml` cannot be read, or whose `id` another flow in the same folder already has, is skipped with the reason, which `hmz flows list` prints after the flows. An archive is unpacked once into Humanize's cache (see [Files](/reference/files#the-cache-directory)) and loaded from there. Use `skills/` in the flow's directory for skills it brings (see [Skills and permissions](/builder/skills)).
+Names starting with `_` or `.` are skipped, and so is a directory with no `hmz.toml` anywhere below it. A flow whose `hmz.toml` cannot be read, or whose `id` another flow in the same folder already has, is skipped with the reason, which `hmz flow list` prints after the flows. An archive is unpacked once into Humanize's cache (see [Files](/reference/files#the-cache-directory)) and loaded from there. Use `skills/` in the flow's directory for skills it brings (see [Skills and permissions](/builder/skills)).
 
 ## Declare several entry points
 

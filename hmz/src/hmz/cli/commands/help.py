@@ -41,8 +41,8 @@ GROUPS: Final = (
     (
         "Setting things up",
         (
-            "flows",
-            "flowverses",
+            "flow",
+            "flowverse",
             "workspace",
             "settings",
             "account",

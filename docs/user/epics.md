@@ -54,9 +54,9 @@ The starting **Folder** is picked from the **Folder** chip under the message box
 
 If a required role is empty (`Pick an agent for reviewer.`) or no limit is set (`Set at least one limit of the budget.`), the page refuses to start, opens the panel and jumps to the missing field.
 
-As you fill the form, the daemon checks the setup, as `hmz flows check` does. Its reason for refusing, or a budget limit nothing can enforce, shows above the message box. The check never stops you from starting.
+As you fill the form, the daemon checks the setup, as `hmz flow check` does. Its reason for refusing, or a budget limit nothing can enforce, shows above the message box. The check never stops you from starting.
 
-Click **Save setup** at the foot of the **Flow setup** panel to save the form for that flow in that folder without starting an epic, as `hmz flows setup` does. The page shows `Setup saved.`, and the next new epic of that flow there opens with the same setup. **Save setup** is hidden when **No folder** is picked.
+Click **Save setup** at the foot of the **Flow setup** panel to save the form for that flow in that folder without starting an epic, as `hmz flow setup` does. The page shows `Setup saved.`, and the next new epic of that flow there opens with the same setup. **Save setup** is hidden when **No folder** is picked.
 
 If no flow is installed, the page shows `No flow installed yet.` and a button for **Open Flows**.
 

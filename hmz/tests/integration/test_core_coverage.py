@@ -45,7 +45,7 @@ UNTYPED = {
     ),
     "flows.params": (
         "checks a flow's params on the terminal interface's sheet before it is set; from a "
-        "shell, `hmz run -p` and `hmz flows check` are refused in the same words"
+        "shell, `hmz run -p` and `hmz flow check` are refused in the same words"
     ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
