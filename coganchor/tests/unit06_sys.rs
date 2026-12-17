@@ -79,7 +79,7 @@ fn to_trap(pid: Pid) {
 fn a_cancelled_syscall_returns_the_errno_planted_at_its_exit() {
     let dir = tempfile::tempdir().unwrap();
     let target = CString::new(dir.path().join("made").as_os_str().as_bytes()).unwrap();
-    let program = trap::build(&trapped()).unwrap();
+    let program = trap::build(&trapped());
     let child = traced(|| {
         if trap::load(&program).is_err() {
             return 2;
@@ -135,7 +135,7 @@ fn a_rewritten_argument_is_the_path_the_kernel_acts_on() {
     let dir = tempfile::tempdir().unwrap();
     let asked = CString::new(dir.path().join("asked").as_os_str().as_bytes()).unwrap();
     let given = dir.path().join("given");
-    let program = trap::build(&trapped()).unwrap();
+    let program = trap::build(&trapped());
     let child = traced(|| {
         if trap::load(&program).is_err() {
             return 2;
@@ -166,7 +166,7 @@ fn a_rewritten_argument_is_the_path_the_kernel_acts_on() {
 
 #[test]
 fn a_cancelled_execve_can_become_exit_group() {
-    let program = trap::build(&trapped()).unwrap();
+    let program = trap::build(&trapped());
     let path = c"/bin/true";
     let argv = [path.as_ptr(), std::ptr::null()];
     let envp = [std::ptr::null::<libc::c_char>()];

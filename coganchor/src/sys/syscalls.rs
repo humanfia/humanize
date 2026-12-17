@@ -95,6 +95,8 @@ const X86_64: &[(&str, i64)] = &[
     ("socket", 41),
     ("bind", 49),
     ("listen", 50),
+    ("clone", 56),
+    ("clone3", 435),
     ("io_uring_setup", 425),
     ("seccomp", 317),
     ("pidfd_open", 434),
@@ -151,6 +153,8 @@ const AARCH64: &[(&str, i64)] = &[
     ("socket", 198),
     ("bind", 200),
     ("listen", 201),
+    ("clone", 220),
+    ("clone3", 435),
     ("io_uring_setup", 425),
     ("seccomp", 277),
     ("pidfd_open", 434),
@@ -187,7 +191,8 @@ pub fn nr(name: &str) -> i64 {
 /// Every syscall the cog's trap filter stops: those naming a path, starting a program, or
 /// opening a connection, by name, whether or not this architecture has them
 /// (`Numbers.trapped`). Everything else -- `read`, `write`, `mmap`, `futex`, `getdents64` --
-/// runs untouched, at native speed.
+/// runs at native speed, untouched but for the few calls the filter refuses outright
+/// ([`crate::sys::trap::build`]).
 pub const TRAPPED: &[&str] = &[
     "execve",
     "execveat",
@@ -351,6 +356,8 @@ mod tests {
                 "socket" => libc::SYS_socket,
                 "bind" => libc::SYS_bind,
                 "listen" => libc::SYS_listen,
+                "clone" => libc::SYS_clone,
+                "clone3" => libc::SYS_clone3,
                 "io_uring_setup" => libc::SYS_io_uring_setup,
                 "seccomp" => libc::SYS_seccomp,
                 "pidfd_open" => libc::SYS_pidfd_open,
