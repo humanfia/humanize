@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import stat
+import sys
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -47,11 +48,13 @@ from hmz.coganchor.agents.event import (
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.fence import Fence
+from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.opened import TargetError
 from hmz.coganchor.providers import at
 from hmz.model.accounts import Provider
 from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.rpc.errors import Code, RpcError
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import (
     Scripted,
@@ -61,6 +64,7 @@ from tests.unit.coganchor.agents.doubles_core import (
     heard,
 )
 from tests.unit.coganchor.agents.doubles_u5 import afar, carried
+from tests.unit.coganchor.doubles_controller import controlled
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -863,6 +867,110 @@ def test_a_fence_lets_the_supervisor_started_inside_it_be_read(
     launch, fence = walled(agent)
     assert launch.cred is not None
     assert str(ours) in fence.read
+
+
+def test_an_agent_that_names_its_sandbox_is_fenced_by_it_whatever_the_settings_choose(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    walled = _walled(tmp_path, monkeypatch)
+    agent = Scripted(replace(walled.config, fence_backend="bwrap"), backend="claude")
+
+    launch = agent.spawned(["claude"])
+
+    assert launch.fence is not None
+    assert launch.fence["sandbox"] == "bwrap"
+    assert "sandbox" not in (walled.spawned(["claude"]).fence or {})
+
+
+def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_remedy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool]:
+        del supervised, sandbox
+        return fence, {}, True
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/nowhere",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+    session = agent.new()
+
+    session("one")
+    session("two")
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "pseudo-terminal" in notice
+    assert "user namespaces" in notice
+    assert "bubblewrap" in notice
+
+
+def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_at_its_turns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[Fence] = []
+
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool]:
+        del supervised, sandbox
+        asked.append(fence)
+        return fence, {}, True
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/nowhere",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+    held = len(asked)
+
+    agent.new()("one")
+
+    assert len(asked) == held
+    assert not [one for one in said if one.kind == "notice"]
+
+
+@pytest.mark.parametrize("requested", [False, True])
+@pytest.mark.parametrize(
+    ("method", "refusal", "raised", "said"),
+    [
+        pytest.param(
+            "targets.check",
+            RpcError(Code.UPSTREAM, "the target went away"),
+            ConnectionError,
+            "went away",
+            id="the target lost",
+        ),
+        pytest.param(
+            "session.hello",
+            RpcError(Code.PROTOCOL_MISMATCH, "another protocol", {"protocol": "0"}),
+            TargetError,
+            "another Humanize started it",
+            id="the controller refusing the session",
+        ),
+    ],
+)
+def test_a_target_asked_about_a_sessions_fence_fails_it_as_an_os_error_whatever_refuses(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    requested: bool,
+    method: str,
+    refusal: RpcError,
+    raised: type[OSError],
+    said: str,
+) -> None:
+    far = controlled(monkeypatch)
+    far.failing[method] = refusal
+    rules = [("/", READ), *([(".", WRITE)] if requested else [])]
+    walls = Fence.of(rules=rules, online=True, workdir=tmp_path, home=tmp_path / "h")
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    machine = AnchoredConfig(anchor=anchor)
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls, machine=machine))
+
+    with pytest.raises(raised, match=said):
+        agent.new()("one")
 
 
 def test_stopping_a_fenced_agent_takes_its_scratch_and_its_homes_away(

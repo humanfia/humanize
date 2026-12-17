@@ -182,8 +182,8 @@ def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     # A fence is what routes requests over the stream; the wall itself is not put up.

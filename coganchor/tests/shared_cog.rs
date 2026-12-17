@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 
 /// How long a turn is given to say what a test waits for.
@@ -370,8 +372,7 @@ fn turns_held_to_different_fences_run_side_by_side() {
 ))]
 #[test]
 fn a_fenced_turn_is_answered_nothing_from_beyond_its_fence() {
-    if !coganchor::fence::landlock::able().fs {
-        eprintln!("skipped: Landlock cannot hold paths here");
+    if !common::landlock_runs(coganchor::fence::landlock::able().fs) {
         return;
     }
     use coganchor::fence::policy::{LINUX_DEVICES, LINUX_SYSTEM};
@@ -399,14 +400,22 @@ fn a_fenced_turn_is_answered_nothing_from_beyond_its_fence() {
         .map(|(one, to)| format!("{one}={}", account.join(to).display()))
         .collect();
     let mut a = machine.attach(Path::new(BIN), "600");
-    let reading = format!("stat -c %i {}; cat {}", named[0], named.join(" "));
+    // The device of the devpts at `/dev/pts` first, which under Landlock tells whether the turn
+    // runs in a devpts namespace of its own (`common::check_terminals`).
+    let reading = format!(
+        "stat -c %d /dev/pts; stat -c %i {}; cat {}",
+        named[0],
+        named.join(" ")
+    );
     a.plain(
         "fenced",
         &["sh", "-c", &reading],
-        json!({"fence": fence, "map": map}),
+        json!({"fence": fence, "map": map, "sandbox": "landlock"}),
     );
 
     let (out, exited) = a.ended("fenced");
+    let (devpts, out) = out.split_once('\n').unwrap_or_default();
+    common::check_terminals(devpts.parse().expect("the device of /dev/pts"));
     let (inode, read) = out.split_once('\n').unwrap_or_default();
     assert_eq!(read, "own\ncat\n", "{exited}");
     let original = std::fs::metadata(account.join("auth.json")).unwrap();

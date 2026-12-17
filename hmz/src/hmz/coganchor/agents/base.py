@@ -387,11 +387,13 @@ def _programs(name: str) -> list[str]:
 
 
 def _protected(
-    fence: Fence, *, supervised: bool = False
-) -> tuple[Fence, dict[str, str]]:
+    fence: Fence, *, supervised: bool = False, sandbox: str = ""
+) -> tuple[Fence, dict[str, str], bool]:
     """Refuse a turn whose private stores cannot be located."""
+    from hmz.coganchor.fence import forecast
+
     try:
-        return fence.protection(supervised=supervised)
+        return forecast(fence, supervised=supervised, sandbox=sandbox)
     except OSError as why:
         raise Unfenced(
             f"cannot exclude Humanize's stores from the fence: {why}"
@@ -932,7 +934,7 @@ class AgentBase(ABC):
                 f"{needs(net=not rest.online)}"
             )
         if not (rest.keep or rest.deny) or sys.platform == "darwin":
-            _protected(rest)
+            _protected(rest, sandbox=config.fence_backend)
         else:
             # Landlock holds a carve-out only by granting what is around it, which needs
             # every directory above it listed; bubblewrap only by mounting over it, which
@@ -1007,8 +1009,8 @@ class AgentBase(ABC):
 
     def _reached(
         self, anchor: AnchorConfig, fence: Fence, *, writes: bool = False
-    ) -> dict[str, str]:
-        """Check the target can fence commands and optionally ask about requested writes.
+    ) -> tuple[dict[str, str], bool]:
+        """Check the target can fence commands and optionally ask what it withholds.
 
         The target reports its own capabilities at the handshake. It needs Landlock or
         bubblewrap on Linux, or Seatbelt on a Mac. A target running a version from
@@ -1018,11 +1020,16 @@ class AgentBase(ABC):
         Args:
           anchor: What reaches it.
           fence: What the agent is held to.
-          writes: Also ask which requested writes the target would withdraw.
+          writes: Also ask which requested writes the target would withdraw, and whether the
+            commands it fences could open no pseudo-terminal there.
+
+        Returns:
+          Those writes, with the store behind each, and that answer: nothing where `writes`
+          is not asked.
 
         Raises:
           Unfenced: If it cannot.
-          OSError: If it cannot be reached at all.
+          OSError: If it cannot be reached at all, or answers the check with a failure.
         """
         from hmz.coganchor import check
         from hmz.coganchor.fence import bubblewrap_needs
@@ -1033,18 +1040,11 @@ class AgentBase(ABC):
         if writes:
             # The capability is per machine. Only the target knows where
             # this session's real workdir lies relative to its own stores.
-            from hmz.coganchor import controller
+            from hmz.coganchor.opened import checked
 
-            target, workspace, real = anchor.exported()
-            with contextlib.closing(controller.connect("worker")) as held:
-                answer = held.targets_check(
-                    target.describe(),
-                    exports=[{"virtual": workspace, "real": real}],
-                    token=anchor.token,
-                    fence={"rules": fence.drawn, "online": fence.online},
-                )
+            answer = checked(anchor, {"rules": fence.drawn, "online": fence.online})
         elif key in _FENCING:
-            return {}
+            return {}, False
         else:
             answer = check(anchor)
         if not hello_fences(answer, net=net):
@@ -1061,7 +1061,7 @@ class AgentBase(ABC):
                 "everything, or run it where it can be fenced"
             )
         _FENCING.add(key)
-        return answer.get("readonly", {})
+        return answer.get("readonly", {}), answer.get("terminals") is False
 
     def natively(self, fence: Fence) -> Fence:
         """What is left of a fence once this agent's CLI has enforced its own part of it.
@@ -1128,18 +1128,35 @@ class AgentBase(ABC):
         """
         return fence
 
-    def _readonly(self) -> dict[str, str]:
-        """Requested writes lost to Landlock, with the store behind each."""
+    def _withheld(self) -> tuple[dict[str, str], bool]:
+        """What Landlock withholds of this agent's fence where it is put up.
+
+        Returns:
+          The requested writes lost to it, with the store behind each, and whether it
+          withholds the pseudo-terminals of the agent's commands there: never said of a fence
+          that an enclosing Landlock fence leaves without them.
+        """
         fence = self._config.fence
-        if fence is None or fence.open or not fence.requested:
-            return {}
+        if fence is None or fence.open:
+            return {}, False
         anchor = self.anchor
         if anchor is None:
-            return _protected(self.natively(fence))[1]
-        withdrawn = self._reached(anchor, fence, writes=True)
+            # Only Landlock withholds pseudo-terminals, and only Linux has it: elsewhere, a
+            # fence that requests no writes has nothing withheld to ask about.
+            if not (fence.requested or sys.platform.startswith("linux")):
+                return {}, False
+            _, withdrawn, unseated = _protected(
+                self.natively(fence), sandbox=self._config.fence_backend
+            )
+            return withdrawn, unseated
+        # Asked of the target whatever this machine is: a Linux one's Landlock may withhold
+        # pseudo-terminals there. An agent supervised here is supervised on Linux alone.
+        withdrawn, unseated = self._reached(anchor, fence, writes=True)
         if not anchor.native:
-            withdrawn.update(_protected(fence, supervised=True)[1])
-        return withdrawn
+            _, here, unseated_here = _protected(fence, supervised=True)
+            withdrawn.update(here)
+            unseated = unseated or unseated_here
+        return withdrawn, unseated
 
     def fenced(self) -> Fence | None:
         """The whole of what this agent's processes may reach, or None for no fence at all.
@@ -1249,7 +1266,11 @@ class AgentBase(ABC):
             stage=stage,
         )
         if outside and (anchor is None or not anchor.native):
-            fence, _ = _protected(fence, supervised=self._config.machine is not None)
+            fence, *_ = _protected(
+                fence,
+                supervised=self._config.machine is not None,
+                sandbox=self._config.fence_backend,
+            )
         return fence
 
     def _thinks(self, effort: str) -> None:
@@ -2223,7 +2244,11 @@ class AgentBase(ABC):
             # The supervisor, which is `coganchor` again and is started inside the wall: a
             # fence that reads less than `/` has to let it be read as the CLI's programs are.
             read.append(str(supervisor))
-        return self._calling(inside(wrapped, rest.granting(read=read)))
+        return self._calling(
+            inside(
+                wrapped, rest.granting(read=read), sandbox=self._config.fence_backend
+            )
+        )
 
     def _calling(self, launch: Launch) -> Launch:
         """A launch, its callbacks answered here where its turn makes any.

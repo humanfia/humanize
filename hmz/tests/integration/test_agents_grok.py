@@ -11,6 +11,7 @@ line, the same updates flattened onto `type`, ending on an `end` naming the sess
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import psutil
@@ -32,6 +33,7 @@ from tests.homes import setting
 from tests.integration.doubles_agents import (
     MCP,
     Standins,
+    ai_chan,
     kinds,
     standins,
 )
@@ -352,3 +354,20 @@ def test_a_turn_only_grok_p_can_take_is_refused_while_callbacks_are_offered(
 
     assert "takes no MCP server" in str(refused.value.stderr)
     assert grok.calls() == []
+
+
+def test_an_ai_chan_conversation_s_harness_under_grok_offered_her_tools_starts(
+    grok: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = ai_chan(tmp_path, monkeypatch)
+    # The driver's own config with her role's pin on it, as her chat builds her harness.
+    session = GrokBuildAgent(replace(CONFIG, fence_backend=played.fence_backend)).new()
+    try:
+        session.offers(played.tools)
+        answered = session("hello")
+    finally:
+        session.close()
+
+    assert answered == "hello"
+    # Held open on the protocol: nothing of her pin is a flag of Grok Build's own.
+    assert {call.argv[0] for call in grok.calls()} == {"agent"}

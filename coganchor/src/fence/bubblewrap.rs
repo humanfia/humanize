@@ -20,6 +20,21 @@
 //! judged. A link on the way to a granted path is made again in the root, where no directory
 //! mounted from this machine already holds it.
 //!
+//! The pseudo-terminals a fence writes are the program's own: its `/dev` is bubblewrap's
+//! (`--dev`), with a `devpts` instance of the fence's own at `/dev/pts` and `/dev/ptmx` leading
+//! into it, and the other device files the fence writes bound into it from this machine, each at
+//! its name -- but for those `--dev` binds there from this machine itself, `/dev/null` and
+//! `/dev/tty` among them, which no grant is mounted over. One written through a link --
+//! `/dev/shm` leading to `/run/shm`, say -- or the scratch named through one is bound at its
+//! name as where it leads is, unless anything else is mounted at or beneath where it leads, or
+//! where it leads lies within another procfs or devpts mount or an ssh masters' directory: then
+//! its name stays as that `/dev` has it, and one `--dev` does not make is not there.
+//! Every `devpts` this machine has mounted is masked wherever a grant would hold it, as other
+//! procfs mounts are, but in a fence that keeps this machine's `/dev`. So the pseudo-terminals
+//! there are the ones the program opens itself; the terminal it was started on it holds already.
+//! A fence that mounts this machine's `/dev` itself -- one that writes `/`, or grants `/dev` --
+//! has every device there, as it says.
+//!
 //! Each fence has its own PID namespace and procfs. The relay runs as PID 1 so that it
 //! can pass signals on to the program and collect orphans. The wrapper outside waits for
 //! bubblewrap and knows the relay only by the outer PID bubblewrap reports.
@@ -42,8 +57,10 @@
 //! And in what `bwrap` does. One older than 0.5 mounts a file only over a regular file or
 //! nothing: anything else already there it opens to write first, which a socket refuses, a
 //! device refuses where devices are off, and a FIFO waits on for a reader. So with such a
-//! `bwrap` a fence that would mount a file over one of those -- the devices it grants, under a
-//! `/` it reads -- is refused before anything starts, naming the version it needs.
+//! `bwrap` a fence that would mount a file over one of those -- the devices it grants over this
+//! machine's, where it has no `/dev` of its own but reads `/` or keeps `/dev` to reading, or a
+//! socket or a FIFO it carves out -- is refused before anything starts, naming the version it
+//! needs.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -52,11 +69,22 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{NONE, PROC, READ, under};
+use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
 const NO_CAPABILITIES: [&str; 2] = ["--cap-drop", "ALL"];
+/// A `/dev` of bubblewrap's own: a few of this machine's devices, and a `devpts` instance of
+/// the fence's own at [`PTS`] that [`PTMX`] leads into.
+const OWN_DEV: [&str; 2] = ["--dev", DEV];
+/// The devices [`OWN_DEV`] binds in that `/dev` from this machine's own, as bubblewrap does from
+/// 0.2.0 on: the same nodes, writable, which a grant of one mounts nothing over.
+const OWN_DEV_DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "tty"];
+/// Every other name [`OWN_DEV`] makes there: its links and its directories, and `console` where
+/// its standard output is a terminal.
+const OWN_DEV_OTHERS: [&str; 9] = [
+    "stdin", "stdout", "stderr", "fd", "core", "shm", "pts", "ptmx", "console",
+];
 
 /// What mounts a path of this machine into the root.
 #[cfg(any(target_os = "linux", test))]
@@ -64,7 +92,7 @@ const BINDS: [&str; 3] = ["--ro-bind", "--bind", "--dev-bind"];
 
 /// What mounts something of its own there instead.
 #[cfg(any(target_os = "linux", test))]
-const FRESH: [&str; 2] = ["--tmpfs", "--proc"];
+const FRESH: [&str; 3] = ["--tmpfs", "--proc", OWN_DEV[0]];
 
 /// The first bubblewrap that mounts a file over a device, a socket or a FIFO ([`too_old`]).
 #[cfg(any(target_os = "linux", test))]
@@ -540,6 +568,27 @@ fn device(path: &str) -> bool {
     path == "/dev" || path.starts_with("/dev/")
 }
 
+/// Whether the fence mounts this machine's `/dev` with the devices in it ([`machine_dev`]): a
+/// written root, or `/dev` granted itself, which is bound with its devices whether it is read or
+/// written.
+fn machines_dev(fence: &Fence, reached: &[(String, Option<RawFd>)]) -> bool {
+    let written = reached
+        .iter()
+        .filter(|(_, fd)| fd.is_some())
+        .map(|(at, _)| at.as_str());
+    machine_dev(written, &fence.read)
+}
+
+/// Whether the fence's `/dev` is one of its own ([`OWN_DEV`]): where it writes a
+/// pseudo-terminal device, [`PTS`] or [`PTMX`], and mounts no `/dev` of this machine's
+/// ([`machines_dev`]).
+fn own_dev(fence: &Fence, reached: &[(String, Option<RawFd>)]) -> bool {
+    reached
+        .iter()
+        .any(|(at, fd)| fd.is_some() && (at == PTS || at == PTMX))
+        && !machines_dev(fence, reached)
+}
+
 /// Whether `path` is strictly beneath `root`.
 fn beneath(path: &str, root: &str) -> bool {
     path != root && (root == "/" || path.starts_with(&format!("{root}/")))
@@ -584,31 +633,18 @@ fn links(path: &str) -> Vec<String> {
     found
 }
 
-/// Other procfs mounts, including bind mounts of procfs subtrees. Mountinfo's fifth
-/// field is the mount point. Decode backslashes last so a literal escape stays literal.
+/// This machine's mounts that no grant of a fence holds again, each masked where one would
+/// ([`command`]): other procfs mounts, including bind mounts of procfs subtrees, and, with
+/// `devpts`, every devpts mount, the pseudo-terminals the fence may open being its own
+/// ([`crate::fence::policy::mount_points`]).
 #[cfg(any(target_os = "linux", test))]
-fn other_procfs(mountinfo: &str) -> io::Result<Vec<String>> {
-    let mut mounts = Vec::new();
-    for line in mountinfo.lines() {
-        let (fields, fs) = line.split_once(" - ").ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidData, "missing mountinfo separator")
-        })?;
-        if !fs.starts_with("proc ") {
-            continue;
-        }
-        let path = fields
-            .split(' ')
-            .nth(4)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing mount point"))?;
-        if !under(path, PROC) {
-            mounts.push(
-                path.replace(r"\040", " ")
-                    .replace(r"\011", "\t")
-                    .replace(r"\012", "\n")
-                    .replace(r"\134", "\\"),
-            );
-        }
+fn other_mounts(mountinfo: &str, devpts: bool) -> io::Result<Vec<String>> {
+    use crate::fence::policy::mount_points;
+    let mut mounts = mount_points(mountinfo, "proc")?;
+    if devpts {
+        mounts.extend(mount_points(mountinfo, "devpts")?);
     }
+    mounts.retain(|path| !under(path, PROC));
     // Cover an outer mount last, including anything mounted beneath it.
     mounts.sort_unstable_by(|a, b| b.cmp(a));
     mounts.dedup();
@@ -625,34 +661,49 @@ fn other_procfs(mountinfo: &str) -> io::Result<Vec<String>> {
 /// mounts before the root it builds is the program's, so a link at a mount's destination --
 /// one `/etc/localtime` is -- would be followed into a root that has nothing in it.
 ///
-/// `masters`, the directories of this user's ssh masters, are each an empty read-only mount,
-/// made after every other, so that no grant beneath one opens it again.
+/// `others` are this machine's mounts that no grant holds again ([`other_mounts`]), each masked
+/// where a grant would hold it. `masters`, the directories of this user's ssh masters, are each
+/// an empty read-only mount, made after every other, so that no grant beneath one opens it
+/// again.
 pub fn command(
     fence: &Fence,
     reached: &[(String, Option<RawFd>)],
     info: RawFd,
     inner: &[OsString],
     bwrap: &Path,
-    other_procfs: &[String],
+    others: &[String],
     masters: &[std::path::PathBuf],
 ) -> Vec<OsString> {
     // Each mount as the depth it is at, whether it is a grant -- which at one depth is mounted
     // after a carve-out, being the wider -- and what says it.
     let mut mounts: Vec<(usize, u8, Vec<String>)> = Vec::new();
-    let mut late: Vec<String> = Vec::new();
+    // What is said once they are all made, each on its own.
+    let mut late: Vec<Vec<String>> = Vec::new();
+    // The pseudo-terminals in a `/dev` of the fence's own stand in for this machine's: nothing
+    // is mounted from this machine at or beneath them.
+    let own = own_dev(fence, reached);
+    let terminal = |at: &str| own && (under(at, PTS) || at == PTMX);
+    // The devices that `/dev` binds from this machine itself: a grant of one mounts nothing over
+    // them, which a bubblewrap before 0.5 would open to write first -- `/dev/tty` refusing a
+    // process that holds no terminal.
+    let its_own = |at: &str| {
+        own && OWN_DEV_DEVICES
+            .iter()
+            .any(|one| at.strip_prefix(DEV).and_then(|rest| rest.strip_prefix('/')) == Some(*one))
+    };
     // Replace /proc after any recursive bind of /. A path-by-path fence may
     // grant less than the usual devices.
     mounts.push((depth(PROC), 0, PROCFS.map(String::from).into()));
     match fence.level(PROC) {
         NONE => {
             mounts.push((depth(PROC), 0, vec!["--tmpfs".into(), PROC.into()]));
-            late.extend(["--remount-ro".into(), PROC.into()]);
+            late.push(vec!["--remount-ro".into(), PROC.into()]);
         }
-        READ => late.extend(["--remount-ro".into(), PROC.into()]),
+        READ => late.push(vec!["--remount-ro".into(), PROC.into()]),
         _ => {}
     }
     for path in &fence.read {
-        if let Some(at) = host_path(path) {
+        if let Some(at) = host_path(path).filter(|at| !terminal(at) && !its_own(at)) {
             let flag = if device(&at) {
                 "--dev-bind"
             } else {
@@ -661,9 +712,13 @@ pub fn command(
             mounts.push((depth(&at), 1, vec![flag.into(), at.clone(), at]));
         }
     }
+    // Each write bound where it was reached, from what reached it -- but for the devices that
+    // `/dev` binds itself, whose binds are kept only for what is linked to them (below).
+    let mut bound: Vec<Vec<String>> = Vec::new();
     for (at, fd) in reached {
         if let Some(fd) = fd
             && !under(at, PROC)
+            && !terminal(at)
         {
             // A written root holds `/dev`, and `--bind` would leave no device in it to open.
             let flag = if at == "/" || device(at) {
@@ -671,13 +726,34 @@ pub fn command(
             } else {
                 "--bind"
             };
-            mounts.push((
-                depth(at),
-                1,
-                vec![flag.into(), format!("/proc/self/fd/{fd}"), at.clone()],
-            ));
+            bound.push(vec![flag.into(), format!("/proc/self/fd/{fd}"), at.clone()]);
         }
     }
+    mounts.extend(
+        bound
+            .iter()
+            .filter(|said| !its_own(&said[2]))
+            .map(|said| (depth(&said[2]), 1, said.clone())),
+    );
+    // A device the fence writes through a link in a `/dev` of its own -- `/dev/shm` leading to
+    // `/run/shm`, say -- or its scratch named through one, which its program is handed as it is
+    // named, with the bind of where it leads: `--dev` may have made the name already, where no
+    // link can be made, so none is made on the way to it. Whether it is bound at its name too is
+    // decided once every other mount is known (below).
+    let linked: Vec<(&String, &Vec<String>)> = fence
+        .write
+        .iter()
+        .chain((!fence.tmp.is_empty()).then_some(&fence.tmp))
+        .filter(|name| own && beneath(name, DEV) && !terminal(name))
+        .filter_map(|name| {
+            let led =
+                real(name).filter(|led| led != name && !under(led, PROC) && !terminal(led))?;
+            bound
+                .iter()
+                .find(|said| said[2] == led)
+                .map(|said| (name, said))
+        })
+        .collect();
     // A carve-out holds to reading what the grants give, and gives nothing itself: where what
     // is mounted as granted -- each read where it leads to itself, each write where it was
     // reached -- gives no access to it, nothing is mounted for it.
@@ -696,16 +772,26 @@ pub fn command(
         deny: fence.deny.clone(),
         ..Fence::default()
     };
+    // A device that `/dev` binds itself, which the fence also grants by that very name: the grant,
+    // which at one depth permits more, is that bind, and no carve-out is mounted over it.
+    let granted = |at: &str| {
+        its_own(at)
+            && mounted
+                .read
+                .iter()
+                .chain(&mounted.write)
+                .any(|one| one == at)
+    };
     for path in fence.keep.iter().filter(|path| mounted.level(path) != NONE) {
-        if let Some(at) = host_path(path) {
+        if let Some(at) = host_path(path).filter(|at| !terminal(at) && !granted(at)) {
             mounts.push((depth(&at), 0, vec!["--ro-bind".into(), at.clone(), at]));
         }
     }
     for path in &fence.deny {
-        if let Some(at) = host_path(path) {
+        if let Some(at) = host_path(path).filter(|at| !terminal(at) && !granted(at)) {
             if Path::new(&at).is_dir() {
                 mounts.push((depth(&at), 0, vec!["--tmpfs".into(), at.clone()]));
-                late.extend(["--remount-ro".into(), at]);
+                late.push(vec!["--remount-ro".into(), at]);
             } else {
                 mounts.push((
                     depth(&at),
@@ -715,10 +801,16 @@ pub fn command(
             }
         }
     }
-    // What is mounted from this machine, and so holds every link beneath it as it is here.
+    if own {
+        // After a carve-out of `/dev`, which it stands in for, holding nothing of this
+        // machine's but what is bound into it.
+        mounts.push((depth(DEV), 0, OWN_DEV.map(String::from).into()));
+    }
+    // What is mounted from this machine, and so holds every link beneath it as it is here: not
+    // an empty directory of the fence's own, nor a `/dev` of its own.
     let held: Vec<String> = mounts
         .iter()
-        .filter(|(_, _, said)| said[0] != "--tmpfs")
+        .filter(|(_, _, said)| said[0] != "--tmpfs" && said[0] != "--dev")
         .filter_map(|(_, _, said)| said.last().cloned())
         .collect();
     let named = fence
@@ -726,12 +818,23 @@ pub fn command(
         .iter()
         .chain(&fence.write)
         .chain((!fence.tmp.is_empty()).then_some(&fence.tmp));
-    let mut made: Vec<String> = Vec::new();
+    // What is made already, where no link can be made again: in a `/dev` of the fence's own,
+    // every name `--dev` makes there -- its terminals among them -- whatever is bound over it.
+    let mut made: Vec<String> = OWN_DEV_DEVICES
+        .iter()
+        .chain(&OWN_DEV_OTHERS)
+        .filter(|_| own)
+        .map(|one| format!("{DEV}/{one}"))
+        .collect();
     for link in named
         .filter(|name| !under(name, PROC))
         .flat_map(|name| links(name))
     {
-        if made.contains(&link) || held.iter().any(|one| beneath(&link, one)) {
+        // Nor on the way to a device written through a link.
+        if made.contains(&link)
+            || linked.iter().any(|(name, _)| under(name, &link))
+            || held.iter().any(|one| beneath(&link, one))
+        {
             continue;
         }
         if let Ok(to) = std::fs::read_link(&link) {
@@ -750,11 +853,11 @@ pub fn command(
     mounts.sort_by_key(|(depth, grant, _)| (*depth, *grant));
     // The last mount covering this path decides whether a recursive bind still
     // exposes it. A deeper bind can also bring back part of a hidden procfs.
-    for at in other_procfs {
+    for at in others {
         let exposed = mounts.iter().rev().find_map(|(_, _, args)| {
             let root = args.last()?;
             match args[0].as_str() {
-                "--tmpfs" => under(at, root).then_some(false),
+                "--tmpfs" | "--dev" => under(at, root).then_some(false),
                 "--bind" | "--dev-bind" | "--ro-bind" => {
                     (under(at, root) || beneath(root, at)).then_some(true)
                 }
@@ -770,21 +873,53 @@ pub fn command(
             continue;
         };
         if metadata.is_dir() {
-            late.extend([
-                "--tmpfs".into(),
-                at.clone(),
-                "--remount-ro".into(),
-                at.clone(),
-            ]);
+            late.push(vec!["--tmpfs".into(), at.clone()]);
+            late.push(vec!["--remount-ro".into(), at.clone()]);
         } else {
-            late.extend(["--ro-bind".into(), "/dev/null".into(), at.clone()]);
+            late.push(vec!["--ro-bind".into(), "/dev/null".into(), at.clone()]);
         }
+    }
+    if own {
+        // Read-only once everything beneath it is mounted, as the root is.
+        late.push(vec!["--remount-ro".into(), DEV.into()]);
     }
     if !held.iter().any(|one| one == "/") {
         // The root bubblewrap makes is an empty one of its own: nothing is there but what is
         // mounted, and read-only once it all is, so nothing can be made there either.
-        late.extend(["--remount-ro".into(), "/".into()]);
+        late.push(vec!["--remount-ro".into(), "/".into()]);
     }
+    // Each where it leads, as every mount is made: a link on the way to one, which a fence's
+    // own paths have had taken out already, is no reason to leave it unmasked.
+    let masked: Vec<String> = masters
+        .iter()
+        .filter_map(|one| real(&one.to_string_lossy()))
+        .filter_map(|at| host_path(&at))
+        .collect();
+    // A name reached through a link is bound at its name, as where it leads is bound, only
+    // where nothing else this line mounts or masks lies at or beneath where it leads, and where
+    // it leads lies within none of `others` and none of the ssh masters' directories, each
+    // masked above it: each of those is made where it leads alone. (No link is made there,
+    // beneath a mount from this machine.) Otherwise the name is left as the fence's own `/dev`
+    // has it.
+    for (name, at) in &linked {
+        let alone = mounts
+            .iter()
+            .map(|(_, _, said)| said)
+            .chain(&late)
+            .filter(|said| said != at)
+            .filter_map(|said| said.last())
+            .chain(&masked)
+            .all(|one| !under(one, &at[2]))
+            && !others.iter().chain(&masked).any(|one| under(&at[2], one));
+        if alone {
+            mounts.push((
+                depth(name),
+                1,
+                vec![at[0].clone(), at[1].clone(), (*name).clone()],
+            ));
+        }
+    }
+    mounts.sort_by_key(|(depth, grant, _)| (*depth, *grant));
     let mut said: Vec<OsString> = vec![
         bwrap.into(),
         "--die-with-parent".into(),
@@ -802,17 +937,13 @@ pub fn command(
             .flat_map(|(_, _, one)| one)
             .map(OsString::from),
     );
-    // Each where it leads, as every mount is made: a link on the way to one, which a fence's
-    // own paths have had taken out already, is no reason to leave it unmasked.
-    for at in masters
-        .iter()
-        .filter_map(|one| real(&one.to_string_lossy()))
-        .filter_map(|at| host_path(&at))
-    {
-        said.extend(["--tmpfs".into(), OsString::from(&at)]);
-        late.extend(["--remount-ro".into(), at]);
+    for at in &masked {
+        said.extend(["--tmpfs".into(), OsString::from(at)]);
     }
-    said.extend(late.into_iter().map(OsString::from));
+    said.extend(late.into_iter().flatten().map(OsString::from));
+    for at in masked {
+        said.extend(["--remount-ro".into(), OsString::from(at)]);
+    }
     said.push("--".into());
     said.extend(inner.iter().cloned());
     said
@@ -831,7 +962,7 @@ fn mounts(said: &[OsString]) -> Vec<Vec<String>> {
     while at < said.len() && said[at] != "--" {
         let width = match said[at].as_str() {
             "--ro-bind" | "--bind" | "--dev-bind" | "--symlink" => 3,
-            "--tmpfs" | "--remount-ro" | "--proc" => 2,
+            "--tmpfs" | "--remount-ro" | "--proc" | "--dev" => 2,
             _ => {
                 at += 1;
                 continue;
@@ -855,7 +986,8 @@ fn over_a_node(said: &[OsString]) -> Option<String> {
     held.iter().enumerate().find_map(|(at, one)| {
         let to = one.last().filter(|_| BINDS.contains(&one[0].as_str()))?;
         // What is at `to` is what the last mount at or above it put there: what it mounted, if
-        // at `to`; this machine's own, beneath a bind; nothing, beneath a tmpfs or a procfs.
+        // at `to`; this machine's own, beneath a bind; nothing, beneath a tmpfs or a procfs; and
+        // bubblewrap's own devices, devices on, beneath a `/dev` of the fence's own.
         let above = held[..at].iter().rev().find(|before| {
             let flag = before[0].as_str();
             (BINDS.contains(&flag) || FRESH.contains(&flag))
@@ -972,8 +1104,10 @@ fn mounted(
         .iter()
         .map(|(at, fd)| (at.clone(), fd.as_ref().map(AsRawFd::as_raw_fd)))
         .collect();
-    let procfs = std::fs::read_to_string("/proc/self/mountinfo")
-        .and_then(|info| other_procfs(&info))
+    // This machine's devpts mounts too, but where the fence keeps this machine's `/dev`.
+    let devpts = !machines_dev(walled, &raw);
+    let others = std::fs::read_to_string("/proc/self/mountinfo")
+        .and_then(|info| other_mounts(&info, devpts))
         .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
     // The directories of Humanize's own ssh masters.
     let masters = if walled.open() {
@@ -981,7 +1115,7 @@ fn mounted(
     } else {
         crate::transport::road::masters()
     };
-    let line = command(walled, &raw, info, inner, bwrap, &procfs, &masters);
+    let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
     too_old(&line, bwrap).map_err(io::Error::other)?;
     let mut command = std::process::Command::new(&line[0]);
@@ -1303,7 +1437,7 @@ mod tests {
             6,
             &["x".into()],
             Path::new("bwrap"),
-            &other_procfs(&info).unwrap(),
+            &other_mounts(&info, false).unwrap(),
             &[],
         ));
         for path in [&visible, &exposed_again] {
@@ -1562,6 +1696,410 @@ mod tests {
         );
     }
 
+    /// In a `/dev` of the fence's own, a device written through a link -- `/dev/shm` leading
+    /// to `/run/shm` on some machines -- with nothing else mounted where it leads is bound at
+    /// its name as it is bound there, from what reached it, a directory without its devices,
+    /// and no link is made in its place; a link read there is made again, that `/dev` holding
+    /// none of this machine's. Made in `/dev/shm`, where a test can make a link.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_device_written_through_a_link_is_bound_at_its_name_in_a_dev_of_the_fences_own() {
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let dev = dev.path().to_string_lossy().into_owned();
+        let (_dir, root) = tmp();
+        let (written, led) = (format!("{dev}/shm"), format!("{root}/shm"));
+        std::fs::create_dir(&led).unwrap();
+        std::os::unix::fs::symlink(&led, &written).unwrap();
+        let (read, read_led) = (format!("{dev}/log"), format!("{root}/log"));
+        std::fs::write(&read_led, "").unwrap();
+        std::os::unix::fs::symlink(&read_led, &read).unwrap();
+        // Where the read link leads named as well, as the protection names it.
+        let fence = Fence {
+            read: vec![read.clone(), read_led.clone()],
+            write: vec![PTS.into(), "/dev/null".into(), written.clone()],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[
+                (PTS.into(), Some(3)),
+                ("/dev/null".into(), Some(4)),
+                (led.clone(), Some(5)),
+            ],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        let at = |one: &[&str]| held.iter().position(|mount| *mount == strings(one));
+        let own = at(&["--dev", DEV]).expect("a /dev of the fence's own");
+        let bound = at(&["--bind", "/proc/self/fd/5", &written]);
+        assert!(bound.is_some_and(|bound| bound > own), "{held:?}");
+        assert!(
+            at(&["--bind", "/proc/self/fd/5", &led]).is_some(),
+            "{held:?}"
+        );
+        assert!(
+            !held
+                .iter()
+                .any(|one| one[0] == "--symlink" && one[2] == written),
+            "{held:?}"
+        );
+        assert!(at(&["--symlink", &read_led, &read]).is_some(), "{held:?}");
+    }
+
+    /// Where anything else is mounted beneath where a device written through a link leads --
+    /// a carve-out named both ways, as the stores' protection names it, the mask of another
+    /// procfs mount, or the mask of an ssh master's directory -- the name is neither bound nor
+    /// linked in the fence's own `/dev`, and each of those is mounted where it leads.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_device_written_through_a_link_is_left_unbound_over_what_is_mounted_where_it_leads() {
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let dev = dev.path().to_string_lossy().into_owned();
+        let (_dir, root) = tmp();
+        let (written, led) = (format!("{dev}/shm"), format!("{root}/shm"));
+        let (store, procfs, masters) = (
+            format!("{led}/hmz-1"),
+            format!("{led}/proc"),
+            format!("{led}/hmz-ssh-1"),
+        );
+        for one in [&store, &procfs, &masters] {
+            std::fs::create_dir_all(one).unwrap();
+        }
+        std::os::unix::fs::symlink(&led, &written).unwrap();
+        let reached = [(PTS.to_owned(), Some(3)), (led.clone(), Some(5))];
+        let with = |deny: &[String], others: &[String], masters: &[std::path::PathBuf]| {
+            let fence = Fence {
+                write: vec![PTS.into(), written.clone()],
+                deny: deny.to_vec(),
+                ..Fence::default()
+            };
+            mounts(&command(
+                &fence,
+                &reached,
+                6,
+                &["x".into()],
+                Path::new("bwrap"),
+                others,
+                masters,
+            ))
+        };
+
+        for (held, mask) in [
+            (
+                with(&[store.clone(), format!("{written}/hmz-1")], &[], &[]),
+                &store,
+            ),
+            (with(&[], std::slice::from_ref(&procfs), &[]), &procfs),
+            (
+                with(&[], &[], &[std::path::PathBuf::from(&masters)]),
+                &masters,
+            ),
+        ] {
+            assert!(held.contains(&strings(&["--bind", "/proc/self/fd/5", &led])));
+            assert!(held.contains(&strings(&["--tmpfs", mask])), "{held:?}");
+            assert!(
+                !held.iter().any(|one| one.last() == Some(&written)),
+                "{held:?}"
+            );
+        }
+    }
+
+    /// Where a device written through a link leads into what is masked above where it leads --
+    /// another of this machine's mounts, a second devpts say, or an ssh masters' directory --
+    /// the name is neither bound nor linked in the fence's own `/dev`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_device_written_through_a_link_into_another_masked_mount_is_left_unbound() {
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let dev = dev.path().to_string_lossy().into_owned();
+        let (_dir, root) = tmp();
+        let (second, masters) = (format!("{root}/pts2"), format!("{root}/hmz-ssh-1"));
+        let info = format!("30 1 0:40 / {second} rw - devpts devpts rw\n");
+        let others = other_mounts(&info, true).unwrap();
+        let masked = [std::path::PathBuf::from(&masters)];
+        for (above, written, others, masters) in [
+            (&second, format!("{dev}/ttyV0"), &others[..], &[][..]),
+            (&masters, format!("{dev}/ttyM0"), &[][..], &masked[..]),
+        ] {
+            let led = format!("{above}/3");
+            std::fs::create_dir_all(above).unwrap();
+            std::fs::write(&led, "").unwrap();
+            std::os::unix::fs::symlink(&led, &written).unwrap();
+            let fence = Fence {
+                write: vec![PTS.into(), written.clone()],
+                ..Fence::default()
+            };
+
+            let held = mounts(&command(
+                &fence,
+                &[(PTS.into(), Some(3)), (led.clone(), Some(5))],
+                6,
+                &["x".into()],
+                Path::new("bwrap"),
+                others,
+                masters,
+            ));
+
+            assert!(held.contains(&strings(&["--tmpfs", above])), "{held:?}");
+            assert!(
+                !held.iter().any(|one| one.last() == Some(&written)),
+                "{held:?}"
+            );
+        }
+    }
+
+    /// The scratch named through a link in a `/dev` of the fence's own -- `TMPDIR` inside a
+    /// linked `/dev/shm` -- is bound at its name, as its program is handed it, where the link's
+    /// own name is left unbound over a carve-out beneath where it leads.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_scratch_named_through_a_link_is_bound_at_its_name_in_a_dev_of_the_fences_own() {
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let dev = dev.path().to_string_lossy().into_owned();
+        let (_dir, root) = tmp();
+        let (linked, led) = (format!("{dev}/shm"), format!("{root}/shm"));
+        let (scratch, scratch_led, store) = (
+            format!("{linked}/hmz.1"),
+            format!("{led}/hmz.1"),
+            format!("{led}/hmz-1"),
+        );
+        for one in [&scratch_led, &store] {
+            std::fs::create_dir_all(one).unwrap();
+        }
+        std::os::unix::fs::symlink(&led, &linked).unwrap();
+        let fence = Fence {
+            write: vec![PTS.into(), linked.clone()],
+            deny: vec![store.clone(), format!("{linked}/hmz-1")],
+            tmp: scratch.clone(),
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[
+                (PTS.into(), Some(3)),
+                (led.clone(), Some(5)),
+                (scratch_led.clone(), Some(6)),
+            ],
+            7,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        assert!(
+            held.contains(&strings(&["--bind", "/proc/self/fd/6", &scratch])),
+            "{held:?}"
+        );
+        assert!(
+            held.contains(&strings(&["--bind", "/proc/self/fd/6", &scratch_led])),
+            "{held:?}"
+        );
+        assert!(held.contains(&strings(&["--tmpfs", &store])), "{held:?}");
+        assert!(
+            !held.iter().any(|one| one.last() == Some(&linked)),
+            "{held:?}"
+        );
+    }
+
+    /// In a `/dev` of the fence's own, a grant of a device `--dev` binds there from this machine
+    /// itself mounts nothing over it, read or written, while another device the fence writes is
+    /// bound.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_device_a_dev_of_the_fences_own_binds_itself_is_not_bound_over() {
+        let fence = Fence {
+            read: vec!["/dev/zero".into()],
+            write: vec![
+                PTS.into(),
+                "/dev/null".into(),
+                "/dev/tty".into(),
+                "/dev/kfd".into(),
+            ],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[
+                (PTS.into(), Some(3)),
+                ("/dev/null".into(), Some(4)),
+                ("/dev/tty".into(), Some(5)),
+                ("/dev/kfd".into(), Some(6)),
+            ],
+            7,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        assert!(held.contains(&strings(&["--dev", DEV])), "{held:?}");
+        for one in ["/dev/zero", "/dev/null", "/dev/tty"] {
+            assert!(
+                !held
+                    .iter()
+                    .any(|mount| mount.last().map(String::as_str) == Some(one)),
+                "{held:?}"
+            );
+        }
+        assert!(
+            held.contains(&strings(&["--dev-bind", "/proc/self/fd/6", "/dev/kfd"])),
+            "{held:?}"
+        );
+    }
+
+    /// A carve-out of a device a `/dev` of the fence's own binds itself is not mounted where the
+    /// fence also grants that very name -- at one depth the grant decides, and `--dev`'s node is
+    /// that grant -- and is where nothing grants it. A name written through a link to such a
+    /// device is bound at its name, from the device's descriptor. The link is made in `/dev/shm`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_carve_out_of_a_device_a_dev_of_the_fences_own_binds_gives_way_to_its_grant() {
+        let tty = "/dev/tty";
+        let with = |write: &[&str], deny: &[&str], reached: &[(String, Option<RawFd>)]| {
+            let fence = Fence {
+                write: write.iter().map(|one| (*one).to_owned()).collect(),
+                deny: deny.iter().map(|one| (*one).to_owned()).collect(),
+                ..Fence::default()
+            };
+            mounts(&command(
+                &fence,
+                reached,
+                9,
+                &["x".into()],
+                Path::new("bwrap"),
+                &[],
+                &[],
+            ))
+        };
+        let terminals = (PTS.to_owned(), Some(3));
+
+        let both = with(
+            &[PTS, tty],
+            &[tty],
+            &[terminals.clone(), (tty.into(), Some(4))],
+        );
+        let carved = with(&[PTS], &[tty], std::slice::from_ref(&terminals));
+
+        assert!(both.contains(&strings(&["--dev", DEV])), "{both:?}");
+        assert!(
+            !both
+                .iter()
+                .any(|one| one.last().map(String::as_str) == Some(tty)),
+            "{both:?}"
+        );
+        assert!(
+            carved.contains(&strings(&["--ro-bind", "/dev/null", tty])),
+            "{carved:?}"
+        );
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let linked = format!("{}/term", dev.path().display());
+        std::os::unix::fs::symlink(tty, &linked).unwrap();
+        let held = with(
+            &[PTS, tty, &linked],
+            &[],
+            &[terminals, (tty.into(), Some(4))],
+        );
+        assert!(
+            held.contains(&strings(&["--dev-bind", "/proc/self/fd/4", &linked])),
+            "{held:?}"
+        );
+    }
+
+    /// In a `/dev` of the fence's own, no link is made at a name bubblewrap's `--dev` makes
+    /// there, which bubblewrap would refuse to make again: this machine's `/dev/fd`, a link,
+    /// named by the fence.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn no_link_is_made_at_a_name_of_a_dev_of_the_fences_own() {
+        let fd = format!("{DEV}/fd");
+        assert!(
+            Path::new(&fd).is_symlink(),
+            "{fd} is a link on this machine"
+        );
+        let fence = Fence {
+            read: vec![fd.clone()],
+            write: vec![PTS.into()],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[(PTS.into(), Some(3))],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &[],
+            &[],
+        ));
+
+        assert!(held.contains(&strings(&["--dev", DEV])), "{held:?}");
+        assert!(!held.iter().any(|one| one.last() == Some(&fd)), "{held:?}");
+    }
+
+    /// A `devpts` among this machine's mounts, beneath a directory written with its devices in a
+    /// `/dev` of the fence's own, is masked as other procfs mounts are; `other_mounts` lists
+    /// devpts mounts only where it is asked to.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_devpts_mounted_beneath_a_grant_is_masked() {
+        let Ok(dev) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let dev = std::fs::canonicalize(dev.path())
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let pts = format!("{dev}/pts");
+        std::fs::create_dir(&pts).unwrap();
+        let info = format!(
+            "20 1 0:21 / {pts} rw - devpts devpts rw\n\
+             21 1 0:6 / {PROC} rw - proc proc rw\n"
+        );
+        let fence = Fence {
+            write: vec![PTS.into(), dev.clone()],
+            ..Fence::default()
+        };
+
+        let held = mounts(&command(
+            &fence,
+            &[(PTS.into(), Some(3)), (dev.clone(), Some(4))],
+            6,
+            &["x".into()],
+            Path::new("bwrap"),
+            &other_mounts(&info, true).unwrap(),
+            &[],
+        ));
+
+        assert!(held.contains(&strings(&["--dev-bind", "/proc/self/fd/4", &dev])));
+        assert!(held.contains(&strings(&["--tmpfs", &pts])), "{held:?}");
+        assert!(held.contains(&strings(&["--remount-ro", &pts])), "{held:?}");
+        assert_eq!(other_mounts(&info, false).unwrap(), Vec::<String>::new());
+    }
+
     #[test]
     fn a_fence_that_cuts_the_network_gets_a_namespace_of_its_own() {
         let fence = Fence {
@@ -1662,6 +2200,26 @@ mod tests {
         );
         assert_eq!(too_old(&line, &saying("new", "bubblewrap 0.5.0")), Ok(()));
         assert_eq!(too_old(&line, &saying("odd", "bwrap, some build")), Ok(()));
+    }
+
+    /// A device bound beneath a `/dev` of the fence's own is over bubblewrap's own devices, with
+    /// devices on, not over this machine's under a `/` the fence reads: a GPU's node, say, that a
+    /// fence reading `/` writes. A bubblewrap before 0.5 is left to mount it. The same line
+    /// without that `/dev` mounts over this machine's node, held with devices off.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_device_bound_beneath_a_dev_of_the_fences_own_is_over_no_node_of_this_machines() {
+        let line = |own: bool| -> Vec<OsString> {
+            let mut said = vec!["bwrap", "--ro-bind", "/", "/"];
+            if own {
+                said.extend(OWN_DEV);
+            }
+            said.extend(["--dev-bind", "/dev/null", "/dev/null", "--", "x"]);
+            said.into_iter().map(OsString::from).collect()
+        };
+
+        assert_eq!(over_a_node(&line(true)), None);
+        assert_eq!(over_a_node(&line(false)).as_deref(), Some("/dev/null"));
     }
 
     #[test]

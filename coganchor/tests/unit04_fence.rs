@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 
 use coganchor::fence::{landlock, loopback, netfilter};
 
+mod common;
+
 fn fence(policy: &str, argv: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_coganchor"))
         .args(["internal", "fence", &format!("--policy={policy}"), "--"])
@@ -333,24 +335,35 @@ print(errno(lambda: resource.prlimit(nobody, nofile, limits)),
 
 #[test]
 fn a_landlock_fences_program_changes_no_other_process() {
-    if !landlock::able().fs {
-        eprintln!("skipped: Landlock cannot hold paths here");
+    if !common::landlock_runs(landlock::able().fs) {
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
-    let done = Command::new(env!("CARGO_BIN_EXE_coganchor"))
-        .args(["internal", "fence", "--sandbox=landlock"])
-        .arg(format!("--policy={}", policy(&root.to_string_lossy())))
-        .args(["--", "python3", "-I", "-c", OTHERS])
-        .output()
-        .expect("coganchor runs");
-    assert_eq!(
-        String::from_utf8_lossy(&done.stdout),
-        "1 3 1 1 0\n",
-        "{}",
-        stderr(&done)
+    let root = root.to_string_lossy();
+    // Without pseudo-terminals, and with the fence's own: where this machine lets an ordinary
+    // user make a user and mount namespace, the program runs in the one its devpts is mounted in,
+    // which the device it finds at `/dev/pts` tells (`common::check_terminals`).
+    let terminals = format!(
+        r#"{{"read":["/"],"write":["{root}","/dev/pts","/dev/ptmx"],"online":true,"hosts":[],"tmp":"","drawn":[],"listen":[]}}"#
     );
+    let found = format!("{OTHERS}print(os.stat('/dev/pts').st_dev)\n");
+    for (policy, script) in [(policy(&root), OTHERS), (terminals, found.as_str())] {
+        let done = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+            .args(["internal", "fence", "--sandbox=landlock"])
+            .arg(format!("--policy={policy}"))
+            .args(["--", "python3", "-I", "-c", script])
+            .output()
+            .expect("coganchor runs");
+        let said = String::from_utf8_lossy(&done.stdout);
+        let (changed, devpts) = said.split_once('\n').unwrap_or_default();
+        assert_eq!(changed, "1 3 1 1 0", "{policy}: {said}{}", stderr(&done));
+        if script == OTHERS {
+            assert_eq!(devpts, "", "{said}");
+        } else {
+            common::check_terminals(devpts.trim_end().parse().expect("the device of /dev/pts"));
+        }
+    }
 }
 
 /// Every program run has a core size limit of one byte, soft and hard, which it cannot raise;

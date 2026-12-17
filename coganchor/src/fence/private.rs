@@ -326,17 +326,21 @@ impl Fence {
     }
 
     /// Landlock is available. Prefer a working mask if a requested write
-    /// would be lost or a directory cannot be listed. Never retry a program.
+    /// would be lost, a directory cannot be listed, or the fence's program would
+    /// open no pseudo-terminal. Never retry a program.
     fn landlock_or_mask(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
         let (held, withdrawn) = self
             .protection(Backend::Landlock)
             .map_err(|why| spelled(&why))?;
-        let expanded = wrap::expanded(&held);
+        let expanded = wrap::walled(&held);
         // Bubblewrap can hold what Landlock cannot list, but no backend holds a carve-out
         // beneath what is not a directory.
         #[cfg(target_os = "linux")]
         if asked == Sandbox::Auto
             && (!withdrawn.is_empty()
+                || expanded
+                    .as_ref()
+                    .is_ok_and(|(_, terminals)| terminals.withheld_from(&held))
                 || expanded
                     .as_ref()
                     .is_err_and(|why| super::policy::errno_of(why) != Some(libc::ENOTDIR)))
@@ -357,7 +361,7 @@ impl Fence {
                 return Err(format!("{}. {reason}", spelled(why)));
             }
         }
-        let grants = expanded.map_err(|why| {
+        let (grants, terminals) = expanded.map_err(|why| {
             let message = spelled(&why);
             if asked == Sandbox::Landlock && why.kind() == io::ErrorKind::PermissionDenied {
                 format!("{message}. Try bubblewrap if you cannot list this directory.")
@@ -365,7 +369,7 @@ impl Fence {
                 message
             }
         })?;
-        Ok((Prepared::Landlock(grants), held, withdrawn))
+        Ok((Prepared::Landlock(grants, terminals), held, withdrawn))
     }
 
     pub(crate) fn protected(&self, backend: Backend) -> io::Result<Self> {

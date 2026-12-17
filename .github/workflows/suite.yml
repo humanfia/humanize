@@ -464,7 +464,16 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+
+      # Landlock fences once while AppArmor still holds those namespaces back, where a fence gets
+      # no devpts of its own; the anchor topic runs them again below, where it does.
+      - name: Landlock fences without user namespaces
+        if: ${{ runner.os == 'Linux' && contains(format(' {0} ', matrix.suites), ' anchor ') }}
+        run: uv run --frozen --all-extras pytest hmz/tests/integration/test_anchor_fence_landlock.py
+
+      - name: Let an ordinary user make namespaces
+        if: ${{ runner.os == 'Linux' && matrix.suites != 'unit' }}
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
       # Two workers a vCPU, for a package as for a topic: `-n auto` alone counts physical cores,
       # two on a runner of four vCPUs, and a topic's tests wait on subprocesses, sockets and
@@ -591,8 +600,23 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --locked -p coganchor --all-targets -- -D warnings
 
+      # The Landlock fence tests that check a fence's pseudo-terminals, Linux's alone, require
+      # here a fence with none of its own: the runner's AppArmor holds user namespaces back.
       - name: cargo test
+        env:
+          HMZ_LANDLOCK_TERMINALS: withheld
         run: cargo test --locked -p coganchor
+
+      # Those tests again where an ordinary user may make namespaces, requiring a devpts of the
+      # fence's own: a sysctl that did not take fails them.
+      - name: cargo test, Landlock fences with user namespaces
+        if: ${{ runner.os == 'Linux' }}
+        env:
+          HMZ_LANDLOCK_TERMINALS: own
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          cargo test --locked -p coganchor --test unit04_fence
+          cargo test --locked -p coganchor --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
 
       - name: cargo build, static
         if: ${{ runner.os == 'Linux' && inputs.full }}

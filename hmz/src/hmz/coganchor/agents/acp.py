@@ -1026,7 +1026,11 @@ class AcpSession(SessionBase):
         setting = [
             f"{one}={value}" for one, value in named.items() if one and "=" not in one
         ]
-        return inside(["env", *setting, *argv], rest.granting(read=_programs(argv[0])))
+        return inside(
+            ["env", *setting, *argv],
+            rest.granting(read=_programs(argv[0])),
+            sandbox=self._agent.config.fence_backend,
+        )
 
     def _reaches(self, params: dict[str, Any]) -> bool:
         """Whether a tool call names a file the fence keeps the agent from.

@@ -243,6 +243,12 @@ class AgentConfig:
       nous: The virtual nous this agent's turns are walked through, by name, or "" for the
         concrete nous its harness, account, model and effort make (`hmz.coganchor.nous`). An
         agent at a virtual nous is built at the concrete nous that nous starts at.
+      fence_backend: What puts up on Linux the part of :attr:`fence` held from outside here:
+        `landlock` or `bwrap`, in place of what this machine's settings choose
+        (`sandbox.backend`); "" for that. For an agent whose fence one backend alone holds in
+        full, as bubblewrap alone keeps Ai-chan's harness from the daemon's socket. Read by
+        Humanize's fence alone, never by a driver: named apart from every driver's own
+        options, a CLI's `sandbox` among them.
     """
 
     #: Which of this class's own settings are properties of the model rather than of the CLI,
@@ -275,6 +281,7 @@ class AgentConfig:
     fence: Fence | None = None
     budget: Budget | None = None
     nous: str = ""
+    fence_backend: str = ""
 
     def __post_init__(self) -> None:
         # `auto` is the word a line uses for no rung at all, and this is where it stops being

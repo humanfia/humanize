@@ -173,8 +173,8 @@ def test_what_the_agent_may_do_is_said_in_the_cli_s_own_variable(
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)

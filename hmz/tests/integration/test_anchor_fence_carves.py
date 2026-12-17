@@ -163,8 +163,9 @@ def test_a_fence_holds_what_it_carves_out_of_the_workdir(
         cwd=work,
     )
 
-    # A bubblewrap before 0.5 cannot mount the devices a fence reading `/` grants over the
-    # machine's own, so that fence is refused, naming the bubblewrap -- which says it is that old.
+    # A bubblewrap before 0.5 cannot mount over a socket, a FIFO, or a device where devices are
+    # off: a fence that would is refused, naming the bubblewrap -- which says it is that old. One
+    # that reads `/` has a `/dev` of its own, which the devices it grants are bound into, and runs.
     old = re.search(
         r"^hmz internal fence: (.+) is bubblewrap \d+\.\d+, which cannot mount over .+: "
         r"this fence needs bubblewrap 0\.5 or later$",

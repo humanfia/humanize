@@ -4,10 +4,10 @@
 //! [`policy::Fence`] is what a fence is, as JSON. On Linux it is put up with one of two
 //! backends, which `--sandbox` chooses between ([`backend`]): Landlock with a filter on what it
 //! leaves open of other processes, and a socket filter and a `bind`/`listen` user-notification
-//! filter answered from outside ([`landlock`], [`netfilter`], [`loopback`]); or bubblewrap,
-//! where Landlock cannot hold it ([`bubblewrap`], [`relay`]). On a Mac it is Seatbelt
-//! ([`seatbelt`]). Where the network is cut, [`proxy`] is the one way out, passing only the
-//! hosts the fence names.
+//! filter answered from outside ([`landlock`], [`netfilter`], [`loopback`]); or bubblewrap
+//! ([`bubblewrap`], [`relay`]), where Landlock cannot hold the fence or give it pseudo-terminals
+//! of its own ([`Terminals`]). On a Mac it is Seatbelt ([`seatbelt`]). Where the network is cut,
+//! [`proxy`] is the one way out, passing only the hosts the fence names.
 //! [`abroad`] draws a fence again on the target for a command a fenced agent runs there.
 
 pub mod abroad;
@@ -42,8 +42,8 @@ pub struct Able {
 }
 
 /// What `--sandbox` asks a fence to be put up with on Linux, as `sandbox.backend` in the
-/// settings of the machine hmz runs on says it: Landlock where it can hold the fence and
-/// bubblewrap otherwise, or one of them alone. A machine nobody told chooses for itself.
+/// settings of the machine hmz runs on says it: the machine's own choice ([`backend`]), or one
+/// of the two alone. A machine nobody told chooses for itself.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sandbox {
     #[default]
@@ -71,12 +71,50 @@ pub enum Backend {
     Seatbelt,
 }
 
+/// What a Landlock fence's pseudo-terminals are: the devices `/dev/pts` and `/dev/ptmx` stand
+/// for, which every fence drawn from rules writes ([`wrap::walled`]).
+///
+/// A fence's pseudo-terminals are its own. Landlock grants a path with everything beneath it,
+/// and judges the open of a pseudo-terminal's slave on its path, `TIOCGPTPEER`'s included; so
+/// this machine's `/dev/pts`, and every other place a `devpts` is mounted at launch, is carved
+/// out of every grant, and a fence that writes `/dev/pts` is given a `devpts` of its own
+/// instead, mounted in a user and mount namespace of its own -- which a machine may not lend.
+/// The terminal its program was started on, which it holds as a standard stream, is granted as
+/// the file it is, whatever the mode ([`landlock::Ruleset::restrict_self`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Terminals {
+    /// This machine's, as the fence grants them: it writes `/` or grants `/dev` itself, and so
+    /// keeps this machine's `/dev`, as it would under bubblewrap.
+    Machine,
+    /// Those of the Landlock fence this process is already inside, as that fence grants them:
+    /// no mount can be made inside one, and nothing it carved out can be granted again.
+    Outer,
+    /// A `devpts` instance of the fence's own at `/dev/pts`, which `/dev/ptmx` opens: mounted in
+    /// a user and mount namespace of the fence's own, this machine's carved out of every grant.
+    Own,
+    /// None: `/dev/pts` and `/dev/ptmx` carved out of every grant, where this machine can make
+    /// no such namespace, or the fence writes no `/dev/pts`.
+    Withheld,
+}
+
+impl Terminals {
+    /// Whether `fence`, held so, is said to hold no pseudo-terminal: it writes them, and gets
+    /// none (`fence.able`'s `terminals`).
+    pub(crate) fn withheld_from(self, fence: &Fence) -> bool {
+        self == Terminals::Withheld && fence.write.iter().any(|one| one == policy::PTS)
+    }
+}
+
 /// What the selected backend needs at launch. Landlock consumes the
-/// snapshot made when checking whether the exclusions could be held.
+/// snapshot made when checking whether the exclusions could be held, with the fence's
+/// pseudo-terminals.
 #[derive(Debug)]
 pub(crate) enum Prepared {
     // Read only where Landlock puts fences up.
-    Landlock(#[cfg_attr(not(target_os = "linux"), allow(dead_code))] wrap::Expansion),
+    Landlock(
+        #[cfg_attr(not(target_os = "linux"), allow(dead_code))] wrap::Expansion,
+        Terminals,
+    ),
     Bwrap,
     Seatbelt,
 }
@@ -84,6 +122,11 @@ pub(crate) enum Prepared {
 /// What puts a fence up on this machine (one cutting the network too, where `net`), as
 /// `asked` chooses; `None` where nothing can. Never one that was not asked for in place of one
 /// that was: a machine pinned to a backend is refused rather than held some other way.
+///
+/// Left to choose on Linux: Landlock where it can, else bubblewrap where it starts. A fence
+/// Landlock would hold without all it asks for -- a requested write, a directory Landlock
+/// cannot list, or pseudo-terminals of its own ([`Terminals`]) -- is moved to bubblewrap where
+/// bubblewrap can put that fence up ([`Fence::prepared`]).
 pub fn backend(net: bool, asked: Sandbox) -> Option<Backend> {
     #[cfg(target_os = "linux")]
     {
@@ -120,9 +163,22 @@ pub fn able() -> Able {
     able_with(Sandbox::Auto)
 }
 
-/// Filesystem and network support. With a policy, also return the effective
-/// grants, backend and any writes lost to Landlock, or the cause of refusal.
-/// Selecting a backend may create private mount points and test the mounts.
+impl Backend {
+    /// The backend as `fence.able` says it.
+    fn name(self) -> &'static str {
+        match self {
+            Backend::Landlock => "landlock",
+            Backend::Bwrap => "bwrap",
+            Backend::Seatbelt => "seatbelt",
+        }
+    }
+}
+
+/// Filesystem and network support. With a policy, also return the effective grants, backend,
+/// any writes lost to Landlock and whether its program gets no pseudo-terminal, or the cause of
+/// refusal.
+/// Selecting a backend may create private mount points and test the mounts, and asks a child
+/// whether a user and mount namespace can be made ([`landlock::offered`]).
 pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
     let able = able_with(asked);
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
@@ -138,12 +194,18 @@ pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
                 if !withdrawn.is_empty() {
                     said["readonly"] = serde_json::json!(withdrawn);
                 }
-                said["policy"] = serde_json::json!(held);
-                said["backend"] = match backend {
-                    Prepared::Landlock(_) => "landlock",
-                    Prepared::Bwrap => "bwrap",
-                    Prepared::Seatbelt => "seatbelt",
+                if let Prepared::Landlock(_, terminals) = &backend
+                    && terminals.withheld_from(&held)
+                {
+                    said["terminals"] = false.into();
                 }
+                said["policy"] = serde_json::json!(held);
+                said["backend"] = match &backend {
+                    Prepared::Landlock(..) => Backend::Landlock,
+                    Prepared::Bwrap => Backend::Bwrap,
+                    Prepared::Seatbelt => Backend::Seatbelt,
+                }
+                .name()
                 .into();
                 if matches!(backend, Prepared::Bwrap) {
                     bubblewrap::carves(&held).map_err(|why| policy::spelled(&why))?;
@@ -154,6 +216,66 @@ pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
         said["unheld"] = serde_json::Value::from(unheld);
     }
     said
+}
+
+/// `struct __user_cap_header_struct`, at `_LINUX_CAPABILITY_VERSION_3`: each capability set in
+/// two halves of 32 bits, the low one first.
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct CapabilityHeader {
+    version: u32,
+    pid: libc::c_int,
+}
+
+#[cfg(target_os = "linux")]
+impl CapabilityHeader {
+    fn of_this_thread() -> CapabilityHeader {
+        CapabilityHeader {
+            version: 0x2008_0522,
+            pid: 0,
+        }
+    }
+}
+
+/// One half of `struct __user_cap_data_struct`'s three sets.
+#[cfg(target_os = "linux")]
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct CapabilityHalf {
+    effective: u32,
+    permitted: u32,
+    inheritable: u32,
+}
+
+/// This process's effective, permitted and inheritable capabilities, as `capget` says them:
+/// what no fence leaves its program, under bubblewrap ([`relay`]) or Landlock ([`landlock`]).
+#[cfg(target_os = "linux")]
+pub(crate) fn capabilities() -> std::io::Result<[u64; 3]> {
+    let mut header = CapabilityHeader::of_this_thread();
+    let mut halves = [CapabilityHalf::default(); 2];
+    // SAFETY: this version fills two halves, and `halves` holds two.
+    if unsafe { libc::syscall(libc::SYS_capget, &raw mut header, halves.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let [low, high] = halves;
+    let whole = |low: u32, high: u32| (u64::from(high) << 32) | u64::from(low);
+    Ok([
+        whole(low.effective, high.effective),
+        whole(low.permitted, high.permitted),
+        whole(low.inheritable, high.inheritable),
+    ])
+}
+
+/// Empties every capability set of this thread (`capset`).
+#[cfg(target_os = "linux")]
+pub(crate) fn uncap() -> std::io::Result<()> {
+    let mut header = CapabilityHeader::of_this_thread();
+    let halves = [CapabilityHalf::default(); 2];
+    // SAFETY: this version reads two halves, and `halves` holds two.
+    if unsafe { libc::syscall(libc::SYS_capset, &raw mut header, halves.as_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// `coganchor internal fence`: run a program inside a fence and exit with its status.

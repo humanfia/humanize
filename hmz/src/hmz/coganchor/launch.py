@@ -56,7 +56,8 @@ class Launch(list[str]):
       cred: The paths answered for it, as `{"map": [[FROM, TO], ...], "keep": [...]}`;
         None for none.
       fence: The fence it is held to, as `{"policy": <fence>, "sandbox": <backend>}`, the
-        backend there only where this machine's settings name one; None for none.
+        backend there only where this machine's settings, or the launch itself, name one;
+        None for none.
       callbacks: Where the callbacks of a program under it are answered, as the controller's
         `turns.start` takes them: `{"callbacks": <handle>, "clis": [...], "preload": <var>}`;
         None for a program that makes none.
@@ -99,11 +100,17 @@ class Launch(list[str]):
             or self.callbacks is not None
         )
 
-    def fenced(self, fence: Fence) -> Launch:
-        """This launch, held inside `fence` as well, by the backend the settings choose."""
+    def fenced(self, fence: Fence, *, sandbox: str = "") -> Launch:
+        """This launch, held inside `fence` as well, by `sandbox` or else the settings' backend.
+
+        Args:
+          fence: The fence.
+          sandbox: The backend it is put up with, `landlock` or `bwrap`; "" for the one this
+            machine's settings choose (:func:`hmz.coganchor.fence.chosen`).
+        """
         from hmz.coganchor.fence import AUTO, chosen
 
-        backend = chosen()
+        backend = sandbox or chosen()
         wrap: dict[str, Any] = {"policy": json.loads(fence.dumps())}
         if backend != AUTO:
             wrap["sandbox"] = backend

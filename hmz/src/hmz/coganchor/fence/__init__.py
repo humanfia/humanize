@@ -12,12 +12,12 @@ A CLI that can be told what it may reach is told natively, and the part it was t
 off the fence by its driver (:meth:`hmz.coganchor.agents.AgentBase.natively`). Whatever is
 left is put around it from outside, by the controller that starts the CLI (:func:`inside`).
 On Linux that is one of two backends, which `sandbox.backend` in this machine's settings chooses
-between (:func:`chosen`): Landlock for the filesystem and for TCP, a seccomp filter for every
-other kind of socket, and a supervisor that lets a socket listen on loopback and nowhere else;
-or bubblewrap where Landlock cannot hold it, the paths mounted into a root of their own and the
-network cut by a namespace of its own. On a Mac it is a Seatbelt profile for all of it. On all
-three, the network has exactly one gate -- a proxy that passes a connection only to the hosts
-the backend cannot run without.
+between (:func:`chosen`), or else the machine: Landlock for the filesystem and for TCP, a seccomp
+filter for every other kind of socket, and a supervisor that lets a socket listen on loopback and
+nowhere else; or bubblewrap where Landlock cannot hold it or give it pseudo-terminals of its own,
+the paths mounted into a root of their own and the network cut by a namespace of its own. On a
+Mac it is a Seatbelt profile for all of it. On all three, the network has exactly one gate -- a
+proxy that passes a connection only to the hosts the backend cannot run without.
 
 What cannot be fenced is refused rather than run wider. A Linux host with no backend that
 starts -- a kernel older than 6.2 or booted without Landlock, or older than 6.7 where the
@@ -82,6 +82,7 @@ __all__ = [
     "bubblewrap_needs",
     "chosen",
     "enforceable",
+    "forecast",
     "inside",
     "landlocked",
     "natives",
@@ -97,8 +98,8 @@ _PRIVATE: Final[dict[str, list[str]]] = json.loads(
     Path(__file__).with_name("private.json").read_text(encoding="utf-8")
 )
 
-#: What `sandbox.backend` may say: Landlock where it can hold a fence and bubblewrap otherwise,
-#: or one of them alone. What `coganchor` is passed as `--sandbox`.
+#: What `sandbox.backend` may say: the machine's own choice, or one of the two alone. What
+#: `coganchor` is passed as `--sandbox`.
 AUTO: Final = "auto"
 LANDLOCK: Final = "landlock"
 BWRAP: Final = "bwrap"
@@ -190,7 +191,8 @@ DARWIN_SYSTEM: Final = (
 
 #: What any program needs to write to run at all, granted however little is: the devices a
 #: program writes to without meaning to change anything -- the bit bucket, the randomness, the
-#: terminal it was started on -- `/dev/shm`, which is where POSIX shared memory lives and
+#: terminal it was started on and the pseudo-terminals it opens, which are a `devpts` of the
+#: fence's own, or none -- `/dev/shm`, which is where POSIX shared memory lives and
 #: where a supervisor keeps the credentials it answers reads with, and `/proc`. A runtime that
 #: cannot read `/proc/self` cannot start, and a thread named by another is named by writing
 #: `/proc/self/task/<tid>/comm` -- which glibc's `pthread_setname_np` does, and libcuda's
@@ -812,14 +814,8 @@ class Fence:
         program inside it. A locally supervised mirror always uses Landlock.
         Only the rules cross to a target, which resolves its own stores.
         """
-        if self.open:
-            return self, {}
-        answer = _asked(policy=self, sandbox=LANDLOCK if supervised else chosen())
-        if why := answer.get("unheld"):
-            raise OSError(str(why))
-        if "policy" not in answer:
-            raise OSError("the controller did not return a protected fence")
-        return Fence.loads(json.dumps(answer["policy"])), answer.get("readonly", {})
+        held, withdrawn, _ = forecast(self, supervised=supervised)
+        return held, withdrawn
 
     def reading(self) -> Fence:
         """This fence with nothing written but the minimum every program needs to run.
@@ -1316,16 +1312,53 @@ def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
     )
 
 
-def inside(argv: Sequence[str], fence: Fence) -> Launch:
+def forecast(
+    fence: Fence, *, supervised: bool = False, sandbox: str = ""
+) -> tuple[Fence, dict[str, str], bool]:
+    """:meth:`Fence.protection`, with whether Landlock withholds the fence's pseudo-terminals.
+
+    That is a fence that writes `/dev/pts` and that Landlock, holding it, can give no
+    pseudo-terminals of its own, as the controller says (`fence.able`'s `terminals`). A fence
+    put up inside a Landlock fence keeps that fence's, none where it has none, and is never
+    said to be withheld them. The fence is put up with `sandbox`, or "" for the backend this
+    machine's settings choose (:func:`chosen`); a locally supervised mirror always with
+    Landlock.
+
+    Returns:
+      The effective grants, the requested writes lost to them with the store behind each, and
+      whether Landlock withholds the fence's pseudo-terminals.
+
+    Raises:
+      OSError: If the fence cannot be held here, or the controller returned no fence.
+    """
+    if fence.open:
+        return fence, {}, False
+    answer = _asked(
+        policy=fence, sandbox=LANDLOCK if supervised else sandbox or chosen()
+    )
+    if why := answer.get("unheld"):
+        raise OSError(str(why))
+    if "policy" not in answer:
+        raise OSError("the controller did not return a protected fence")
+    return (
+        Fence.loads(json.dumps(answer["policy"])),
+        answer.get("readonly", {}),
+        answer.get("terminals") is False,
+    )
+
+
+def inside(argv: Sequence[str], fence: Fence, *, sandbox: str = "") -> Launch:
     """A program, put inside a fence by the controller that starts it.
 
     Args:
       argv: The program and its arguments, or a launch already holding it under more.
       fence: The fence.
+      sandbox: The backend it is put up with, :data:`LANDLOCK` or :data:`BWRAP`; "" for the one
+        this machine's settings choose (:func:`chosen`).
 
     Returns:
       The launch, with the fence.
     """
     from hmz.coganchor.launch import Launch
 
-    return Launch.of(argv).fenced(fence)
+    return Launch.of(argv).fenced(fence, sandbox=sandbox)

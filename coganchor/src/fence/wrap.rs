@@ -14,7 +14,10 @@
 //! never one that runs with less of the wall than was asked for.
 //! Landlock only allows, so what a fence carves out of a grant is held by granting what is
 //! around it instead ([`expanded`]), worked out before the fork; a carve-out that cannot be
-//! held so is a program that does not run either. The parent stays outside: serving the proxy, answering binds, passing signals on, and --
+//! held so is a program that does not run either. The fence's pseudo-terminals are held the same
+//! way ([`walled`]): this machine's `/dev/pts` carved out, and a `devpts` of the fence's own
+//! mounted by the child, in a user and mount namespace of its own, just before its ruleset. The
+//! parent stays outside: serving the proxy, answering binds, passing signals on, and --
 //! where the network is cut -- reaping every orphan as the subreaper of the tree. Where
 //! Landlock cannot hold the fence, or `--sandbox` names it, the wall on Linux is bubblewrap
 //! instead ([`crate::fence::bubblewrap`]). On a Mac the child is `sandbox-exec` with the
@@ -32,10 +35,10 @@ use nix::sys::signal::{SigSet, Signal};
 
 use crate::cli::FenceArgs;
 use crate::exit;
-use crate::fence::policy::spelled;
+use crate::fence::policy::{PTMX, PTS, spelled};
 use crate::fence::proxy::Proxy;
 use crate::fence::seat::{Ended, Seat};
-use crate::fence::{Backend, Fence, Prepared, Sandbox};
+use crate::fence::{Backend, Fence, Prepared, Sandbox, Terminals};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
 pub const PROXIES: [&str; 6] = [
@@ -212,6 +215,67 @@ pub fn environ(
 
 /// The read and write grants of one Landlock directory walk.
 pub type Expansion = (Vec<String>, Vec<String>);
+
+/// What a Landlock wall grants a fence ([`expanded`]), and its pseudo-terminals: as the fence
+/// grants them where it keeps this machine's `/dev`, or where this process is inside a Landlock
+/// fence already; otherwise with this machine's `/dev/pts`, and every other place a `devpts`
+/// is mounted as this is asked, carved out of every grant -- and `/dev/ptmx` too, where the
+/// fence gets no `devpts` of its own ([`Terminals`]).
+///
+/// # Errors
+/// As [`expanded`], and where `/proc/self/mountinfo` cannot be read.
+pub fn walled(fence: &Fence) -> std::io::Result<(Expansion, Terminals)> {
+    let terminals = terminals(fence);
+    let devpts = match terminals {
+        Terminals::Machine | Terminals::Outer => Vec::new(),
+        Terminals::Own | Terminals::Withheld => devpts_mounts()?,
+    };
+    Ok((walled_as(fence, terminals, &devpts)?, terminals))
+}
+
+/// [`walled`] for pseudo-terminals held as `terminals`, `devpts` the places a `devpts` is
+/// mounted on this machine.
+fn walled_as(fence: &Fence, terminals: Terminals, devpts: &[String]) -> std::io::Result<Expansion> {
+    let mut carved: Vec<&str> = vec![PTS];
+    carved.extend(devpts.iter().map(String::as_str));
+    match terminals {
+        Terminals::Machine | Terminals::Outer => expanded(fence),
+        Terminals::Own => expanded(&fence.withholding(&carved)),
+        Terminals::Withheld => {
+            carved.push(PTMX);
+            expanded(&fence.withholding(&carved))
+        }
+    }
+}
+
+/// Every place a `devpts` is mounted on this machine that its user can reach by name, as
+/// `/proc/self/mountinfo` lists them: one beneath a directory the user may not go through is no
+/// more within a fence's reach than it is within theirs.
+fn devpts_mounts() -> std::io::Result<Vec<String>> {
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo")
+        .and_then(|info| crate::fence::policy::mount_points(&info, "devpts"))
+        .map_err(|why| std::io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
+    Ok(mounts
+        .into_iter()
+        .filter(|at| std::fs::symlink_metadata(at).is_ok())
+        .collect())
+}
+
+/// What `fence`'s pseudo-terminals are, under Landlock on this machine.
+fn terminals(fence: &Fence) -> Terminals {
+    if fence.keeps_machine_dev() {
+        return Terminals::Machine;
+    }
+    #[cfg(target_os = "linux")]
+    let offered = crate::fence::landlock::offered();
+    #[cfg(not(target_os = "linux"))]
+    let offered = Terminals::Withheld;
+    match offered {
+        Terminals::Outer => Terminals::Outer,
+        Terminals::Own if fence.write.iter().any(|one| one == PTS) => Terminals::Own,
+        _ => Terminals::Withheld,
+    }
+}
 
 /// What Landlock grants to read, and to write, to hold a fence's carve-outs (`expanded`): the
 /// fence's own grants where nothing is carved out of them.
@@ -488,7 +552,9 @@ pub fn run_seated(
     };
     let status = match backend {
         #[cfg(target_os = "linux")]
-        Prepared::Landlock(grants) => put_up(fence, &walled, grants, argv, seat),
+        Prepared::Landlock(grants, terminals) => {
+            put_up(fence, &walled, grants, terminals, argv, seat)
+        }
         #[cfg(target_os = "linux")]
         Prepared::Bwrap => {
             // A standalone wrapper must survive until the relay can receive its signals.
@@ -655,6 +721,7 @@ fn put_up(
     fence: &Fence,
     walled: &Fence,
     (read, write): Expansion,
+    terminals: Terminals,
     argv: &[OsString],
     seat: &Seat,
 ) -> Result<Ended, String> {
@@ -668,7 +735,7 @@ fn put_up(
         sendmsg, socketpair,
     };
 
-    use crate::fence::landlock::{self, Ruleset};
+    use crate::fence::landlock::{self, Devpts, Ruleset};
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
@@ -702,6 +769,7 @@ fn put_up(
             })
             .unwrap_or_default(),
         net: port.is_some(),
+        devpts: (terminals == Terminals::Own).then(Devpts::of_user),
     };
     // What the child needs is made before the fork where it can be: a child of a process
     // with threads -- the proxy's -- should do as little as it can before it becomes the
@@ -1095,6 +1163,74 @@ mod tests {
         );
         // No link among them, so the fence can be put up.
         fence.ready(Some(&write)).unwrap();
+    }
+
+    /// What a wall withholds -- this machine's pseudo-terminals -- no grant covers, wider or
+    /// deeper, while what is granted around it still is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_withheld_path_is_granted_at_no_depth() {
+        use crate::fence::policy::under;
+
+        let fence = Fence {
+            read: strings(&["/"]),
+            write: strings(&["/dev/null", PTS, "/dev/pts/9", PTMX]),
+            ..Fence::default()
+        };
+        let (read, write) = expanded(&fence.withholding(&[PTS])).unwrap();
+        for one in read.iter().chain(&write) {
+            assert!(!under(one, PTS) && !under(PTS, one), "{one} grants {PTS}");
+        }
+        assert!(write.contains(&"/dev/null".to_owned()) && write.contains(&PTMX.to_owned()));
+        assert!(read.contains(&"/usr".to_owned()), "{read:?}");
+    }
+
+    /// Where this machine's pseudo-terminals are carved out, every place a `devpts` is mounted
+    /// is, and `/dev/ptmx` with them where the fence gets no `devpts` of its own; where the
+    /// fence keeps this machine's `/dev`, or the outer fence's, nothing is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_wall_carves_out_every_devpts_its_mode_withholds() {
+        use crate::fence::policy::under;
+        use crate::fence::seatbelt::realpath;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = realpath(dir.path().to_str().unwrap());
+        let elsewhere = format!("{root}/chroot/dev/pts");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::create_dir(format!("{root}/kept")).unwrap();
+        let fence = Fence {
+            read: vec![root.clone()],
+            write: strings(&["/dev/null", PTS, "/dev/pts/9", PTMX]),
+            ..Fence::default()
+        };
+        let devpts = vec![PTS.to_owned(), elsewhere.clone()];
+        for (terminals, carved, ptmx) in [
+            (Terminals::Own, true, true),
+            (Terminals::Withheld, true, false),
+            (Terminals::Outer, false, true),
+            (Terminals::Machine, false, true),
+        ] {
+            let (read, write) = walled_as(&fence, terminals, &devpts).unwrap();
+            let grants = |path: &str| {
+                read.iter()
+                    .chain(&write)
+                    .any(|one| under(one, path) || under(path, one))
+            };
+            assert_eq!(
+                grants(PTS),
+                !carved,
+                "{terminals:?}: {PTS} in {read:?} {write:?}"
+            );
+            assert_eq!(grants(&elsewhere), !carved, "{terminals:?}: {elsewhere}");
+            assert_eq!(
+                write.contains(&PTMX.to_owned()),
+                ptmx,
+                "{terminals:?}: {PTMX}"
+            );
+            assert!(read.contains(&format!("{root}/kept")) || read.contains(&root));
+            assert!(write.contains(&"/dev/null".to_owned()));
+        }
     }
 
     #[test]

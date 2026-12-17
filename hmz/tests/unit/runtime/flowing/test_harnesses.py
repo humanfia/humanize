@@ -86,6 +86,7 @@ class Config:
     machine: Any = None
     fence: Any = None
     nous: str = ""
+    fence_backend: str = ""
 
 
 @dataclass

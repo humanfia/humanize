@@ -59,7 +59,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
         FENCES.append(fence)
         return argv
 

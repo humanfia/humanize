@@ -29,6 +29,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.acp import UNSAID, AcpConnection
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.launch import popen
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
 
 if TYPE_CHECKING:
@@ -630,6 +631,39 @@ def test_a_terminal_it_is_not_holding_is_refused(
     acp.turns = [_asks("terminal/output", {"terminalId": "term-9"})]
     _agent(terminals=True).new(tmp_path)("hi")
     assert acp.replied(50)["error"]["code"] == -32602
+
+
+def test_a_terminal_is_held_to_the_agents_fence_by_the_backend_it_names(
+    monkeypatch: pytest.MonkeyPatch, spawner: Spawner, acp: _Agent, tmp_path: Path
+) -> None:
+    walled = Fence(read=("/",), write=(str(tmp_path),))
+
+    def fenced(self: AcpAgent) -> Fence:
+        del self
+        return walled
+
+    held: list[tuple[list[str], str]] = []
+
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence
+        held.append((list(argv), sandbox))
+        return list(argv)
+
+    def starting(argv: list[str], **kwargs: Any) -> Any:
+        # The command is not run: what matters is what it was put inside.
+        if argv[:1] == ["env"]:
+            raise OSError("not run here")
+        return popen(argv, **kwargs)
+
+    monkeypatch.setattr(AcpAgent, "fenced", fenced)
+    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
+    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    acp.turns = [_asks("terminal/create", {"command": "ls", "args": ["-l"]})]
+
+    _agent(terminals=True, fence_backend="bwrap").new(tmp_path)("hi")
+
+    assert (["env", "ls", "-l"], "bwrap") in held
+    assert all(sandbox == "bwrap" for _, sandbox in held)
 
 
 @pytest.mark.parametrize(

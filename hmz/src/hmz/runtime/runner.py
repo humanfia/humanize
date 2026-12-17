@@ -1280,7 +1280,10 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver],
+    name: str = "",
+    *,
+    fence_backend: str = "",
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1288,6 +1291,8 @@ def agent_drivers(
       given: What each role was given: a spec, or a driver already made.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
+      fence_backend: What puts the fence of an agent made here up on Linux, `landlock` or
+        `bwrap`, in place of what this machine's settings choose; "" for that.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1301,7 +1306,11 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
+            role: (
+                open_agent(said, name, fence_backend=fence_backend)
+                if isinstance(said, AgentSpec)
+                else said
+            )
             for role, said in given.items()
         }
     except FlowException as why:

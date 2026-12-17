@@ -12,6 +12,7 @@ answering with what it said.
 from __future__ import annotations
 
 import tempfile
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -29,6 +30,7 @@ from hmz.harnessdrivers.builtin.agy.agy_agent import (
 from tests.homes import setting
 from tests.integration.doubles_agents import (
     Standins,
+    ai_chan,
     kinds,
     standins,
 )
@@ -243,3 +245,18 @@ def test_tools_carried_where_agy_would_run_its_commands_are_refused(
     with pytest.raises(Unserved, match="first of its directories"):
         session("call secret")
     assert agy.calls() == []
+
+
+def test_an_ai_chan_conversation_s_harness_under_agy_offered_her_tools_starts(
+    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = ai_chan(tmp_path, monkeypatch)
+    # The driver's own config with her role's pin on it, as her chat builds her harness.
+    session = AntigravityCLIAgent(
+        replace(CONFIG, fence_backend=played.fence_backend)
+    ).new()
+    session.offers(played.tools)
+
+    assert session("hello") == "hello"
+    # Her pin is the fence's, never a request for agy's own sandbox.
+    assert all("--sandbox" not in call.argv for call in agy.calls())

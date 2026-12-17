@@ -745,6 +745,7 @@ def role(reach: Reach, scratch: Path) -> Role:
       OSError: Where no scoped link is named.
       HarnessSandboxed: Where her confinement cannot be held here.
     """
+    from hmz.coganchor.fence import BWRAP
     from hmz.flows import HarnessSandboxed
     from hmz.runtime.chatting import Role
 
@@ -765,6 +766,7 @@ def role(reach: Reach, scratch: Path) -> Role:
         tools=tools,
         clis=(cli,),
         close=link.close,
+        fence_backend=BWRAP,
     )
 
 
@@ -815,7 +817,10 @@ def _unheld() -> str:
     """Why her confinement cannot be held here, or "" where it can.
 
     Landlock keeps a process from paths and not from connecting to a Unix socket, so it
-    cannot keep her harness from the daemon's: on Linux, only bubblewrap holds her.
+    cannot keep her harness from the daemon's: on Linux, only bubblewrap holds her, and her
+    harness's fence is put up with bubblewrap whatever `auto` would choose (:func:`role`). A
+    machine whose settings pin Landlock refuses her; one where bubblewrap cannot put her fence
+    up refuses her harness as it starts.
 
     On a Mac she is refused until Seatbelt is shown to hold her.
     """
@@ -825,12 +830,9 @@ def _unheld() -> str:
         return ""
     from hmz.coganchor import fence
 
-    chosen = fence.chosen()
-    if chosen == fence.BWRAP or (
-        chosen != fence.LANDLOCK and not fence.landlocked(net=False)
-    ):
+    if fence.chosen() != fence.LANDLOCK:
         return ""
     return (
         "Ai-chan's harness must be kept from the daemon's socket, which Landlock cannot "
-        "do: set sandbox.backend to bwrap"
+        "do: set sandbox.backend to bwrap or auto"
     )
