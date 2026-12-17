@@ -95,6 +95,8 @@ jobs:
               - *shared
               - hmz/tests/unit/conftest.py
               - hmz/tests/standing.py
+              # The search for what still holds a marker, which several packages' tests import.
+              - hmz/tests/held.py
             unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
