@@ -238,10 +238,15 @@ def splice(one: Pipe, other: Pipe) -> None:
         finally:
             ended.set()
 
-    for source, sink in ((one, other), (other, one)):
-        threading.Thread(
-            target=copies, args=(source, sink), daemon=True, name="hmz-reach"
-        ).start()
-    ended.wait()
-    one.close()
-    other.close()
+    try:
+        for source, sink in ((one, other), (other, one)):
+            threading.Thread(
+                target=copies, args=(source, sink), daemon=True, name="hmz-reach"
+            ).start()
+        ended.wait()
+    finally:
+        # Both, however it ends: a copy that could not be started among the ways.
+        try:
+            one.close()
+        finally:
+            other.close()

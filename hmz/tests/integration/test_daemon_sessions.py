@@ -12,8 +12,11 @@ import contextlib
 import json
 import os
 import queue
+import signal
 import socket
 import stat
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -23,12 +26,19 @@ from hmz.reach import SocketPipe, dial
 from hmz.reach.local import running, start
 from hmz.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
 from hmz.trust import psk
-from hmz.trust.secrets import Secret, generate
+from hmz.trust.secrets import Secret, Secrets, generate
 from tests.integration import doubles_ssh
-from tests.integration.doubles_daemon import WAITS, hosting, project, until, written
+from tests.integration.doubles_daemon import (
+    WAITS,
+    hosting,
+    login_shell,
+    project,
+    until,
+    written,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
     from pathlib import Path
 
     from hmz.daemon.private import Private
@@ -67,6 +77,40 @@ def opens(port: int) -> bool:
     except OSError:
         return False
     return True
+
+
+@contextlib.contextmanager
+def served(under: Path, *specs: str) -> Generator[subprocess.Popen[str]]:
+    """`hmz daemon serve`, with these `--listen`, until the test is done: stopped as by `SIGTERM`.
+
+    With a stand-in login shell, written in `under`. Yields it once its daemon answers on the
+    socket. Whatever of it is left once it has gone -- its network connector, where that
+    outlived it -- is killed.
+    """
+    argv = [sys.executable, "-m", "hmz", "daemon", "serve"]
+    for one in specs:
+        argv += ["--listen", one]
+    serving = subprocess.Popen(
+        argv,
+        env={**os.environ, "SHELL": login_shell(under / "login")},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        assert until(
+            lambda: where.held(where.at()).get("pid") == serving.pid, seconds=30
+        )
+        yield serving
+    finally:
+        if serving.poll() is None:
+            serving.send_signal(signal.SIGTERM)
+        try:
+            serving.communicate(timeout=30)
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(serving.pid, signal.SIGKILL)
 
 
 class Client:
@@ -251,15 +295,20 @@ def test_a_tcp_listener_opens_once_a_secret_exists_and_admits_under_its_name(
     workspace: Path,
 ) -> None:
     port = free()
-    listens(f"tcp://127.0.0.1:{port}")
-    start()
-    near = local()
-    # No secret yet, so nothing listens.
-    assert not until(lambda: opens(port), seconds=1)
-    made = near.call("secrets.generate", name="laptop")
-    assert set(made) == {"name", "secret"}
-    assert until(lambda: opens(port))
+    with served(workspace.parent, f"tcp://127.0.0.1:{port}"):
+        near = local()
+        # No secret yet, so nothing listens.
+        assert not until(lambda: opens(port), seconds=1)
+        made = near.call("secrets.generate", name="laptop")
+        assert set(made) == {"name", "secret"}
+        assert until(lambda: opens(port))
+        _admits_under_its_name(workspace, near, port, made)
 
+
+def _admits_under_its_name(
+    workspace: Path, near: Client, port: int, made: dict[str, str]
+) -> None:
+    """Over the listener: a session as the secret's device, until the secret changes."""
     afar = secured(port, made["secret"])
     sub = afar.call("epic.attach", workspace=str(workspace))["sub"]
     afar.until("live")
@@ -388,15 +437,69 @@ def test_a_secret_call_is_refused_with_why(workspace: Path) -> None:
 
 
 def test_listeners_open_and_close_as_the_setting_changes(workspace: Path) -> None:
+    port = free()
+    with served(workspace.parent) as serving:
+        near = local()
+        near.call("secrets.generate", name="laptop")
+        listens(f"tcp://127.0.0.1:{port}")
+        assert until(lambda: opens(port))
+        listens()
+        assert until(lambda: not opens(port))
+        # Closed by its connector, which goes on, as does the daemon beside it.
+        assert serving.poll() is None
+        assert near.call("secrets.list")[0]["name"] == "laptop"
+        listens(f"tcp://127.0.0.1:{port}")
+        assert until(lambda: opens(port))
+
+
+def test_a_daemon_started_on_demand_listens_on_no_network(workspace: Path) -> None:
     del workspace
     port = free()
-    start()
-    near = local()
-    near.call("secrets.generate", name="laptop")
     listens(f"tcp://127.0.0.1:{port}")
-    assert until(lambda: opens(port))
-    listens()
-    assert until(lambda: not opens(port))
+    Secrets().generate("laptop")
+    start()
+    local().call("secrets.generate", name="phone")
+    assert not until(lambda: opens(port), seconds=3)
+
+
+def connector(serving: subprocess.Popen[str]) -> int:
+    """The process id of the network connector a serve runs, once it has started it."""
+    found: list[str] = []
+
+    def started() -> bool:
+        found[:] = subprocess.run(
+            ["pgrep", "-P", str(serving.pid), "-f", "hmz.connector"],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.split()
+        return bool(found)
+
+    assert until(started)
+    (pid,) = found
+    return int(pid)
+
+
+def test_serve_stops_its_daemon_once_its_network_connector_ends(
+    workspace: Path,
+) -> None:
+    with served(workspace.parent) as serving:
+        os.kill(connector(serving), signal.SIGKILL)
+        assert serving.wait(30) == 1
+        assert not {where.SOCKET, where.INGRESS, where.RECORD} & {
+            one.name for one in where.at().iterdir()
+        }
+
+
+def test_the_network_connector_lets_its_port_go_once_serve_is_killed(
+    workspace: Path,
+) -> None:
+    port = free()
+    with served(workspace.parent, f"tcp://127.0.0.1:{port}") as serving:
+        local().call("secrets.generate", name="laptop")
+        assert until(lambda: opens(port))
+        serving.kill()
+        assert until(lambda: not opens(port))
 
 
 def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(

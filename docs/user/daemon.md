@@ -23,9 +23,9 @@ You do not need to start or stop the daemon by hand.
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
-| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface, holds no Ai-chan conversation and has no listener for other machines. |
+| The daemon exits | An on-demand daemon exits 2 seconds after its last host and client are gone, or after 60 seconds if nothing ever connected. After detecting an update, it can leave its hosts running and exit if it has gone 2 seconds without a connected interface and holds no Ai-chan conversation. |
 | A host crashes | The daemon writes each epic or chat the host held as `failed`, and says why in that epic's `host.log`: at once, or as the next daemon starts if none was running. A host told to close that has not gone 20 seconds later is ended, with what it started, by force. |
-| The daemon stays up | While it has a listener for other machines, or when you ran it with `hmz daemon serve` or installed the service. |
+| The daemon stays up | When you ran it with `hmz daemon serve` or installed the service, which are also what open its listeners for other machines. |
 
 A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.
 
@@ -144,7 +144,7 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 
 Until it restarts, the old daemon can still start new epics on its existing hosts. Only the new daemon checks each host's release before giving it new work.
 
-- An on-demand daemon steps aside once no interface is connected, it holds no Ai-chan conversation and it has no listener for other machines.
+- An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you use the Linux login service, let runs finish before restarting the daemon because systemd stops the hosts the service started.
 - If you run `hmz daemon serve` in a terminal or use the macOS login service, restart the daemon to switch versions. Its hosts keep running.
 

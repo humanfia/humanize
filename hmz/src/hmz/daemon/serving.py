@@ -25,23 +25,24 @@ def listener(said: str) -> str:
     Raises:
       ValueError: `<spec> is not a listener.`
     """
-    from hmz.daemon.listening import spec
+    from hmz.reach import routes
 
-    spec(said)
+    routes.listener(said)
     return said
 
 
 def serve(listen: list[str] | tuple[str, ...] = ()) -> int:
     """Runs the daemon in this process, until `SIGINT` or `SIGTERM`; `SIGHUP` is ignored.
 
-    Writes `hmz daemon: listening on <route>` to standard output as each listener opens.
+    Beside it runs the network connector (:mod:`hmz.connector`), writing to the same standard
+    output and error: `hmz daemon: listening on <route>` as each listener opens.
 
     Args:
-      listen: The listener specs to open beside the socket and the setting `listen`'s.
+      listen: The listener specs the connector listens on besides the setting `listen`'s.
 
     Returns:
       `0` once stopped; `1`, said on standard error, where a daemon already runs or it cannot
-      listen.
+      listen, or where the connector ended by itself.
     """
     import contextlib
     import errno
@@ -60,11 +61,11 @@ def serve(listen: list[str] | tuple[str, ...] = ()) -> int:
     try:
         # Once, before anything is started: every host takes the daemon's environment.
         settles()
-        routing.serves(
-            listen=list(listen),
-            kept=True,
-            opened=lambda route: print(f"hmz daemon: listening on {route}", flush=True),
-        )
+        if routing.serves(connector=list(listen)):
+            print(
+                "hmz: the network connector ended; so did the daemon", file=sys.stderr
+            )
+            return 1
     except KeyboardInterrupt:
         return 0
     except OSError as why:

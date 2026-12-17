@@ -479,14 +479,14 @@ def _back_up_to(hmz: Any, said: object) -> None:
 
 def _listen(said: object) -> list[str]:
     """The listeners sent, each a listener spec: `tcp://<address>:<port>` or `p2p`."""
-    from hmz.daemon.listening import spec
+    from hmz.reach import routes
 
     if not isinstance(said, list):
         raise _refused("listen is a list of listener specs.")
     specs = cast("list[object]", said)
     for one in specs:
         try:
-            spec(one if isinstance(one, str) else "")
+            routes.listener(one if isinstance(one, str) else "")
         except ValueError:
             raise _refused(f"{one} is not a listener.") from None
     return cast("list[str]", specs)

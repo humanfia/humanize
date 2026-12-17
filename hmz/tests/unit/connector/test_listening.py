@@ -1,60 +1,27 @@
-"""`hmz.daemon.listening`: listener specs, and listeners open only while a secret exists."""
+"""`hmz.connector.listening`: listeners open only while a secret exists."""
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
 from hmz import settings
-from hmz.daemon import listening
-from hmz.daemon.listening import NO_P2P, UNKEYED, Listener, spec
+from hmz.connector import listening
+from hmz.connector.listening import NO_P2P, UNKEYED, Listener
 
-
-@pytest.mark.parametrize(
-    ("text", "read"),
-    [
-        ("tcp://0.0.0.0:0", ("0.0.0.0", 0)),  # noqa: S104 -- a spec, not a bind
-        ("tcp://[::1]:8080", ("::1", 8080)),
-        ("tcp://box.example:41817", ("box.example", 41817)),
-        ("p2p", ("", 0)),
-    ],
-)
-def test_a_listener_spec_is_a_tcp_address_and_port_or_p2p(
-    text: str, read: tuple[str, int]
-) -> None:
-    assert spec(text) == read
-
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "unix:",
-        "ssh://box",
-        "ws://127.0.0.1:8080",
-        "relay:wss://relay.example/x",
-        "webrtc:ws://relay.example",
-        "easytier:home",
-        "tcp://h",
-        "tcp://h:70000",
-        "tcp://h:1/x",
-        "p2p:x",
-        "",
-    ],
-)
-def test_anything_else_is_no_listener(text: str) -> None:
-    with pytest.raises(ValueError, match=f"^{text} is not a listener.$"):
-        spec(text)
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _store(*names: str) -> mock.Mock:
     """The daemon's secrets, stood in: these names, each of the one secret `s`."""
     store = mock.Mock()
-    store.list.return_value = [{"name": one} for one in names]
     store.all.return_value = dict.fromkeys(names, "s")
     return store
 
@@ -63,11 +30,20 @@ def _nobody(*_: object) -> Any:
     raise AssertionError("no client joins a listener that never opened")
 
 
+def _until(what: Callable[[], object]) -> bool:
+    """Whether `what` came true within 10 seconds."""
+    deadline = time.monotonic() + 10
+    while not what():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.01)
+    return True
+
+
 def test_a_listener_waits_for_a_secret_and_says_so() -> None:
-    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
+    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store(), present=False)
     try:
-        assert one.settled(10)
-        assert (one.route, one.state) == ("", UNKEYED)
+        assert _until(lambda: one.state == UNKEYED)
     finally:
         one.close()
 
@@ -92,7 +68,9 @@ def test_a_listener_is_told_of_a_secret_while_its_state_is_being_logged() -> Non
     level = log.level
     log.setLevel(logging.INFO)
     log.addHandler(stuck)
-    one = Listener("tcp://127.0.0.1:0", mock.Mock(), mock.Mock(), _store())
+    one = Listener(
+        "tcp://127.0.0.1:0", mock.Mock(), mock.Mock(), _store(), present=False
+    )
     try:
         # Writing down that it waits for a secret, which the log does not take.
         assert stuck.writing.wait(10)
@@ -106,12 +84,6 @@ def test_a_listener_is_told_of_a_secret_while_its_state_is_being_logged() -> Non
         stuck.free.set()
         log.removeHandler(stuck)
         log.setLevel(level)
-
-
-def test_a_listener_closed_is_settled() -> None:
-    one = Listener("tcp://127.0.0.1:0", _nobody, _nobody, _store())
-    one.close()
-    assert one.settled(0)
 
 
 class _Serving:
@@ -149,10 +121,9 @@ def p2p(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 def test_p2p_needs_its_extra(p2p: SimpleNamespace) -> None:
     p2p.available = lambda: False
-    one = Listener("p2p", _nobody, _nobody, p2p.store)
+    one = Listener("p2p", _nobody, _nobody, p2p.store, present=True)
     try:
-        assert one.settled(10)
-        assert (one.route, one.state) == ("", NO_P2P)
+        assert _until(lambda: one.state == NO_P2P)
         assert p2p.served == []
     finally:
         one.close()
@@ -167,10 +138,9 @@ def test_p2p_serves_every_secret_and_hands_each_client_to_the_daemon_to_secure(
         admitted.append((pipe, carrier))
 
     opened: list[str] = []
-    one = Listener("p2p", admit, opened.append, p2p.store)
+    one = Listener("p2p", admit, opened.append, p2p.store, present=True)
     try:
-        assert one.settled(10)
-        assert (one.route, one.state, opened) == ("p2p", "", ["p2p"])
+        assert _until(lambda: opened == ["p2p"])
         (given,) = p2p.served
         assert given["ice"] == p2p.ice
         # Every secret itself, which p2p derives each room and seed from.
@@ -188,22 +158,20 @@ def test_p2p_serves_every_secret_and_hands_each_client_to_the_daemon_to_secure(
 def test_p2p_opens_again_on_a_secret_made_as_the_last_one_goes(
     p2p: SimpleNamespace,
 ) -> None:
-    one = Listener("p2p", _nobody, mock.Mock(), p2p.store)
+    opened: list[str] = []
+    one = Listener("p2p", _nobody, opened.append, p2p.store, present=True)
     try:
-        assert one.settled(10)
+        assert _until(lambda: opened == ["p2p"])
 
         # At once, as a revoke and a generate told one after the other.
         one.secrets(present=False)
         one.secrets(present=True)
 
         assert p2p.servings[0].closed.wait(10)
-        for _ in range(1000):
-            if len(p2p.served) == 2 and one.route == "p2p":
-                break
-            threading.Event().wait(0.01)
+        assert _until(lambda: opened == ["p2p", "p2p"])
         assert len(p2p.served) == 2
         assert not p2p.servings[1].closed.is_set()
-        assert (one.route, one.state) == ("p2p", "")
+        assert one.state == ""
     finally:
         one.close()
 
@@ -211,21 +179,20 @@ def test_p2p_opens_again_on_a_secret_made_as_the_last_one_goes(
 def test_a_listener_closes_once_no_secret_is_left_and_opens_again_on_one(
     p2p: SimpleNamespace,
 ) -> None:
-    one = Listener("p2p", _nobody, mock.Mock(), p2p.store)
+    opened: list[str] = []
+    one = Listener("p2p", _nobody, opened.append, p2p.store, present=True)
     try:
-        assert one.settled(10)
-        assert one.route == "p2p"
+        assert _until(lambda: opened == ["p2p"])
 
         one.secrets(present=False)
 
         assert p2p.servings[0].closed.wait(10)
-        assert one.settled(10)
-        assert (one.route, one.state) == ("", UNKEYED)
+        assert _until(lambda: one.state == UNKEYED)
 
         one.secrets(present=True)
 
-        assert one.settled(10)
-        assert (one.route, one.state) == ("p2p", "")
+        assert _until(lambda: opened == ["p2p", "p2p"])
+        assert one.state == ""
         assert len(p2p.served) == 2
     finally:
         one.close()

@@ -1,18 +1,19 @@
-"""This machine's one daemon: one JSON-RPC endpoint, on its sockets and on every listener.
+"""This machine's one daemon: one JSON-RPC endpoint, on its sockets alone.
 
 Every client -- the terminal interface, `hmz exec`, the page, the desktop application, a
 program of the SDK -- reaches the daemon over a JSON-RPC session and nothing else:
-on the socket, trusted as the device `local` from its start; carried to the ingress socket by a
-connector, or to a listener, only through the TLS of one of the daemon's secrets, which the daemon
-completes itself, as the device that secret is named. Rotating or revoking a secret closes every
-session that came in under it, one still being taken on among them, before either answers.
+on the socket, trusted as the device `local` from its start; carried to the ingress socket by the
+network connector (:mod:`hmz.connector`), only through the TLS of one of the daemon's secrets,
+which the daemon completes itself, as the device that secret is named. Rotating or revoking a
+secret closes every session that came in under it, one still being taken on among them, before
+either answers. The daemon itself listens on no network.
 
 The daemon holds the hosts (:mod:`hmz.daemon.hosts`) and ends each client's session itself:
 what a client asks of an epic it asks the daemon, which asks the host down its link -- a session
 its runner opened on the socket, and turned into that link by `runners.hello`. It makes
 no call of its own to any client. It goes once it has held no host and no session for 2
-seconds, or a minute after it started where nothing ever came -- unless it listens beyond its
-socket or was started by `hmz daemon serve`, after which it goes on `SIGTERM` alone.
+seconds, or a minute after it started where nothing ever came -- unless `hmz daemon serve`
+started it, beside its network connector, after which it goes on `SIGTERM` alone.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import math
 import os
 import re
 import socket
+import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
@@ -33,11 +36,10 @@ from hmz import where
 from hmz.trust import psk
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
     from hmz.daemon.hosts import Hosted
-    from hmz.daemon.listening import Listener
     from hmz.daemon.reach import Reach
     from hmz.daemon.sessions import Session
     from hmz.rpc import Call, Dispatcher, Handler, Peer, Pipe
@@ -89,6 +91,10 @@ _SAYING_LAST = 1.0
 #: Why a client of an untrusted carrier too slow to be secured was refused.
 _LATE = f"not secured within {_SECURING_SECONDS:g} seconds"
 
+#: How long the network connector has to end once its standard input is closed, before it is
+#: terminated.
+_CONNECTOR_ENDS = 5.0
+
 #: How often a daemon holding hosts and nothing else asks which release of hmz is installed.
 _REASKING = 30.0
 
@@ -104,10 +110,7 @@ class Router:
       listening: Its socket, bound and listening.
       ingress: Its ingress socket, bound and listening, or None for a daemon a connector never
         reaches.
-      listen: The listener specs `--listen` named, kept beside those the setting `listen`
-        names, which are opened and closed as it changes.
       kept: Whether it goes on `SIGTERM` alone, as `hmz daemon serve` started it.
-      opened: Told the route of each listener as it opens.
     """
 
     def __init__(
@@ -116,9 +119,7 @@ class Router:
         listening: socket.socket,
         *,
         ingress: socket.socket | None = None,
-        listen: Sequence[str] = (),
         kept: bool = False,
-        opened: Callable[[str], None] | None = None,
     ) -> None:
         from hmz.daemon.hosts import Hosts
         from hmz.daemon.reach import Links
@@ -128,11 +129,7 @@ class Router:
         self._at = at
         self._listening = listening
         self._ingress = ingress
-        self._given = list(listen)
         self._kept = kept
-        #: When the settings file was last changed, as last read for `listen`.
-        self._stamp: int | None = None
-        self._opened: Callable[[str], None] = opened or _nothing
         self._lock = threading.Lock()
         #: Held from finding a secret to taking a session on under it, and by whatever closes
         #: the sessions of a secret rotated or revoked: so none is taken on that it misses.
@@ -173,7 +170,6 @@ class Router:
         #: Set once it has closed: what keeps its clients to time, and logs them, stops then,
         #: and not when it has gone idle and is about to close.
         self._shut = threading.Event()
-        self.listeners: list[Listener] = []
         self.hosts = Hosts(self._touched)
         #: The Ai-chan conversations, the hosts of their `ai:` slots and their scoped links.
         self.links = Links(
@@ -206,7 +202,7 @@ class Router:
     # -- the loop
 
     def start(self) -> None:
-        """Starts taking sessions on the socket and the ingress socket, and opens every listener.
+        """Starts taking sessions on the socket and the ingress socket.
 
         Notices are watched for from the start, where the
         family that serves them is there.
@@ -223,14 +219,12 @@ class Router:
                 watched()
             except Exception:  # noqa: BLE001 -- the daemon serves without them
                 _log.exception("notices could not be watched")
-        # Before any listener opens, on a thread of its own, which waits on no secret, no
-        # listener and no log.
+        # Before any client comes, on a thread of its own, which waits on no secret and no log.
         threading.Thread(target=self._guards, name="hmz-guard", daemon=True).start()
         self._telling = threading.Thread(
             target=self._tells, name="hmz-tell", daemon=True
         )
         self._telling.start()
-        self._relistens()
         threading.Thread(target=self._takes, name="hmz-daemon", daemon=True).start()
         if self._ingress is not None:
             threading.Thread(
@@ -242,40 +236,6 @@ class Router:
         # Before whoever started it is told it listens: a runner a daemon before this one
         # left running is this one's, once it has dialled it again.
         self.hosts.adopted()
-
-    def _relistens(self) -> None:
-        """Opens and closes listeners as the setting `listen` names them, once it changes.
-
-        Those `hmz daemon serve --listen` named are kept whatever the setting says. At every
-        look each is told again whether any secret is left, so that one a reading of the
-        secrets that failed for a moment closed opens again at the next.
-        """
-        from hmz import settings
-        from hmz.daemon.listening import listener
-
-        try:
-            stamp = settings.where().stat().st_mtime_ns
-        except OSError:
-            stamp = 0
-        if stamp != self._stamp:
-            self._stamp = stamp
-            wanted = list(dict.fromkeys([*_listened(), *self._given]))
-            kept = [one for one in self.listeners if one.spec in wanted]
-            for one in self.listeners:
-                if one.spec not in wanted:
-                    one.close()
-            held = {one.spec for one in kept}
-            self.listeners = kept + listener(
-                [one for one in wanted if one not in held],
-                self.admit_untrusted,
-                self._opened,
-                self.secrets,
-            )
-        if self.listeners:
-            with self._keying:
-                present = bool(self.secrets.list())
-                for one in self.listeners:
-                    one.secrets(present=present)
 
     def wait(self, timeout: float | None = None) -> bool:
         """Waits for the daemon to be over: closed, or holding nothing for long enough."""
@@ -304,8 +264,6 @@ class Router:
         if self._ingress is not None:
             with contextlib.suppress(OSError):
                 self._ingress.close()
-        for one in self.listeners:
-            one.close()
         _closes(sessions)
         # Every host is left running, for whichever daemon comes next to take on.
         self.hosts.release_all()
@@ -324,13 +282,9 @@ class Router:
         from hmz.rpc.pipe import SocketPipe
 
         self._listening.settimeout(_TICK)
-        touched = looked = time.monotonic()
+        touched = time.monotonic()
         try:
             while not self._done.is_set() and not self._idle():
-                # Once a tick, however many clients come meanwhile.
-                if time.monotonic() - looked >= _TICK:
-                    looked = time.monotonic()
-                    self._relistens()
                 if time.monotonic() - touched > _RETOUCH:
                     touched = time.monotonic()
                     for name in (*_FILES, "."):
@@ -374,7 +328,7 @@ class Router:
                 self._done.wait(_TICK)
                 continue
             one.settimeout(None)
-            self._secures(SocketPipe(one, trusted=False), None)
+            self.admit_ingress(SocketPipe(one, trusted=False))
 
     def _guards(self) -> None:
         """Every tick until the daemon is over, closes the clients too slow to be secured."""
@@ -463,7 +417,7 @@ class Router:
         the next one, of that release, takes them on -- but for Ai-chan's, whose tools reach
         her through this one.
         """
-        if self._kept or self.listeners:
+        if self._kept:
             return False
         with self._lock:
             if self._sessions or self._pending:
@@ -508,31 +462,20 @@ class Router:
             return None
         return self._serves(session)
 
-    def admit_untrusted(self, pipe: Pipe, carrier: str) -> None:
-        """Takes a client of an untrusted carrier on, as the device whose secret its TLS proves.
+    def admit_ingress(self, pipe: Pipe) -> None:
+        """Takes on a connection to the ingress socket: its handshake line, then the client's TLS.
 
-        The daemon completes the client's TLS itself, on a thread of its own, under a secret it
-        holds, and reads nothing else before it. It takes the session on under that secret only
-        if it still holds it: one rotated or revoked meanwhile refuses it, and one rotated or
+        On a thread of its own, the daemon reads the line that names the client's carrier, then
+        completes the client's TLS itself, under a secret it holds, reading nothing else before
+        it. It takes the session on, as the device whose secret the TLS proved, only if it still
+        holds that secret: one rotated or revoked meanwhile refuses it, and one rotated or
         revoked once it is being taken on closes it (:meth:`_rekeyed`). At most
-        :data:`_SECURING_MOST` clients are in their handshake at once, each for
-        :data:`_SECURING_SECONDS` at most; one beyond either is closed. The carrier's kind is
-        written to the log and grants nothing.
+        :data:`_SECURING_MOST` connections are in their handshake at once, each for
+        :data:`_SECURING_SECONDS` at most, line and TLS together; one beyond either is closed.
+        The carrier is written to the log and grants nothing.
 
         Args:
-          pipe: Its pipe, the client's TLS coming over it from its first byte; closed where the
-            client is refused.
-          carrier: The kind of carrier the client came over.
-        """
-        self._secures(pipe, carrier)
-
-    def _secures(self, pipe: Pipe, carrier: str | None) -> None:
-        """Starts securing a client, unless the daemon is closing or secures as many already.
-
-        Args:
-          pipe: Its pipe; closed where the client is refused.
-          carrier: Its carrier's kind; None where a handshake line says it first, as on the
-            ingress socket.
+          pipe: The connection; closed where the client is refused.
         """
         with self._lock:
             if self._closing:
@@ -546,7 +489,7 @@ class Router:
             try:
                 threading.Thread(
                     target=self._secured,
-                    args=(pipe, carrier),
+                    args=(pipe,),
                     name="hmz-securing",
                     daemon=True,
                 ).start()
@@ -564,17 +507,17 @@ class Router:
         with contextlib.suppress(OSError):
             pipe.close()
 
-    def _secured(self, pipe: Pipe, carrier: str | None) -> None:
-        """Reads a client's handshake line where it has one, completes its TLS, takes it on.
+    def _secured(self, pipe: Pipe) -> None:
+        """Reads a client's handshake line, completes its TLS, and takes it on.
 
         The client stays the daemon's to close, and holds its place among those being secured,
         until it is taken on or closed.
         """
         taken: Peer | None = None
+        carrier = ""
         try:
             try:
-                if carrier is None:
-                    carrier = _handshake(pipe)
+                carrier = _handshake(pipe)
                 secured = psk.answer(pipe, self.secrets.find)
             except Exception as why:  # noqa: BLE001 -- one client's failure is that client's
                 with self._lock:
@@ -807,34 +750,29 @@ class Router:
         for one in dropped:
             one.close()
 
-    def _rekeyed(self, gone: str | None) -> None:
-        """Lets go of the sessions of a secret's old value; opens the listeners or closes them.
+    def _rekeyed(self, gone: str) -> None:
+        """Lets go of the sessions of a secret's old value.
 
-        Told of each secret made, rotated or revoked once it is written, before the call that
-        changed it answers, with the identity of the value it replaced or removed. Every
-        session taken on under that identity -- one still being taken on among them -- is let
-        go and closed at once: from then on none of its calls is served and nothing more is
-        sent it, and closing waits on no carrier. None is taken on under it after
-        (:meth:`admit_untrusted`). Sessions under every other secret, one made again under the
-        same name among them, stay open. The listeners are open while any secret is left.
+        Told of each secret rotated or revoked once it is written, before the call that changed
+        it answers, with the identity of the value it replaced or removed. Every session taken
+        on under that identity -- one still being taken on among them -- is let go and closed at
+        once: from then on none of its calls is served and nothing more is sent it, and closing
+        waits on no carrier. None is taken on under it after (:meth:`admit_ingress`). Sessions
+        under every other secret, one made again under the same name among them, stay open.
 
         Args:
-          gone: The identity of the value no longer held, or None for a secret made.
+          gone: The identity of the value no longer held.
         """
-        with self._keying:
-            with self._lock:
-                dropped = [
-                    one
-                    for one in (*self._sessions.values(), *self._pending)
-                    if gone is not None and one.identity == gone
-                ]
-                for one in dropped:
-                    self._pending.discard(one)
-                    if one.peer is not None:
-                        self._sessions.pop(one.peer, None)
-            present = bool(self.secrets.list())
-            for one in self.listeners:
-                one.secrets(present=present)
+        with self._keying, self._lock:
+            dropped = [
+                one
+                for one in (*self._sessions.values(), *self._pending)
+                if one.identity == gone
+            ]
+            for one in dropped:
+                self._pending.discard(one)
+                if one.peer is not None:
+                    self._sessions.pop(one.peer, None)
         _closes(dropped)
 
     # -- the methods
@@ -920,10 +858,6 @@ class Router:
         return carried
 
 
-def _nothing(said: str) -> None:
-    del said
-
-
 def _closes(sessions: Sequence[Session]) -> None:
     """Closes sessions the daemon let go of, each whatever closing another of them raised."""
     for one in sessions:
@@ -981,17 +915,19 @@ def _handshake(pipe: Pipe) -> str:
 def serves(
     telling: int | None = None,
     *,
-    listen: Sequence[str] = (),
-    kept: bool = False,
-    opened: Callable[[str], None] | None = None,
-) -> None:
+    connector: Sequence[str] | None = None,
+) -> bool:
     """Holds this machine's daemon until it goes.
 
     Args:
       telling: A descriptor to say on that it is listening, and then close, or None.
-      listen: The listener specs besides the setting `listen`'s.
-      kept: Whether it goes on `SIGTERM` alone, as `hmz daemon serve` started it.
-      opened: Told the route of each listener as it opens.
+      connector: For `hmz daemon serve`, which keeps the daemon until `SIGTERM` alone: the
+        listener specs its `--listen` named, which the network connector it runs beside the
+        daemon listens on besides the setting `listen`'s. None for a daemon started on demand,
+        which runs no connector and listens on no network.
+
+    Returns:
+      Whether the network connector ended by itself, which ended the daemon.
 
     Raises:
       OSError: If a daemon of this machine is already running, or the socket cannot be bound
@@ -1020,18 +956,11 @@ def serves(
                     "protocol": PROTOCOL,
                 },
             )
-            _logs(at)
+            _logs()
             from hmz.runtime.migration import notice
 
             notice(_log.warning)
-            router = Router(
-                at,
-                listening,
-                ingress=ingress,
-                listen=listen,
-                kept=kept,
-                opened=opened,
-            )
+            router = Router(at, listening, ingress=ingress, kept=connector is not None)
         except BaseException:
             # Until the router holds them, its sockets and its record are this call's.
             _unbinds(at, (listening, where.SOCKET), (ingress, where.INGRESS))
@@ -1040,8 +969,11 @@ def serves(
             raise
         global serving  # noqa: PLW0603 -- one daemon per process, while it serves
         serving = router
+        child: subprocess.Popen[bytes] | None = None
         try:
             router.start()
+            if connector is not None:
+                child = _connects(at, connector)
             if telling is not None:
                 # Said and left open: the descriptor is whoever forked this one's to close.
                 with contextlib.suppress(OSError):
@@ -1052,15 +984,48 @@ def serves(
             # another thread never wakes one blocked here for good -- so a terminate would
             # wait for whatever ended the daemon next.
             while not router.wait(_TICK):
+                if child is not None and child.poll() is not None:
+                    return True
                 if time.monotonic() - fetched > _REFETCH:
                     fetched = time.monotonic()
                     _fetches(verses=False)
+            return False
         finally:
-            router.close()
             serving = None
+            try:
+                router.close()
+            finally:
+                if child is not None:
+                    _disconnects(child)
     finally:
         with contextlib.suppress(OSError):
             os.close(holding)
+
+
+def _connects(at: Path, given: Sequence[str]) -> subprocess.Popen[bytes]:
+    """Starts the network connector beside the daemon, with the listener specs given.
+
+    In the machine directory, where it reaches the ingress socket by its name alone. It writes
+    to this process's standard output and error, and ends once its standard input, held here,
+    ends: as the daemon closes, or with this process, however that ends.
+    """
+    return subprocess.Popen(
+        [sys.executable, "-Pm", "hmz.connector", *given],
+        stdin=subprocess.PIPE,
+        cwd=at,
+    )
+
+
+def _disconnects(child: subprocess.Popen[bytes]) -> None:
+    """Ends the network connector: its standard input closed, then terminated if it lingers."""
+    with contextlib.suppress(OSError):
+        if child.stdin is not None:
+            child.stdin.close()
+    try:
+        child.wait(_CONNECTOR_ENDS)
+    except subprocess.TimeoutExpired:
+        child.terminate()
+        child.wait()
 
 
 def _fetches(*, verses: bool = True) -> None:
@@ -1086,26 +1051,8 @@ def _fetches(*, verses: bool = True) -> None:
         importlib.import_module("hmz.daemon.api.nous").scans()
 
 
-def _listened() -> list[str]:
-    """The listener specs of the setting `listen`, those that are none left out."""
-    from hmz import settings
-    from hmz.daemon.listening import spec
-
-    said: object = settings.read().get("listen")
-    found: list[str] = []
-    for one in cast("list[object]", said) if isinstance(said, list) else []:
-        try:
-            spec(str(one))
-        except ValueError:
-            _log.warning("%s is not a listener, so not listened on", one)
-            continue
-        found.append(str(one))
-    return found
-
-
-def _logs(at: Path) -> None:
+def _logs() -> None:
     """Writes what the daemon logs to `daemon.log`, as its standard error is."""
-    del at
     if logging.getLogger("hmz").handlers or logging.getLogger().handlers:
         return
     handler = logging.StreamHandler()
@@ -1159,9 +1106,6 @@ def _later() -> bool:
 
     Asked of a fresh interpreter: this one's package metadata is of the release it started.
     """
-    import subprocess
-    import sys
-
     from packaging.version import InvalidVersion, Version
 
     from hmz.coganchor import __version__
