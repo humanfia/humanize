@@ -143,7 +143,8 @@ hmz nous set claude/claude-opus-4-1 --tries 3 --timeout 600
 hmz nous set careful --graph claude/claude-opus-4-1 --graph codex/gpt-6-sol
 hmz nous set claude/claude-haiku-4-5 --then careful
 hmz nous rename careful slow
-hmz nous clear slow
+hmz nous set claude/claude-haiku-4-5 --no-then
+hmz nous rm slow
 ```
 
 `set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](/reference/cli#hmz-nous).

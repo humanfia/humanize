@@ -585,21 +585,21 @@ The line `Copied to HARNESS`.
 Ai-chan is an agent that operates hmz for you within a scope: this daemon, one workspace or one epic. Each conversation with her has a number. These commands start a conversation, say the next line in one, and list, rename and delete conversations.
 
 ```text
-hmz ai new TASK [options]
+hmz ai start TASK [options]
 hmz ai list
 hmz ai rename ID TITLE
-hmz ai forget ID [options]
+hmz ai rm ID [options]
 hmz ai say ID TEXT [options]
 hmz ai wait ID [options]
 hmz ai stop ID
 ```
 
-### hmz ai new
+### hmz ai start
 
 Starts a conversation whose first message is TASK and prints its number. Without `--scope`, the scope is the epic where `--epic` is given, else the workspace where `--workspace` is given, else the daemon. With `--wait` it also waits for Ai-chan's answer and prints it.
 
 ```text
-hmz ai new TASK [options]
+hmz ai start TASK [options]
 ```
 
 | Argument or option | What it is |
@@ -615,9 +615,9 @@ hmz ai new TASK [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz ai new "Which epics failed today?" --wait` | Starts a conversation scoped to this daemon and prints Ai-chan's answer. |
-| `hmz ai new "Summarise this epic" --epic 20261117T100000.000Z-ab12cd --nous claude/claude-sonnet-4-5` | Starts a conversation scoped to one epic of this folder, with the nous named. |
-| `id=$(hmz ai new "Tidy the worktrees" -w ~/project --preset danger-full-access --json \| jq .id)` | Starts a conversation that may change the workspace ~/project and keeps its number in a shell variable. |
+| `hmz ai start "Which epics failed today?" --wait` | Starts a conversation scoped to this daemon and prints Ai-chan's answer. |
+| `hmz ai start "Summarise this epic" --epic 20261117T100000.000Z-ab12cd --nous claude/claude-sonnet-4-5` | Starts a conversation scoped to one epic of this folder, with the nous named. |
+| `id=$(hmz ai start "Tidy the worktrees" -w ~/project --preset danger-full-access --json \| jq .id)` | Starts a conversation that may change the workspace ~/project and keeps its number in a shell variable. |
 
 Prints the conversation's number on the first line; with `--wait`, Ai-chan's answer after it.
 
@@ -684,12 +684,12 @@ Prints that the conversation was renamed.
 | `id` | `integer` | The conversation's number. |
 | `title` | `string` | The title given. |
 
-### hmz ai forget
+### hmz ai rm
 
 Deletes the conversation and closes its host; it cannot be brought back. Asks first on standard error unless `--yes` is given; where nobody is at a terminal, or with `--json`, `--yes` is needed.
 
 ```text
-hmz ai forget ID [options]
+hmz ai rm ID [options]
 ```
 
 | Argument or option | What it is |
@@ -699,8 +699,8 @@ hmz ai forget ID [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz ai forget 3` | Asks, then deletes conversation 3. |
-| `hmz ai forget 3 --yes` | Deletes conversation 3 without asking. |
+| `hmz ai rm 3` | Asks, then deletes conversation 3. |
+| `hmz ai rm 3 --yes` | Deletes conversation 3 without asking. |
 
 Prints that the conversation was deleted.
 
@@ -1057,7 +1057,7 @@ hmz chat rename CHAT TITLE
 hmz chat fork CHAT
 hmz chat archive CHAT
 hmz chat unarchive CHAT
-hmz chat delete CHAT [options]
+hmz chat rm CHAT [options]
 hmz chat stop CHAT
 hmz chat set CHAT [options]
 hmz chat move CHAT ENV
@@ -1386,12 +1386,12 @@ The chat's line, as `hmz chat list` prints it.
 | `archived` | `boolean` | Whether the chat is archived. |
 | `spent` | `object` | What the chat has used: tokens, and cost where priced. |
 
-### hmz chat delete
+### hmz chat rm
 
 Asks before deleting unless `--yes` is given; without a terminal on standard input it deletes nothing without `--yes`. A deleted chat cannot be brought back.
 
 ```text
-hmz chat delete CHAT [options]
+hmz chat rm CHAT [options]
 ```
 
 | Argument or option | What it is |
@@ -1401,8 +1401,8 @@ hmz chat delete CHAT [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz chat delete 20261117T100000.000Z-ab12cd` | Delete a chat after confirming at the terminal. |
-| `hmz chat delete --yes "$id"` | Delete a chat from a script without being asked. |
+| `hmz chat rm 20261117T100000.000Z-ab12cd` | Delete a chat after confirming at the terminal. |
+| `hmz chat rm --yes "$id"` | Delete a chat from a script without being asked. |
 
 Prints nothing on standard output, and asks the question on standard error.
 
@@ -1687,7 +1687,7 @@ An environment is where the agents of a chat or an epic work, a folder on this m
 hmz env list [options]
 hmz env ls [PATH] [options]
 hmz env stat PATH [options]
-hmz env cat PATH [options]
+hmz env read PATH [options]
 hmz env find [NAME] [options]
 hmz env search QUERY [options]
 hmz env write PATH [options]
@@ -1814,12 +1814,12 @@ One line, as `hmz env ls` prints an entry, with the absolute path in place of th
 | `mtime` | `number` | When it was last changed, in seconds since the Unix epoch. |
 | `target` | `string\|null` | Where a link points, or null if not a link. |
 
-### hmz env cat
+### hmz env read
 
 Prints the whole file, however long, unless `--offset` or `--length` asks for a piece of it. With `--json` it also gives the file's `etag`, which `hmz env write --if-match` takes so a write does not overwrite a change made since the file was read.
 
 ```text
-hmz env cat PATH [options]
+hmz env read PATH [options]
 ```
 
 | Argument or option | What it is |
@@ -1834,9 +1834,9 @@ hmz env cat PATH [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz env cat README.md` | Print a file. |
-| `hmz env cat README.md --json \| jq -r .etag` | Print the etag of a file, to write it back with `--if-match`. |
-| `hmz env cat build.log --offset 0 --length 4096` | Print the first 4096 bytes of a file. |
+| `hmz env read README.md` | Print a file. |
+| `hmz env read README.md --json \| jq -r .etag` | Print the etag of a file, to write it back with `--if-match`. |
+| `hmz env read build.log --offset 0 --length 4096` | Print the first 4096 bytes of a file. |
 
 The bytes of the file, exactly as they are.
 
@@ -1926,7 +1926,7 @@ hmz env write PATH [options]
 | --- | --- |
 | `PATH` | A path in the environment, relative to its working directory, or absolute. |
 | `--from FILE` | A file of this machine to read what is written from; when not given, standard input. |
-| `--if-match ETAG` | Write only if the file's etag is still this one, as `hmz env cat --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet. |
+| `--if-match ETAG` | Write only if the file's etag is still this one, as `hmz env read --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet. |
 | `-w, --workspace DIR` | The workspace, a folder on the daemon's machine; the current directory when not given. |
 | `--slot SLOT` | Which host of the folder to ask: `chat:&lt;id>` for a chat or `exec:&lt;id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run. |
 | `--chat ID` | A chat's id as `hmz chat list` prints it; asks that chat's host instead of `--workspace` and `--slot`. |
@@ -4076,7 +4076,7 @@ hmz nous list [options]
 hmz nous scan
 hmz nous set NAME [options]
 hmz nous rename NAME TO
-hmz nous clear NAME
+hmz nous rm NAME
 ```
 
 ### hmz nous list
@@ -4249,12 +4249,12 @@ The line `Renamed`.
 | `concrete` | `list` | Every concrete nous the installed harnesses and the accounts run, without an effort. |
 | `scanning` | `boolean` | Whether a scan of the harnesses is going on. |
 
-### hmz nous clear
+### hmz nous rm
 
 Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.
 
 ```text
-hmz nous clear NAME
+hmz nous rm NAME
 ```
 
 | Argument or option | What it is |
@@ -4263,7 +4263,7 @@ hmz nous clear NAME
 
 | Example | What it does |
 | --- | --- |
-| `hmz nous clear careful` | Remove the virtual nous `careful`. |
+| `hmz nous rm careful` | Remove the virtual nous `careful`. |
 
 The line `Removed`.
 

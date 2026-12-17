@@ -976,22 +976,22 @@
    "text": "rename the virtual nous `careful` to `slow`"
   },
   {
-   "wants": "summary of `hmz nous clear`: forget what is written of a nous",
+   "wants": "summary of `hmz nous rm`: forget what is written of a nous",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "forget what is written of a nous"
   },
   {
-   "wants": "paragraph for `hmz nous clear`, saying all of this and nothing more: Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.",
+   "wants": "paragraph for `hmz nous rm`, saying all of this and nothing more: Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
    "text": "Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused."
   },
   {
-   "wants": "the NAME argument of `hmz nous clear`: the nous, as `hmz nous list` prints it",
+   "wants": "the NAME argument of `hmz nous rm`: the nous, as `hmz nous list` prints it",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "the nous, as `hmz nous list` prints it"
   },
   {
-   "wants": "what the example line `hmz nous clear careful` does: remove the virtual nous `careful`",
+   "wants": "what the example line `hmz nous rm careful` does: remove the virtual nous `careful`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "remove the virtual nous `careful`"
   },

@@ -282,12 +282,12 @@ def test_a_nous_is_written_listed_renamed_and_cleared(hmz: Line) -> None:
     assert hmz("nous", "rename", "careful", "slow") == "Renamed\n"
     names = [one["name"] for one in hmz.json("nous", "list")["nous"]]
     assert sorted(names) == sorted([opus, "slow", "claude/claude-haiku-4-5"])
-    named = hmz("nous", "clear", "slow", status=1)
-    assert named.startswith("hmz nous clear: ")
+    named = hmz("nous", "rm", "slow", status=1)
+    assert named.startswith("hmz nous rm: ")
     hmz("nous", "set", "claude/claude-haiku-4-5", "--no-then")
-    assert hmz("nous", "clear", "slow") == "Removed\n"
-    nothing = hmz("nous", "clear", "slow", status=1)
-    assert nothing == "hmz nous clear: Nothing is written down against slow.\n"
+    assert hmz("nous", "rm", "slow") == "Removed\n"
+    nothing = hmz("nous", "rm", "slow", status=1)
+    assert nothing == "hmz nous rm: Nothing is written down against slow.\n"
 
 
 def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:
