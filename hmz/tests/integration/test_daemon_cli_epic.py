@@ -1,4 +1,4 @@
-"""`hmz epic` and `hmz hosts`, asked of a real daemon: an epic started, steered and closed."""
+"""`hmz epic` and `hmz host`, asked of a real daemon: an epic started, steered and closed."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def test_an_epic_is_started_answered_and_runs_to_its_end(
         "the thing",
     )
     assert status["pending"][0]["role"] == "planner"
-    (host,) = _json(capsys, "hosts", "list", "--running")["hosts"]
+    (host,) = _json(capsys, "host", "list", "--running")["hosts"]
     assert (host["workspace"], host["asking"]) == (started["workspace"], ["1:q1"])
 
     assert cli.main(["epic", "answer", "plan A"]) == 0
@@ -171,13 +171,13 @@ def test_a_role_another_frontend_claims_is_released_and_then_answered(
 def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _json(capsys, "hosts", "list") == {"hosts": []}
+    assert _json(capsys, "host", "list") == {"hosts": []}
     assert cli.main(["epic", "status"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
 
     started = _json(capsys, "epic", "start", "./waits", "wait", *BUDGET)
     assert until(lambda: _json(capsys, "epic", "status").get("state") == "running")
-    (host,) = _json(capsys, "hosts", "list")["hosts"]
+    (host,) = _json(capsys, "host", "list")["hosts"]
     assert (host["workspace"], host["slot"], host["kind"], host["flow"]) == (
         started["workspace"],
         "",
@@ -185,9 +185,9 @@ def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
         "./waits",
     )
 
-    assert cli.main(["hosts", "stop"]) == 0
-    assert until(lambda: _json(capsys, "hosts", "list") == {"hosts": []})
-    assert cli.main(["hosts", "stop"]) == 1
+    assert cli.main(["host", "stop"]) == 0
+    assert until(lambda: _json(capsys, "host", "list") == {"hosts": []})
+    assert cli.main(["host", "stop"]) == 1
 
 
 def test_what_cannot_start_is_refused_in_the_daemons_words(
@@ -196,7 +196,7 @@ def test_what_cannot_start_is_refused_in_the_daemons_words(
     # No host is held yet, and steering one does not start it.
     assert cli.main(["epic", "stop"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
-    assert _json(capsys, "hosts", "list") == {"hosts": []}
+    assert _json(capsys, "host", "list") == {"hosts": []}
 
     assert cli.main(["epic", "start", "./waits", "wait", "--away"]) == 1
     assert "requires a budget" in capsys.readouterr().err

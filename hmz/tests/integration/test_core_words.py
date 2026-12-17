@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 #: declarations, and the shell of the terminal interface with its views.
 SAID_THROUGH_T = (
     "hmz/src/hmz/cli/tree.py",
+    "hmz/src/hmz/cli/spellings.py",
     "hmz/src/hmz/cli/commands",
     "hmz/src/hmz/tui/shell.py",
     "hmz/src/hmz/tui/views",

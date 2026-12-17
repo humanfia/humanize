@@ -532,7 +532,7 @@ _HOST: Final = (
     WORKSPACE,
     Arg(
         ("--slot",),
-        "the slot of the host that holds the epic, as `hmz hosts list` prints it, or "
+        "the slot of the host that holds the epic, as `hmz host list` prints it, or "
         "the workspace's own host",
         metavar="SLOT",
         default="",
@@ -668,7 +668,7 @@ COMMANDS = (
                 ),
                 exits=_FOLLOWED,
                 methods=("epic.attach", "epic.afk", "epic.start", "epic.detach"),
-                see=("epic attach", "epic answer", "epic stop", "hosts list"),
+                see=("epic attach", "epic answer", "epic stop", "host list"),
                 run=_start,
             ),
             Command(
@@ -875,7 +875,7 @@ COMMANDS = (
                     "epic.force",
                     "epic.detach",
                 ),
-                see=("epic status", "epic quit", "hosts stop"),
+                see=("epic status", "epic quit", "host stop"),
                 run=_stop,
             ),
             Command(
@@ -885,7 +885,7 @@ COMMANDS = (
                 "host withdraws every waiting question, drops every line waiting to "
                 "be said, stops every epic it runs, lets every frontend go and closes "
                 "every side question; its process exits within 15 seconds. The epic's "
-                "record is kept. `hmz hosts stop` does the same without attaching; "
+                "record is kept. `hmz host stop` does the same without attaching; "
                 "`hmz epic stop` stops the epic and keeps the host.",
                 args=_HOST,
                 examples=(
@@ -903,7 +903,7 @@ COMMANDS = (
                     Field("slot", "string", "the slot of the host closed"),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.quit", "epic.detach"),
-                see=("epic stop", "hosts stop"),
+                see=("epic stop", "host stop"),
                 run=_quit,
             ),
             Command(
@@ -1131,7 +1131,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.status",),
-                see=("epic attach", "hosts list"),
+                see=("epic attach", "host list"),
                 run=_status,
             ),
         ),
