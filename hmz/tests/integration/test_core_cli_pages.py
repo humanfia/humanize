@@ -30,9 +30,7 @@ from jsonschema import Draft202012Validator
 
 from hmz import cli
 from hmz.cli import spellings, tree
-from hmz.cli.commands.secrets import DAEMON
 from hmz.sdk import Hmz
-from hmz.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -68,7 +66,6 @@ UNPAGED = frozenset({"internal"})
 #: commands of one group that two pages share. A page whose command the code has already takes it
 #: over too.
 AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
-    "daemon": {"": ("daemon",)},
     "driver": {"env": ("env-drivers",), "harness": ("harness-drivers",)},
     "flow": {
         "list, show, backends, check, setup, fork": ("flows",),
@@ -84,32 +81,23 @@ AHEAD: dict[str, dict[str, tuple[str, ...]]] = {
             "flowverses remove",
         )
     },
-    "secret": {"": ("daemon secrets",)},
 }
 
 #: The new summary of each page of `AHEAD` that keeps none of the summaries it takes over.
 #: Those it takes over are held as they are, in `TAKEN_NAMES`.
 AHEAD_NAMES = {
-    "daemon": "run, reach and install this machine's daemon",
     "driver": "list, install and remove env drivers and harness drivers",
     "flow": "list flows, show what one declares, check and set up an epic, and install flows",
     "flowverse": "list, add, fetch and remove the flowverses flows are installed from",
-    "secret": "list, create, rotate and revoke the secrets that admit clients",
 }
 
 #: The summaries the pages of `AHEAD_NAMES` take over, as the code lists them until then.
 TAKEN_NAMES = {
-    "daemon": "run, reach and install this machine's daemon, and keep its secrets",
-    "daemon secrets": "list, generate, rotate and revoke the secrets that admit clients",
     "env-drivers": "list, install and remove env drivers",
     "flows": "list flows, show what one declares, check and set up an epic",
     "flowverses": "add flowverses and install, update and uninstall their flows",
     "harness-drivers": "list, install and remove harness drivers",
 }
-
-#: The commands that read their own line and have declared commands under them, as the tree
-#: knows them: where a line under one is found.
-_VIEWS = {"daemon": DAEMON}
 
 
 #: An option at the start of a term line of OPTIONS, as scdoc sets it in bold.
@@ -130,8 +118,7 @@ def _lines() -> list[str]:
 def _found(line: str) -> tuple[tuple[str, ...], Command]:
     """A command under another, found as its line is: down the groups from the top."""
     words = line.split()
-    top = _VIEWS if words[0] in _VIEWS else tree.commands()
-    path, command, _ = tree.named(words, top)
+    path, command, _ = tree.named(words)
     assert list(path) == words, f"no command {line} any more"
     return path, command
 
@@ -141,18 +128,6 @@ def _head(line: str) -> str:
     return line.split(maxsplit=1)[0]
 
 
-def _owner(line: str) -> str:
-    """Whose summary a line taken over is listed under: its command, or a group under a view."""
-    return line if _head(line) in _VIEWS else _head(line)
-
-
-def _summary(name: str) -> str:
-    """The summary a command of the code is listed by."""
-    if " " in name:
-        return t(_found(name)[1].summary)
-    return cli.summaries()[name]
-
-
 def _taken_over() -> set[str]:
     """The commands at the top of the code that the pages of `AHEAD` take over from others."""
     return {
@@ -160,7 +135,7 @@ def _taken_over() -> set[str]:
         for page, parts in AHEAD.items()
         for lines in parts.values()
         for line in lines
-        if _head(line) not in (page, *_VIEWS)
+        if _head(line) != page
     }
 
 
@@ -396,7 +371,7 @@ def test_an_old_spelling_and_its_new_one_write_the_same_help(
 def test_a_page_ahead_of_its_code_is_so_until_its_command_is_written() -> None:
     commands, lines = set(_commands()), _lines()
     owners = {
-        page: [_owner(line) for lines in parts.values() for line in lines]
+        page: [_head(line) for lines in parts.values() for line in lines]
         for page, parts in AHEAD.items()
     }
 
@@ -406,7 +381,6 @@ def test_a_page_ahead_of_its_code_is_so_until_its_command_is_written() -> None:
     assert len(set(lines)) == len(lines), "a line taken over twice"
     assert all(_found(line) for line in lines if " " in line)
     assert all(page not in commands or page in owners[page] for page in AHEAD)
-    assert {_head(line) for line in lines if " " in line} & set(_VIEWS) == set(_VIEWS)
     assert set(AHEAD_NAMES) <= set(AHEAD)
     assert set(TAKEN_NAMES) == {owner for page in AHEAD_NAMES for owner in owners[page]}
     assert all(set(owners[page]) != {page} or page in AHEAD_NAMES for page in AHEAD), (
@@ -416,9 +390,7 @@ def test_a_page_ahead_of_its_code_is_so_until_its_command_is_written() -> None:
 
 def _split() -> list[str]:
     """The groups at the top of the code that pages of `AHEAD` take over command by command."""
-    return sorted(
-        {_head(line) for line in _lines() if " " in line and _head(line) not in _VIEWS}
-    )
+    return sorted({_head(line) for line in _lines() if " " in line})
 
 
 @pytest.mark.parametrize("name", _split())
@@ -440,37 +412,6 @@ def test_a_group_split_between_pages_is_taken_over_whole(
     assert named == _accepted(name, monkeypatch)
 
 
-@pytest.mark.parametrize(
-    "line", sorted(line for line in _lines() if " " in line and _head(line) in _VIEWS)
-)
-def test_a_command_taken_over_under_another_is_reached_by_its_line(
-    line: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as done:
-        cli.main([*line.split(), "--help"])
-
-    assert done.value.code == 0
-    assert capsys.readouterr().out.startswith(f"Usage: hmz {line} COMMAND")
-
-
-@pytest.mark.parametrize(
-    "line", sorted(line for line in _lines() if " " in line and _head(line) in _VIEWS)
-)
-def test_a_command_taken_over_under_another_is_listed_by_its_summary(
-    line: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    head, under = line.split()
-    reads = cli.COMMANDS[head][0]
-    parser = _built(monkeypatch, lambda: reads([]))
-    listed = {
-        one.dest: one.help
-        for action in parser._actions  # noqa: SLF001 -- argparse keeps its actions nowhere else
-        for one in getattr(action, "_choices_actions", ())
-    }
-
-    assert listed[under] == TAKEN_NAMES[line]
-
-
 @pytest.mark.parametrize("name", _paged())
 def test_a_page_has_the_sections_of_every_page_in_order(name: str) -> None:
     text = _page(name).read_text("utf-8")
@@ -490,9 +431,9 @@ def test_a_page_is_named_with_the_summary_its_command_is_listed_by(name: str) ->
 def test_a_page_ahead_is_named_with_the_summary_it_takes_over(name: str) -> None:
     named = _section(_page(name).read_text("utf-8"), "NAME").strip()
     owners = list(
-        dict.fromkeys(_owner(line) for lines in AHEAD[name].values() for line in lines)
+        dict.fromkeys(_head(line) for lines in AHEAD[name].values() for line in lines)
     )
-    taken = [_summary(owner) for owner in owners]
+    taken = [cli.summaries()[owner] for owner in owners]
 
     if name in AHEAD_NAMES:
         assert named == f"hmz-{name} - {AHEAD_NAMES[name]}"

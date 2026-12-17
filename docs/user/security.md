@@ -86,10 +86,10 @@ A machine with a secret has the same access you do, except it cannot open a term
 ### From the command line
 
 ```sh
-hmz daemon secrets generate laptop
-hmz daemon secrets list
-hmz daemon secrets rotate laptop
-hmz daemon secrets revoke laptop
+hmz secret create laptop
+hmz secret list
+hmz secret rotate laptop
+hmz secret revoke laptop
 ```
 
 ## Error reports

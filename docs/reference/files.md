@@ -155,7 +155,7 @@ Removing the account deletes its directory.
 
 ### Secrets {#secrets}
 
-`<data>/secrets.json` has mode `0600`. Only the daemon writes to it: through `hmz daemon secrets`, and `used` as it admits a session under a secret, at most once a minute and where it can. It is one JSON object, keyed by each secret's name:
+`<data>/secrets.json` has mode `0600`. Only the daemon writes to it: through `hmz secret`, and `used` as it admits a session under a secret, at most once a minute and where it can. It is one JSON object, keyed by each secret's name:
 
 | Key | Holds |
 | --- | --- |

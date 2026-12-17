@@ -45,8 +45,9 @@ python -m hmz ...
 |  | `account` | List, add and remove the accounts agents run as. |
 |  | `nous` | List, scan and write nous: models, tries and fallbacks. |
 |  | `runtime` | List, write, check and remove the runtimes environments are put on. |
-| Daemons | `daemon` | Run, reach and install this machine's daemon, and keep its secrets. |
+| Daemons | `daemon` | Run, reach and install this machine's daemon. |
 |  | `remote` | List, add and remove the daemons of other machines. |
+|  | `secret` | List, create, rotate and revoke the secrets that admit clients. |
 |  | `web` | Open this machine's epics in a browser on it. |
 | This program | `skill` | Install, list and remove the hmz skill for using the CLI. |
 |  | `help` | Show the help of hmz or of one command. |
@@ -84,7 +85,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | stdout | Machine-readable output: help, version, turn answers, the NDJSON stream, listing lines, addresses, secrets, paths. |
 | stderr | Progress, spinners and diagnostics. Diagnostics start with `hmz: ` or the command's name, such as `hmz run: `. |
 
-Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the secret `hmz daemon secrets generate` or `rotate` prints. Every other printed URL has its credentials removed. No command takes a secret on its command line: `hmz remote add` asks for one on a terminal, and otherwise reads it as one line of standard input.
+Two stdout lines contain secrets: the `hmz web` address (which carries the page key) and the secret `hmz secret create` or `rotate` prints. Every other printed URL has its credentials removed. No command takes a secret on its command line: `hmz remote add` asks for one on a terminal, and otherwise reads it as one line of standard input.
 
 The first matching rule sets colour per stream:
 
@@ -251,7 +252,6 @@ hmz daemon serve [--listen SPEC]...
 hmz daemon connect --stdio [--route ROUTE]
 hmz daemon install
 hmz daemon uninstall
-hmz daemon secrets list|generate|rotate|revoke [NAME]
 ```
 
 | Subcommand | What it does |
@@ -260,7 +260,6 @@ hmz daemon secrets list|generate|rotate|revoke [NAME]
 | `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
 | `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. Exits 1 without writing anything where the daemon of hmz is not installed in the Python environment `hmz` runs from, or where no executable `hmz` is found for the service to run. The daemon is looked for only in the invoking environment, not in that of the `hmz` the service will run. |
 | `uninstall` | Stops and removes the login service at the manager's current path. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
-| `secrets` | Lists, generates, rotates and revokes the named secrets other machines reach this daemon with. A [declared command](#declared-commands): see its entry there. |
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
@@ -305,7 +304,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `run`, `web`, `daemon` (`daemon secrets` aside), `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `run`, `web`, `daemon`, `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -4646,7 +4645,7 @@ hmz remote add NAME [ROUTE...] [options]
 | --- | --- |
 | `hmz remote add gpu ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
 | `hmz remote add gpu ssh://me@10.0.0.7:2222 tcp://10.0.0.7:41817` | Add a daemon reached over ssh first, then over a TCP port, typing its secret at the prompt. |
-| `ssh gpu-box hmz daemon secrets generate laptop \| hmz remote add far p2p` | Add a daemon reached peer to peer, its secret made on its machine over ssh. |
+| `ssh gpu-box hmz secret create laptop \| hmz remote add far p2p` | Add a daemon reached peer to peer, its secret made on its machine over ssh. |
 | `hmz remote add wsl wsl` | Add the default WSL distribution as the daemon `wsl`. |
 
 The one word `Added`, or `Saved` with `--replace`.
@@ -4971,6 +4970,108 @@ The one word `Imported`.
 | --- | --- |
 | `1` | A daemon refused the request and its reason was printed. |
 | `3` | A daemon could not be reached. |
+
+## hmz secret
+
+A client reaching this daemon over TCP or p2p is let in by a named secret made here and typed into the client. Managed over a trusted route only.
+
+```text
+hmz secret list
+hmz secret create NAME
+hmz secret rotate NAME
+hmz secret revoke NAME
+```
+
+### hmz secret list
+
+List the secrets, without their values.
+
+```text
+hmz secret list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz secret list` | List the secrets. |
+| `hmz secret list --json \| jq -r '.secrets[].name'` | Print the secrets' names. |
+
+One line per secret: its name, when it was made, and when it last admitted a session, `-` for never.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `secrets` | `list` | The secrets of the daemon. |
+| `secrets[].name` | `string` | The name of the secret. |
+| `secrets[].created` | `string` | When it was made or last rotated, ISO 8601. |
+| `secrets[].used` | `string\|null` | When it last admitted a session, ISO 8601, or `null` for a secret never used. |
+
+### hmz secret create
+
+Make a new secret under a name.
+
+```text
+hmz secret create NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The secret's name: a lower-case letter or digit, then up to 31 lower-case letters, digits and -. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz secret create laptop` | Make the secret `laptop` and print it once. |
+| `ssh gpu-box hmz secret create laptop \| hmz remote add gpu p2p` | Make a secret on `gpu-box` and keep its daemon as `gpu` here. |
+
+The secret alone on standard output, and on standard error that it is not shown again.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | The name of the secret. |
+| `secret` | `string` | The secret, shown this once. |
+
+### hmz secret rotate
+
+Replace a secret with a new one and close its sessions.
+
+```text
+hmz secret rotate NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The secret's name: a lower-case letter or digit, then up to 31 lower-case letters, digits and -. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz secret rotate laptop` | Replace the secret `laptop` and print the new one once. |
+
+The secret alone on standard output, and on standard error that it is not shown again.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | The name of the secret. |
+| `secret` | `string` | The secret, shown this once. |
+
+### hmz secret revoke
+
+Remove a secret and close its sessions.
+
+```text
+hmz secret revoke NAME
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `NAME` | The secret's name: a lower-case letter or digit, then up to 31 lower-case letters, digits and -. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz secret revoke laptop` | Stop letting in clients that use the secret `laptop`. |
+
+The line `Revoked.`.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `name` | `string` | The name of the secret revoked. |
 
 ## hmz settings
 

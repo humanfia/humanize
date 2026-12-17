@@ -31,17 +31,17 @@ hmz daemon serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
-hmz daemon secrets generate laptop
+hmz secret create laptop
 ```
 
-`generate` prints the secret once, as 8 groups of 4 letters and digits joined by `-`, such as `k3vq-7m2a-…`. Copy it now: Humanize never shows it again. Make one secret for each machine or browser you let in, named for it, so that you can take one away without the others.
+`create` prints the secret once, as 8 groups of 4 letters and digits joined by `-`, such as `k3vq-7m2a-…`. Copy it now: Humanize never shows it again. Make one secret for each machine or browser you let in, named for it, so that you can take one away without the others.
 
 | Command | What it does |
 | --- | --- |
-| `hmz daemon secrets list` | Lists the secrets by name, with when each was made and last used. Never prints a secret. |
-| `hmz daemon secrets generate NAME` | Makes a secret called `NAME` and prints it once. Refused if `NAME` exists; rotate it instead. |
-| `hmz daemon secrets rotate NAME` | Replaces the secret called `NAME`, prints the new one once, and closes the sessions opened with the old one. |
-| `hmz daemon secrets revoke NAME` | Deletes the secret called `NAME` and closes the sessions opened with it. |
+| `hmz secret list` | Lists the secrets by name, with when each was made and last used. Never prints a secret. |
+| `hmz secret create NAME` | Makes a secret called `NAME` and prints it once. Refused if `NAME` exists; rotate it instead. |
+| `hmz secret rotate NAME` | Replaces the secret called `NAME`, prints the new one once, and closes the sessions opened with the old one. |
+| `hmz secret revoke NAME` | Deletes the secret called `NAME` and closes the sessions opened with it. |
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
@@ -157,7 +157,7 @@ Run `/epics @devbox` to list another machine's epics. Select a running epic to f
 
 ## From the command line
 
-Run `hmz daemon secrets` on the machine you want to reach, as in [Make a secret](#make-a-secret). Run these commands on your own machine, to keep the list of machines and to ask one of them.
+Run `hmz secret` on the machine you want to reach, as in [Make a secret](#make-a-secret). Run these commands on your own machine, to keep the list of machines and to ask one of them.
 
 | Command | What it does |
 | --- | --- |

@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 def made() -> str:
-    """A secret, as `hmz daemon secrets generate` writes one: 20 random bytes."""
+    """A secret, as `hmz secret create` writes one: 20 random bytes."""
     said = base64.b32encode(os.urandom(20)).decode().lower()
     return "-".join(said[at : at + 4] for at in range(0, len(said), 4))
 

@@ -861,9 +861,7 @@ def _failed(call: Call | None, path: Sequence[str], code: int, message: str) -> 
         print(f"{' '.join(['hmz', *path])}: {message}", file=sys.stderr)
 
 
-def named(
-    words: Sequence[str], top: Mapping[str, Command] | None = None
-) -> tuple[tuple[str, ...], Command, list[str]]:
+def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     """The command a line names, and the words left for it.
 
     Down the groups by name, so that a group's help is its own and a command's is its own. It
@@ -871,16 +869,15 @@ def named(
     the words left.
 
     Args:
-      words: The words after `hmz`, the first naming one of `top`.
-      top: The commands the first word names; None for :func:`commands`.
+      words: The words after `hmz`, the first naming one of :func:`commands`.
 
     Returns:
       The words that named it, its declaration, and the rest of the line.
 
     Raises:
-      KeyError: If the first word names none of `top`.
+      KeyError: If the first word names no command.
     """
-    command = (commands() if top is None else top)[words[0]]
+    command = commands()[words[0]]
     path: tuple[str, ...] = (words[0],)
     rest = list(words[1:])
     while command.commands and rest and not rest[0].startswith("-"):
@@ -891,31 +888,29 @@ def named(
     return path, command, rest
 
 
-def runs(argv: Sequence[str], top: Mapping[str, Command] | None = None) -> int:
-    """Runs the command a line names, which begins with the name of one of `top`.
+def runs(argv: Sequence[str]) -> int:
+    """Runs the command a line names, which begins with the name of one of :func:`commands`.
 
     Args:
       argv: The words after `hmz`.
-      top: The commands the first word names; None for :func:`commands`. A command that
-        reads its own line declares the commands under it here.
 
     Returns:
       Its exit status.
     """
-    passes = (commands() if top is None else top)[argv[0]].passes
+    passes = commands()[argv[0]].passes
     if passes is not None:
         return passes(list(argv[1:]))
     try:
-        return _runs(argv, top)
+        return _runs(argv)
     except KeyboardInterrupt:
         # Whatever it was waiting on, letting go of its session included: nothing more is
         # said, and what a daemon holds goes on.
         return INTERRUPTED
 
 
-def _runs(argv: Sequence[str], top: Mapping[str, Command] | None) -> int:
+def _runs(argv: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
-    path, command, rest = named(argv, top)
+    path, command, rest = named(argv)
     plain = "--no-color" in rest
     reads = _parser(path, command, plain=plain)
     if command.commands:
