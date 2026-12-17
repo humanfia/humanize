@@ -1,11 +1,15 @@
 """alert.yml's step, `.github/scripts/alert.sh`, against made-up runs of `check.yml` on `main`.
 
 The step asks GitHub through `gh api`. A stand-in for `gh` answers from a world each test makes
-up: the runs of `check.yml` on `main`, newest first, and the repository's issues with their
-comments. It passes each answer through the step's own `--jq`, which `jq` evaluates as `gh`
-would, makes each post the step makes on the world, and notes it. A list holds only its first
-page unless asked for with `--paginate`. A request whose method and path one of the world's
-`fails` finds, a regular expression, gets an HTTP error.
+up: the runs of `check.yml` on `main`, newest first, the jobs of each run's first attempt and the
+annotations of each job, and the repository's issues with their comments. It passes each answer
+through the step's own `--jq`, which `jq` evaluates as `gh` would, makes each post the step makes
+on the world, and notes it. Once its failed jobs are rerun, a run reads as before as many times
+as the world's `confirms` says, then shows its next attempt; never if that is None. A `rerun`
+someone else asked for, of a run by its id, does the same. A list holds only its first page
+unless asked for with `--paginate`. A request whose method and path one of the world's `fails`
+finds, a regular expression, gets an HTTP error. A stand-in for `sleep` notes each wait and
+returns at once.
 """
 
 from __future__ import annotations
@@ -38,6 +42,83 @@ BOT = "github-actions[bot]"
 RUN = 12345678901
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
+#: What GitHub says of a job no runner took, and of one cancelled by hand or by a newer run.
+NO_RUNNER = (
+    "The job was not acquired by Runner of type hosted even after multiple attempts"
+)
+BY_HAND = "The run was canceled by @someone."
+BY_NEWER = (
+    "Canceling since a higher priority waiting request for check-refs/heads/main exists"
+)
+
+#: Full run 49885961088 on `main`, whose first attempt failed as two macOS jobs that no runner took
+#: were cancelled: its jobs, and what GitHub annotated those two with.
+ACCEPTANCE = 49885961088
+ACCEPTANCE_SHA = "4dcb6bbfb970600124cc1a9b8ed7b1b312cdd5c9"
+ACCEPTANCE_JOBS = [
+    {
+        "id": number,
+        "name": name,
+        "status": "completed",
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "runner_name": f"GitHub Actions {runner}" if runner else "",
+    }
+    for number, name, conclusion, runner in [
+        (153733876619, "suite / plan", "success", 1000067708),
+        (153734070676, "suite / js", "success", 1000067713),
+        (153734070818, "suite / static", "success", 1000067714),
+        (153734070839, "suite / vendor", "success", 1000067715),
+        (153734070852, "suite / coganchor (ubuntu-latest)", "success", 1000067717),
+        (153734070907, "suite / coganchor (macos-latest)", "success", 1000067718),
+        (153734071063, "suite / desktop", "cancelled", 0),
+        (153734071078, "suite / landlock (5.15, ABI 1)", "success", 1000067719),
+        (153734071161, "suite / landlock (6.10, ABI 5)", "success", 1000067720),
+        (153734071185, "suite / desktop-windows", "success", 1000067721),
+        (153734071208, "suite / landlock (6.8, ABI 4)", "success", 1000067723),
+        (153734071238, "suite / landlock (6.12, ABI 6)", "success", 1000067722),
+        (153734071376, "suite / tests (macos-latest, agents)", "cancelled", 0),
+        (
+            153734071430,
+            "suite / tests (ubuntu-latest, anchor daemon)",
+            "success",
+            1000067724,
+        ),
+        (153734071434, "suite / tests (macos-latest, tui)", "success", 1000067731),
+        (153734071458, "suite / tests (ubuntu-latest, tui)", "success", 1000067730),
+        (153734071489, "suite / tests (ubuntu-latest, agents)", "success", 1000067729),
+        (
+            153734071517,
+            "suite / tests (macos-latest, unit core reach web)",
+            "success",
+            1000067766,
+        ),
+        (
+            153734071581,
+            "suite / tests (macos-latest, anchor daemon)",
+            "success",
+            1000067757,
+        ),
+        (
+            153734071611,
+            "suite / tests (ubuntu-latest, unit core reach web)",
+            "success",
+            1000067726,
+        ),
+    ]
+]
+ACCEPTANCE_ANNOTATIONS = {
+    job: [
+        {"annotation_level": "failure", "message": NO_RUNNER},
+        {
+            "annotation_level": "notice",
+            "message": "Due to capacity constraints, jobs targeting macOS arm64 runners"
+            " may experience longer queue times.",
+        },
+    ]
+    for job in (153734071063, 153734071376)
+}
+
 #: `gh api [--paginate] [--silent] [-X METHOD] PATH [-f NAME=VALUE]... [--jq PROGRAM]`, answered
 #: from the world in $WORLD, which a post changes. Each post is noted in $POSTED.
 _STAND_IN = """
@@ -67,13 +148,35 @@ if any(re.search(failing, method + " " + path) for failing in world["fails"]):
 route, _, query = path.removeprefix("repos/" + os.environ["GITHUB_REPOSITORY"] + "/").partition("?")
 asks = dict(pair.split("=", 1) for pair in query.split("&") if pair)
 issues = {str(issue["number"]): issue for issue in world["issues"]}
+runs = {str(run["id"]): run for run in world["runs"]}
 parts = route.split("/")
+ran = parts[:2] == ["actions", "runs"] and len(parts) > 2 and parts[2] in runs
 listed = parts[0] == "issues" and len(parts) > 1 and parts[1] in issues
 shown = lambda issue: {k: v for k, v in issue.items() if k != "comments"}
 bot = {"login": "github-actions[bot]"}
 if (method, route) == ("GET", "actions/workflows/check.yml/runs"):
     runs = world["runs"] if asks.get("branch") == "main" else []
     body = {"total_count": len(runs), "workflow_runs": runs[: int(asks.get("per_page", 30))]}
+elif method == "GET" and ran and len(parts) == 3:
+    if (world["rerun"] or {}).get("id") == parts[2]:
+        if world["rerun"]["after"]:
+            world["rerun"]["after"] -= 1
+        else:
+            world["rerun"] = None
+            shown_run = runs[parts[2]]
+            shown_run.update(run_attempt=shown_run["run_attempt"] + 1, status="queued",
+                             conclusion=None)
+        json.dump(world, open(os.environ["WORLD"], "w"))
+    body = runs[parts[2]]
+elif method == "GET" and ran and parts[3:] == ["attempts", "1", "jobs"]:
+    jobs = world["jobs"].get(parts[2], [])
+    page = jobs if paginate else jobs[: int(asks.get("per_page", 30))]
+    body = {"total_count": len(jobs), "jobs": page}
+elif method == "GET" and parts[0] == "check-runs" and parts[2:] == ["annotations"]:
+    body = world["annotations"].get(parts[1], [])
+elif method == "POST" and ran and parts[3:] == ["rerun-failed-jobs"]:
+    if world["confirms"] is not None:
+        world["rerun"] = {"id": parts[2], "after": world["confirms"]}
 elif (method, route) == ("GET", "issues"):
     body = [shown(i) for i in world["issues"] if i["state"] == asks.get("state", "open")]
 elif method == "GET" and listed and len(parts) == 2:
@@ -120,10 +223,10 @@ def run(
     }
 
 
-def red(conclusion: str, *, attempt: int = 1, number: int = RUN) -> str:
+def red(conclusion: str, *, attempt: int = 1, number: int = RUN, sha: str = SHA) -> str:
     """What the issue says first, and each comment after, of run `number` ended so."""
     return (
-        f"The newest check.yml run on main, on commit {SHA}, ended with the conclusion"
+        f"The newest check.yml run on main, on commit {sha}, ended with the conclusion"
         f" {conclusion} (run {number} attempt {attempt}):"
         f" https://github.com/{REPOSITORY}/actions/runs/{number}\n\n"
         "Which jobs did not pass, and why, is on the run's page, where a job that no"
@@ -160,11 +263,13 @@ Post = tuple[str, str, dict[str, str]]
 
 @dataclass(frozen=True)
 class Said:
-    """What the step did: its exit status, what it printed, and what it posted, in order."""
+    """What the step did: its status, what it printed and posted, its summary, and its waits."""
 
     status: int
     printed: str
     posted: list[Post]
+    summary: str
+    slept: list[str]
 
 
 @dataclass
@@ -174,6 +279,14 @@ class GitHub:
     home: Path
     runs: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     issues: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    jobs: dict[int, list[dict[str, Any]]] = field(
+        default_factory=dict[int, list[dict[str, Any]]]
+    )
+    annotations: dict[int, list[dict[str, Any]]] = field(
+        default_factory=dict[int, list[dict[str, Any]]]
+    )
+    confirms: int | None = 0
+    rerun: tuple[int, int] | None = None
     fails: list[str] = field(default_factory=list[str])
 
     def alert(self) -> Said:
@@ -182,12 +295,29 @@ class GitHub:
         if not binaries.is_dir():
             binaries.mkdir()
             (binaries / "gh").write_text(f"#!{sys.executable} -I\n{_STAND_IN}")
-            (binaries / "gh").chmod(0o755)
-        world, posted = self.home / "world", self.home / "posted"
+            (binaries / "sleep").write_text('#!/bin/sh\necho "$@" >> "$SLEPT"\n')
+            for stand_in in ("gh", "sleep"):
+                (binaries / stand_in).chmod(0o755)
+        world, posted, summary, slept = (
+            self.home / name for name in ("world", "posted", "summary", "slept")
+        )
         world.write_text(
-            json.dumps({"runs": self.runs, "issues": self.issues, "fails": self.fails})
+            json.dumps(
+                {
+                    "runs": self.runs,
+                    "issues": self.issues,
+                    "jobs": {str(n): jobs for n, jobs in self.jobs.items()},
+                    "annotations": {str(n): a for n, a in self.annotations.items()},
+                    "confirms": self.confirms,
+                    "rerun": self.rerun
+                    and {"id": str(self.rerun[0]), "after": self.rerun[1]},
+                    "fails": self.fails,
+                }
+            )
         )
         posted.write_text("")
+        summary.write_text("")
+        slept.write_text("")
         done = subprocess.run(
             ["bash", str(STEP)],
             env={
@@ -195,19 +325,24 @@ class GitHub:
                 "PATH": f"{binaries}{os.pathsep}{os.environ['PATH']}",
                 "GH_TOKEN": "stand-in",
                 "GITHUB_REPOSITORY": REPOSITORY,
+                "GITHUB_STEP_SUMMARY": str(summary),
                 "WORLD": str(world),
                 "POSTED": str(posted),
+                "SLEPT": str(slept),
             },
             capture_output=True,
             text=True,
             check=False,
             timeout=60,
         )
-        self.issues = json.loads(world.read_text())["issues"]
+        after = json.loads(world.read_text())
+        self.runs, self.issues = after["runs"], after["issues"]
         return Said(
             done.returncode,
             done.stdout + done.stderr,
             [tuple(json.loads(line)) for line in posted.read_text().splitlines()],
+            summary.read_text(),
+            slept.read_text().split(),
         )
 
 
@@ -419,3 +554,250 @@ def test_a_lookup_that_fails_posts_nothing_and_fails(
 
     assert said.status != 0
     assert said.posted == []
+
+
+def job(
+    number: int, *, conclusion: str = "cancelled", runner: int = 0, **fields: Any
+) -> dict[str, Any]:
+    """A job of a run's first attempt as GitHub lists it; no runner took it if `runner` is 0."""
+    return {
+        "id": number,
+        "name": f"suite / job {number}",
+        "status": "completed",
+        "conclusion": conclusion,
+        "runner_id": runner,
+        "runner_name": f"GitHub Actions {runner}" if runner else "",
+        **fields,
+    }
+
+
+def rerun_note(*, number: int = RUN, sha: str = SHA) -> str:
+    """What the step notes in its job's summary as it reruns run `number`, which failed."""
+    return (
+        "No runner took the jobs that did not pass in the first attempt of the newest"
+        f" check.yml run on main, on commit {sha}, which ended with the conclusion"
+        f" failure (run {number} attempt 1): they are rerun, as attempt 2:"
+        f" https://github.com/{REPOSITORY}/actions/runs/{number}\n"
+    )
+
+
+def failure(*messages: str) -> list[dict[str, Any]]:
+    """A job's annotations, each a failure."""
+    return [{"annotation_level": "failure", "message": m} for m in messages]
+
+
+def test_a_first_attempt_no_runner_took_is_rerun_once_with_nothing_posted(
+    github: GitHub,
+) -> None:
+    # An open issue for an earlier run, which the rerun leaves alone.
+    github.issues = [issue(1, red("failure", number=RUN - 2))]
+    github.runs = [run("failure", id=ACCEPTANCE, head_sha=ACCEPTANCE_SHA, event="push")]
+    github.jobs = {ACCEPTANCE: ACCEPTANCE_JOBS}
+    github.annotations = ACCEPTANCE_ANNOTATIONS
+
+    rerun = github.alert()
+    waiting = github.alert()
+    # Its second attempt fails too: told, not rerun.
+    github.runs[0].update(status="completed", conclusion="failure")
+    told = github.alert()
+
+    assert rerun.status == 0, rerun.printed
+    assert rerun.posted == [
+        ("POST", f"actions/runs/{ACCEPTANCE}/rerun-failed-jobs", {})
+    ]
+    assert rerun.summary == rerun_note(number=ACCEPTANCE, sha=ACCEPTANCE_SHA)
+    assert (waiting.status, waiting.posted, waiting.summary) == (0, [], "")
+    assert told.posted == [
+        (
+            "POST",
+            "issues/1/comments",
+            {"body": red("failure", attempt=2, number=ACCEPTANCE, sha=ACCEPTANCE_SHA)},
+        )
+    ]
+    assert (told.status, told.summary) == (0, "")
+
+
+@pytest.mark.parametrize(
+    ("jobs", "annotations", "fails", "attempt"),
+    [
+        pytest.param(
+            [job(1), job(2, conclusion="failure", runner=7)],
+            {1: failure(NO_RUNNER), 2: failure("Process completed with exit code 1.")},
+            [],
+            1,
+            id="one no runner took, one that failed",
+        ),
+        pytest.param([job(1)], {1: failure(BY_HAND)}, [], 1, id="cancelled by hand"),
+        pytest.param(
+            [job(1)], {1: failure(BY_NEWER)}, [], 1, id="cancelled by a newer run"
+        ),
+        pytest.param(
+            [job(1), job(2)],
+            {1: failure(NO_RUNNER), 2: failure(BY_HAND)},
+            [],
+            1,
+            id="one no runner took, one cancelled by hand",
+        ),
+        pytest.param([job(1)], {}, [], 1, id="no runner, and no word why"),
+        pytest.param(
+            [job(1)],
+            {1: failure(NO_RUNNER, BY_HAND)},
+            [],
+            1,
+            id="no runner, and cancelled by hand besides",
+        ),
+        pytest.param(
+            [job(1, runner=7)],
+            {1: failure(NO_RUNNER)},
+            [],
+            1,
+            id="said not acquired, though a runner took it",
+        ),
+        pytest.param(
+            [job(1, runner_id=7)],
+            {1: failure(NO_RUNNER)},
+            [],
+            1,
+            id="a runner's id without its name",
+        ),
+        pytest.param(
+            [job(1, runner_name="GitHub Actions 7")],
+            {1: failure(NO_RUNNER)},
+            [],
+            1,
+            id="a runner's name without its id",
+        ),
+        pytest.param(
+            [
+                job(1),
+                *(job(n, conclusion="success", runner=n) for n in range(2, 101)),
+                job(101, conclusion="failure", runner=7),
+            ],
+            {
+                1: failure(NO_RUNNER),
+                101: failure("Process completed with exit code 1."),
+            },
+            [],
+            1,
+            id="a job that failed, past the first page",
+        ),
+        pytest.param(
+            [job(1)],
+            {
+                1: [
+                    *failure(NO_RUNNER),
+                    *({"annotation_level": "notice", "message": "A notice."},) * 99,
+                    *failure("Process completed with exit code 1."),
+                ]
+            },
+            [],
+            1,
+            id="another failure, past the first page of annotations",
+        ),
+        pytest.param([], {}, [], 1, id="no job"),
+        pytest.param(
+            [job(1)], {1: failure(NO_RUNNER)}, [r"^GET .*/jobs\?"], 1, id="jobs unread"
+        ),
+        pytest.param(
+            [job(1)],
+            {1: failure(NO_RUNNER)},
+            [r"^GET .*/annotations\?"],
+            1,
+            id="annotations unread",
+        ),
+        pytest.param([job(1)], {1: failure(NO_RUNNER)}, [], 2, id="a second attempt"),
+    ],
+)
+def test_only_a_first_attempt_no_runner_took_is_rerun(
+    github: GitHub,
+    jobs: list[dict[str, Any]],
+    annotations: dict[int, list[dict[str, Any]]],
+    fails: list[str],
+    attempt: int,
+) -> None:
+    github.runs = [run("failure", run_attempt=attempt)]
+    github.jobs, github.annotations, github.fails = {RUN: jobs}, annotations, fails
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    assert said.posted == [
+        ("POST", "issues", {"title": TITLE, "body": red("failure", attempt=attempt)})
+    ]
+    assert said.summary == ""
+
+
+@pytest.mark.parametrize(
+    ("confirms", "rerun", "fails", "reran", "slept"),
+    [
+        pytest.param(
+            0,
+            (RUN, 0),
+            [r"^POST .*/rerun-failed-jobs$"],
+            [],
+            [],
+            id="refused, as someone reruns it by hand",
+        ),
+        pytest.param(
+            None,
+            None,
+            [],
+            [("POST", f"actions/runs/{RUN}/rerun-failed-jobs", dict[str, str]())],
+            ["2"] * 4,
+            id="no second attempt",
+        ),
+    ],
+)
+def test_a_rerun_not_made_or_not_confirmed_is_told_in_the_issue(
+    github: GitHub,
+    confirms: int | None,
+    rerun: tuple[int, int] | None,
+    fails: list[str],
+    reran: list[Post],
+    slept: list[str],
+) -> None:
+    github.runs = [run("failure")]
+    github.jobs, github.annotations = {RUN: [job(1)]}, {1: failure(NO_RUNNER)}
+    github.confirms, github.rerun, github.fails = confirms, rerun, fails
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    assert said.posted == [
+        *reran,
+        ("POST", "issues", {"title": TITLE, "body": red("failure")}),
+    ]
+    assert (said.summary, said.slept) == ("", slept)
+
+
+@pytest.mark.parametrize(
+    ("jobs", "confirms", "slept"),
+    [
+        pytest.param([job(1, conclusion="failure")], 0, [], id="a job that failed"),
+        pytest.param(
+            [job(1)], 2, ["2", "2"], id="its second attempt shown on the third look"
+        ),
+    ],
+)
+def test_a_first_attempt_no_runner_took_is_rerun(
+    github: GitHub, jobs: list[dict[str, Any]], confirms: int, slept: list[str]
+) -> None:
+    github.runs = [run("failure")]
+    github.jobs, github.annotations = {RUN: jobs}, {1: failure(NO_RUNNER)}
+    github.confirms = confirms
+
+    said = github.alert()
+
+    assert said.status == 0, said.printed
+    assert said.posted == [("POST", f"actions/runs/{RUN}/rerun-failed-jobs", {})]
+    assert (said.summary, said.slept) == (rerun_note(), slept)
+
+
+def test_an_attempt_told_already_is_not_rerun(github: GitHub) -> None:
+    github.issues = [issue(1, red("failure"))]
+    github.runs = [run("failure")]
+    github.jobs, github.annotations = {RUN: [job(1)]}, {1: failure(NO_RUNNER)}
+
+    said = github.alert()
+
+    assert (said.status, said.posted, said.summary) == (0, [], ""), said.printed
