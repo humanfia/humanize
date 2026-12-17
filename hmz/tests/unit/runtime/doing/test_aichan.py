@@ -151,6 +151,14 @@ def test_on_linux_landlock_alone_cannot_hold_her(
         aichan.role(aichan.Reach(), tmp_path)
 
 
+def test_her_harness_is_held_by_bubblewrap_whatever_auto_would_choose(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    held_by(monkeypatch, "auto")
+
+    assert aichan.role(aichan.Reach(), tmp_path).fence_backend == "bwrap"
+
+
 def test_with_no_link_named_she_neither_starts_nor_reaches_the_daemon(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -5,6 +5,7 @@
 # {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
 # {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
 # {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
+# {mount:devpts} is each place /proc/self/mountinfo lists a devpts as mounted at.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -38,7 +39,8 @@ filesystem:
     - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
-    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
+    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out
+    - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
     - /proc/*/stat  # the same: each process's parent
@@ -115,6 +117,10 @@ filesystem:
     - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
     - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
+    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, and in the child process that checks such a namespace can be made
+    - /proc/self/uid_map  # the same: the user's own uid, mapped in it
+    - /proc/self/gid_map  # the same: the user's own gid
+    - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
   create:
     - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, mode 0700
     - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs

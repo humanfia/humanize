@@ -76,6 +76,8 @@ class Role:
       tools: The `mcp`-mode tools it is offered.
       clis: The `cli`-mode tools put on its PATH.
       close: What is done once the chat has ended.
+      fence_backend: What puts its harness's fence up on Linux, `landlock` or `bwrap`, in
+        place of what this machine's settings choose; "" for that.
     """
 
     workdir: Path
@@ -84,6 +86,7 @@ class Role:
     tools: tuple[ReflectiveTool, ...] = ()
     clis: tuple[ReflectiveTool, ...] = ()
     close: Callable[[], object] | None = None
+    fence_backend: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -388,7 +391,13 @@ class Chat:
         if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, wanted.name, memory=True)[ASSISTANT]
+        role = self.spec.role
+        driver = agent_drivers(
+            {ASSISTANT: said},
+            wanted.name,
+            memory=True,
+            fence_backend=role.fence_backend if role else "",
+        )[ASSISTANT]
         watch = getattr(driver, "watch", None)
         if callable(watch):
             for listener in self._listeners:
@@ -625,7 +634,12 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, named, memory=True)[ASSISTANT]
+            driver = agent_drivers(
+                {ASSISTANT: said},
+                named,
+                memory=True,
+                fence_backend=spec.role.fence_backend if spec.role else "",
+            )[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
@@ -1721,11 +1735,11 @@ def _confined(handle: SessionHandle, command: str) -> Launch | str:
     """
     agent = getattr(handle, "agent", None)
     fence = None if agent is None else agent.fenced()
-    if fence is None or fence.open:
+    if agent is None or fence is None or fence.open:
         return command
     from hmz.coganchor.fence import inside
 
-    return inside(["bash", "-c", command], fence)
+    return inside(["bash", "-c", command], fence, sandbox=agent.config.fence_backend)
 
 
 async def _ran_inside(launch: Launch, cwd: str) -> tuple[int, str, str]:

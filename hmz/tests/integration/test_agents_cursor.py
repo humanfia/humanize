@@ -172,8 +172,8 @@ def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)

@@ -213,8 +213,14 @@ class Flowing:
         return self.impl
 
     def open_agent(
-        self, spec: AgentSpec, name: str = "", *, memory: bool = True
+        self,
+        spec: AgentSpec,
+        name: str = "",
+        *,
+        memory: bool = True,
+        fence_backend: str = "",
     ) -> Agent:
+        del fence_backend
         if self.agent_refuses is not None:
             raise self.agent_refuses
         self.opened_agents.append(spec)

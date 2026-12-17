@@ -42,8 +42,8 @@ def test_a_read_grant_runs_mcode_at_full_inside_a_fence_that_keeps_the_workdir_r
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)

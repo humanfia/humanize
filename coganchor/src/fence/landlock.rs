@@ -7,18 +7,22 @@
 //! network rules never dropped), and to grant the very descriptors [`Fence::ready`] opened
 //! and checked rather than look a path up again.
 //!
+//! A fence's pseudo-terminals ([`Terminals`]) are a `devpts` of its own where this machine
+//! lends a user namespace ([`offered`]): the child mounts it in a user and mount namespace of
+//! its own just before its ruleset, and grants it as mounted ([`Devpts`]).
+//!
 //! [`Fence::ready`]: crate::fence::Fence::ready
 
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::io;
 
-use crate::fence::policy::last_os_error;
+use crate::fence::policy::{PTS, last_os_error};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::fence::{Able, loopback, netfilter};
+use crate::fence::{Able, Terminals, loopback, netfilter};
 
 // One number apiece on every architecture.
 const NR_CREATE_RULESET: libc::c_long = 444;
@@ -60,6 +64,21 @@ const SCOPE_ABI: u32 = 6;
 
 /// Why a path is left out of a ruleset rather than failing it (`_UNREACHABLE`).
 const UNREACHABLE: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];
+
+/// How many rulesets Landlock stacks on one process at most (`LANDLOCK_MAX_NUM_LAYERS`).
+const LAYERS: usize = 16;
+
+/// `DEVPTS_SUPER_MAGIC`: what `fstatfs` says of a `devpts`.
+const DEVPTS_MAGIC: libc::c_long = 0x1cd1;
+
+/// The device number of a `devpts`'s own `ptmx` (`TTYAUX_MAJOR`, 2), which opens a new
+/// terminal rather than being one.
+const DEVPTS_PTMX: (u32, u32) = (5, 2);
+
+/// How a fence's own `devpts` is mounted: anyone may open its `ptmx`, as anyone may this
+/// machine's `/dev/ptmx`, and each terminal in it is its opener's, which its group may write
+/// to, as a login's is.
+const DEVPTS_OPTIONS: &CStr = c"newinstance,ptmxmode=0666,mode=620";
 
 /// `struct landlock_path_beneath_attr`, which the kernel declares packed.
 #[repr(C, packed)]
@@ -119,6 +138,210 @@ pub fn able() -> Able {
     })
 }
 
+/// What this machine can give a Landlock fence of pseudo-terminals, asked once:
+/// [`Terminals::Own`] where a child can make a user and mount namespace of its own and mount a
+/// `devpts` in it, as [`Devpts`] does; [`Terminals::Outer`] where this process is inside a
+/// Landlock domain already ([`nested`]), which refuses every mount; [`Terminals::Withheld`]
+/// otherwise -- no user namespace lent, or none in which a mount is allowed.
+pub fn offered() -> Terminals {
+    static OFFERED: OnceLock<Terminals> = OnceLock::new();
+    *OFFERED.get_or_init(|| {
+        let devpts = Devpts::of_user();
+        // SAFETY: the child calls only async-signal-safe syscalls, on what was made before the
+        // fork, and leaves with `_exit`: a process with threads may fork it.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            let code = match devpts.mount() {
+                Ok(()) => 0,
+                Err(_) if nested() => 2,
+                Err(_) => 1,
+            };
+            // SAFETY: leaving the forked child at once.
+            unsafe { libc::_exit(code) };
+        }
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-pointer.
+        while pid > 0 && unsafe { libc::waitpid(pid, &mut status, libc::__WALL) } != pid {
+            if io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                return Terminals::Withheld;
+            }
+        }
+        match (pid > 0 && libc::WIFEXITED(status)).then(|| libc::WEXITSTATUS(status)) {
+            Some(0) => Terminals::Own,
+            Some(2) => Terminals::Outer,
+            _ => Terminals::Withheld,
+        }
+    })
+}
+
+/// Whether this process is inside a Landlock domain already, whose mounts Landlock refuses.
+///
+/// Landlock has no call that says so, but it stacks at most [`LAYERS`] rulesets on a process,
+/// a limit unchanged since it began: a process that can add fewer has one above it. Asked in a
+/// child of its own, walled in for nothing, it can err only one way -- were the limit raised, a
+/// nested process would be taken for one that is not, whose mount was refused, and so its
+/// fence would hold no pseudo-terminal, never a wider grant.
+fn nested() -> bool {
+    // SAFETY: integer arguments only.
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
+        return false;
+    }
+    let attr = RulesetAttr {
+        handled_access_fs: FS_EXECUTE,
+        handled_access_net: 0,
+        scoped: 0,
+    };
+    for _ in 0..LAYERS {
+        // SAFETY: `attr` outlives the call; ABI 1 reads its first 8 bytes.
+        let ruleset =
+            unsafe { libc::syscall(NR_CREATE_RULESET, &attr as *const RulesetAttr, 8usize, 0u32) };
+        if ruleset < 0 {
+            return false;
+        }
+        // SAFETY: integer arguments only.
+        let done = unsafe { libc::syscall(NR_RESTRICT_SELF, ruleset as RawFd, 0u32) };
+        let errno = io::Error::last_os_error().raw_os_error();
+        // SAFETY: the kernel returned it, and nothing else holds it.
+        unsafe { libc::close(ruleset as RawFd) };
+        if done != 0 {
+            return errno == Some(libc::E2BIG);
+        }
+    }
+    false
+}
+
+/// A `devpts` of the fence's own, as a child mounts it ([`Terminals::Own`]): in a user and
+/// mount namespace it makes of its own just before its ruleset, the user's own uid and gid
+/// mapped and `setgroups` denied, at `/dev/pts`, where `/dev/ptmx` opens it. The namespace's
+/// mounts stay as the kernel copies them for a user namespace: they receive what this machine
+/// mounts later, an automount among them, as the user's do, and send nothing out. Made before
+/// the fork, so that the child allocates nothing to mount it.
+#[derive(Debug)]
+pub struct Devpts {
+    at: CString,
+    uid_map: CString,
+    gid_map: CString,
+}
+
+impl Devpts {
+    /// What mounts one for the user this process runs as.
+    pub fn of_user() -> Devpts {
+        // SAFETY: neither call has preconditions.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        Devpts {
+            at: CString::new(PTS).expect("a path without NUL"),
+            uid_map: CString::new(format!("{uid} {uid} 1")).expect("digits"),
+            gid_map: CString::new(format!("{gid} {gid} 1")).expect("digits"),
+        }
+    }
+
+    /// Makes the namespace and mounts it: raw syscalls on what was made before, which a child
+    /// forked from threads may call. The call that failed, and its errno.
+    fn mount(&self) -> Result<(), (&'static str, i32)> {
+        let errno = || {
+            io::Error::last_os_error()
+                .raw_os_error()
+                .unwrap_or(libc::EIO)
+        };
+        // SAFETY: integer arguments only.
+        if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) } != 0 {
+            return Err(("unshare(CLONE_NEWUSER | CLONE_NEWNS)", errno()));
+        }
+        for (path, line) in [
+            (c"/proc/self/setgroups", c"deny"),
+            (c"/proc/self/uid_map", self.uid_map.as_c_str()),
+            (c"/proc/self/gid_map", self.gid_map.as_c_str()),
+        ] {
+            // SAFETY: NUL-terminated and alive for the calls.
+            let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+            let bytes = line.to_bytes();
+            // SAFETY: `bytes` is alive and as long as said; the descriptor was just opened.
+            let wrote = fd >= 0
+                && unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) }
+                    == bytes.len() as isize;
+            let why = errno();
+            if fd >= 0 {
+                // SAFETY: opened above, and held by nothing else.
+                unsafe { libc::close(fd) };
+            }
+            if !wrote {
+                return Err(("writing the user namespace's maps", why));
+            }
+        }
+        // SAFETY: NUL-terminated strings alive for the call.
+        let mounted = unsafe {
+            libc::mount(
+                c"devpts".as_ptr(),
+                self.at.as_ptr(),
+                c"devpts".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NOEXEC,
+                DEVPTS_OPTIONS.as_ptr().cast(),
+            )
+        };
+        if mounted != 0 {
+            return Err(("mount devpts", errno()));
+        }
+        Ok(())
+    }
+
+    /// Mounted, and opened as mounted, with no capability left to whatever runs next: what
+    /// the ruleset grants written as the fence's pseudo-terminals.
+    fn made(&self) -> io::Result<OwnedFd> {
+        self.mount().map_err(|(what, errno)| {
+            crate::fence::policy::os_said(
+                errno,
+                &format!(
+                    "{}, giving the fence a devpts of its own",
+                    nix::errno::Errno::from_raw(errno).desc()
+                ),
+                what,
+            )
+        })?;
+        // SAFETY: NUL-terminated and alive for the call.
+        let fd = unsafe {
+            libc::open(
+                self.at.as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(last_os_error(PTS));
+        }
+        // SAFETY: just opened, owned here.
+        let held = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: an all-zero `statfs` is a valid value to be overwritten.
+        let mut seen: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `seen` is a valid out-pointer.
+        if unsafe { libc::fstatfs(held.as_raw_fd(), &mut seen) } != 0 {
+            return Err(last_os_error(PTS));
+        }
+        if seen.f_type as libc::c_long != DEVPTS_MAGIC {
+            return Err(io::Error::other(format!(
+                "{PTS} is not the devpts just mounted"
+            )));
+        }
+        uncapped()?;
+        Ok(held)
+    }
+}
+
+/// Empties every capability set of this process, which a user namespace of its own filled, and
+/// refuses to go on where any is left, as bubblewrap's relay does ([`crate::fence::relay`]):
+/// nothing the fence starts is to hold one, a caller of uid 0 included.
+fn uncapped() -> io::Result<()> {
+    crate::fence::uncap().map_err(|why| {
+        crate::fence::policy::os_error(why.raw_os_error().unwrap_or(libc::EIO), "capset")
+    })?;
+    let [effective, permitted, inheritable] = crate::fence::capabilities()?;
+    if effective | permitted | inheritable == 0 {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "the fence's user namespace left it capabilities (effective {effective:#x}, permitted \
+         {permitted:#x}, inheritable {inheritable:#x})"
+    )))
+}
+
 /// Every filesystem right an ABI version can govern (`handled_fs`).
 pub fn handled_fs(version: u32) -> u64 {
     let mut mask = if version >= 1 { FS_ABI1 } else { 0 };
@@ -157,6 +380,9 @@ pub struct Ruleset {
     pub bind_ports: Vec<u16>,
     /// Whether to govern TCP at all.
     pub net: bool,
+    /// Where the fence's pseudo-terminals are a `devpts` of its own ([`Terminals::Own`]): what
+    /// mounts it, the one more path written.
+    pub devpts: Option<Devpts>,
 }
 
 impl Ruleset {
@@ -165,7 +391,12 @@ impl Ruleset {
     ///
     /// A path that is not there, or cannot be reached to begin with, is left out rather than
     /// failing the call. On ABI 6 and later a signal, and a connection to an abstract Unix
-    /// socket, cannot reach a process outside the ruleset.
+    /// socket, cannot reach a process outside the ruleset. Where it has a [`Devpts`], the thread
+    /// first moves into a user and mount namespace of its own with it mounted, holding no
+    /// capability; one that cannot be made fails the call, never a wall without it. The
+    /// terminal the thread holds as a standard stream, made outside ([`seat_terminals`]), is
+    /// granted as the file it is, so that what runs can open it again through `/dev/stderr` or
+    /// `/proc/self/fd/N` wherever this machine's `/dev/pts` is carved out.
     ///
     /// On every ABI the thread, and everything it starts, also cannot change another process's
     /// resource limits, nor the priority of a process group or of a user's processes, which no
@@ -210,6 +441,7 @@ impl Ruleset {
         } else {
             8
         };
+        let own = self.devpts.as_ref().map(Devpts::made).transpose()?;
         // SAFETY: `attr` outlives the call and is at least `size` bytes.
         let done =
             unsafe { libc::syscall(NR_CREATE_RULESET, &attr as *const RulesetAttr, size, 0u32) };
@@ -221,8 +453,11 @@ impl Ruleset {
         for path in &self.read {
             add_path(&ruleset, path, version)?;
         }
-        for fd in &self.write {
+        for fd in self.write.iter().chain(&own) {
             add_held(&ruleset, fd.as_raw_fd(), version, true)?;
+        }
+        for fd in seat_terminals() {
+            add_held(&ruleset, fd, version, true)?;
         }
         for (ports, right) in [
             (&self.connect_ports, NET_CONNECT_TCP),
@@ -246,6 +481,23 @@ impl Ruleset {
         }
         netfilter::install_process_filter()
     }
+}
+
+/// The standard streams that are a terminal of a `devpts`: the terminal this thread was
+/// started on, which it holds already. Never a `devpts`'s `ptmx`, which opens a new terminal
+/// rather than being one. Plain syscalls, as a child forked from threads may make.
+fn seat_terminals() -> impl Iterator<Item = RawFd> {
+    (0..3).filter(|&fd| {
+        // SAFETY: all-zero `statfs` and `stat` are valid values to be overwritten.
+        let (mut fs, mut seen): (libc::statfs, libc::stat) =
+            unsafe { (std::mem::zeroed(), std::mem::zeroed()) };
+        // SAFETY: valid out-pointers; a descriptor that is not open fails the call.
+        let known = unsafe { libc::fstatfs(fd, &mut fs) == 0 && libc::fstat(fd, &mut seen) == 0 };
+        known
+            && fs.f_type as libc::c_long == DEVPTS_MAGIC
+            && seen.st_mode & libc::S_IFMT == libc::S_IFCHR
+            && (libc::major(seen.st_rdev), libc::minor(seen.st_rdev)) != DEVPTS_PTMX
+    })
 }
 
 fn add_rule(ruleset: &OwnedFd, kind: libc::c_int, attr: *const libc::c_void) -> io::Result<()> {

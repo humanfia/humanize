@@ -128,7 +128,7 @@
     {
       "name": "scope.open",
       "summary": "On an anchor, open a scope of this channel: the exports one turn or session is served from.",
-      "description": "Opens `scope`, serving `exports` (none where empty or absent; an anchor started with `--export` serves those, and refuses other `exports` with 403 `This anchor serves the exports it was started with.`) to this channel's calls that name it as `scope` and to the requests on this channel's edges that name it as their authority, until `scope.close` or the channel's end. The result includes `exports` as described by `node.hello`. An export whose real directory cannot be opened is 400 `cannot open the export '<real>': <strerror>`. A scope open already is 409 `There is a scope <scope> already.` With an optional `fence` object and an export, the target evaluates its own rules and stores under auto without turn scratch. The result also includes `readonly` for requested writes lost to Landlock, if any. Checking may probe bubblewrap and create private mount directories. A non-object `fence` is -32602 `scope.open takes fence as an object.`",
+      "description": "Opens `scope`, serving `exports` (none where empty or absent; an anchor started with `--export` serves those, and refuses other `exports` with 403 `This anchor serves the exports it was started with.`) to this channel's calls that name it as `scope` and to the requests on this channel's edges that name it as their authority, until `scope.close` or the channel's end. The result includes `exports` as described by `node.hello`. An export whose real directory cannot be opened is 400 `cannot open the export '<real>': <strerror>`. A scope open already is 409 `There is a scope <scope> already.` With an optional `fence` object and an export, the target evaluates its own rules and stores under auto without turn scratch. The result also includes `readonly` for requested writes lost to Landlock, if any, and `terminals` where the target's Landlock withholds the fence's pseudo-terminals (see `fence.able`). Checking may probe bubblewrap and create private mount directories. A non-object `fence` is -32602 `scope.open takes fence as an object.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -176,6 +176,11 @@
                 "type": "string"
               },
               "description": "Each requested write Landlock withdraws, keyed by absolute path, with a protected store responsible for it. Omitted when empty."
+            },
+            "terminals": {
+              "type": "boolean",
+              "const": false,
+              "description": "Present where Landlock, holding a fence that writes `/dev/pts`, withholds its pseudo-terminals: it holds the fence without a `devpts` of its own, and the program can open none (see `Fence`). A fence put up inside another Landlock fence keeps that fence's pseudo-terminals, none where it has none, and is never reported here: absence does not mean that the program can open one."
             }
           }
         }

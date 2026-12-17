@@ -1861,8 +1861,8 @@ def fenced(monkeypatch: pytest.MonkeyPatch) -> ClaudeCodeAgentConfig:
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)

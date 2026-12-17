@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from hmz.runtime.chatting import Role
+
 
 #: Environment variables every call records, beside whatever a test adds.
 WATCHED = ("HMZ_TEST_INHERITED",)
@@ -139,6 +141,24 @@ class Standins:
     def said(self, name: str | None = None) -> list[str]:
         """What each recorded call was fed, leaving out the launches that were fed nothing."""
         return [one.stdin for one in self.calls(name) if one.stdin]
+
+
+def ai_chan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Role:
+    """Ai-chan's role for one conversation of hers, as her chat is given it on Linux.
+
+    Her link is named and never reached: offering her tools calls none of them. Skips the test
+    elsewhere, where she is refused.
+    """
+    import pytest
+
+    from hmz.runtime.doing import aichan
+
+    if not sys.platform.startswith("linux"):
+        pytest.skip("Ai-chan runs on Linux alone")
+    monkeypatch.setenv(aichan.LINK, str(tmp_path / "ai.sock"))
+    scratch = tmp_path / "ai-chan"
+    scratch.mkdir(exist_ok=True)
+    return aichan.role(aichan.Reach(), scratch)
 
 
 def standins(

@@ -66,8 +66,8 @@ def _fenced(
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
@@ -524,7 +524,8 @@ def test_a_codex_named_in_sandbox_native_is_held_by_its_own_sandbox(
     """Nothing is put around Codex: each turn tells its sandbox what it can say of the fence."""
     wrapped: list[Fence] = []
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
         wrapped.append(fence)
         return argv
 
@@ -565,7 +566,8 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_its_sandbox_cannot_carv
     """`writableRoots` has no word for a carve-out: the fence is held from outside instead."""
     wrapped: list[Fence] = []
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
         wrapped.append(fence)
         return argv
 
@@ -611,7 +613,8 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_it_asks_before_a_comman
     """A command Codex is granted runs outside its sandbox: the fence is held from outside."""
     wrapped: list[Fence] = []
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
         wrapped.append(fence)
         return argv
 
@@ -654,7 +657,8 @@ def test_a_codex_its_sandbox_held_is_started_again_inside_the_fence_once_it_asks
     """A server started with nothing around it is not the one a granted command runs under."""
     wrapped: list[Fence] = []
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del sandbox
         wrapped.append(fence)
         return argv
 

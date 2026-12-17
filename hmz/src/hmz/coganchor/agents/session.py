@@ -1945,13 +1945,21 @@ class SessionBase(ABC):
 
         session = self._standing_for or self
         if not session._checked_fence and self._agent.config.fence is not None:
-            if withdrawn := self._agent._readonly():
+            withdrawn, unseated = self._agent._withheld()
+            if withdrawn:
                 paths = ", ".join(
                     f"{root} (to protect {store})" for root, store in withdrawn.items()
                 )
                 session._narrates(
                     f"Landlock made these paths read-only: {paths}. "
                     "Start in a project directory, narrow the write rules or use bubblewrap."
+                )
+            if unseated:
+                session._narrates(
+                    "Landlock holds this fence without pseudo-terminals, so commands inside "
+                    "cannot open one: the machine cannot give it pseudo-terminals of its own. "
+                    "Allow unprivileged user namespaces there, or use bubblewrap, installed "
+                    "where your user can neither write nor own it."
                 )
             session._checked_fence = True
         again_, deadline = step.rule, step.deadline

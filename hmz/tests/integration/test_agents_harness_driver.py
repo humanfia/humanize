@@ -12,6 +12,7 @@ the flow API's constants and protocols for it agree with.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import backends, harnessed, models, statepaths
-from hmz.coganchor.agents import driver
+from hmz.coganchor.agents import AgentConfig, driver
 from hmz.coganchor.agents.base import identifying
 from hmz.flows import (
     HARNESS_AGENTS,
@@ -260,6 +261,23 @@ def test_a_builtin_agent_is_built_as_a_flow_session_builds_it(name: str) -> None
         model="", effort="", provider="", nous="", **identifying(built.config, name)
     )
     assert built.agent(config, name="coder").id == "coder"
+
+
+@pytest.mark.parametrize("kind", list(HarnessKind), ids=str)
+def test_no_builtin_drivers_config_takes_a_setting_every_agent_has_for_its_own(
+    kind: HarnessKind,
+) -> None:
+    """A driver's own option never shares its name with a setting of every agent's.
+
+    What a driver's option is set to would be read as the common setting, and the common
+    setting as the driver's option: Grok Build's `sandbox` profile once read the backend
+    Ai-chan's fence is pinned to.
+    """
+    _, made = driver(str(kind))
+    own = {one.name: one for one in dataclasses.fields(made)}
+    assert [
+        one.name for one in dataclasses.fields(AgentConfig) if own[one.name] is not one
+    ] == []
 
 
 def test_the_harnesses_are_offered_in_the_order_their_drivers_give() -> None:

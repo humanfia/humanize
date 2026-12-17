@@ -203,6 +203,9 @@ why and goes on.
 	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
 	loopback proxy passing only the fence's hosts as every client's proxy.
 	An open fence (_openrpc.json_ *Fence*) holds nothing, and is as none given.
+	Its pseudo-terminals are as *Fence* says: under Landlock the program may run
+	in a user and mount namespace of the fence's own, where the user's own uid
+	and gid are mapped and other owners show as the overflow id.
 	On macOS a non-open fence keeps the program out of Humanize's shared ssh
 	control directories of the user's, as a non-open fence under bubblewrap
 	hides them, and holds them at their names. Its profile also denies

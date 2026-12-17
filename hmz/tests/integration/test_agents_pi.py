@@ -278,8 +278,8 @@ def test_a_fence_that_writes_nothing_is_given_no_tools_that_write_and_keeps_its_
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     # Held by nothing here: what is checked is what pi is told, not what the fence refuses.

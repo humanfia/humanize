@@ -491,8 +491,8 @@ fn init(kept: &[RawFd]) -> Result<(), String> {
 /// which it always sets, keeps an exec from raising anything out of it.
 #[cfg(target_os = "linux")]
 fn uncapped() -> Result<(), String> {
-    let [effective, permitted, inheritable] =
-        capabilities().map_err(|why| format!("cannot read the fence's capabilities: {why}"))?;
+    let [effective, permitted, inheritable] = crate::fence::capabilities()
+        .map_err(|why| format!("cannot read the fence's capabilities: {why}"))?;
     if effective | permitted | inheritable == 0 {
         return Ok(());
     }
@@ -500,41 +500,6 @@ fn uncapped() -> Result<(), String> {
         "bubblewrap did not drop the fence's capabilities (effective {effective:#x}, \
          permitted {permitted:#x}, inheritable {inheritable:#x})"
     ))
-}
-
-/// This process's effective, permitted and inheritable capabilities, as `capget` says them.
-#[cfg(target_os = "linux")]
-fn capabilities() -> io::Result<[u64; 3]> {
-    /// `_LINUX_CAPABILITY_VERSION_3`: each set in two halves of 32 bits, the low one first.
-    const VERSION: u32 = 0x2008_0522;
-    #[repr(C)]
-    struct Header {
-        version: u32,
-        pid: libc::c_int,
-    }
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct Half {
-        effective: u32,
-        permitted: u32,
-        inheritable: u32,
-    }
-    let mut header = Header {
-        version: VERSION,
-        pid: 0,
-    };
-    let mut halves = [Half::default(); 2];
-    // SAFETY: this version fills two halves, and `halves` holds two.
-    if unsafe { libc::syscall(libc::SYS_capget, &raw mut header, halves.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let [low, high] = halves;
-    let whole = |low: u32, high: u32| (u64::from(high) << 32) | u64::from(low);
-    Ok([
-        whole(low.effective, high.effective),
-        whole(low.permitted, high.permitted),
-        whole(low.inheritable, high.inheritable),
-    ])
 }
 
 /// The pipe the wrapper handed this process to say why on, taken: one it holds above the

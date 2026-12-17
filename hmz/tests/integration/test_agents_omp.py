@@ -536,8 +536,8 @@ def test_a_fenced_agent_is_asked_nothing_whatever_the_fence_writes(
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     # Held by nothing here: what is checked is what omp is told, not what the fence refuses.

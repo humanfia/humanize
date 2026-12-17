@@ -375,7 +375,8 @@ pub struct Scoped {
     name: String,
     /// The exports it serves, as `scope.open` answered them.
     pub exports: Value,
-    readonly: Option<Value>,
+    /// What the target forecast of a fence it was asked about (`readonly`, `terminals`).
+    forecast: Map<String, Value>,
 }
 
 impl Scoped {
@@ -400,11 +401,15 @@ impl Scoped {
             params.insert("fence".into(), fence.clone());
         }
         let said = anchor.call("scope.open", Value::Object(params)).await?;
+        let forecast = ["readonly", "terminals"]
+            .into_iter()
+            .filter_map(|key| Some((key.to_owned(), said.get(key)?.clone())))
+            .collect();
         Ok(Scoped {
             anchor: Some(anchor),
             name,
             exports: said.get("exports").cloned().unwrap_or(json!([])),
-            readonly: said.get("readonly").cloned(),
+            forecast,
         })
     }
 
@@ -459,9 +464,7 @@ pub async fn check(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         said.insert(key.into(), hello.get(key).cloned().unwrap_or(Value::Null));
     }
     said.insert("exports".into(), scoped.exports.clone());
-    if let Some(store) = &scoped.readonly {
-        said.insert("readonly".into(), store.clone());
-    }
+    said.extend(scoped.forecast.clone());
     Ok(Value::Object(said))
 }
 

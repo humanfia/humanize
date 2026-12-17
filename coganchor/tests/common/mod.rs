@@ -35,3 +35,64 @@ pub fn deep(under: &Path) -> PathBuf {
     assert!(deep.join("hmz/cog.sock").as_os_str().len() >= 108);
     deep
 }
+
+/// The pseudo-terminals a Landlock fence must get on this machine, as `HMZ_LANDLOCK_TERMINALS`
+/// says: a variable these tests alone read, which CI sets to the mode each of its runs gives.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LandlockTerminals {
+    /// `own`: a devpts of the fence's own, in a user and mount namespace of its own.
+    Own,
+    /// `withheld`: none of its own, this machine's `/dev/pts` carved out of its grants.
+    Withheld,
+}
+
+/// What `HMZ_LANDLOCK_TERMINALS` requires, or None where it is not set, so that nothing is.
+#[cfg(target_os = "linux")]
+pub fn required_terminals() -> Option<LandlockTerminals> {
+    match std::env::var("HMZ_LANDLOCK_TERMINALS").ok()?.as_str() {
+        "own" => Some(LandlockTerminals::Own),
+        "withheld" => Some(LandlockTerminals::Withheld),
+        other => panic!("HMZ_LANDLOCK_TERMINALS is `own` or `withheld`, not {other:?}"),
+    }
+}
+
+/// Whether a test that checks a fence's pseudo-terminals runs, `holds_paths` being whether
+/// Landlock holds paths here: where it does not, the test returns early, unless
+/// `HMZ_LANDLOCK_TERMINALS` requires a mode, which then fails it.
+#[cfg(target_os = "linux")]
+pub fn landlock_runs(holds_paths: bool) -> bool {
+    if holds_paths {
+        return true;
+    }
+    if let Some(required) = required_terminals() {
+        panic!("HMZ_LANDLOCK_TERMINALS requires {required:?}, but Landlock cannot hold paths here");
+    }
+    eprintln!("skipped: Landlock cannot hold paths here");
+    false
+}
+
+/// Checks the devpts a fenced program found at `/dev/pts`, by the device `found` it is on, as
+/// `HMZ_LANDLOCK_TERMINALS` requires: another than this machine's for `own`, this machine's for
+/// `withheld`. Nothing where it is not set.
+#[cfg(target_os = "linux")]
+pub fn check_terminals(found: u64) {
+    use std::os::unix::fs::MetadataExt;
+
+    let Some(required) = required_terminals() else {
+        return;
+    };
+    let machine = fs::metadata("/dev/pts")
+        .expect("this machine's /dev/pts")
+        .dev();
+    match required {
+        LandlockTerminals::Own => assert_ne!(
+            found, machine,
+            "the fence's program found this machine's devpts at /dev/pts, not one of its own"
+        ),
+        LandlockTerminals::Withheld => assert_eq!(
+            found, machine,
+            "the fence's program found a devpts of its own at /dev/pts, where it was to have none"
+        ),
+    }
+}

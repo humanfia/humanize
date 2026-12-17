@@ -133,8 +133,8 @@ def test_a_question_asked_under_a_fence_that_writes_nothing_reaches_the_ask_user
         del net
         return True
 
-    def inside(argv: list[str], fence: Fence) -> list[str]:
-        del fence
+    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
+        del fence, sandbox
         return argv
 
     # The fence the runtime drew is kept, for the driver to read the grant off; the wall itself
