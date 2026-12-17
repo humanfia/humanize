@@ -701,7 +701,7 @@ class _Hosts(_Prompt):
             self._reach.moved()
         elif kind == "notice":
             # Humanize's own word about the run, such as a cap nothing can price: said
-            # whatever the details say, as `hmz exec` says it on its stderr.
+            # whatever the details say, as `hmz run` says it on its stderr.
             self.show(f"hmz: {message.get('text') or ''}", "yellow")
         elif kind == "welcome":
             self._me, self._named = message["client"], message["name"]

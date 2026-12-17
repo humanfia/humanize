@@ -438,7 +438,7 @@ def ready(*, stopped: Callable[[], bool] | None = None) -> bool:
     """Brings what is kept up to date before a run that a cost cap is to hold.
 
     A cap in dollars can only stop what can be priced, and a machine that has only ever run
-    `hmz exec` has never opened the interface that fetches the list in the background -- so a
+    `hmz run` has never opened the interface that fetches the list in the background -- so a
     run that is about to be held to one asks for it here, before its first turn. Only where
     what is kept is stale or missing, and on the rules :func:`refresh` keeps: refusable, and
     tried at most once an hour in a process. The fetch is on a thread of its own, a fetch

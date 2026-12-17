@@ -137,10 +137,10 @@ Pass the chat ID and the new environment to move a chat:
 hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 ```
 
-For flows, pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each environment role, either as separate flags or comma-separated.
+For flows, pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each environment role, either as separate flags or comma-separated.
 
 ```sh
-hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 | Spec | Where the role works |

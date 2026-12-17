@@ -1,6 +1,6 @@
 """Stateful ralph (flowbench: stateful_ralph) -- one session, re-sent the task every turn.
 
-    hmz exec -f stateful_ralph -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
+    hmz run -f stateful_ralph -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
 
 The task again and again, in one session that remembers every round before it. The budget
 ends it -- the turn that finds it spent raises the budget's `BudgetExceeded` -- and a turn that

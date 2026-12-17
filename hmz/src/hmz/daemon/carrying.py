@@ -296,7 +296,7 @@ def serves(
       link: The one link a daemon holds it by, after which there is no other; or None for a
         runner, which dials this machine's daemon, and dials again whenever that one has gone.
       slot: Which of the workspace's hosts this is: "" for its own, `chat:<hex>` for a chat's,
-        `exec:<hex>` for an `hmz exec`'s.
+        `exec:<hex>` for an `hmz run`'s.
     """
     from hmz.rpc import PROTOCOL, Peer
     from hmz.rpc.pipe import SocketPipe

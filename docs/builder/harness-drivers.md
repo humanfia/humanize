@@ -360,7 +360,7 @@ Put an `echo-cli` on `PATH` and install the example from the repository root:
 hmz harness-drivers install ./e2e/harnessdrivers/echo-cli
 hmz harness-drivers list
 hmz harness-drivers show echo
-hmz exec -f my-flow -a coder=echo/echo-small "say hello"
+hmz run -f my-flow -a coder=echo/echo-small "say hello"
 ```
 
 ## Publish and install

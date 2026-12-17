@@ -93,7 +93,7 @@ Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow i
 1. Run the flow. Here, a small budget stops the epic after two rounds:
 
 ```sh
-hmz exec -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=160 "Add a discount code to checkout"
 ```
 
@@ -102,7 +102,7 @@ hmz exec -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
 2. Run it again with `--resume`. A new epic starts from the saved state and continues at round 3:
 
 ```sh
-hmz exec -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

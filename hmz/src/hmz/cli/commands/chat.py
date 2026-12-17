@@ -9,7 +9,7 @@ A chat is one conversation with one assistant, written down by the
 daemon under an id and held, while anybody talks to it, by a host of its own. `start` and
 `say` each take one turn of one: the line is said, the host is followed as one more frontend
 until the chat is between turns again, and what the turn answered is printed -- drawn as
-`hmz exec` draws a turn, by the same :class:`hmz.cli.output.Shown`, for a person; as one
+`hmz run` draws a turn, by the same :class:`hmz.cli.output.Shown`, for a person; as one
 JSON document, or a line a record, for a program. A host one of them started is ended once
 its turn is done, since nobody is at a prompt to say the next line; the chat is carried on
 by the next `say`.
@@ -98,7 +98,7 @@ def _leaving() -> Generator[list[int]]:
     was: dict[int, Any] = {}
     for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         with contextlib.suppress(ValueError):  # off the main thread, where none reaches
-            # A signal somebody chose to have ignored stays so, as it does for `hmz exec`.
+            # A signal somebody chose to have ignored stays so, as it does for `hmz run`.
             if signal.getsignal(one) != signal.SIG_IGN:
                 was[one] = signal.signal(one, leaves)
     left: list[int] = []
@@ -167,7 +167,7 @@ def _shell(out: Out, record: Mapping[str, Any]) -> None:
 
 
 def _draws(out: Out, shown: Shown, message: Mapping[str, Any]) -> None:
-    """Draws one message of a chat's host, as `hmz exec` draws an epic's."""
+    """Draws one message of a chat's host, as `hmz run` draws an epic's."""
     kind = message.get("type")
     if kind == "event":
         shown.heard(

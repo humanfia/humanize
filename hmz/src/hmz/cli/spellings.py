@@ -44,6 +44,7 @@ OLD: Final[dict[tuple[str, ...], tuple[str, ...]]] = {
     ("daemons", "remove"): ("remote", "rm"),
     ("daemons", "show"): ("remote", "show"),
     ("env", "cat"): ("env", "read"),
+    ("exec",): ("run",),
     ("hosts",): ("host",),
     ("hosts", "detach"): ("host", "detach"),
     ("hosts", "list"): ("host", "list"),

@@ -239,7 +239,7 @@ An unknown ID raises `KeyError`.
 
 ## Profile files
 
-Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz exec` flag. See [Files on disk](/reference/files) for the rest of the directory.
+Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz run` flag. See [Files on disk](/reference/files) for the rest of the directory.
 
 | File | Switch | One line is | Fields |
 | --- | --- | --- | --- |

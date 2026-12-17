@@ -1,7 +1,7 @@
 """``hmz`` -- the whole command line, over layers that have none of their own.
 
     hmz
-    hmz exec -f ralph_loop -a coder=claude/MODEL:high -p budget.cost=5 "$(cat TASK.md)"
+    hmz run -f ralph_loop -a agent=claude/MODEL:high -p budget.cost=5 "$(cat TASK.md)"
     hmz chat start -a claude/MODEL:high "what does this repository do?"
 
 A few commands anybody types -- running a flow, serving the web interface, and moving Humanize
@@ -10,12 +10,12 @@ asked of the daemon by a declared command (`hmz.cli.commands`): a listing with a
 every store would be a second interface to learn, and the one with the sheets in it is the
 interface.
 
-A command imports what it needs when it is the one asked for, and no earlier: `hmz exec` must
+A command imports what it needs when it is the one asked for, and no earlier: `hmz run` must
 not pay for the terminal interface it is not opening.
 
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
-`exec` has none:
+`run` has none:
 the line it takes is the SDK's to read (:mod:`hmz.sdk.lines`), since `Hmz.exec` takes the same
 line.
 
@@ -45,7 +45,7 @@ _FORCING = 5.0
 #: The terminal interface, handed off to by name: it ships with the interface of hmz.
 _INTERFACE = "hmz.tui"
 
-#: How often `hmz exec` asks whether the backups of its epic are done.
+#: How often `hmz run` asks whether the backups of its epic are done.
 _LOOKING = 0.5
 
 
@@ -88,7 +88,7 @@ def _prepare_textual_terminal(
         target.setdefault("TEXTUAL_DISABLE_KITTY_KEY", "1")
 
 
-def _exec(argv: list[str]) -> int:
+def _run(argv: list[str]) -> int:
     """Runs the flow named on the command line, on what it names, to its return.
 
     What the run looks like while it happens is settled here rather than by each backend
@@ -104,7 +104,7 @@ def _exec(argv: list[str]) -> int:
     import signal
 
     try:
-        return _executes(argv)
+        return _runs(argv)
     except KeyboardInterrupt:
         # An interrupt that came before the run was there to stop -- or after it had let go
         # of everything -- which leaves nothing to unwind. It is somebody stopping the line,
@@ -112,8 +112,8 @@ def _exec(argv: list[str]) -> int:
         raise SystemExit(128 + signal.SIGINT) from None
 
 
-def _executes(argv: list[str]) -> int:
-    """What :func:`_exec` does, before an interrupt anywhere in it is made an exit status.
+def _runs(argv: list[str]) -> int:
+    """What :func:`_run` does, before an interrupt anywhere in it is made an exit status.
 
     The epic is held by this machine's daemon, on an exec slot of its own: this follows it
     there to its end, and whatever ends this process but a signal leaves it going.
@@ -168,7 +168,7 @@ def _executes(argv: list[str]) -> int:
         # What the host notes before the flow is called, said as it is on the stream that is
         # not the answer: a cost limit no price can enforce, an environment moved off the
         # runtime its `-e` named. Said here from the check as well, the first is said twice.
-        running.noticed(lambda said: out.aside(f"hmz exec: {said}"))
+        running.noticed(lambda said: out.aside(f"hmz run: {said}"))
         try:
             with _ending(running, ended):
                 running.run()
@@ -178,7 +178,7 @@ def _executes(argv: list[str]) -> int:
                 raise SystemExit(128 + ended[0]) from None
             # An environment that could not be reached, or one short of what its role
             # needs, which is only known once it has been asked -- still before the flow ran.
-            print(f"hmz exec: error: {error}", file=sys.stderr)
+            print(f"hmz run: error: {error}", file=sys.stderr)
             raise SystemExit(2) from error
         except (KeyboardInterrupt, SystemExit):
             # Somebody stopping a run is not a run that went wrong.
@@ -188,7 +188,7 @@ def _executes(argv: list[str]) -> int:
             # budgeted loop -- a flow with no exit of its own runs until its budget is gone,
             # which is what having one is for -- so it is said in a line rather than reported
             # as a crash and printed as a traceback nobody has anything to do about.
-            out.aside(f"hmz exec: stopped -- {why}")
+            out.aside(f"hmz run: stopped -- {why}")
         except (RuntimeError, asyncio.CancelledError, FlowException) as why:
             # Before `OSError`: what the epic ended with is the flow API's class, and a
             # spent duration or an environment's failing is an `OSError` as well.
@@ -214,7 +214,7 @@ def _executes(argv: list[str]) -> int:
 
 @contextlib.contextmanager
 def _before() -> Generator[None]:
-    """Says what stopped a line before its epic started, and exits as `hmz exec` does.
+    """Says what stopped a line before its epic started, and exits as `hmz run` does.
 
     A refusal -- a flow that is not there, one given other roles than it declares, whatever
     else the daemon refuses -- is a command line that was wrong before anything ran, so it
@@ -227,7 +227,7 @@ def _before() -> Generator[None]:
     try:
         yield
     except Refused as error:
-        print(f"hmz exec: error: {error}", file=sys.stderr)
+        print(f"hmz run: error: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     except OSError as error:
         print(unreached(error), file=sys.stderr)
@@ -260,14 +260,14 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
         with Client.over(dial("unix:"), kind="cli") as client:
             if backed(client, epic):
                 return
-            say("hmz exec: backing the epic up")
+            say("hmz run: backing the epic up")
             ending = time.monotonic() + BACKING
             while time.monotonic() < ending:
                 time.sleep(_LOOKING)
                 if backed(client, epic):
                     return
         say(
-            f"hmz exec: a backup took longer than {BACKING:.0f}s and was left; "
+            f"hmz run: a backup took longer than {BACKING:.0f}s and was left; "
             "`hmz backup run EPIC` sends it again"
         )
     except (OSError, ValueError, Refused):
@@ -529,7 +529,7 @@ def opens(humanize: Callable[..., Any]) -> int:
 
 #: Commands that read their own line. With no command the terminal interface opens.
 COMMANDS = {
-    "exec": (_exec, "run an agent flow in this directory"),
+    "run": (_run, "run an agent flow in this directory"),
     "web": (_web, "open this machine's epics in a browser on it"),
     "daemon": (
         _daemon,

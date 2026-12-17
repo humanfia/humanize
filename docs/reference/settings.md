@@ -123,7 +123,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `chat.titles` | boolean | `true` | `false`: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. Edited by hand only. |
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
-| `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz exec`, and the SDK. See [`daemons`](#daemons). |
+| `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz run`, and the SDK. See [`daemons`](#daemons). |
 | `listen` | list of strings | `[]` | Listeners `hmz daemon serve` opens for this machine's daemon. See [`listen`](#listen). |
 | `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
@@ -245,7 +245,7 @@ Saving a flow setup updates `flow` and replaces that flow's entry, carrying over
 
 A client of the daemon reads one entry with `settings.get`, given the workspace and the flow by the exact key it is kept under, which answers it as `remembered` without finding or loading the flow. A flow on offer is set up with `flows.setup`, which checks it against what it declares; a flow given by its path or a repository ref, which nothing offers, is set up with `settings.set`, given the workspace, the flow and `remembered`, which checks each agent, the budget and each backup target's name.
 
-The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz exec` and the SDK ignore `workspaces`.
+The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz run` and the SDK ignore `workspaces`.
 
 See [Start an epic](/user/epics), [Budgets](/user/budgets), and [Trace a run with Exomyth](/user/tracing).
 

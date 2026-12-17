@@ -99,7 +99,7 @@ An acquire that would take the pool over a `total_` cap waits until enough is re
 A pool role is filled the way an environment role is, with `-e`. Environment roles and pool roles share one set of names.
 
 ```bash
-hmz exec -f @local/tune -a writer=claude/sonnet -e benches=slurm@cluster -p budget.duration=2h "make it faster"
+hmz run -f @local/tune -a writer=claude/sonnet -e benches=slurm@cluster -p budget.duration=2h "make it faster"
 ```
 
 Every acquire is brought up on that runtime with the amounts it asks for, and moves down the runtime's fallback list where it cannot be held, as an environment role does. A machine with less than the acquire asked for raises `ResourceUnmet`.

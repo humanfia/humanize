@@ -277,7 +277,7 @@ class Starting(_Model):
     slot: str = pydantic.Field(
         default="exec:", description='The host: "exec:" for a new one of its own.'
     )
-    flow: str = pydantic.Field(description="The flow, as `hmz exec -f` names it.")
+    flow: str = pydantic.Field(description="The flow, as `hmz run -f` names it.")
     task: str = pydantic.Field(default="", description="What it is asked to do.")
     agents: Mapping = pydantic.Field(
         default_factory=dict[str, Any], description="Agent spec by role."

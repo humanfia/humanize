@@ -115,7 +115,7 @@ When a turn passes its own limit, it stops at once and `run` raises `BudgetExcee
 Run the flow with a two-second turn limit to see a turn cut off:
 
 ```sh
-hmz exec -f @local/capped -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/capped -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 -p seconds=2 "Add a discount code to checkout"
 ```
 
@@ -220,7 +220,7 @@ A spent budget raises one of three `BudgetExceeded` subclasses.
 
 A spent budget stays spent. Every later turn under it raises immediately before contacting the agent.
 
-Let the exception leave your flow to end the epic. Humanize records the epic as stopped rather than failed, and `hmz exec` prints a line starting with `hmz exec: stopped --` and exits with status `0`. To finish as done instead, check `ctx.budget` and `ctx.usage` before a turn and return early, as `capped` does.
+Let the exception leave your flow to end the epic. Humanize records the epic as stopped rather than failed, and `hmz run` prints a line starting with `hmz run: stopped --` and exits with status `0`. To finish as done instead, check `ctx.budget` and `ctx.usage` before a turn and return early, as `capped` does.
 
 Deadlines behave differently inside the timed flow. When a flow call's `duration` expires, Humanize cancels the call (after any running turns finish, if graceful). Inside that flow, you receive `asyncio.CancelledError`; its caller receives `DurationExceeded`. Put cleanup in `finally`, not only in `except BudgetExceeded`. See [Context, errors and cleanup](/builder/context).
 

@@ -31,7 +31,7 @@ from e2e.web.doubles_browser import (
     stop,
 )
 from hmz.runtime.doing import hosting
-from tests.integration.doubles_core import AGENT, hmz_exec, install
+from tests.integration.doubles_core import AGENT, hmz_run, install
 from tests.integration.doubles_web import served
 
 if TYPE_CHECKING:
@@ -1191,7 +1191,7 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
     project: Path, engine: str
 ) -> None:
     chasers = ["-a", f"first_chaser={AGENT}", "-a", f"second_chaser={AGENT}"]
-    ran = hmz_exec("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
+    ran = hmz_run("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
     assert ran.returncode == 0, ran.stderr
     (record,) = project.parent.glob("xdg/data/humanize/epics/*/*/epic.jsonl")
     origin = record.parent.name

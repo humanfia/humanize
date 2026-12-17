@@ -104,7 +104,7 @@ Check that every public function has a docstring and a test, and that no price i
 Run the flow:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```

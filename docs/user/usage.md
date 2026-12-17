@@ -93,11 +93,11 @@ Below the options, you see the total (cost, epics, output tokens, time worked, a
 
 ## From the command line
 
-Run `hmz exec` or `hmz chat` to see a summary line under each turn: tokens by kind, cost (when priced), model, and agent.
+Run `hmz run` or `hmz chat` to see a summary line under each turn: tokens by kind, cost (when priced), model, and agent.
 
 ![hmz exec running the rlar flow: under each turn a line reads input, output, a dollar cost, the model and the agent](/shots/user-usage-exec.svg)
 
-Pass `--json` to `hmz exec` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](/reference/events).
+Pass `--json` to `hmz run` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](/reference/events).
 
 Run `hmz runs usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
 

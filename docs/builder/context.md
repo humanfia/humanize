@@ -148,16 +148,16 @@ See the [Flow API](/reference/flows) reference for a description of each class.
 
 ## See how a flow ends
 
-How the flow function exits determines the epic's final state and the exit code of `hmz exec`.
+How the flow function exits determines the epic's final state and the exit code of `hmz run`.
 
-| The flow | The epic ends | `hmz exec` |
+| The flow | The epic ends | `hmz run` |
 | --- | --- | --- |
 | returns | **Done** | exits `0` |
-| raises `BudgetExceeded` | **Budget spent** | writes `hmz exec: stopped -- <reason>`, exits `0` |
+| raises `BudgetExceeded` | **Budget spent** | writes `hmz run: stopped -- <reason>`, exits `0` |
 | is stopped from outside | **Stopped** | after <kbd>ctrl+c</kbd>, exits `128` plus the signal number |
 | raises another `FlowException` | **Failed** | writes the exception, exits `1` |
 | raises anything else | **Crashed** | writes the traceback, exits `1` |
-| is refused before it starts | **Refused** | writes `hmz exec: error: <reason>`, exits `2` |
+| is refused before it starts | **Refused** | writes `hmz run: error: <reason>`, exits `2` |
 
 ![hmz exec runs the same flow when both tries fail: it ends with the line HarnessUnrecoverable and what the harness said](/shots/builder-context-failed.svg)
 
@@ -169,7 +169,7 @@ How the flow function exits determines the epic's final state and the exit code 
 
 ## Clean up when a run stops
 
-Use a `try`/`finally` block to run cleanup code when someone stops an epic via **Stop** in the app, `/stop` in the terminal, <kbd>ctrl+c</kbd> in `hmz exec`, or `run.stop()` in the SDK.
+Use a `try`/`finally` block to run cleanup code when someone stops an epic via **Stop** in the app, `/stop` in the terminal, <kbd>ctrl+c</kbd> in `hmz run`, or `run.stop()` in the SDK.
 
 ![When an epic is stopped: turns are interrupted, the flow gets CancelledError at its await, its finally blocks run, and then Humanize closes sessions and removes temporary copies](/diagrams/builder-context-2.svg)
 
@@ -275,7 +275,7 @@ These paths always point to the machine running the flow. An agent's working dir
 
 ## Good to know
 
-- `hmz exec` prints agent output, not the flow's return value.
+- `hmz run` prints agent output, not the flow's return value.
 - Humanize raises `RequirementError` and `ParamsError` for the top-level flow before the flow starts, so the flow cannot catch them itself and the epic ends **Refused**. A parent flow can catch them when calling a child flow.
 - Humanize closes a session as soon as no variable references it, so keep the session in a variable while turns remain.
 - To test error handling without a real agent, give a fake agent a `reply` function that raises one of these exceptions. See [Test a flow](/builder/testing).

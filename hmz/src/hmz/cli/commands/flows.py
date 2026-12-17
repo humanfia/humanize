@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMANDS"]
 
-#: Where one item of an `-a` or an `-e` ends and the next begins, as `hmz exec` splits them: a comma
+#: Where one item of an `-a` or an `-e` ends and the next begins, as `hmz run` splits them: a comma
 #: followed by a role and `=`.
 _ITEMS = re.compile(r",\s*(?=[A-Za-z_][\w-]*=)")
 
@@ -251,7 +251,7 @@ def _shown(flow: Declared) -> list[str]:
             ]
         )
     )
-    start = ["hmz", "exec", "-f", shlex.quote(flow.name)]
+    start = ["hmz", "run", "-f", shlex.quote(flow.name)]
     lines.append(t("agents"))
     agents: list[list[str]] = []
     for role in flow.agents:
@@ -461,7 +461,7 @@ def _fork(call: Call) -> None:
     call.answers({"said": forked.said, "at": forked.at}, [forked.said])
 
 
-#: What `check` and `setup` take to say what an epic is set up with, as `hmz exec` spells it.
+#: What `check` and `setup` take to say what an epic is set up with, as `hmz run` spells it.
 _SET_UP = (
     Arg(
         ("-a", "--agents"),
@@ -472,7 +472,7 @@ _SET_UP = (
     ),
     Arg(
         ("-e", "--envs"),
-        "the environment for one environment role, as `hmz exec -e` "
+        "the environment for one environment role, as `hmz run -e` "
         "writes one, for example `local` or `ssh@NAME/DIRECTORY`",
         metavar="ROLE=ENV",
         many=True,
@@ -721,7 +721,7 @@ COMMANDS = (
                 "that can fill it and what it may touch, each environment "
                 "role, each param with its type, default and description, "
                 "the options this folder last set it up with, and an `hmz "
-                "exec` line to fill in.",
+                "run` line to fill in.",
                 output=_DECLARED,
                 methods=("flows.get",),
                 see=("flows backends", "flows check", "flows list"),
@@ -814,8 +814,8 @@ COMMANDS = (
             Command(
                 "check",
                 "check that an epic of a flow would start, without starting it",
-                says="Takes the options `hmz exec` takes and checks everything "
-                "`hmz exec` checks before an epic starts: the flow, each "
+                says="Takes the options `hmz run` takes and checks everything "
+                "`hmz run` checks before an epic starts: the flow, each "
                 "role and what fills it, the params, the budget, the epic to "
                 "resume and the backup targets. Starts no agent and no "
                 "environment, and does not check whether an environment can "
@@ -824,12 +824,12 @@ COMMANDS = (
                     Arg(
                         ("flow",),
                         "the flow: a name `hmz flows list` prints, or a path or ref "
-                        "as `hmz exec -f` takes one",
+                        "as `hmz run -f` takes one",
                     ),
                     *_SET_UP,
                     Arg(
                         ("--resume",),
-                        "check resuming the epic `hmz exec --resume` would pick up instead "
+                        "check resuming the epic `hmz run --resume` would pick up instead "
                         "of starting a new one",
                     ),
                     WORKSPACE,
@@ -844,7 +844,7 @@ COMMANDS = (
                     Example(
                         "hmz flows check stateful_ralph --resume -p budget.cost=5 --json "
                         "| jq .names",
-                        "check resuming `stateful_ralph` as `hmz exec --resume` would, and "
+                        "check resuming `stateful_ralph` as `hmz run --resume` would, and "
                         "print the agent filling each role as JSON",
                     ),
                 ),

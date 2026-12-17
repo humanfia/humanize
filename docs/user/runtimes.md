@@ -108,10 +108,10 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the runtime name after `@` in `-e`. Use `ROLE=DRIVER[@RUNTIME][/WORKDIR]` with `hmz exec` and `DRIVER[@RUNTIME][/DIRECTORY]` with `hmz chat`. The first command below assigns the `box` role of a flow to `gpu-box`; the second starts a chat on it.
+Pass the runtime name after `@` in `-e`. Use `ROLE=DRIVER[@RUNTIME][/WORKDIR]` with `hmz run` and `DRIVER[@RUNTIME][/DIRECTORY]` with `hmz chat`. The first command below assigns the `box` role of a flow to `gpu-box`; the second starts a chat on it.
 
 ```sh
-hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -e ssh@gpu-box/~/shop "Add a discount code to checkout"
 ```
 

@@ -9,7 +9,7 @@ An environment is a working directory on a machine. Use this page to look up env
 
 ## Environment spec
 
-Pass one spec per environment role to `hmz exec -e`. Repeat the flag or separate specs with commas.
+Pass one spec per environment role to `hmz run -e`. Repeat the flag or separate specs with commas.
 
 ```text
 ROLE=DRIVER[@PROVIDER][/WORKDIR]
@@ -27,9 +27,9 @@ ROLE=DRIVER[@PROVIDER][/WORKDIR]
 Pass the same spec without `ROLE=` to `hmz chat start -e` and `hmz chat move`, to `env` in `chat.start` and `chat.move`, and to each value of the `envs` map when an epic starts.
 
 ```sh
-hmz exec -f FLOW -e repo=ssh@build-box/home/alex/shop "add a discount code to checkout"
-hmz exec -f FLOW -e repo=ssh@build-box -e scratch=local/tmp/scratch "add a discount code to checkout"
-hmz exec -f FLOW -e repo=docker/srv/shop,far=ssh@[alex@far.host:2222]/srv/shop "add a discount code to checkout"
+hmz run -f FLOW -e repo=ssh@build-box/home/alex/shop "add a discount code to checkout"
+hmz run -f FLOW -e repo=ssh@build-box -e scratch=local/tmp/scratch "add a discount code to checkout"
+hmz run -f FLOW -e repo=docker/srv/shop,far=ssh@[alex@far.host:2222]/srv/shop "add a discount code to checkout"
 hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 ```
 
@@ -52,7 +52,7 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 
 The driver is any there is: the six above, and any other one installed as a package (see `hmz env-drivers`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
-Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
+Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
 A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 

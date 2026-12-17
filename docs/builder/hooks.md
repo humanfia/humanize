@@ -77,7 +77,7 @@ function = "__init__:tested"
 Run the flow:
 
 ```sh
-hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```
 

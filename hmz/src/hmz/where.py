@@ -201,7 +201,7 @@ def workspace(where: str | os.PathLike[str] | None = None) -> str:
 
 
 #: What names a host beside a workspace's own: a chat's, `chat:` and a few hex digits, an
-#: Ai-chan conversation's, `ai:` and a few, or one `hmz exec`'s, `exec:` and a few. A
+#: Ai-chan conversation's, `ai:` and a few, or one `hmz run`'s, `exec:` and a few. A
 #: workspace's own host -- the one its flows run in, one at a time -- is the slot "".
 _SLOT = re.compile(r"(?:(?:chat|ai|exec):[0-9a-f]{1,32})?")
 
@@ -215,7 +215,7 @@ def slot(said: object) -> str:
 
     Args:
       said: What was asked for: "" or None for the workspace's own host, `chat:<hex>` for a
-        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz exec`'s.
+        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz run`'s.
 
     Returns:
       The slot.

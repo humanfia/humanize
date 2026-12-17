@@ -66,7 +66,7 @@ _AT = (
     Arg(
         ("--slot",),
         "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` "
-        "for an `hmz exec` epic; when not given, the folder's own host, where "
+        "for an `hmz run` epic; when not given, the folder's own host, where "
         "its epics run",
         metavar="SLOT",
     ),

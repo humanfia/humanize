@@ -63,10 +63,10 @@ While the epic runs, the first row of the monitor shows each limit as spent out 
 
 ## From the command line
 
-Pass a budget to `hmz exec` with `-p`. The command refuses to start if you omit a budget, and exits with status `2`.
+Pass a budget to `hmz run` with `-p`. The command refuses to start if you omit a budget, and exits with status `2`.
 
 ```sh
-hmz exec -f ralph_loop -a agent=claude/claude-haiku-4-5 \
+hmz run -f ralph_loop -a agent=claude/claude-haiku-4-5 \
   -p budget.duration=1h30m -p budget.cost=5 -p budget.output_tokens=200k \
   "Add a discount code to checkout"
 ```
@@ -79,7 +79,7 @@ hmz exec -f ralph_loop -a agent=claude/claude-haiku-4-5 \
 | `budget.graceful` | `true` or `false` for every limit; also `1`, `yes`, `on`, `0`, `no`, `off` |
 | `budget.graceful.duration`, `budget.graceful.cost`, `budget.graceful.output_tokens` | the same, for one limit; it overrides `budget.graceful` |
 
-When the budget ends the epic, `hmz exec` writes a line starting with `hmz exec: stopped --` and the limit name to standard error, then exits with status `0`.
+When the budget ends the epic, `hmz run` writes a line starting with `hmz run: stopped --` and the limit name to standard error, then exits with status `0`.
 
 ![hmz exec run with an output-token limit: four rounds, then "stopped" naming the limit, and exit status 0](/shots/user-budgets-exec.svg)
 

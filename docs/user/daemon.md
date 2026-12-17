@@ -7,9 +7,9 @@ description: Know what the daemon is, when it starts and stops, how to keep it r
 
 The daemon is one background process per machine and user. It holds every epic and chat so they keep running when you close a window. The first interface that needs the daemon starts it automatically.
 
-![Humanize Desktop, hmz web, hmz, hmz exec, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
+![Humanize Desktop, hmz web, hmz, hmz run, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
-Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run. If the daemon exits or restarts, its hosts normally keep running. Hosts and interfaces reconnect to the next daemon.
+Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and epic started by `hmz run`. If the daemon exits or restarts, its hosts normally keep running. Hosts and interfaces reconnect to the next daemon.
 
 **The Linux login service is an exception.** When its daemon exits, systemd also stops the hosts the service started. Let their runs finish before you stop or restart the service.
 
@@ -19,7 +19,7 @@ You do not need to start or stop the daemon by hand.
 
 | What happens | When |
 | --- | --- |
-| The daemon starts | The first time you run `hmz`, `hmz exec`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way. |
+| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way. |
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |

@@ -5,7 +5,7 @@ description: Run a flow from a Python script with the SDK, follow its events, an
 
 # Drive Humanize from Python
 
-Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz exec` do.
+Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz run` do.
 
 ![Your script asks the daemon to run a flow and follows it; the daemon holds the epic, and Humanize Desktop shows the same epic](/diagrams/tutorials-drive-from-python-1.svg)
 
@@ -133,7 +133,7 @@ run.wait()
 print(f"result: {run.result!r}, raised: {run.raised!r}")
 ```
 
-Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz exec --json`. Keep callbacks short because they run on another thread.
+Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz run --json`. Keep callbacks short because they run on another thread.
 
 `start()` returns once the epic has started, and `wait()` blocks until the epic ends. Afterward, `run.result` holds the return value and `run.raised` holds any exception.
 
@@ -219,4 +219,4 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 - [The Python SDK](/builder/sdk): everything else `Hmz` and `Run` can do.
 - [The person as an agent](/builder/outworlder): how a flow asks questions and handles away status.
 - [Test a flow](/builder/testing): run a flow with scripted agents and zero tokens.
-- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz exec`.
+- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz run`.

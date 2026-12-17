@@ -12,8 +12,8 @@ Look up agent spec syntax, harness capabilities, effort ladders, sign-in ways, f
 ![An agent spec is a role, a harness, an optional account, a model and an optional effort; or a role and the name of a virtual nous](/diagrams/reference-agents-1.svg)
 
 ```text
-hmz exec   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
-hmz exec   -a ROLE=NOUS[,...]
+hmz run   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
+hmz run   -a ROLE=NOUS[,...]
 hmz chat start -a CLI[@ACCOUNT]/MODEL[:EFFORT]
 ```
 
@@ -21,7 +21,7 @@ Use the same string in `settings.toml` and the SDK. Omit the role to write a con
 
 | Part | Rule |
 | --- | --- |
-| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz exec`, omitted on `hmz chat`. Giving a role twice is an error. |
+| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz run`, omitted on `hmz chat`. Giving a role twice is an error. |
 | `CLI` | A harness name or alias from the table below, or an added ACP CLI name. |
 | `@ACCOUNT` | The account that runs the turns. If omitted, the agent uses this machine's sign-in. Matches `[A-Za-z0-9][A-Za-z0-9._-]*`. |
 | `MODEL` | The model ID listed by the harness. May contain `/` and `:`. |
@@ -48,7 +48,7 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 | No model | `missing model; expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]` |
 | `@` with nothing after it | `expected an account after @, as in claude@deepseek/MODEL:EFFORT` |
 | A role that is no identifier | `'NAME' is not a place a flow could declare` |
-| No role on `hmz exec` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
+| No role on `hmz run` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
 | A role given twice | `the role 'NAME' is given twice` |
 | Several specs where `settings.toml` or the SDK takes one | ``expected one agent: a `,` separates several, each read on its own`` |
 | A nous name that is not saved | `'NAME' is no nous written down` |

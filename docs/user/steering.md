@@ -122,5 +122,5 @@ Lines tagged **Flow** in the app or `flow's` in the terminal belong to the run a
 - The app does not show waiting lines. Check the terminal pins to see lines that have not been taken yet.
 - Sending a line never stops a run. To stop a run, see [Stop a run](/user/stopping).
 - To ask about a run without an agent hearing, [ask a side question](/user/side-questions). To answer a flow, see [Answer a flow's questions](/user/questions).
-- `hmz exec` has no prompt and takes no lines.
+- `hmz run` has no prompt and takes no lines.
 - A flow can send a line into its own agent's running turn. See [Sessions and turns](/builder/turns).

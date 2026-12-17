@@ -906,8 +906,8 @@ api_key = "sky-test-key"
 ```
 
 ```sh
-hmz exec -f @local/probe -e box=dexec/work -p budget.duration=10m "probe"
-hmz exec -f @local/probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=dexec/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
 ```
 
 ```text

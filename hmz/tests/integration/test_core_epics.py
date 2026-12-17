@@ -1,6 +1,6 @@
-"""What a run leaves behind -- its epic -- picked up by `hmz exec --resume` and exported.
+"""What a run leaves behind -- its epic -- picked up by `hmz run --resume` and exported.
 
-Each run is a real `python -m hmz exec` driving the stand-in `claude`; what it wrote down is
+Each run is a real `python -m hmz run` driving the stand-in `claude`; what it wrote down is
 read back through `hmz.sdk.Hmz.epics`, which is how every tool outside reads a run.
 """
 
@@ -19,7 +19,7 @@ from hmz.runtime import Hmz as Workspace
 from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
 from hmz.sdk import Hmz, Refused
 from tests.homes import rehome
-from tests.integration.doubles_core import AGENT, hmz_exec, install, started
+from tests.integration.doubles_core import AGENT, hmz_run, install, started
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,7 +37,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _loop(*more: str) -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "flame_chase",
         "-a",
@@ -152,7 +152,7 @@ def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
     with pytest.raises(SystemExit) as stopped:
         main(
             [
-                "exec",
+                "run",
                 "-f",
                 "goal",
                 "-a",
@@ -178,7 +178,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     Workspace(project).accounts.write(
         "claude", "work", env={"ANTHROPIC_API_KEY": SECRET}
     )
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "goal",
         "-a",

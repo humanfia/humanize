@@ -604,13 +604,13 @@ class Hmz:
         return telemetry.start()
 
     def read(self, argv: list[str]) -> Line:
-        """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.
+        """Reads an `hmz run` line: the flow, what each role is given, the params and budget.
 
         `-a` and `-e` are read by this machine's daemon, for this workspace; a line with
         neither reaches no daemon.
 
         Args:
-          argv: The line, as `hmz exec` takes it.
+          argv: The line, as `hmz run` takes it.
 
         Returns:
           The line, read. Nothing is loaded: whether the flow takes what it names is asked
@@ -662,7 +662,7 @@ class Hmz:
           none runs, and a private one of this program's where any role is a driver.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts, and a `Flow`
+          Refused: For everything `hmz run` refuses before an epic starts, and a `Flow`
             or module a daemon cannot load from a file.
           OSError: If the daemon cannot be reached.
         """
@@ -713,7 +713,7 @@ class Hmz:
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts.
+          Refused: For everything `hmz run` refuses before an epic starts.
           OSError: If the daemon cannot be reached.
         """
         return Run(
@@ -733,10 +733,10 @@ class Hmz:
         )
 
     def exec(self, argv: list[str]) -> Any:
-        """Runs the flow one `hmz exec` line names, on what it names, through the daemon.
+        """Runs the flow one `hmz run` line names, on what it names, through the daemon.
 
         Args:
-          argv: The line, as `hmz exec` takes it.
+          argv: The line, as `hmz run` takes it.
 
         Returns:
           What the flow returned, as its `ended` record says it.

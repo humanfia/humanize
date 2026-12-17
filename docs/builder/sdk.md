@@ -43,12 +43,12 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `profile_flow` | `True` to sample the flow's Python code while it runs. |
 | `profile_environment` | `True` to profile the programs the agents start. |
 
-If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz exec` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
+If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz run` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
 
 You can also check or run flows in three other ways:
 
 - `hmz.runner(flow, ...)` takes the same arguments except `task` and `outworlder`. It checks the epic and stores the daemon's response in `checked`.
-- `hmz.exec(argv)` runs an `hmz exec` argument list and returns the flow's result.
+- `hmz.exec(argv)` runs an `hmz run` argument list and returns the flow's result.
 - `hmz.read(argv)` parses the argument list without running it.
 
 ```python

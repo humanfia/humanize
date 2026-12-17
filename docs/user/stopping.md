@@ -70,7 +70,7 @@ In a chat, `/stop` interrupts the open turn and keeps the chat. With no turn ope
 
 ## From the command line {#from-the-command-line}
 
-Send a signal to `hmz exec` to stop its epic. The command waits for the epic to close everything, then exits with 128 plus the signal number.
+Send a signal to `hmz run` to stop its epic. The command waits for the epic to close everything, then exits with 128 plus the signal number.
 
 | Signal | How to send it | Exit status |
 | --- | --- | --- |
@@ -105,5 +105,5 @@ A stopped epic is recorded as `stopped`, and its sessions and figures remain rea
 - Stopping a chat ends only its open turn; the chat stays ready for your next message. You cannot force-stop a chat turn.
 - In the terminal, running `/stop` while following [Ai-chan](/user/ai-chan) stops only her open turn.
 - Closing the browser tab or the app does not stop an epic. Leaving the terminal interface while a flow runs asks whether to stop it or leave it running; see [Leave it running and come back](/user/leaving).
-- If `hmz exec` is killed any other way, such as with `kill -9`, its epic keeps running in the daemon.
-- Any signal already ignored when `hmz exec` starts stays ignored, such as `SIGHUP` under `nohup` or `SIGINT` for a background job in a script.
+- If `hmz run` is killed any other way, such as with `kill -9`, its epic keeps running in the daemon.
+- Any signal already ignored when `hmz run` starts stays ignored, such as `SIGHUP` under `nohup` or `SIGINT` for a background job in a script.

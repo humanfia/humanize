@@ -4,7 +4,7 @@ Each workspace's runs are held by hosts of their own -- :class:`hmz.runtime.Host
 and who is outside them, in a process standing in the workspace -- the way `screen` holds a
 shell: a process of its own, in a session of its own, that a terminal closing cannot reach. A
 workspace has its own host, which runs its flows one at a time, and a host per chat and per
-`hmz exec` beside it, each named by its slot (see :func:`hmz.where.slot`). Every client speaks
+`hmz run` beside it, each named by its slot (see :func:`hmz.where.slot`). Every client speaks
 JSON-RPC to the daemon over a session of its own (:mod:`hmz.daemon.routing`), and the daemon
 speaks for it to the host.
 

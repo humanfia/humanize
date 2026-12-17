@@ -211,7 +211,7 @@ def test_a_flow_is_shown_with_a_line_that_starts_it(
         ),
         "Start the flow",
         (
-            "  hmz exec -f tells -a coder=HARNESS/MODEL -e box=ENV -p about=VALUE "
+            "  hmz run -f tells -a coder=HARNESS/MODEL -e box=ENV -p about=VALUE "
             "-p budget.cost=USD TASK"
         ),
     ]
@@ -235,7 +235,7 @@ def test_a_flow_that_declares_nothing_says_none_and_answers_whole_as_json(
         "params",
         "  none",
         "Start the flow",
-        "  hmz exec -f tells -p budget.cost=USD TASK",
+        "  hmz run -f tells -p budget.cost=USD TASK",
     ]
     flows.get.assert_called_once_with("tells", "/w")
 

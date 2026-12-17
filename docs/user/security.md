@@ -112,7 +112,7 @@ Open **Settings**, then **General**, and set **Error reports** to **On** or **Of
 
 ### From the command line
 
-`hmz exec`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](/reference/settings) to configure reporting without the prompt.
+`hmz run`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](/reference/settings) to configure reporting without the prompt.
 
 ## Settings
 

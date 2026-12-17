@@ -1,4 +1,4 @@
-"""An `hmz exec` line, as `Hmz.read` reads it: the options here, `-a` and `-e` by the daemon.
+"""An `hmz run` line, as `Hmz.read` reads it: the options here, `-a` and `-e` by the daemon.
 
 This machine's daemon is stood in at its calls: what `flows.parse` is asked, and what it answers
 or refuses. How a daemon reads an `-a` or an `-e` is its own (`hmz.runtime.flowing.specs`).
@@ -217,7 +217,7 @@ def test_what_the_daemon_cannot_read_is_a_line_that_is_not_one(
         Hmz(tmp_path).read(["-f", "x", "-a", "b=codxe/m", "t"])
 
     assert exited.value.code == 2
-    assert capsys.readouterr().err.splitlines()[-1] == f"hmz exec: error: {said}"
+    assert capsys.readouterr().err.splitlines()[-1] == f"hmz run: error: {said}"
 
 
 def test_a_daemon_gone_while_it_read_the_line_is_one_not_reached(
@@ -256,7 +256,7 @@ def test_help_loads_no_flow_and_reaches_no_daemon(
 
     assert exited.value.code == 0
     help_text = " ".join(capsys.readouterr().out.split())
-    assert "hmz exec" in help_text
+    assert "hmz run" in help_text
     assert "none alone disables backups" in help_text
     assert "cannot be combined with named targets" in help_text
 

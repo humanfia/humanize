@@ -1,6 +1,6 @@
-"""A session one `hmz exec` kept in its flow's state, carried on by a later run picking it up.
+"""A session one `hmz run` kept in its flow's state, carried on by a later run picking it up.
 
-Each run is a real `python -m hmz exec` driving the stand-in `claude`, which resumes a
+Each run is a real `python -m hmz run` driving the stand-in `claude`, which resumes a
 conversation only from where Claude keeps one for the directory it is started in, and copies
 the whole of it into a fork. So the later run's session answers from the conversation as it
 stood when the state kept it only where Humanize copied it out then, brought the copy in
@@ -32,7 +32,7 @@ from tests.homes import setting
 from tests.integration.doubles_core import (
     AGENT,
     MODEL,
-    hmz_exec,
+    hmz_run,
     install,
     started,
     write_flow,
@@ -88,7 +88,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _remembers(tmp_path: Path, *argv: str) -> subprocess.CompletedProcess[str]:
-    return hmz_exec(
+    return hmz_run(
         "-f",
         str(tmp_path / "flows" / "remembers"),
         "-a",

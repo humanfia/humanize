@@ -89,7 +89,7 @@ Opus 4.1 took the actor's turn and Haiku 4.5 took the review. Codex has no row b
 Pass the virtual nous name where a model name goes. In the project folder, run:
 
 ```sh
-hmz exec -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5:high -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5:high -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 Each turn ends with a line showing its tokens, its cost, and the model that answered.

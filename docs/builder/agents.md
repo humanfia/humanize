@@ -66,7 +66,7 @@ function = "__init__:careful"
 Run the flow with one `-a` flag per role:
 
 ```sh
-hmz exec -f @local/careful -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/careful -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-opus-4-1 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```

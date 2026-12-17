@@ -64,10 +64,10 @@ See [The terminal interface](/user/terminal).
 
 ## From the command line
 
-Run `hmz exec` to start an epic with one command:
+Run `hmz run` to start an epic with one command:
 
 ```sh
-hmz exec -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 | Part | Word |
@@ -85,6 +85,6 @@ See [The command line](/user/command-line).
 
 ## Good to know
 
-- The terminal and `hmz exec --help` call a harness a `CLI`. `hmz exec --help` also calls an account a `PROVIDER`.
+- The terminal and `hmz run --help` call a harness a `CLI`. `hmz run --help` also calls an account a `PROVIDER`.
 - In the app, an omitted effort appears as `Default`, and the working directory for an epic or chat is called **Folder**.
-- You never pass an outworlder role with `-a`; under `hmz exec`, the flow treats you as away and does not wait for your answers.
+- You never pass an outworlder role with `-a`; under `hmz run`, the flow treats you as away and does not wait for your answers.

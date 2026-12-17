@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" role="img">
-<title>The nightly job: at 02:00 a runner takes the task and the sign-in secret from your repository, installs hmz and the agent CLI, runs the flow with hmz exec, exports the epic, and leaves a pull request, an artifact and a git backup</title>
+<title>The nightly job: at 02:00 a runner takes the task and the sign-in secret from your repository, installs hmz and the agent CLI, runs the flow with hmz run, exports the epic, and leaves a pull request, an artifact and a git backup</title>
 <rect width="760" height="280" rx="12" fill="#f4f8f9"/>
 <style>
 .s{animation:s1 9s infinite both}
@@ -37,7 +37,7 @@
 
 <g class="s s3">
 <rect x="248" y="136" width="280" height="40" rx="8" fill="#d9f1f4" stroke="#0b7080" stroke-width="1.5"/>
-<text x="264" y="161"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#0b7080">hmz exec</tspan> runs the flow</text>
+<text x="264" y="161"><tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" fill="#0b7080">hmz run</tspan> runs the flow</text>
 </g>
 
 <g class="s s4">

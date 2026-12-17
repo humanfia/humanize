@@ -415,9 +415,9 @@ def forked(hmz: Any, flow: str) -> dict[str, Any]:
 
 
 def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
-    """Checks the epic a flow and its set-up make, as `hmz exec` does, without starting it.
+    """Checks the epic a flow and its set-up make, as `hmz run` does, without starting it.
 
-    Every check `hmz exec` makes before an epic starts is made: the flow is found and loaded,
+    Every check `hmz run` makes before an epic starts is made: the flow is found and loaded,
     every role and what fills it, the params, the budget, the epic to pick up and the backup
     targets -- the checks :class:`hmz.runtime.runner.Runner` makes as it is made -- and the
     price list as it is kept. Whether an env can be reached, and so where each harness goes
@@ -433,7 +433,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
       of the budget nothing it drives can enforce, in words.
 
     Raises:
-      RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
+      RpcError: 400 with the sentence `hmz run` prints after `hmz run: error: `.
     """
     from hmz.model import Refused
     from hmz.places import working_in
@@ -483,7 +483,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
     """Reads `-a` and `-e` as a run in a workspace reads them on this machine, starting nothing.
 
-    This takes no flow and imports none. Each is resolved as `hmz exec` resolves it
+    This takes no flow and imports none. Each is resolved as `hmz run` resolves it
     there: a virtual nous to the agent it starts at, a CLI by its profile, a runtime's
     saved directory where the spec writes none. Only active drivers are used. A
     project-only env or harness driver is refused with an install command for its source
@@ -498,7 +498,7 @@ def parsed(said: Mapping[str, Any]) -> dict[str, Any]:
       Every agent and every environment, in the order written, field by field.
 
     Raises:
-      RpcError: 400 with the sentence `hmz exec` prints after `hmz exec: error: `.
+      RpcError: 400 with the sentence `hmz run` prints after `hmz run: error: `.
     """
     from pathlib import Path
 

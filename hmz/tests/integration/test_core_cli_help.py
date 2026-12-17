@@ -140,7 +140,7 @@ def test_an_example_is_a_line_its_own_parser_takes(name: str) -> None:
             named, found, rest = tree.named(words[1:])
             own += named == path
             if found.passes is not None:
-                continue  # a command that reads its own line, as `hmz exec` does
+                continue  # a command that reads its own line, as `hmz run` does
             try:
                 tree.parser(named, found).parse_args(rest)
             except SystemExit:

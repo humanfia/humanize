@@ -127,7 +127,7 @@ Pass a concrete or virtual nous wherever a command accepts an agent:
 
 ```sh
 hmz chat start -a careful "Add a discount code to checkout"
-hmz exec -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 The CLI logs each wait and each fallback to another nous.

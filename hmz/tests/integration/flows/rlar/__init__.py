@@ -1,6 +1,6 @@
 """RLAR (flowbench: rlar) -- an actor works in one session, and a fresh reviewer reads its work.
 
-    hmz exec -f rlar -a actor=claude/claude-opus-5:high -a reviewer=codex/gpt-5.6-sol:high \
+    hmz run -f rlar -a actor=claude/claude-opus-5:high -a reviewer=codex/gpt-5.6-sol:high \
         -p budget.cost=20 "the task"
 
 Each round's reviewer is told the task and what the actor said as it ended its turn, and reads

@@ -163,7 +163,7 @@ Start the flow in the app or `hmz` to see questions appear as the flow runs. See
 
 ## Handle nobody being there
 
-Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz exec`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
+Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz run`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
 
 When the role is away, `run` returns immediately:
 
@@ -178,7 +178,7 @@ While the role is away, `show` does nothing. If the person goes away while a que
 Give every field a safe default for unattended runs. In `approve`, `keep` defaults to `False`, so an unattended run undoes the change:
 
 ```sh
-hmz exec -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
 ![hmz exec of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
@@ -292,13 +292,13 @@ function = "__init__:judged"
 :::
 
 ```sh
-hmz exec -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
+hmz run -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
     -p budget.duration=10m "Add a discount code"
 ```
 
 ![hmz exec of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
 
-Even under `hmz exec`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
+Even under `hmz run`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
 
 ## Test and drive from code
 

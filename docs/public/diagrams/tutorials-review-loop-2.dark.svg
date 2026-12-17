@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 224" role="img">
-<title>The same flow run two ways: hmz exec gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies</title>
+<title>The same flow run two ways: hmz run gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies</title>
 <rect width="760" height="224" rx="12" fill="#172026"/>
 <defs>
 <marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#9aa9b0"/></marker>
 </defs>
 <g font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" fill="#e8f0f2">
 <rect x="24" y="32" width="160" height="64" rx="8" fill="#0f161a" stroke="#435058" stroke-width="1.5"/>
-<text x="104" y="60" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz exec</text>
+<text x="104" y="60" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz run</text>
 <text x="104" y="80" text-anchor="middle" font-size="12" fill="#b3c3c8">a real run</text>
 
 <rect x="24" y="128" width="160" height="64" rx="8" fill="#3b1f2c" stroke="#ff94c2" stroke-width="1.5"/>

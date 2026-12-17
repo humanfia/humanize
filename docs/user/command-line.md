@@ -1,25 +1,25 @@
 ---
 title: The command line
-description: Run a flow or a chat from a script with hmz exec and hmz chat, capture the answer, read the events as JSON, and act on the exit status.
+description: Run a flow or a chat from a script with hmz run and hmz chat, capture the answer, read the events as JSON, and act on the exit status.
 ---
 
 # The command line
 
-Run flows and chats from scripts, cron, and CI with two non-interactive commands. `hmz exec` runs a flow to completion as a new epic. `hmz chat start` and `hmz chat say` send one message to an agent and print the answer. Both run in the current directory, start the daemon if needed, and never wait for you at a prompt during a run or a turn.
+Run flows and chats from scripts, cron, and CI with two non-interactive commands. `hmz run` runs a flow to completion as a new epic. `hmz chat start` and `hmz chat say` send one message to an agent and print the answer. Both run in the current directory, start the daemon if needed, and never wait for you at a prompt during a run or a turn.
 
 ![A terminal: hmz exec runs the goal flow, the agent runs the tests, answers, and the turn's tokens and time are printed](/shots/user-command-line-exec.svg)
 
 ## Run a flow
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 Pass the flow, a budget, and the task. The task is a single argument; place it after `--` if it starts with a dash. Put options in any order, before or after the task. Repeat `-a`, `-e`, and `-p`, or pass comma-separated values.
 
 | Option | What it sets | More |
 | --- | --- | --- |
-| `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz exec` never installs a flow. | [Find and install flows](/user/flows) |
+| `-f FLOW` | The flow: an installed name (`goal`, `@local/FLOW`), a path starting with `.`, `/` or `~`, or `git+URL#subdir`. `hmz run` never installs a flow. | [Find and install flows](/user/flows) |
 | `-a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]` | What each agent role runs. `ROLE=NAME` assigns a virtual nous. | [Start an epic](/user/epics) |
 | `-e ROLE=DRIVER[@RUNTIME][/WORKDIR]` | Where each environment role the flow declares works. A required role left out refuses the run. The flow's own workspace is always the current directory and takes no `-e`. | [Environments](/user/environments) |
 | `-p KEY=VALUE` | A flow param. | [Start an epic](/user/epics) |
@@ -82,12 +82,12 @@ Run `hmz chat COMMAND --help` for every argument, example, JSON field and exit s
 
 Redirect stdout and stderr to separate the answer from the logs in both commands.
 
-![Diagram: hmz exec writes answers or JSON events to stdout, progress and errors to stderr, and ends with an exit status](/diagrams/user-command-line-1.svg)
+![Diagram: hmz run writes answers or JSON events to stdout, progress and errors to stderr, and ends with an exit status](/diagrams/user-command-line-1.svg)
 
 **stdout** receives each turn's answer and any flow output. **stderr** receives progress: active agents, tool calls, notices, errors, and each turn's tokens and time.
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout" > answer.txt 2> run.log
+hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout" > answer.txt 2> run.log
 ```
 
 ![A terminal: the run's stdout goes to answer.txt and its stderr to run.log; the exit status is 0 and answer.txt holds only the agent's answer](/shots/user-command-line-streams.svg)
@@ -96,10 +96,10 @@ When both streams go to the same terminal, Humanize prints the answer once, inli
 
 ## Read the events as JSON
 
-Pass `--json` to `hmz exec` to stream one JSON object per event to stdout. Any flow output goes to stderr instead.
+Pass `--json` to `hmz run` to stream one JSON object per event to stdout. Any flow output goes to stderr instead.
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 --json "Add a discount code to checkout" > events.ndjson
+hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 --json "Add a discount code to checkout" > events.ndjson
 jq -c '{kind, cli, text}' events.ndjson
 ```
 
@@ -120,13 +120,13 @@ A redirected stderr is plain. Set `FORCE_COLOR=1` for CI logs that render colour
 
 ## Handle prompts without a user
 
-`hmz exec` marks you as away for the entire run. If the flow asks a question, Humanize answers immediately with an empty response or the form's defaults, and the run continues. See [Answer a flow's questions](/user/questions).
+`hmz run` marks you as away for the entire run. If the flow asks a question, Humanize answers immediately with an empty response or the form's defaults, and the run continues. See [Answer a flow's questions](/user/questions).
 
 `hmz chat start` and `hmz chat say` run one turn, keep the chat, and exit. Run `hmz chat say` to continue it.
 
 ## Start an epic and come back to it
 
-`hmz exec` stays until its epic ends. `hmz epic start` starts the same epic in the daemon and returns at once, so a script can start it, do something else, and steer it later:
+`hmz run` stays until its epic ends. `hmz epic start` starts the same epic in the daemon and returns at once, so a script can start it, do something else, and steer it later:
 
 ```bash
 hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2
@@ -136,9 +136,9 @@ hmz epic say 'use the staging database'
 hmz epic stop
 ```
 
-Roles, params and the budget are written as for `hmz exec`. Unlike `hmz exec`, roles are not away: a question waits until you answer it with `hmz epic answer`, in the app or in the terminal. Pass `--away` to have nobody asked, and `--follow` to stay until the epic ends.
+Roles, params and the budget are written as for `hmz run`. Unlike `hmz run`, roles are not away: a question waits until you answer it with `hmz epic answer`, in the app or in the terminal. Pass `--away` to have nobody asked, and `--follow` to stay until the epic ends.
 
-Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz exec` or with `--slot exec:`. `hmz host list` prints every workspace and slot, and `hmz host stop` closes one.
+Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz run` or with `--slot exec:`. `hmz host list` prints every workspace and slot, and `hmz host stop` closes one.
 
 | To | Run |
 | --- | --- |
@@ -151,7 +151,7 @@ Every `hmz epic` and `hmz host` command takes `--json` and documents itself unde
 
 ## Stop a run with a signal
 
-| Signal | `hmz exec` | `hmz chat` |
+| Signal | `hmz run` | `hmz chat` |
 | --- | --- | --- |
 | <kbd>ctrl+c</kbd> (SIGINT), SIGTERM, SIGHUP | Stops the epic, waits for it to end, then exits. | Detaches from the chat, leaves it running in the daemon, and exits. |
 | A second <kbd>ctrl+c</kbd> | Forces the stop: closes open turns and exits immediately. | |
@@ -160,11 +160,11 @@ Both commands exit with 128 plus the signal number: 130 for SIGINT, 143 for SIGT
 
 ![A terminal: hmz exec is sent SIGTERM while the agent works; it says the turn was cut off and the exit status is 143](/shots/user-command-line-signal.svg)
 
-Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. If `hmz exec` dies any other way, the epic keeps running in the daemon. See [Stop a run](/user/stopping).
+Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. If `hmz run` dies any other way, the epic keeps running in the daemon. See [Stop a run](/user/stopping).
 
 ## Check the exit status
 
-| Status | `hmz exec` | `hmz chat` |
+| Status | `hmz run` | `hmz chat` |
 | --- | --- | --- |
 | 0 | The flow returned, or its budget ran out. | The turn finished. |
 | 1 | The flow failed, or the daemon was unreachable. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
@@ -172,7 +172,7 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 | 3 | | The daemon was unreachable. |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 
-Exhausting the budget is a normal exit. `hmz exec` prints `hmz exec: stopped -- <reason>` to stderr and exits 0.
+Exhausting the budget is a normal exit. `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0.
 
 ## Let an agent use the command line
 
@@ -222,8 +222,8 @@ To try it in the current shell only, run `eval "$(hmz help completions bash)"` i
 
 ## Good to know
 
-No option of `hmz exec` or `hmz chat` reads from an environment variable; pass everything on the command line. The coding agent's CLI must be installed and signed in on the machine; see [Coding agents](/user/agents).
+No option of `hmz run` or `hmz chat` reads from an environment variable; pass everything on the command line. The coding agent's CLI must be installed and signed in on the machine; see [Coding agents](/user/agents).
 
-After the epic ends, `hmz exec` waits up to 60 seconds for backups to finish, then leaves a slow one and says so on stderr. Pass `--backup none` to skip them. A cost limit cannot stop a model with no listed price; `hmz exec` warns on stderr and continues.
+After the epic ends, `hmz run` waits up to 60 seconds for backups to finish, then leaves a slow one and says so on stderr. Pass `--backup none` to skip them. A cost limit cannot stop a model with no listed price; `hmz run` warns on stderr and continues.
 
-`hmz chat say` rejects messages that match Humanize's `/` commands or a `$` flow name; run flows with `hmz exec`. The agent's own `/`, `$`, `!` and `@` lines work as in any chat; see [Commands, skills and files in a chat](/user/chat-input). For all flags, see the [CLI reference](/reference/cli). For a complete example, see [Run a flow every night in CI](/tutorials/nightly-in-ci).
+`hmz chat say` rejects messages that match Humanize's `/` commands or a `$` flow name; run flows with `hmz run`. The agent's own `/`, `$`, `!` and `@` lines work as in any chat; see [Commands, skills and files in a chat](/user/chat-input). For all flags, see the [CLI reference](/reference/cli). For a complete example, see [Run a flow every night in CI](/tutorials/nightly-in-ci).

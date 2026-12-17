@@ -2426,7 +2426,7 @@ def open_outworlder(
         role asking as its `asker`. A turn asked for a schema is one question carrying the
         whole schema, the context, the face and the session, answered with the JSON text of
         a value its `check` passed. Answers None when nobody answered -- they walked away,
-        or the interface closed. None for nobody at all, which is `hmz exec`.
+        or the interface closed. None for nobody at all, which is `hmz run`.
       away: Whether nobody is there now for one `Outworlder` role -- `/afk` -- asked whenever
         it matters. None for away exactly when there is nobody to `ask`.
       show: Pushes context nobody answers to the person, as `(role, session, context)`, on
