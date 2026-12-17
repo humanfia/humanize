@@ -133,6 +133,8 @@ jobs:
               - hmz/src/hmz/envdrivers/**
               - hmz/src/hmz/reach/**
               - hmz/src/hmz/rpc/**
+              # The SDK's reader of an `hmz exec` line, which the agents' tests read `-a` through.
+              - hmz/src/hmz/sdk/**
             integration-daemon:
               - *shared
               - *kernel

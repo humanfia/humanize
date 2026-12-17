@@ -186,12 +186,12 @@ on an import outside it: to add a layer or an edge, edit `ALLOWED` and this tabl
 | `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
 | `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `runtime.migration` |
-| `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings` |
+| `runtime.runner` | a run: the flow loaded and handed its drivers, and written down | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
 | `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `reach.unix`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.tracing` |
 | `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `reach`, `rpc`, `runtime`, `trust` |
 | `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
-| `sdk` | the Python API another program calls: a client of a daemon | `flows`, `reach`, `rpc` |
+| `sdk` | the Python API another program calls: a client of a daemon, and the `hmz exec` line it reads | `flows`, `reach`, `rpc` |
 | `tui` | the terminal interface | `flows`, `reach.daemons`, `reach.link`, `reach.local`, `reach.routes`, `reach.sshconfig`, `rpc`, `words` |
 | `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `reach`, `rpc` |
 | `words` | what the command line and the terminal interface say: texts, read from the page's catalogs and its own (`words/argon/`), and nothing that runs | nothing |
@@ -299,7 +299,7 @@ rather than an import, which the test does not see.
 | how a flow runs | `runtime/flowing/`, then check those flows too |
 | how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
 | how an env driver is loaded and called | `runtime/envdriving/loaded.py` and `importing.py` (shared with harness drivers) import it into the process that opens its environments, `runtime/envdriving/hosting.py` calls it on a loop of its own there, and `envdrivers/bridge.py` runs an `exec://` target's commands through it |
-| the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
+| the `hmz exec` line: a flag, a refusal | its options, `sdk/lines.py`; what `-a` and `-e` take, `runtime/flowing/specs.py`, which the daemon reads them with; a refusal once the flow is checked, `runtime/runner.py` |
 | a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in its package under `harnessdrivers/builtin/` |
 | one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models, accounts | its harness driver, `harnessdrivers/builtin/<harness>/` |
 | what every harness driver is written against | `harnessdrivers/` and `coganchor/harnessed.py`; finding and loading drivers, `runtime/harnessdriving/` |

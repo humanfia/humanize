@@ -1,4 +1,4 @@
-"""What starts a flow: the `hmz exec` line, the checks before a run, and the run written down."""
+"""What starts a flow: the checks before a run, and the run written down."""
 
 from __future__ import annotations
 
@@ -33,125 +33,12 @@ from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
 from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
-from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+from hmz.runtime.flowing.specs import AgentSpec, EnvSpec, parse_agents, parse_envs
 from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, Ask
-from hmz.runtime.runner import Line, Runner, read_line
+from hmz.runtime.runner import Runner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
-
-
-# ------------------------------------------------------------------ the line
-
-
-def test_a_whole_line_is_read() -> None:
-    line = read_line(
-        [
-            "-f",
-            "ralph",
-            "-a",
-            "builder=claude/opus:high,reviewer=codex@me/o3",
-            "-e",
-            "box=local/srv",
-            "-p",
-            "rounds=3,budget.cost=5",
-            "--params",
-            "budget.duration=1h",
-            "--profile-flow",
-            "--profile-environment",
-            "--resume",
-            "--json",
-            "--",
-            "-do it",
-        ]
-    )
-
-    assert line.flow == "ralph"
-    assert line.task == "-do it"
-    assert [str(one) for one in line.agents] == [
-        "builder=claude/opus:high",
-        "reviewer=codex@me/o3:auto",
-    ]
-    assert line.envs == (
-        EnvSpec("box", line.envs[0].driver, "", PurePosixPath("/srv")),
-    )
-    assert line.params == {"rounds": "3"}
-    assert line.budget == Budget(cost=5.0, duration=datetime.timedelta(hours=1))
-    assert (line.profile_flow, line.profile_environment) == (True, True)
-    assert (line.resume, line.as_json) == (True, True)
-
-
-def test_a_bare_line_is_a_flow_and_a_task() -> None:
-    line = read_line(["--flow", "chat", "hello"])
-
-    assert line == Line("chat", "hello")
-    assert line.agents == line.envs == ()
-    assert line.params == {}
-    assert line.budget is None
-    assert (line.profile_flow, line.profile_environment) == (False, False)
-    assert (line.resume, line.as_json) == (False, False)
-
-
-def test_repeated_flags_add_up_in_order() -> None:
-    line = read_line(
-        [
-            "-f",
-            "x",
-            "-a",
-            "b=claude/opus",
-            "--agents",
-            "c=codex/o3",
-            "-e",
-            "d=local/a",
-            "t",
-        ]
-    )
-
-    assert [one.role for one in line.agents] == ["b", "c"]
-    assert [one.role for one in line.envs] == ["d"]
-
-
-@pytest.mark.parametrize(
-    ("argv", "says"),
-    [
-        (["task"], "the following arguments are required: -f/--flow"),
-        (["-f", "x"], "the following arguments are required: task"),
-        (["-f", "x", "--nope", "t"], "unrecognized arguments: --nope"),
-        (["-f", "x", "-a", "builder", "t"], "-a 'builder'"),
-        (["-f", "x", "-a", "b=claude/opus,b=codex/o3", "t"], "given twice"),
-        (["-f", "x", "-a", "b=claude/opus,", "t"], "expected one agent"),
-        (["-f", "x", "-e", "", "t"], "an item is empty"),
-        (["-f", "x", "-e", "box", "t"], "-e 'box'"),
-        (["-f", "x", "-e", "box=local@/srv", "t"], "local takes no provider"),
-        (["-f", "x", "-e", "box=nowhere/srv", "t"], "is not a driver"),
-        (["-f", "x", "-e", "1box=local/srv", "t"], "is not an identifier"),
-        (["-f", "x", "-e", "box=ssh/srv", "t"], "ssh has nothing on this machine"),
-        (["-f", "x", "-p", "rounds", "t"], "-p"),
-        (["-f", "x", "-p", "budget.nope=1", "t"], "not a limit"),
-        (["-f", "x", "-p", "budget.cost=lots", "t"], "budget.cost"),
-        (["-f", "x", "-p", "budget.output_tokens=1.5", "t"], "budget.output_tokens"),
-        (["-f", "x", "-p", "budget.graceful=perhaps", "t"], "true or false"),
-    ],
-)
-def test_a_line_that_is_not_one_exits_saying_why(
-    argv: list[str], says: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exited:
-        read_line(argv)
-
-    assert exited.value.code == 2
-    assert says in capsys.readouterr().err
-
-
-def test_help_loads_no_flow(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exited:
-        read_line(["--help"])
-
-    assert exited.value.code == 0
-    help_text = " ".join(capsys.readouterr().out.split())
-    assert "hmz exec" in help_text
-    assert "none alone disables backups" in help_text
-    assert "cannot be combined with named targets" in help_text
 
 
 # ------------------------------------------------------------------ the flow
@@ -476,13 +363,12 @@ def test_specs_are_opened_as_drivers_and_spelled_as_given(engine_: Flowing) -> N
 
 
 def test_specs_a_line_read_are_taken_as_they_are(engine_: Flowing) -> None:
-    line = read_line(
-        ["-f", "ralph", "-a", "builder=claude/opus", "-e", "box=local/a", "t"]
-    )
+    agents = parse_agents(["builder=claude/opus"])
+    envs = parse_envs(["box=local/a"])
 
-    runner = _runner(agents=line.agents, envs=line.envs)
+    runner = _runner(agents=agents, envs=envs)
 
-    assert engine_.opened_agents == list(line.agents)
+    assert engine_.opened_agents == agents
     assert runner.used == {"box": "local/a"}
 
 
@@ -583,7 +469,7 @@ def test_a_role_typed_as_a_drivers_own_takes_no_other_driver(
 
 
 def test_an_environment_role_given_twice_is_refused(engine_: Flowing) -> None:
-    (spec,) = read_line(["-f", "x", "-e", "box=local/a", "t"]).envs
+    (spec,) = parse_envs(["box=local/a"])
 
     with pytest.raises(Refused, match="duplicate environment role 'box'"):
         _runner(envs=[spec, spec])
@@ -1411,35 +1297,6 @@ def test_what_a_run_spent_is_the_engines_reckoning_kept_when_it_ends(
 
 
 # ------------------------------------------------------------------ backups
-
-
-@pytest.mark.parametrize(
-    ("argv", "backup"),
-    [
-        ([], None),
-        (["--backup", "lab", "--backup", "home"], ("lab", "home")),
-        (["--backup", "none"], ()),
-    ],
-)
-def test_the_backup_targets_are_read_off_the_line(
-    argv: list[str], backup: tuple[str, ...] | None
-) -> None:
-    assert read_line(["-f", "x", *argv, "t"]).backup == backup
-
-
-@pytest.mark.parametrize("backup", [("none", "lab"), ("lab", "none")])
-def test_none_cannot_be_combined_with_named_backup_targets(
-    backup: tuple[str, str], capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exited:
-        read_line(["-f", "x", "--backup", backup[0], "--backup", backup[1], "t"])
-
-    output = capsys.readouterr()
-    assert exited.value.code == 2
-    assert output.out == ""
-    assert "--backup none cannot be combined with named targets" in output.err
-    assert "use --backup none alone to disable backups" in output.err
-    assert "or --backup NAME to select targets" in output.err
 
 
 @pytest.fixture

@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from hmz.sdk.flows import Flows as SdkFlows
     from hmz.sdk.flows import Flowverses as SdkFlowverses
     from hmz.sdk.harnessdrivers import HarnessDrivers
+    from hmz.sdk.lines import Line
     from hmz.sdk.nous import NousBook
     from hmz.sdk.runtimes import Runtimes
     from hmz.sdk.settings import Settings
@@ -572,6 +573,30 @@ class Hmz(Workspace):
         """
         clis: dict[str, dict[str, Any]] = _backends().answer.get("clis") or {}
         return bool((clis.get(backend) or {}).get("ready"))
+
+    def read(self, argv: list[str]) -> Line:
+        """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.
+
+        `-a` and `-e` are read by this machine's daemon, for this workspace; a line with
+        neither reaches no daemon.
+
+        Args:
+          argv: The line, as `hmz exec` takes it.
+
+        Returns:
+          The line, read. Nothing is loaded: whether the flow takes what it names is asked
+          of it once it is checked.
+
+        Raises:
+          SystemExit: If the line is not one argparse accepts, or an `-a`, `-e` or `-p`
+            on it cannot be read.
+          OSError: For a line with `-a` or `-e`, if the daemon cannot be reached.
+          Refused: For a line with `-a` or `-e` the daemon refuses to read for anything but
+            what they say.
+        """
+        from hmz.sdk.lines import read
+
+        return read(argv, self._workspace)
 
     def runner(
         self,

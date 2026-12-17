@@ -134,8 +134,18 @@ class Hmz:
     def read(self, argv: list[str]) -> Line:
         """Parse `argv` as the options and task of `hmz run` (see `hmz-run(1)`).
 
-        Imports no flow. Help writes to stdout and raises `SystemExit(0)`; an invalid
-        line writes usage and the error to stderr and raises `SystemExit(2)`.
+        Imports no flow. `-a` and `-e` are read by this machine's daemon, started if none
+        runs, as its `flows.parse` reads them for this workspace; a line with neither, and
+        a line refused for an empty item or a role given twice, reaches no daemon. Help
+        writes to stdout and raises `SystemExit(0)`; an invalid line, `-a` and `-e` the
+        daemon refuses as unreadable included, writes usage and the error to stderr and
+        raises `SystemExit(2)`.
+
+        Raises:
+            OSError: A line with `-a` or `-e`, and the daemon cannot be reached or
+                started, or its session ends before it answers.
+            Refused: A line with `-a` or `-e` the daemon refuses to read for anything
+                but what they say, with its message and code.
         """
 
     def runner(

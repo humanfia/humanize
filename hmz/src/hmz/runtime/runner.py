@@ -1,9 +1,8 @@
-"""What starts a flow: the line naming it, the drivers it is handed, and the run written down.
+"""What starts a flow: the drivers it is handed, and the run written down.
 
-The line is read here rather than beside the command that carries it out, because the terminal
-interface starts a flow from the same parts: a flow, what each of its agent and environment
-roles is given, its params, and what the run may spend. A reader that lived in the command line
-would be one the interface had to reach up into.
+A flow is started from the same parts wherever it is started -- a flow, what each of its agent
+and environment roles is given, its params, and what the run may spend -- whether an `hmz exec`
+line (:mod:`hmz.sdk.lines`) or the terminal interface named them.
 
 A run is four steps, and the first three refuse before anything runs. The flow is loaded and
 what it declares is read (:mod:`hmz.runtime.flowing.finding`); what each role is given is
@@ -32,7 +31,7 @@ import threading
 import time
 import weakref
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hmz import telemetry
 from hmz.model import Refused
@@ -64,173 +63,12 @@ if TYPE_CHECKING:
 
     from .epic import Epic
 
-__all__ = ["Line", "Runner", "read_line"]
+__all__ = ["Runner"]
 
 #: What is told of each session a run opens, as it is opened: the role it was opened for, the
 #: coganchor agent and conversation behind it, and where it works -- or None for a driver that
 #: does not say.
 type Opened = Callable[[str, AgentBase, SessionBase, Placement | None], None]
-
-
-class Line(NamedTuple):
-    """An `hmz exec` line, read.
-
-    Attributes:
-      flow: The flow, as the line named it.
-      task: What it is to do.
-      agents: What each agent role is given, in the order the line wrote them.
-      envs: What each environment role is given, likewise.
-      params: Each param as the line wrote it, which the flow's own model reads.
-      budget: What the run may spend, as its `-p budget.<limit>=` said, or None where the
-        line said nothing of it.
-      profile_flow: Whether to sample the flow's own Python while the run goes.
-      profile_environment: Whether to profile the programs the run's agents start, as well as
-        trace them.
-      resume: Whether to pick up the newest run of the flow here that can be.
-      as_json: Whether a program is reading the run rather than a person.
-      backup: The backup targets the epic goes to, by name, or None for the defaults.
-    """
-
-    flow: str
-    task: str
-    agents: tuple[AgentSpec, ...] = ()
-    envs: tuple[EnvSpec, ...] = ()
-    params: dict[str, str] = {}  # noqa: RUF012 -- a NamedTuple's default, never written to
-    budget: Budget | None = None
-    profile_flow: bool = False
-    profile_environment: bool = False
-    resume: bool = False
-    as_json: bool = False
-    backup: tuple[str, ...] | None = None
-
-
-def read_line(argv: list[str]) -> Line:
-    """Reads an `hmz exec` line.
-
-    Only the line: which roles the flow has, and whether it needs a budget, are asked of the
-    flow by :class:`Runner`, so that `--help` loads no flow and pays for no driver.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      The line.
-
-    Raises:
-      SystemExit: For a line that is not one, as argparse rejects it -- an unknown flag, no
-        flow or task, or an `-a`, `-e` or `-p` that cannot be read.
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        prog="hmz exec",
-        description="Run an agent flow in this directory.",
-        allow_abbrev=False,
-    )
-    parser.add_argument(
-        "-f",
-        "--flow",
-        required=True,
-        metavar="FLOW",
-        help="the flow to run: a name (ralph_loop, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
-        "starting with ., / or ~, or git+URL#subdir; NAME:OTHER for another flow of its "
-        "module",
-    )
-    parser.add_argument(
-        "-a",
-        "--agents",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="what an agent role runs: ROLE=CLI[@PROVIDER]/MODEL[:EFFORT], where CLI is "
-        "e.g. claude or codex; comma-separate or repeat for more roles",
-    )
-    parser.add_argument(
-        "-e",
-        "--envs",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="where an environment role works: ROLE=DRIVER[@PROVIDER][/WORKDIR], "
-        "PROVIDER a saved runtime or, for ssh only, a host in brackets "
-        "(ssh@[me@box:22]/srv); none, except for ssh, is this machine",
-    )
-    parser.add_argument(
-        "-p",
-        "--params",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE[,...]",
-        help="a flow param, read as its type or as JSON; budget.duration, budget.cost "
-        "(USD), budget.output_tokens and budget.graceful -- or budget.graceful.<limit> "
-        "for one limit -- set what the run may spend, which is required",
-    )
-    parser.add_argument(
-        "--profile-flow",
-        action="store_true",
-        help="sample the flow's own Python while the run goes, so the run's trace shows "
-        "where the flow spent its time between and around the turns",
-    )
-    parser.add_argument(
-        "--profile-environment",
-        action="store_true",
-        help="sample the programs the agents start while the run goes, so the run's trace "
-        "shows what each turn spent its time on beside the turn",
-    )
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="pick up the newest run of this flow here, if the flow can be picked up",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="as_json",
-        help="write the run to stdout as NDJSON, one object per event, for a program "
-        "to read",
-    )
-    parser.add_argument(
-        "--backup",
-        action="append",
-        metavar="NAME",
-        help="a backup target in settings to back the epic up to, repeatable; none "
-        "alone disables backups and cannot be combined with named targets; the "
-        "default targets when not given",
-    )
-    parser.add_argument(
-        "task",
-        help="what the flow is to do, after -- if it starts with a dash",
-    )
-    args = parser.parse_args(argv)
-    backup: list[str] | None = args.backup
-    if backup is not None and "none" in backup:
-        if set(backup) != {"none"}:
-            parser.error(
-                "--backup none cannot be combined with named targets; use --backup none "
-                "alone to disable backups, or --backup NAME to select targets"
-            )
-        backup = []
-
-    from hmz.model import SpecError
-    from hmz.model.budget import parse_budget, parse_params
-    from hmz.runtime.flowing.specs import parse_agents, parse_envs
-
-    try:
-        return Line(
-            flow=args.flow,
-            task=args.task,
-            agents=tuple(parse_agents(args.agents)),
-            envs=tuple(parse_envs(args.envs)),
-            params=parse_params(args.params),
-            budget=parse_budget(args.params),
-            profile_flow=args.profile_flow,
-            profile_environment=args.profile_environment,
-            resume=args.resume,
-            as_json=args.as_json,
-            backup=None if backup is None else tuple(backup),
-        )
-    except SpecError as bad:
-        parser.error(str(bad))
 
 
 class Runner:

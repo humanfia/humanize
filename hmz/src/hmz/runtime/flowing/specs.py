@@ -1,7 +1,7 @@
 """What a command line says a run is given: its agents and environments.
 
 Two flags, each taking any number of occurrences and each occurrence a comma-separated list,
-split as :func:`hmz.model.flag_items` splits them::
+split as :func:`hmz.model.role_items` splits them, each role given once::
 
     -a coder=claude/opus:high,reviewer=codex@work/gpt-5:medium
     -e repo=ssh@gpu-box/home/me/repo -e scratch=local/tmp/scratch
@@ -17,7 +17,7 @@ import re
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from hmz.model import AgentSpecError, EnvSpecError, flag_items
+from hmz.model import AgentSpecError, EnvSpecError, role_items
 from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 
 if TYPE_CHECKING:
@@ -84,11 +84,9 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     from .spi import harness_of
 
     specs: list[AgentSpec] = []
-    roles: set[str] = set()
-    for item in flag_items(values, "-a", AgentSpecError):
+    for role, item in role_items(values, "-a", AgentSpecError):
         said = item.strip()
-        role, written, _ = said.partition("=")
-        if not written or not role.strip():
+        if not role:
             raise AgentSpecError(
                 f"-a {said!r}: expected <role>=<harness>[@<provider>]/<model>[:<effort>] "
                 "or <role>=<nous>"
@@ -96,14 +94,11 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
         named = said.partition("=")[2].strip()
         virtual = "/" not in named and nous.virtual(named)
         try:
-            role, profile, model, effort, provider = backends.read(
-                f"{role.strip()}={nous.entry(named)}" if virtual else said
+            _, profile, model, effort, provider = backends.read(
+                f"{role}={nous.entry(named)}" if virtual else said
             )
         except ValueError as error:
             raise AgentSpecError(f"-a {said!r}: {error}") from error
-        if role in roles:
-            raise AgentSpecError(f"-a: the role {role!r} is given twice")
-        roles.add(role)
         harness = harness_of(profile.name)
         specs.append(
             AgentSpec(
@@ -154,11 +149,10 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         role given twice.
     """
     specs: list[EnvSpec] = []
-    roles: set[str] = set()
     from hmz.runtime.envdriving.known import kinds
 
     there = kinds()
-    for item in flag_items(values, "-e", EnvSpecError):
+    for _, item in role_items(values, "-e", EnvSpecError):
         said = item.strip()
         read = _ENV.fullmatch(said)
         if read is None:
@@ -186,9 +180,6 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
                 "for a runtime saved with one"
             )
         workdir = PurePosixPath(at[1:] if at[1:].startswith("~") else at)
-        if role in roles:
-            raise EnvSpecError(f"-e: the role {role!r} is given twice")
-        roles.add(role)
         specs.append(EnvSpec(role, driver, provider, workdir))
     return specs
 

@@ -16,8 +16,8 @@ not pay for the terminal interface it is not opening.
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
 `exec` has none:
-the line it takes is read by :func:`hmz.runtime.runner.read_line`, since the terminal
-interface starts a flow from the same parts.
+the line it takes is the SDK's to read (:mod:`hmz.sdk.lines`), since `Hmz.exec` takes the same
+line.
 
 :mod:`hmz.cli.output` is the one module every command may reach: who is reading -- somebody at
 a terminal, or a program -- is one question rather than one per command, and it costs nothing
@@ -131,7 +131,8 @@ def _executes(argv: list[str]) -> int:
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
-    line = hmz.read(argv)
+    with _before():
+        line = hmz.read(argv)
     from hmz.runtime.migration import notice
 
     notice(lambda said: print(said, file=sys.stderr))
@@ -141,7 +142,7 @@ def _executes(argv: list[str]) -> int:
     from hmz.model.budget import BudgetExceeded
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
-        try:
+        with _before():
             # Nobody is at a prompt, so whoever is outside the epic is away: a flow that asks
             # the person anything is answered with nothing, or its schema's defaults.
             running = hmz.run(
@@ -156,15 +157,6 @@ def _executes(argv: list[str]) -> int:
                 resume=line.resume,
                 backup=line.backup,
             )
-        except Refused as error:
-            # A flow that is not there, or one given other roles than it declares, is a
-            # command line that was wrong before anything ran, so it exits as argparse's
-            # own rejections do. What the flow raises for itself is the flow's.
-            print(f"hmz exec: error: {error}", file=sys.stderr)
-            raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         ended: list[int] = []
         running.watch(shown.heard)
         running.opened(shown.opened)
@@ -212,6 +204,28 @@ def _executes(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+@contextlib.contextmanager
+def _before() -> Generator[None]:
+    """Says what stopped a line before its epic started, and exits as `hmz exec` does.
+
+    A refusal -- a flow that is not there, one given other roles than it declares, whatever
+    else the daemon refuses -- is a command line that was wrong before anything ran, so it
+    exits as argparse's own rejections do. What the flow raises for itself is the flow's.
+    """
+    from hmz.model import Refused
+
+    from .output import unreached
+
+    try:
+        yield
+    except Refused as error:
+        print(f"hmz exec: error: {error}", file=sys.stderr)
+        raise SystemExit(2) from error
+    except OSError as error:
+        print(unreached(error), file=sys.stderr)
+        raise SystemExit(1) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
