@@ -418,7 +418,7 @@ def test_specs_use_the_named_workspace_for_install_hints_and_require_an_active_d
     path = str(toy.resolve())
     refused = client.refused("flows.parse", workspace=str(project), **line)
     assert refused.code == Code.REFUSED
-    assert f"hmz env-drivers install {shlex.quote(path)}" in refused.message
+    assert f"hmz driver env install {shlex.quote(path)}" in refused.message
     home = client.refused("flows.parse", **line)
     assert home.code == Code.REFUSED
     assert path not in home.message

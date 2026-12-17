@@ -1,4 +1,4 @@
-"""`hmz harness-drivers`: the drivers listed, one shown, one installed and one removed."""
+"""`hmz driver harness`: the drivers listed, one shown, one installed and one removed."""
 
 from __future__ import annotations
 
@@ -71,7 +71,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
         skipped=(Said(at="/w/.hmz/harnessdrivers/x", why="it is not TOML"),),
     )
 
-    assert main(["harness-drivers", "list"]) == 0
+    assert main(["driver", "harness", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Harness drivers",
@@ -91,7 +91,7 @@ def test_no_drivers_says_so(
 ) -> None:
     drivers.list.return_value = _kept()
 
-    assert main(["harness-drivers", "list"]) == 0
+    assert main(["driver", "harness", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Harness drivers",
@@ -118,7 +118,7 @@ def test_one_driver_is_shown(
         answer={},
     )
 
-    assert main(["harness-drivers", "show", "toy"]) == 0
+    assert main(["driver", "harness", "show", "toy"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "toy  Toy  user",
@@ -143,8 +143,8 @@ def test_a_path_written_from_here_is_installed_whole(
 ) -> None:
     drivers.install.return_value = _kept(said="installed toy")
 
-    assert main(["harness-drivers", "install", "./toy"]) == 0
-    assert main(["harness-drivers", "install", "git+https://example.com/toy"]) == 0
+    assert main(["driver", "harness", "install", "./toy"]) == 0
+    assert main(["driver", "harness", "install", "git+https://example.com/toy"]) == 0
 
     assert capsys.readouterr().out.splitlines() == ["installed toy", "installed toy"]
     assert drivers.install.call_args_list == [
@@ -163,9 +163,9 @@ def test_remove_asks_first(
     typed.isatty = lambda: True  # type: ignore[method-assign]
     monkeypatch.setattr("sys.stdin", typed)
 
-    assert main(["harness-drivers", "remove", "toy"]) == 1
+    assert main(["driver", "harness", "rm", "toy"]) == 1
     drivers.remove.assert_not_called()
 
-    assert main(["harness-drivers", "remove", "toy", "-y", "--json"]) == 0
+    assert main(["driver", "harness", "rm", "toy", "-y", "--json"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"said": "x"}
     drivers.remove.assert_called_once_with("toy", workspace=str(Path.cwd()))

@@ -45,6 +45,7 @@ python -m hmz ...
 |  | `account` | List, add and remove the accounts agents run as. |
 |  | `nous` | List, scan and write nous: models, tries and fallbacks. |
 |  | `runtime` | List, write, check and remove the runtimes environments are put on. |
+|  | `driver` | List, install and remove env drivers and harness drivers. |
 | Daemons | `daemon` | Run, reach and install this machine's daemon. |
 |  | `remote` | List, add and remove the daemons of other machines. |
 |  | `secret` | List, create, rotate and revoke the secrets that admit clients. |
@@ -53,8 +54,6 @@ python -m hmz ...
 |  | `help` | Show the help of hmz or of one command. |
 |  | `update` | Update hmz to its newest release. |
 |  | `migrate` | Copy data from earlier Humanize releases and report migration status. |
-| Other commands | `env-drivers` | List, install and remove env drivers. |
-|  | `harness-drivers` | List, install and remove harness drivers. |
 
 <!-- command list: end -->
 
@@ -1581,6 +1580,10 @@ Prints the targets the backup was queued for, a line each; it does not wait for 
 | --- | --- | --- |
 | `queued` | `list` | The targets the backup was queued for. |
 
+### hmz chat harness
+
+A harness session is a conversation a harness such as Claude Code or Codex had on its own in a folder, outside hmz. These commands list, read, and continue them.
+
 ### hmz chat harness list
 
 List the harness sessions of this folder, last written first.
@@ -1676,6 +1679,371 @@ Prints the new chat's id.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `chat` | `string` | The new chat's id. |
+
+## hmz driver
+
+An env driver opens the environments of one kind, the `docker` of `-e ROLE=docker@NAME/PATH`; a harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. `env` and `harness` list, show, install and remove each kind.
+
+```text
+hmz driver env list
+hmz driver env show ID
+hmz driver env install SOURCE [options]
+hmz driver env rm ID [options]
+hmz driver harness list
+hmz driver harness show ID
+hmz driver harness install SOURCE
+hmz driver harness rm ID [options]
+```
+
+### hmz driver env
+
+An env driver opens the environments of one kind, the `docker` of `-e ROLE=docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
+
+### hmz driver env list
+
+List the env drivers.
+
+```text
+hmz driver env list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver env list` | List the env drivers. |
+| `hmz driver env list --json \| jq -r '.skipped[].why'` | Print why each skipped env driver was skipped, with jq. |
+
+Under Env drivers, one line per env driver: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz driver env show
+
+Show one env driver.
+
+```text
+hmz driver env show ID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The id of the env driver. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver env show docker` | Show the env driver `docker`. |
+
+Prints the env driver's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `id` | `string` | The id of the env driver, as `-e` names it. |
+| `name` | `string` | The name it is shown as. |
+| `description` | `string` | One line about it. |
+| `origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
+| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `at` | `string` | Its folder or archive. |
+| `object` | `string` | The object that implements it, `module:attr`. |
+| `env_mixins` | `list` | The env mixins it can grant. |
+| `pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `dependencies` | `list` | The Python packages it depends on. |
+| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `url` | `string` | Where it is published, without credentials. |
+| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers of this id a nearer place hides. |
+
+### hmz driver env install
+
+Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+
+```text
+hmz driver env install SOURCE [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `SOURCE` | Where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
+| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver env install ./e2b-driver` | Install the env driver in the folder `e2b-driver`. |
+| `hmz driver env install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env driver `e2b` from the flowverse `team`. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `touched` | `object` | The env driver installed, as `env_drivers` lists it. |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz driver env rm
+
+Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+
+```text
+hmz driver env rm ID [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The installed env driver: its id, or `@FLOWVERSE/ID`. |
+| `-y, --yes` | Do it without asking first. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver env rm e2b` | Remove the env driver `e2b` after confirming. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `removed` | `boolean` | Whether there was one to remove. |
+| `env_drivers` | `list` | The env driver each id is answered by. |
+| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
+| `env_drivers[].name` | `string` | The name it is shown as. |
+| `env_drivers[].description` | `string` | One line about it. |
+| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
+| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `env_drivers[].at` | `string` | Its folder or archive. |
+| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
+| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
+| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
+| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `env_drivers[].url` | `string` | Where it is published, without credentials. |
+| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | The daemon refused it, or you did not answer yes. |
+
+### hmz driver harness
+
+A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
+
+### hmz driver harness list
+
+List the harness drivers.
+
+```text
+hmz driver harness list
+```
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver harness list` | List the harness drivers. |
+| `hmz driver harness list --json \| jq -r '.harness_drivers[].name'` | Print the product each harness driver drives, with jq. |
+
+Under Harness drivers, one line per driver: its id, the product it drives, where it was found, the version installed, and whether it does not load or its dependencies still have to be installed; then the packages a nearer place hides, and what was skipped and why.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
+| `shadowed` | `list` | The harness driver packages a nearer place hides. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz driver harness show
+
+Show one harness driver.
+
+```text
+hmz driver harness show ID
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The id of the harness driver, or any name it answers to. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver harness show claude` | Show the harness driver `claude`. |
+
+Prints the driver's id, product and place, then its folder, object, aliases, agent mixins, reflective tools, environment, dependencies, site and what it was installed from, and the packages of its id a nearer place hides.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `id` | `string` | The id of the harness driver, as `-a` names it. |
+| `name` | `string` | The product it drives. |
+| `description` | `string` | One line about it. |
+| `origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `verse` | `string` | The flowverse it was installed from, or empty. |
+| `at` | `string` | Its folder or archive. |
+| `object` | `string` | The object that implements it, `module:attr`. |
+| `aliases` | `list` | The other names `-a` may call it by. |
+| `agent_mixins` | `list` | The agent mixins it serves. |
+| `reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `environment` | `boolean` | Whether its turns work in an environment. |
+| `dependencies` | `list` | The Python packages it depends on. |
+| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `url` | `string` | Where it is published, without credentials. |
+| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `ready` | `boolean` | Whether its dependencies are installed. |
+| `loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `error` | `string` | Why it does not load, or empty. |
+| `shadowed` | `list` | The harness driver packages of this id a nearer place hides. |
+
+### hmz driver harness install
+
+Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running.
+
+```text
+hmz driver harness install SOURCE
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `SOURCE` | Where the harness driver package is: a folder or archive, `git+URL[@REF][#DIR]`, or an https:// URL of an archive. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver harness install ./my-driver` | Install the harness driver package in the folder `my-driver`. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `touched` | `object` | The harness driver installed, as `harness_drivers` lists it. |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
+| `shadowed` | `list` | The harness driver packages a nearer place hides. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+### hmz driver harness rm
+
+Removes your installed copy of the harness driver package. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
+
+```text
+hmz driver harness rm ID [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `ID` | The installed harness driver package's id. |
+| `-y, --yes` | Do it without asking first. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz driver harness rm my-driver` | Remove the harness driver package `my-driver` after confirming. |
+
+Prints what was done, in one line.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `said` | `string` | What was done, in words. |
+| `removed` | `boolean` | Whether there was one to remove. |
+| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
+| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
+| `harness_drivers[].name` | `string` | The product it drives. |
+| `harness_drivers[].description` | `string` | One line about it. |
+| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
+| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
+| `harness_drivers[].at` | `string` | Its folder or archive. |
+| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
+| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
+| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
+| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
+| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
+| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
+| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
+| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
+| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
+| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
+| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
+| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
+| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
+| `shadowed` | `list` | The harness driver packages a nearer place hides. |
+| `skipped` | `list` | What could not be taken, each `at` and `why`. |
+
+| Status | Meaning |
+| --- | --- |
+| `1` | The daemon refused it, or you did not answer yes. |
 
 ## hmz env
 
@@ -2066,6 +2434,10 @@ What the command wrote to standard output, on standard output, and what it wrote
 | --- | --- |
 | `5` | The command ran and exited with a status other than 0, or was stopped at its time limit. |
 
+### hmz env git
+
+These commands work the git repository the environment's working directory is in, as the Changes panel of the web page does: status, diff and log; stage, unstage, discard and commit; and the snapshots hmz took, with rewinding to one. They are refused in an environment that has no git.
+
 ### hmz env git status
 
 Show the branch and the changed files of an environment.
@@ -2344,6 +2716,10 @@ Prints the question on standard error, and then that the environment was rewound
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
+### hmz env term
+
+A terminal is a shell that runs in an environment. It keeps running when nobody is attached to it, on the web page or here, until it exits or is closed; several people can be attached to one at once.
+
 ### hmz env term open
 
 Starts a shell in the environment's working directory, or comes back to a running one with `--term`, and attaches this terminal to it until the shell exits. Typing `~.` at the start of a line detaches and leaves it running. When standard input is not a terminal, it is typed into the shell and its output is printed until the shell exits. With `--json` it does not attach: it starts the terminal, prints its id and leaves it running.
@@ -2434,183 +2810,6 @@ Prints `Closed.`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `term` | `string` | The id of the terminal that was closed. |
-
-## hmz env-drivers
-
-An env driver opens the environments of one kind, the `docker` of `-e docker@NAME/PATH`. Each is a folder or archive whose hmz.toml says `type = "env-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. These commands list them, show one, install one with the Python packages it depends on, and remove one. Env drivers cannot be installed or removed while an epic is running.
-
-```text
-hmz env-drivers list
-hmz env-drivers show ID
-hmz env-drivers install SOURCE [options]
-hmz env-drivers remove ID [options]
-```
-
-### hmz env-drivers list
-
-List the env drivers.
-
-```text
-hmz env-drivers list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz env-drivers list` | List the env drivers. |
-| `hmz env-drivers list --json \| jq -r '.skipped[].why'` | Print why each skipped env driver was skipped, with jq. |
-
-Under Env drivers, one line per env driver: its id, where it was found, the version installed, and whether its dependencies still have to be installed; then the ones a nearer place hides, and what was skipped and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `env_drivers` | `list` | The env driver each id is answered by. |
-| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
-| `env_drivers[].name` | `string` | The name it is shown as. |
-| `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `env_drivers[].at` | `string` | Its folder or archive. |
-| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
-| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `env_drivers[].url` | `string` | Where it is published, without credentials. |
-| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz env-drivers show
-
-Show one env driver.
-
-```text
-hmz env-drivers show ID
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The id of the env driver. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz env-drivers show docker` | Show the env driver `docker`. |
-
-Prints the env driver's id, name and place, then its folder, object, env mixins, pool, dependencies, site and what it was installed from, and the ones of its id a nearer place hides.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `id` | `string` | The id of the env driver, as `-e` names it. |
-| `name` | `string` | The name it is shown as. |
-| `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `verse` | `string` | The flowverse it was installed from, or empty. |
-| `at` | `string` | Its folder or archive. |
-| `object` | `string` | The object that implements it, `module:attr`. |
-| `env_mixins` | `list` | The env mixins it can grant. |
-| `pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `dependencies` | `list` | The Python packages it depends on. |
-| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `url` | `string` | Where it is published, without credentials. |
-| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env drivers of this id a nearer place hides. |
-
-### hmz env-drivers install
-
-Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
-
-```text
-hmz env-drivers install SOURCE [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `SOURCE` | Where the env driver is: a folder or archive, `git+URL[@REF][#DIR]`, an https:// URL of an archive, or `@FLOWVERSE/ID`. |
-| `--version VERSION` | For `@FLOWVERSE/ID`, the version to install; the newest `v&lt;semver>` when not given. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz env-drivers install ./e2b-driver` | Install the env driver in the folder `e2b-driver`. |
-| `hmz env-drivers install @team/e2b --version v1.0.0` | Install version v1.0.0 of the env driver `e2b` from the flowverse `team`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `touched` | `object` | The env driver installed, as `env_drivers` lists it. |
-| `env_drivers` | `list` | The env driver each id is answered by. |
-| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
-| `env_drivers[].name` | `string` | The name it is shown as. |
-| `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `env_drivers[].at` | `string` | Its folder or archive. |
-| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
-| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `env_drivers[].url` | `string` | Where it is published, without credentials. |
-| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz env-drivers remove
-
-Removes the nearest installed copy of the env driver, or with `@FLOWVERSE/ID` the one installed from that flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz env-drivers remove ID [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The installed env driver: its id, or `@FLOWVERSE/ID`. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz env-drivers remove e2b` | Remove the env driver `e2b` after confirming. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `removed` | `boolean` | Whether there was one to remove. |
-| `env_drivers` | `list` | The env driver each id is answered by. |
-| `env_drivers[].id` | `string` | The id of the env driver, as `-e` names it. |
-| `env_drivers[].name` | `string` | The name it is shown as. |
-| `env_drivers[].description` | `string` | One line about it. |
-| `env_drivers[].origin` | `string` | Where it was found: `user`, `flowverse` or `builtin`. |
-| `env_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `env_drivers[].at` | `string` | Its folder or archive. |
-| `env_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `env_drivers[].env_mixins` | `list` | The env mixins it can grant. |
-| `env_drivers[].pool` | `string` | The env pool it offers: `accelerated`, `compute` or `none`. |
-| `env_drivers[].here_default` | `boolean` | Whether it may open an env no `-e` names. |
-| `env_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `env_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `env_drivers[].url` | `string` | Where it is published, without credentials. |
-| `env_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `env_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `env_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `shadowed` | `list` | The env drivers a nearer place hides, as `env_drivers`. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The daemon refused it, or you did not answer yes. |
 
 ## hmz epic
 
@@ -3918,193 +4117,6 @@ Prints what was done, in one line.
 | --- | --- |
 | `1` | The daemon refused it, or you did not answer yes. |
 
-## hmz harness-drivers
-
-A harness driver drives one coding agent CLI, the `claude` of `-a ROLE=claude/MODEL`. A harness driver package is a folder or archive whose hmz.toml says `type = "harness-driver"`. Your own take precedence over those installed from a flowverse and then Humanize's own. Install project drivers before use. Listing imports active and shadowed packages. These commands list them, show one, install a package with the Python packages it depends on, and remove one. Harness drivers cannot be installed or removed while an epic is running.
-
-```text
-hmz harness-drivers list
-hmz harness-drivers show ID
-hmz harness-drivers install SOURCE
-hmz harness-drivers remove ID [options]
-```
-
-### hmz harness-drivers list
-
-List the harness drivers.
-
-```text
-hmz harness-drivers list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz harness-drivers list` | List the harness drivers. |
-| `hmz harness-drivers list --json \| jq -r '.harness_drivers[].name'` | Print the product each harness driver drives, with jq. |
-
-Under Harness drivers, one line per driver: its id, the product it drives, where it was found, the version installed, and whether it does not load or its dependencies still have to be installed; then the packages a nearer place hides, and what was skipped and why.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `harness_drivers[].name` | `string` | The product it drives. |
-| `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive. |
-| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
-| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
-| `shadowed` | `list` | The harness driver packages a nearer place hides. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz harness-drivers show
-
-Show one harness driver.
-
-```text
-hmz harness-drivers show ID
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The id of the harness driver, or any name it answers to. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz harness-drivers show claude` | Show the harness driver `claude`. |
-
-Prints the driver's id, product and place, then its folder, object, aliases, agent mixins, reflective tools, environment, dependencies, site and what it was installed from, and the packages of its id a nearer place hides.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `id` | `string` | The id of the harness driver, as `-a` names it. |
-| `name` | `string` | The product it drives. |
-| `description` | `string` | One line about it. |
-| `origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `verse` | `string` | The flowverse it was installed from, or empty. |
-| `at` | `string` | Its folder or archive. |
-| `object` | `string` | The object that implements it, `module:attr`. |
-| `aliases` | `list` | The other names `-a` may call it by. |
-| `agent_mixins` | `list` | The agent mixins it serves. |
-| `reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `environment` | `boolean` | Whether its turns work in an environment. |
-| `dependencies` | `list` | The Python packages it depends on. |
-| `requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `url` | `string` | Where it is published, without credentials. |
-| `installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `ready` | `boolean` | Whether its dependencies are installed. |
-| `loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `error` | `string` | Why it does not load, or empty. |
-| `shadowed` | `list` | The harness driver packages of this id a nearer place hides. |
-
-### hmz harness-drivers install
-
-Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running.
-
-```text
-hmz harness-drivers install SOURCE
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `SOURCE` | Where the harness driver package is: a folder or archive, `git+URL[@REF][#DIR]`, or an https:// URL of an archive. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz harness-drivers install ./my-driver` | Install the harness driver package in the folder `my-driver`. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `touched` | `object` | The harness driver installed, as `drivers` lists it. |
-| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `harness_drivers[].name` | `string` | The product it drives. |
-| `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive. |
-| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
-| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
-| `shadowed` | `list` | The harness driver packages a nearer place hides. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-### hmz harness-drivers remove
-
-Removes your installed copy of the harness driver package. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running.
-
-```text
-hmz harness-drivers remove ID [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `ID` | The installed harness driver package's id. |
-| `-y, --yes` | Do it without asking first. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz harness-drivers remove my-driver` | Remove the harness driver package `my-driver` after confirming. |
-
-Prints what was done, in one line.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `said` | `string` | What was done, in words. |
-| `removed` | `boolean` | Whether there was one to remove. |
-| `harness_drivers` | `list` | Every harness driver, the nearest package of each id first. |
-| `harness_drivers[].id` | `string` | The id of the harness driver, as `-a` names it. |
-| `harness_drivers[].name` | `string` | The product it drives. |
-| `harness_drivers[].description` | `string` | One line about it. |
-| `harness_drivers[].origin` | `string` | Where it was found: `user`, `flowverse`, or `builtin` for one of Humanize's own. |
-| `harness_drivers[].verse` | `string` | The flowverse it was installed from, or empty. |
-| `harness_drivers[].at` | `string` | Its folder or archive. |
-| `harness_drivers[].object` | `string` | The object that implements it, `module:attr`. |
-| `harness_drivers[].aliases` | `list` | The other names `-a` may call it by. |
-| `harness_drivers[].agent_mixins` | `list` | The agent mixins it serves. |
-| `harness_drivers[].reflective` | `list` | The modes of reflective tool it takes, `cli` and `mcp`. |
-| `harness_drivers[].environment` | `boolean` | Whether its turns work in an environment. |
-| `harness_drivers[].dependencies` | `list` | The Python packages it depends on. |
-| `harness_drivers[].requires_python` | `string` | The Python versions it runs on, or empty for any. |
-| `harness_drivers[].url` | `string` | Where it is published, without credentials. |
-| `harness_drivers[].installed` | `object` | What it was installed from, `version`, `commit`, `url` and `path`; null for one not installed. |
-| `harness_drivers[].site` | `string` | The folder its dependencies are installed in, or empty for none. |
-| `harness_drivers[].ready` | `boolean` | Whether its dependencies are installed. |
-| `harness_drivers[].loads` | `boolean` | Whether its object imports and is a harness driver. |
-| `harness_drivers[].error` | `string` | Why it does not load, or empty. |
-| `shadowed` | `list` | The harness driver packages a nearer place hides. |
-| `skipped` | `list` | What could not be taken, each `at` and `why`. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | The daemon refused it, or you did not answer yes. |
-
 ## hmz help
 
 Prints the help of hmz, or of the command named. Prints every command at once as text or JSON, and shell completion scripts.
@@ -5137,6 +5149,10 @@ One line per setting: its name and its value, text as it is and anything else as
 | `ice_servers[].urls` | `string\|list` | URL or URLs of the server. |
 | `ice_servers[].username` | `string` | Username of a TURN server, where it has one. |
 | `ice_servers[].credential` | `boolean` | `true` where a credential is kept; its value is never printed. |
+
+### hmz settings set
+
+Writes one setting and prints `Saved.`; with `--json`, prints every setting as it is afterwards. Each setting is a command of its own: run `hmz settings set COMMAND --help` for the values it takes.
 
 ### hmz settings set details
 

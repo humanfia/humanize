@@ -153,7 +153,7 @@ hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~
 | `docker/srv/x` | A container on this machine's Docker daemon. |
 
 The driver is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
-`apple-container` and `slurm`, or any other one installed. `hmz env-drivers list` lists them. See
+`apple-container` and `slurm`, or any other one installed. `hmz driver env list` lists them. See
 [Environments and runtimes](/reference/environments) for the complete grammar.
 
 ### Use a driver somebody else wrote
@@ -162,8 +162,8 @@ A driver for another kind of machine -- a cloud sandbox, a cluster's own schedul
 folder or archive you install, the way you install a flow:
 
 ```sh
-hmz env-drivers install git+https://github.com/alex/sandbox-driver
-hmz env-drivers install @team/sandbox
+hmz driver env install git+https://github.com/alex/sandbox-driver
+hmz driver env install @team/sandbox
 ```
 
 The first installs one from its repository, the second one your team's flowverse lists. It
@@ -171,8 +171,8 @@ installs the Python packages the driver needs with `uv`. Then save a runtime for
 needs one, as `[runtimes.<id>.<name>]` in your [settings file](/user/settings) with the keys
 its documentation names, and name it on `-e` like any other:
 `-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the
-same id. For a project source, run `hmz env-drivers install ./.hmz/envdrivers/ID` first.
-Reinstall to pick up changes. `hmz env-drivers remove ID`
+same id. For a project source, run `hmz driver env install ./.hmz/envdrivers/ID` first.
+Reinstall to pick up changes. `hmz driver env rm ID`
 takes one away. A driver runs code on your machine with your rights: install only one you
 trust. To write one, see [Env drivers](/builder/env-drivers).
 

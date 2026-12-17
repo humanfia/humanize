@@ -16,7 +16,7 @@
    "text": "Chats and epics"
   },
   {
-   "wants": "heading over the commands that set things up: flow, flowverse, workspace, settings, account, nous, runtime",
+   "wants": "heading over the commands that set things up: flow, flowverse, workspace, settings, account, nous, runtime, driver",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Setting things up"
   },

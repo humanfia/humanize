@@ -1,8 +1,8 @@
-"""`hmz harness-drivers`: the harness drivers there are, and installing and removing one."""
+"""`hmz driver harness`: the harness drivers there are, and installing and removing one."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from hmz.cli.tree import YES, Arg, Command, Example, Field, sure, table, whole
 from hmz.words import t
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
         HarnessDriversKept,
     )
 
-__all__ = ["COMMANDS"]
+__all__ = ["COMMANDS", "HARNESS"]
 
 
 def _where(one: HarnessDriverPackage) -> str:
@@ -186,130 +186,132 @@ _KEPT = (
     Field("skipped", "list", "what could not be taken, each `at` and `why`"),
 )
 
-COMMANDS = (
-    Command(
-        "harness-drivers",
-        "list, install and remove harness drivers",
-        says="A harness driver drives one coding agent CLI, the `claude` of "
-        "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
-        'whose hmz.toml says `type = "harness-driver"`. Your own take precedence '
-        "over those installed from a flowverse and then Humanize's own. Install "
-        "project drivers before use. Listing imports active and shadowed packages. "
-        "These commands list them, show one, "
-        "install a package with the Python packages it depends on, and remove one. "
-        "Harness drivers cannot be installed or removed while an epic is running.",
-        commands=(
-            Command(
-                "list",
-                "list the harness drivers",
-                examples=(
-                    Example("hmz harness-drivers list", "list the harness drivers"),
-                    Example(
-                        "hmz harness-drivers list --json | jq -r '.harness_drivers[].name'",
-                        "print the product each harness driver drives, with jq",
-                    ),
+#: Under `hmz driver` (`hmz.cli.commands.driver`).
+HARNESS: Final = Command(
+    "harness",
+    "list, install and remove harness drivers",
+    says="A harness driver drives one coding agent CLI, the `claude` of "
+    "`-a ROLE=claude/MODEL`. A harness driver package is a folder or archive "
+    'whose hmz.toml says `type = "harness-driver"`. Your own take precedence '
+    "over those installed from a flowverse and then Humanize's own. Install "
+    "project drivers before use. Listing imports active and shadowed packages. "
+    "These commands list them, show one, "
+    "install a package with the Python packages it depends on, and remove one. "
+    "Harness drivers cannot be installed or removed while an epic is running.",
+    commands=(
+        Command(
+            "list",
+            "list the harness drivers",
+            examples=(
+                Example("hmz driver harness list", "list the harness drivers"),
+                Example(
+                    "hmz driver harness list --json | jq -r '.harness_drivers[].name'",
+                    "print the product each harness driver drives, with jq",
                 ),
-                prints="Under Harness drivers, one line per driver: its id, the "
-                "product it drives, where it was found, the version installed, and "
-                "whether it does not load or its dependencies still have to be "
-                "installed; then the packages a nearer place hides, and what was "
-                "skipped and why.",
-                output=_KEPT,
-                methods=("harnessdrivers.list",),
-                see=("harness-drivers show", "harness-drivers install"),
-                run=_list,
             ),
-            Command(
-                "show",
-                "show one harness driver",
-                args=(
-                    Arg(
-                        ("id",),
-                        "the id of the harness driver, or any name it answers to",
-                    ),
+            prints="Under Harness drivers, one line per driver: its id, the "
+            "product it drives, where it was found, the version installed, and "
+            "whether it does not load or its dependencies still have to be "
+            "installed; then the packages a nearer place hides, and what was "
+            "skipped and why.",
+            output=_KEPT,
+            methods=("harnessdrivers.list",),
+            see=("driver harness show", "driver harness install"),
+            run=_list,
+        ),
+        Command(
+            "show",
+            "show one harness driver",
+            args=(
+                Arg(
+                    ("id",),
+                    "the id of the harness driver, or any name it answers to",
                 ),
-                examples=(
-                    Example(
-                        "hmz harness-drivers show claude",
-                        "show the harness driver `claude`",
-                    ),
-                ),
-                prints="Prints the driver's id, product and place, then its folder, "
-                "object, aliases, agent mixins, reflective tools, environment, "
-                "dependencies, site and what it was installed from, and the packages "
-                "of its id a nearer place hides.",
-                output=(
-                    *_driver(""),
-                    Field(
-                        "shadowed",
-                        "list",
-                        "the harness driver packages of this id a nearer place hides",
-                    ),
-                ),
-                methods=("harnessdrivers.get",),
-                see=("harness-drivers list",),
-                run=_show,
             ),
-            Command(
-                "install",
-                "install a harness driver package and what it depends on",
-                says="Copies the harness driver package into your own and installs "
-                "the Python packages it depends on with uv. An installed one of the "
-                "same id is replaced. The response loads the installed driver. "
-                "Refused while an epic is running.",
-                args=(
-                    Arg(
-                        ("source",),
-                        "where the harness driver package is: a folder or archive, "
-                        "`git+URL[@REF][#DIR]`, or an https:// URL of an archive",
-                    ),
+            examples=(
+                Example(
+                    "hmz driver harness show claude",
+                    "show the harness driver `claude`",
                 ),
-                examples=(
-                    Example(
-                        "hmz harness-drivers install ./my-driver",
-                        "install the harness driver package in the folder `my-driver`",
-                    ),
-                ),
-                prints="Prints what was done, in one line.",
-                output=(
-                    Field("said", "string", "what was done, in words"),
-                    Field(
-                        "touched",
-                        "object",
-                        "the harness driver installed, as `drivers` lists it",
-                    ),
-                    *_KEPT,
-                ),
-                methods=("harnessdrivers.install",),
-                see=("harness-drivers list", "harness-drivers remove"),
-                run=_install,
             ),
-            Command(
-                "remove",
-                "remove an installed harness driver package",
-                says="Removes your installed copy of the harness driver package. Asks "
-                "first unless `-y` is given; any answer other than yes changes nothing "
-                "and exits with status 1. Refused while an epic is running.",
-                args=(
-                    Arg(("id",), "the installed harness driver package's id"),
-                    YES,
+            prints="Prints the driver's id, product and place, then its folder, "
+            "object, aliases, agent mixins, reflective tools, environment, "
+            "dependencies, site and what it was installed from, and the packages "
+            "of its id a nearer place hides.",
+            output=(
+                *_driver(""),
+                Field(
+                    "shadowed",
+                    "list",
+                    "the harness driver packages of this id a nearer place hides",
                 ),
-                examples=(
-                    Example(
-                        "hmz harness-drivers remove my-driver",
-                        "remove the harness driver package `my-driver` after confirming",
-                    ),
-                ),
-                prints="Prints what was done, in one line.",
-                output=(
-                    Field("said", "string", "what was done, in words"),
-                    Field("removed", "boolean", "whether there was one to remove"),
-                    *_KEPT,
-                ),
-                methods=("harnessdrivers.remove",),
-                see=("harness-drivers list", "harness-drivers install"),
-                run=_remove,
             ),
+            methods=("harnessdrivers.get",),
+            see=("driver harness list",),
+            run=_show,
+        ),
+        Command(
+            "install",
+            "install a harness driver package and what it depends on",
+            says="Copies the harness driver package into your own and installs "
+            "the Python packages it depends on with uv. An installed one of the "
+            "same id is replaced. The response loads the installed driver. "
+            "Refused while an epic is running.",
+            args=(
+                Arg(
+                    ("source",),
+                    "where the harness driver package is: a folder or archive, "
+                    "`git+URL[@REF][#DIR]`, or an https:// URL of an archive",
+                ),
+            ),
+            examples=(
+                Example(
+                    "hmz driver harness install ./my-driver",
+                    "install the harness driver package in the folder `my-driver`",
+                ),
+            ),
+            prints="Prints what was done, in one line.",
+            output=(
+                Field("said", "string", "what was done, in words"),
+                Field(
+                    "touched",
+                    "object",
+                    "the harness driver installed, as `harness_drivers` lists it",
+                ),
+                *_KEPT,
+            ),
+            methods=("harnessdrivers.install",),
+            see=("driver harness list", "driver harness rm"),
+            run=_install,
+        ),
+        Command(
+            "rm",
+            "remove an installed harness driver package",
+            says="Removes your installed copy of the harness driver package. Asks "
+            "first unless `-y` is given; any answer other than yes changes nothing "
+            "and exits with status 1. Refused while an epic is running.",
+            args=(
+                Arg(("id",), "the installed harness driver package's id"),
+                YES,
+            ),
+            examples=(
+                Example(
+                    "hmz driver harness rm my-driver",
+                    "remove the harness driver package `my-driver` after confirming",
+                ),
+            ),
+            prints="Prints what was done, in one line.",
+            output=(
+                Field("said", "string", "what was done, in words"),
+                Field("removed", "boolean", "whether there was one to remove"),
+                *_KEPT,
+            ),
+            methods=("harnessdrivers.remove",),
+            see=("driver harness list", "driver harness install"),
+            run=_remove,
         ),
     ),
 )
+
+#: Under `hmz driver`, and so none at the top.
+COMMANDS: tuple[Command, ...] = ()

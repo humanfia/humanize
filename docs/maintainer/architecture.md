@@ -323,7 +323,7 @@ rather than an import, which the test does not see.
 A backend is one coding agent CLI Humanize drives, and every one is a harness driver
 ([Harness drivers](/builder/harness-drivers)). A CLI that speaks the Agent Client Protocol
 needs no code: it is added from the Accounts page of the settings. A driver of somebody else's
-needs no change to hmz: it is installed with `hmz harness-drivers install`. One shipped with hmz
+needs no change to hmz: it is installed with `hmz driver harness install`. One shipped with hmz
 is such a package under `harnessdrivers/builtin/<pkg>/`, `<pkg>` its id with `-` written `_`,
 found as `builtin`:
 
@@ -362,7 +362,7 @@ uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 
 An env driver is a kind of machine an environment is brought up on, and needs no change to hmz
 at all: it is a package written against `hmz.envdrivers` and installed with
-`hmz env-drivers install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
+`hmz driver env install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
 package under `envdrivers/builtin/<module>/`, found as `builtin`:
 
 1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its
