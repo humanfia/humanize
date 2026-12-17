@@ -480,7 +480,7 @@ fn hushed_variables_are_unset_and_told_ones_set_in_order() {
 fn a_short_command_that_never_answers_is_killed_and_given_up_on() {
     let fake = Fake::new(|_, _| Reply::default());
     let argv = sh(SWEEP, &["/tmp/tmp.S"]);
-    let said = exchanged(&fake, &argv, "/w", b"", Duration::from_millis(50)).unwrap_err();
+    let said = exchanged(&fake, &argv, "/w", b"", Duration::from_millis(50), None).unwrap_err();
     assert_eq!(
         said.to_string(),
         "the target did not answer '/bin/sh' in 0s"
@@ -492,7 +492,7 @@ fn a_short_command_that_never_answers_is_killed_and_given_up_on() {
 fn a_short_command_is_fed_a_frame_at_a_time() {
     let fake = Fake::new(|_, _| exits(0));
     let big = vec![7u8; crate::proto::CHUNK_SIZE * 2 + 1];
-    exchanged(&fake, &sh(SWEEP, &["x"]), "/w", &big, SETTLING).unwrap();
+    exchanged(&fake, &sh(SWEEP, &["x"]), "/w", &big, SETTLING, None).unwrap();
     assert_eq!(fake.asked()[0].stdin, big);
     assert_eq!(
         fake.asked()[0].request,
@@ -673,7 +673,7 @@ fn a_sign_in_refreshed_here_too_is_left_as_it_is() {
         sent: SIGNED_IN.as_bytes().to_vec(),
     }];
     fs::write(held.join("auth.json"), "{\"refresh_token\": \"here\"}").unwrap();
-    brought_back(&reads_back(REFRESHED, 0), &lent, "/w");
+    brought_back(&reads_back(REFRESHED, 0), &lent, "/w", None);
     assert_eq!(
         fs::read_to_string(held.join("auth.json")).unwrap(),
         "{\"refresh_token\": \"here\"}"
@@ -980,12 +980,17 @@ fn a_fence_the_target_cannot_hold_refuses_the_turn() {
 #[test]
 fn a_fenced_turn_is_told_its_rules_and_may_write_its_own_directory() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut config, _) = projecting(dir.path(), "key\n");
+    // A sign-in lent to the turn, a virtual home and a file brought home: each has a command
+    // run there on what the CLI may change.
+    let (mut config, _) = projecting(dir.path(), SIGNED_IN);
+    config.home = Some(virtual_home(&skill(dir.path()), ""));
+    let brought = dir.path().join("brought").to_str().unwrap().to_owned();
+    config.brings = vec![("CODEX_HOME/sessions".into(), brought)];
     config.fence = Some(fence(
         false,
         &["/home/me/.codex", "/home/me/a/../.cache", "/elsewhere"],
     ));
-    let mut fake = reads_back("", 0);
+    let mut fake = reads_back(SIGNED_IN, 0);
     fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}, "exe": EXE}));
     turned(&fake, &config, &["codex"], Meta::new(), b"")
         .said
@@ -1001,13 +1006,25 @@ fn a_fenced_turn_is_told_its_rules_and_may_write_its_own_directory() {
         }))
         .unwrap()
     );
-    // The short commands are held to nothing.
-    assert!(
-        asked
-            .iter()
-            .filter(|one| one.argv()[0] != "env")
-            .all(|one| one.request["fence"].is_null())
-    );
+    // What is run there on what the CLI may change -- its home built out of the user's, the
+    // sign-in read back, what is brought home and what it replaced written back -- is held to
+    // the CLI's own fence, less the ports it may listen on, and the rest of the short commands
+    // to nothing.
+    let mut helping = cli.request["fence"].clone();
+    helping.as_object_mut().unwrap().remove("listen");
+    let held = [SCRIPT, READ_BACK, PACK, BACK];
+    let short: Vec<&Asked> = asked.iter().filter(|one| one.argv()[0] != "env").collect();
+    for one in held {
+        assert!(short.iter().any(|asked| asked.script() == one), "{one}");
+    }
+    for one in short {
+        let fence = if held.contains(&one.script().as_str()) {
+            helping.clone()
+        } else {
+            Value::Null
+        };
+        assert_eq!(one.request["fence"], fence, "{}", one.script());
+    }
 }
 
 #[test]
@@ -1057,7 +1074,10 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         _ => match asked.script().as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
             SESSION_ASKED => says(0, b"/tmp/tmp.S"),
-            SCRIPT => says(0, b"/home/me/.moved\n"),
+            SCRIPT => says(
+                0,
+                b"/home/me/.moved\0/home/me/.claude/a\n/home/me/.claude/b\n",
+            ),
             _ => exits(0),
         },
     });
@@ -1107,6 +1127,8 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
             .chain(built.argv()[8..].iter().cloned())
             .collect::<Vec<_>>()
     );
+    // Told the links the home was built with, as building it said them.
+    assert_eq!(asked[7].stdin, b"/home/me/.claude/a\n/home/me/.claude/b\n");
     assert_eq!(asked[8].script(), SWEEP);
 }
 
@@ -1391,7 +1413,7 @@ fn a_short_command_given_up_on_is_given_up_on_at_once() {
             std::thread::sleep(Duration::from_millis(50));
             signals.interrupt();
         });
-        exchanged(&watched, &sh(SWEEP, &["x"]), "/w", b"", SETTLING)
+        exchanged(&watched, &sh(SWEEP, &["x"]), "/w", b"", SETTLING, None)
     });
     assert!(said.unwrap_err().is::<Interrupted>());
 }
