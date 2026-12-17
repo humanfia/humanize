@@ -71,6 +71,7 @@ class Daemon:
 class Session_:  # noqa: N801 -- a session with the daemon, not an epic's `Session`
     def __init__(self, daemon: Daemon) -> None:
         daemon.sessions += 1
+        self.daemon = "0123456789ab"
         self.call = daemon.call
         self.runs = Runs(cast("Any", self))
         self.backups = BackupsFamily(cast("Any", self))

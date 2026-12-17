@@ -107,7 +107,10 @@ class Outgoing:
                 # Its last answer is on its way out: nothing after it is, nor fails.
                 return
             if self._closed:
-                raise BrokenPipeError("the session has closed")
+                from hmz.rpc import Untaken
+
+                # Taken none of: nothing of it went, which a caller says apart from a loss.
+                raise Untaken("the session has closed")
             self._waiting.append((data, told))
             self._size += len(data)
             behind = self._size > BEHIND

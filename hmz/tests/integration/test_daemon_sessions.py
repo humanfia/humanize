@@ -212,7 +212,15 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
         peer.call("hosts.list", timeout=10)
     assert first.value.message == "A client says session.hello first."
     said = hello(peer, "test", "cli", timeout=10)
-    assert set(said) == {"version", "protocol", "machine", "wsl", "newer", "device"}
+    assert set(said) == {
+        "version",
+        "protocol",
+        "machine",
+        "wsl",
+        "newer",
+        "device",
+        "daemon",
+    }
     assert (said["protocol"], said["device"]) == (PROTOCOL, "local")
     assert peer.call("rpc.discover", timeout=10)["info"]["version"] == PROTOCOL
     with pytest.raises(RpcError) as missing:

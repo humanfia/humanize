@@ -15,7 +15,7 @@ import pytest
 
 from hmz.daemon import sessions
 from hmz.daemon.sessions import Idems, Outgoing, Session
-from hmz.rpc import RpcError
+from hmz.rpc import RpcError, Untaken
 from tests import held
 
 
@@ -192,7 +192,8 @@ def test_a_closed_queue_takes_nothing() -> None:
     out.close()
 
     assert pipe.closed.is_set()
-    with pytest.raises(OSError, match="closed"):
+    # Taken none of, which its peer says apart from a line lost on its way.
+    with pytest.raises(Untaken, match="closed"):
         out.sendall(_answer(1))
 
 

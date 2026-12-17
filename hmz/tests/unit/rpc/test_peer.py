@@ -7,11 +7,22 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 
 import pytest
 
-from hmz.rpc import LONGEST, Call, Closed, Code, Peer, Pipe, RpcError, encode
+from hmz.rpc import (
+    LONGEST,
+    Call,
+    Closed,
+    Code,
+    Peer,
+    Pipe,
+    RpcError,
+    Unsent,
+    Untaken,
+    encode,
+)
 from tests import held
 
 type Pipes = Callable[[], tuple[Pipe, Pipe]]
@@ -257,12 +268,15 @@ def test_close_fails_every_waiting_call_and_cancels_every_call_served(
     pending = client.request("slow")
     assert arrived.wait(5)
     client.close()
-    with pytest.raises(Closed):
+    with pytest.raises(Closed) as went:
         pending.result(5)
+    # Sent before the session went: its answer lost, never said unsent.
+    assert not isinstance(went.value, Unsent)
     assert server.wait(5)
     assert closed.is_set()
     assert held[0].cancelled.is_set()
-    with pytest.raises(Closed):
+    # One made once it had gone was never sent.
+    with pytest.raises(Unsent):
         client.call("a")
     with pytest.raises(Closed):
         client.notify("a")
@@ -656,3 +670,76 @@ def test_why_the_pipe_failed_is_kept_as_its_words_and_nothing_being_read() -> No
     )
     # What the carrier said is said all the same.
     assert str(refused.value.__cause__) == f"[Errno {errno.ECONNRESET}] reset"
+
+
+def test_a_line_its_pipe_took_none_of_is_unsent_and_never_lost(pipes: Pipes) -> None:
+    near, _ = pipes()
+
+    class _Shut:
+        """A pipe that reads on, and takes no more lines: closed before it took this one."""
+
+        def recv(self, size: int, /) -> bytes:
+            return near.recv(size)
+
+        def sendall(self, data: bytes, /) -> None:
+            del data
+            raise Untaken("the session has closed")
+
+        def close(self) -> None:
+            near.close()
+
+    peer = Peer(cast("Pipe", _Shut()))
+    with pytest.raises(Unsent):
+        peer.call("a", timeout=5)
+    # A pipe that takes no more is the session's end.
+    assert peer.closed
+
+
+def test_a_call_whose_session_closed_as_it_waited_its_turn_to_write_is_unsent(
+    pipes: Pipes,
+) -> None:
+    near, _ = pipes()
+    writing, let_go = threading.Event(), threading.Event()
+
+    class _Slow:
+        """A pipe whose first line takes until it is let go; once closed, it takes no more."""
+
+        def __init__(self) -> None:
+            self.shut = False
+
+        def recv(self, size: int, /) -> bytes:
+            return near.recv(size)
+
+        def sendall(self, data: bytes, /) -> None:
+            del data
+            if self.shut:
+                raise BrokenPipeError(errno.EPIPE, "closed")
+            writing.set()
+            assert let_go.wait(5)
+
+        def close(self) -> None:
+            self.shut = True
+            near.close()
+
+    peer = Peer(cast("Pipe", _Slow()))
+    first = threading.Thread(target=peer.notify, args=("first",), daemon=True)
+    first.start()
+    assert writing.wait(5)
+    said: list[BaseException] = []
+
+    def second() -> None:
+        try:
+            peer.request("second")
+        except Closed as why:
+            said.append(why)
+
+    waiting = threading.Thread(target=second, daemon=True)
+    waiting.start()
+    # Its turn to write behind the first line's, which the pipe is still taking.
+    time.sleep(0.1)
+    peer.close()
+    let_go.set()
+    waiting.join(5)
+    first.join(5)
+    assert len(said) == 1
+    assert isinstance(said[0], Unsent)
