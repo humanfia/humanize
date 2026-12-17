@@ -285,65 +285,93 @@ def _ending(running: Run, ended: list[int]) -> Generator[None]:
     is somebody stopping it: the epic is told to stop, unwinds and lets go of everything it
     made, and this waits for it to end before exiting as the signal would have had it.
 
-    A second terminate or hangup while it does is ignored. A second interrupt is not: it is
-    somebody at a terminal whose epic is not letting go, and it forces it -- every session
-    with a turn open is closed -- and ends the process there and then.
+    A second terminate or hangup while it does is ignored, and so is a first interrupt after
+    either. A second interrupt is not: it is somebody at a terminal whose epic is not letting
+    go, and it forces it -- every session with a turn open is closed -- and ends the process
+    with the interrupt's status once that is done, or `_FORCING` after the second interrupt,
+    whichever comes first; an epic that ends meanwhile ends it so too.
 
     Args:
       running: The run.
       ended: Where the signal that stopped it is written, once one has.
     """
+    import itertools
     import os
     import signal
     import threading
+    import time
 
-    # The stopping is done by a thread waiting for the word rather than on the signal's own
-    # frame, which may be holding a lock the stopping takes -- the run's, or the one
-    # threading takes to start a thread.
+    # The stopping and the forcing are done by threads started here, before any handler,
+    # waiting for the word, rather than on the signal's own frame: that may be holding a lock
+    # the stopping takes -- the run's -- and a thread started from it could fail into whatever
+    # it interrupted. Each word is written down before its event is set: a signal handled
+    # while it is being set, inside its lock and on this thread, finds it said rather than
+    # setting it again.
     told = threading.Event()
+    forced = threading.Event()
+    closed = threading.Event()
+    # Each interrupt's place among them, taken whole even by one handled inside another.
+    counted = itertools.count(1)
+    # When the second came.
+    second: list[float] = []
 
     def stops() -> None:
         told.wait()
         if ended:
             running.stop()
+        forced.wait()
+        if second:
+            # The epic's sessions closed under whatever turn is open.
+            running.close()
+            closed.set()
 
-    def forces() -> None:
-        # The epic's sessions closed under whatever turn is open, then this process ended
-        # as the interrupt would have ended it -- after a moment at most, however slow the
-        # daemon is to say it has.
-        closing = threading.Thread(target=running.close, daemon=True)
-        closing.start()
-        closing.join(_FORCING)
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGINT)
+    def exits() -> None:
+        forced.wait()
+        if second:
+            # As the interrupt ends it, once the sessions are closed or after a moment at
+            # most, however slow the daemon is to say it has: from here, off the main thread,
+            # where no default can be put back for the interrupt itself to do it.
+            closed.wait(max(0.0, second[0] + _FORCING - time.monotonic()))
+            os._exit(128 + signal.SIGINT)
 
     def ends(signum: int, _frame: object) -> None:
         # Once: a second is the epic already letting go of what it made, which stopping it
-        # again would cut short -- but for an interrupt, which is asked to cut it short.
-        if not ended:
+        # again would cut short -- but for an interrupt after an interrupt, which is asked to
+        # cut it short. All of it written down before either event is set.
+        forcing = signum == signal.SIGINT and next(counted) == 2  # noqa: PLR2004
+        if forcing:
+            second.append(time.monotonic())
+        stopping = not ended
+        if stopping:
             ended.append(signum)
             told.set()
-        elif signum == signal.SIGINT:
-            threading.Thread(
-                target=forces, daemon=True, name="humanize-forcing"
-            ).start()
+        if forcing:
+            forced.set()
 
     was: dict[int, Any] = {}
-    for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        with contextlib.suppress(ValueError):  # off the main thread, where none reaches
-            # A signal somebody chose to have ignored -- a hangup under `nohup`, an interrupt
-            # to a job a script put in the background -- stays so.
-            if signal.getsignal(one) != signal.SIG_IGN:
-                was[one] = signal.signal(one, ends)
-    threading.Thread(target=stops, daemon=True, name="humanize-ending").start()
     try:
+        threading.Thread(target=stops, daemon=True, name="humanize-ending").start()
+        threading.Thread(target=exits, daemon=True, name="humanize-forcing").start()
+        for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            # Off the main thread none reaches. A signal somebody chose to have ignored -- a
+            # hangup under `nohup`, an interrupt to a job a script put in the background --
+            # stays so.
+            with contextlib.suppress(ValueError):
+                if signal.getsignal(one) != signal.SIG_IGN:
+                    was[one] = signal.signal(one, ends)
         yield
     finally:
         for one, before in was.items():
             # None for a handler that was not put there from Python, which is put back as the
             # default it most likely was.
             signal.signal(one, signal.SIG_DFL if before is None else before)
+        if second:
+            # Forced -- and no interrupt is counted any more: whatever ended the epic
+            # meanwhile, the process ends as the forcing ends it, rather than as the first
+            # signal would have had it.
+            os._exit(128 + signal.SIGINT)
         told.set()
+        forced.set()
 
 
 def _web(argv: list[str]) -> int:

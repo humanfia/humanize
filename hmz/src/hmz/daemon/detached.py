@@ -62,10 +62,23 @@ def _hosts_in(workspace: str, slot: str) -> None:
     os.close(writing)
     sys.stdout = sys.stderr = Printed(held)
 
-    def closes(_signal: int, _frame: object) -> None:
-        # Off the signal's frame: closing waits on threads the frame may be holding up.
-        threading.Thread(target=held.close, daemon=True).start()
+    # Closed off the signal's frame -- closing waits on threads that frame may be holding up --
+    # by a thread started here: one started from the frame could fail into what it interrupted.
+    told = threading.Event()
+    terminated: list[bool] = []
 
+    def closes(_signal: int, _frame: object) -> None:
+        # Written down before the event is set: a terminate handled while it is being set,
+        # inside its lock and on this thread, finds it said rather than setting it again.
+        if not terminated:
+            terminated.append(True)
+            told.set()
+
+    def closing() -> None:
+        told.wait()
+        held.close()
+
+    threading.Thread(target=closing, daemon=True, name="humanize-closing").start()
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
     serves(held, workspace, slot=slot)

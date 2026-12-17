@@ -261,6 +261,66 @@ async def stopped(task, *, agents, envs, params, ctx):
 #: What each call of :data:`STOPPED` is named.
 CALLS = ("drafted", "reviewed", "watched")
 
+#: `hmz run` with a stand-in for its daemon's client, signalled as the line says:
+#: `done`: interrupted twice, its epic never ending, closing it done at once;
+#: `never`: the same, closing it never done;
+#: `terminated`: a terminate, then one interrupt, and the epic ending a second later;
+#: `forced`: a terminate, then two interrupts, closing it ending the epic at once.
+#: The time of the second interrupt is said on stderr just before it.
+LINGERS = """
+import signal
+import sys
+import threading
+import time
+from types import SimpleNamespace
+from unittest import mock
+
+import hmz.migration
+import hmz.sdk
+from hmz.cli import main
+
+how = sys.argv[1]
+never = threading.Event()
+ended = threading.Event()
+
+
+class Run:
+    epic = None
+
+    def watch(self, heard): ...
+    def opened(self, opens): ...
+    def printed(self, prints): ...
+    def noticed(self, notices): ...
+    def stop(self): ...
+
+    def run(self):
+        if how in ("terminated", "forced"):
+            signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGINT)
+        if how == "terminated":
+            time.sleep(1)
+            return
+        print(time.monotonic(), file=sys.stderr, flush=True)
+        signal.raise_signal(signal.SIGINT)
+        ended.wait()
+
+    def close(self):
+        if how == "never":
+            never.wait()
+        if how == "forced":
+            ended.set()
+
+
+line = SimpleNamespace(
+    as_json=False, flow="f", task="t", agents={}, envs={}, params={}, budget={},
+    profile_flow=False, profile_environment=False, resume=False, backup=None,
+)
+held = mock.Mock(**{"read.return_value": line, "run.return_value": Run()})
+hmz.sdk.Hmz = mock.Mock(return_value=held)
+hmz.migration.notice = mock.Mock()
+sys.exit(main(["run", "x"]))
+"""
+
 
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -425,6 +485,36 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     epics = Hmz(project).epics
     (epic,) = epics.all()
     assert epics.state(epic) == dict.fromkeys(CALLS, "stopped")
+
+
+@pytest.mark.parametrize(
+    ("how", "status"),
+    [
+        ("done", 128 + signal.SIGINT),
+        ("never", 128 + signal.SIGINT),
+        # An interrupt after a terminate is no second one: let go of as the terminate asked.
+        ("terminated", 128 + signal.SIGTERM),
+        # Forced after a terminate: the forcing ends it, though the epic ended at once.
+        ("forced", 128 + signal.SIGINT),
+    ],
+)
+def test_a_second_interrupt_ends_hmz_run_whatever_its_epic_does(
+    how: str, status: int
+) -> None:
+    ran = subprocess.run(
+        [sys.executable, "-c", LINGERS, how],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert ran.returncode == status, ran.stderr
+    assert "Traceback" not in ran.stderr
+    if how in ("done", "never"):
+        # Once the epic's sessions are closed, else as the few seconds it is given run out.
+        took = time.monotonic() - float(ran.stderr.split()[0])
+        assert 4.5 < took < 10 if how == "never" else took < 4.5
 
 
 def test_output_tokens_spent_cut_off_the_turn_that_spends_them(tmp_path: Path) -> None:
