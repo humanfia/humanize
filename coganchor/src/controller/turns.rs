@@ -370,6 +370,9 @@ async fn begun(
         }
     };
     let node = Arc::clone(cog.node());
+    // A pid names a process of this machine only where this machine's cog forked it: the cog
+    // of another machine says one of that machine's, which is said to nobody here.
+    let here = node.local;
     let (orders, queued) = mpsc::unbounded_channel();
     tokio::spawn(hand_on(Arc::clone(&node), queued));
     let ended = Arc::new(AtomicBool::new(false));
@@ -402,7 +405,7 @@ async fn begun(
         ended,
     ));
     let mut said = json!({"turn": turn, "sub": sub});
-    if let Some(pid) = answer.get("pid").filter(|pid| pid.is_i64()) {
+    if here && let Some(pid) = answer.get("pid").filter(|pid| pid.is_i64()) {
         said["pid"] = pid.clone();
     }
     Ok(said)
