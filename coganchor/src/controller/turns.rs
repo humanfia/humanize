@@ -584,7 +584,7 @@ fn ended(status: std::io::Result<ExitStatus>) -> Map<String, Value> {
 
 /// This program, as it runs here.
 fn me() -> Result<OsString, Fault> {
-    std::env::current_exe()
+    crate::transport::ship::my_path()
         .map(OsString::from)
         .map_err(|e| Fault::internal(format!("cannot find this program: {e}")))
 }

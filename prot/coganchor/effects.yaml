@@ -3,6 +3,7 @@
 # {source:name} is a value known only at run time: {arg:<option>} an option of the command line,
 # {client:...} what a client asks over the control socket, {target:...} a target it names,
 # {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
+# {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -25,6 +26,8 @@ filesystem:
     - "{fence:readable}/**"  # what a fence lets its program read
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
+    - "{self}"  # metadata: whether a path names this very program, told by device and inode
+    - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
