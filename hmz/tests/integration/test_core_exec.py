@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from hmz.cli import main
+from hmz.runtime.epic import ACCOUNTING
 from hmz.sdk import Hmz, Refused, Run
 from tests.homes import setting
 from tests.integration.doubles_core import (
@@ -867,7 +868,7 @@ def test_strict_cost_caps_refuse_to_resume_a_line_written_before_the_rule(
     record = ran_as.at / "epic.jsonl"
     began, *rest = record.read_text().splitlines()
     held = json.loads(began)
-    assert held.pop("cost_accounting") == 1
+    assert held.pop("cost_accounting") == ACCOUNTING
     record.write_text("\n".join([json.dumps(held), *rest]) + "\n")
     setting("strict_cost_caps", value=True)
 
@@ -875,8 +876,8 @@ def test_strict_cost_caps_refuse_to_resume_a_line_written_before_the_rule(
 
     assert refused.returncode == 2, refused.stderr
     assert (
-        f"hmz run: error: {first} cannot be resumed: its line was written before Humanize "
-        "counted unknown spend as unknown, so cost=1 cannot hold it; resume it with "
+        f"hmz run: error: {first} cannot be resumed: its line was counted under an older "
+        "rule than Humanize counts spend by now, so cost=1 cannot hold it; resume it with "
         "budget.cost=inf"
     ) in refused.stderr
     setting("strict_cost_caps", value=False)

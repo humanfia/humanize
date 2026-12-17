@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.harnessdrivers import Adoption, Flowing, Listing, Mirroring, Tallying
 
 from . import claude_models, claude_traces
-from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig
+from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig, serving, tier_of
 from .claude_profile import PROFILE
 
 if TYPE_CHECKING:
@@ -131,6 +131,16 @@ def _hour(row: dict[str, Any]) -> int:
     return int(cast("dict[str, Any]", written).get("ephemeral_1h_input_tokens") or 0)
 
 
+def _served(row: dict[str, Any]) -> str:
+    """The service tier one row of Claude's log says its request was served at, "" for none.
+
+    As a message read off the stream says it (:func:`.claude_agent.tier_of`); a row that
+    says nothing of how it was served is counted at the standard tier.
+    """
+    message: dict[str, Any] = row.get("message") or {}
+    return tier_of(serving(message.get("usage") or {}))
+
+
 def _stemmed(path: Path) -> str:
     """A session's id, which its transcript is named by."""
     return path.stem
@@ -193,10 +203,16 @@ class ClaudeDriver:
         Claude's ids come from the API, and a session it has resumed or forked writes the
         messages it carried over again under the new name -- which a run reads too, the
         backend having called the session both: so a request's name holds across every log.
-        And its log is the one that says which cache writes went to a one-hour cache.
+        And its log is the one that says which cache writes went to a one-hour cache, and
+        which service tier served each request.
         """
         return Tallying(
-            kinds=_KINDS, spent=_spent, written=_written, everywhere=True, hour=_hour
+            kinds=_KINDS,
+            spent=_spent,
+            written=_written,
+            everywhere=True,
+            hour=_hour,
+            tier=_served,
         )
 
     def mirroring(self) -> Mirroring:

@@ -92,8 +92,8 @@ Under strict cost caps (*strict_cost_caps* in the settings) with a finite
 *budget.cost*, that includes a route an agent's turns can be taken at, its own or
 one its nous can fall back to, that has no price for its tokens in the price
 list, a stale or missing one fetched first, or whose harness cannot say what
-each model it runs spends; and a *--resume* of an epic whose line was written
-before Humanize counted unknown spend as unknown. Without them, a route with no
+each model it runs spends; and a *--resume* of an epic whose line was counted
+under an older rule than Humanize counts spend by now. Without them, a route with no
 price is said once on standard error and the epic runs.
 
 Under strict cost caps, an epic whose *budget.cost* is finite ends *refused*

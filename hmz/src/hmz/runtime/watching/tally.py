@@ -103,6 +103,21 @@ def _hour(backend: str, row: dict[str, Any]) -> int:
     return 0
 
 
+def _tier(backend: str, row: dict[str, Any]) -> str:
+    """The service tier one row says its request was served at, "" for the standard one.
+
+    Args:
+      backend: Whose log the row came out of. Claude's says, through its driver.
+      row: The row, as read.
+
+    Returns:
+      The tier, as its provider names it, or "" where the row does not say.
+    """
+    if (packaged := _tallying(backend)) is not None:
+        return packaged.tier(row) if packaged.tier is not None else ""
+    return ""
+
+
 def reported(backend: str) -> frozenset[str]:
     """Which kinds of token this backend's own log says, out of the logs read here.
 
@@ -219,6 +234,33 @@ def _written(backend: str, row: dict[str, Any]) -> float | None:
     return _moment(row.get("timestamp") or envelope.get("timestamp"))
 
 
+def _marks(request: Counter[str], model: str, tier: str) -> Counter[str]:
+    """One request's tokens again under the names of the tiers it was priced at.
+
+    A request is where a prompt past the model's long-context line shows, and the service
+    tier that served it: its tokens are counted again under the tier's names, beside the kinds
+    and never one of them (`prices.tiered`).
+
+    Args:
+      request: What the request spent, by kind, its one-hour writes under `_HOUR` and what no
+        kind accounts for under "".
+      model: What it was spent on.
+      tier: The service tier that served it, "" for the standard one.
+
+    Returns:
+      Its marks, in whole tokens.
+    """
+    kinds = {kind: float(n) for kind, n in request.items() if kind not in ("", _HOUR)}
+    return Counter(
+        {
+            marked: int(tokens)
+            for marked, tokens in prices.tiered(
+                kinds, model, hour=request[_HOUR], tier=tier
+            ).items()
+        }
+    )
+
+
 @dataclass
 class Seen:
     """One session of a run, as what is said about it says it: whose it is and its logs.
@@ -287,6 +329,10 @@ class Tally:
         #: named it, for a backend whose names hold across every log: a request said again
         #: adds only what it says beyond what was already counted of it.
         self._requests: dict[tuple[str, str], Counter[str]] = {}
+        #: The service tier each of those requests was served at, by the backend that named
+        #: it, as the first row of it naming one said: a later row of it saying nothing has not
+        #: moved it. Only a request whose name holds across every log, and that said one.
+        self._served: dict[tuple[str, str], str] = {}
         #: Which agents this has actually opened a log of, so that what the monitor is told a
         #: backend reports is what the interface can in fact see. A rollout written on another
         #: machine, or in a container, is one nothing here reads -- and a kind claimed off a
@@ -414,28 +460,34 @@ class Tally:
                 counted[""] += rest
             if hour := _hour(backend, row):
                 counted[_HOUR] = hour
-            # A row is one request, which is where a prompt past the model's long-context
-            # line shows: its tokens are counted again under the tier's names, beside the
-            # kinds and never one of them.
-            counted.update(
-                {
-                    marked: int(tokens)
-                    for marked, tokens in prices.tiered(
-                        broken, named or model, hour=hour
-                    ).items()
-                }
-            )
+            tier = _tier(backend, row)
             if request is not None and _everywhere(backend):
                 # A request said again counts for the most any row of it has said, kind by
-                # kind, and not for every row it was said on.
+                # kind, and not for every row it was said on -- and its long-context and tier
+                # marks are read off all of that, with the tier the first row naming one said,
+                # not off this row alone.
                 before = self._requests.setdefault((backend, request), Counter[str]())
+                whole = Counter(
+                    {
+                        kind: max(before[kind], counted[kind])
+                        for kind in {*before, *counted}
+                        if ">" not in kind
+                    }
+                )
+                if tier:
+                    self._served.setdefault((backend, request), tier)
+                counted = whole + _marks(
+                    whole, named or model, self._served.get((backend, request), "")
+                )
                 grown = counted - before
                 before |= counted
                 counted = grown
-            elif request is not None:
-                if request == reading.last:
-                    continue  # the row before said again
-                reading.last = request
+            else:
+                counted += _marks(counted, named or model, tier)
+                if request is not None:
+                    if request == reading.last:
+                        continue  # the row before said again
+                    reading.last = request
             # After the request is noted rather than before: a row of an earlier run is still
             # the one a row of this run may be saying again.
             if (when := _written(backend, row)) is not None and when < since:

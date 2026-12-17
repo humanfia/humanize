@@ -92,10 +92,11 @@ requests settled at each model add up, kind by kind, to exactly what its total r
 else -- a request whose model, end or long-context line it cannot tell, or whether it is still
 being written, one its backend never showed, a report charged at no model or at a nearer line
 than its request went on past, totals found and not read, a counter that no longer counts from
-where it was settled -- leaves the attempt not exact: the driver charges what it can say and
-calls `Attempt.inexact()`. That attempt's charge is then told as not exact, for good -- a
-`Charge` takes whether it is exact beside what was charged -- which a strict finite cap must not
-take as what was spent. The engine does the same for a try left -- failed, cut off, or its
+where it was settled, totals saying a model bought what no token counts, such as a web search
+-- leaves the attempt not exact: the driver charges what it can say and calls
+`Attempt.inexact()`. That attempt's charge is then told as not exact, for good -- a `Charge`
+takes whether it is exact beside what was charged -- which a strict finite cap must not take as
+what was spent. The engine does the same for a try left -- failed, cut off, or its
 reader gone -- while some of what was reported of it is settled by no end, what an end said was
 still going on included.
 

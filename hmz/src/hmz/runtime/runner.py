@@ -589,11 +589,12 @@ class Runner:
                 "budget.cost=inf"
             )
         if self._strict.on and not certified:
-            # A figure written before unknown spend was told from none may hold a cost of
-            # nothing for what could not be priced: strict cost caps take no such figure.
+            # A figure written under an older rule may hold a cost of nothing for what could
+            # not be priced, or a short one for what it priced as cheaper than it was: strict
+            # cost caps take no such figure.
             raise Refused(
-                f"{found.name} cannot be resumed: its line was written before Humanize "
-                f"counted unknown spend as unknown, so cost={cost:g} cannot hold it; "
+                f"{found.name} cannot be resumed: its line was counted under an older rule "
+                f"than Humanize counts spend by now, so cost={cost:g} cannot hold it; "
                 "resume it with budget.cost=inf"
             )
         if spent >= cost:
