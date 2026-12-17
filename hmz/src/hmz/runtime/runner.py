@@ -1283,7 +1283,10 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver],
+    name: str = "",
+    *,
+    memory: bool = False,
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1291,6 +1294,8 @@ def agent_drivers(
       given: What each role was given: a spec, or a driver already made.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
+      memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
+        chat's does and a flow's does not: see :func:`~hmz.runtime.flowing.harnesses.open_agent`.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1304,7 +1309,11 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
+            role: (
+                open_agent(said, name, memory=memory)
+                if isinstance(said, AgentSpec)
+                else said
+            )
             for role, said in given.items()
         }
     except FlowException as why:

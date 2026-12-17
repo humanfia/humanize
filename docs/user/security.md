@@ -37,6 +37,19 @@ When a flow turns the network off, the agent can reach only the hosts for its mo
 
 Work on a server or in a container is fenced the same way on the machine where the commands run. See [The sandbox](/user/sandbox) for details and settings.
 
+## Memory across sessions
+
+In a flow, Humanize keeps the memory each coding agent keeps across sessions out of the flow's turns, so a fresh session shares nothing with the last but the work: Claude Code's auto memory, Codex's memories, Grok Build's memory, Qwen Code's auto-memory and its global `QWEN.md`, Antigravity's memory, Oh My Pi's memory backends, MiniMax Code's memory and MiMo Code's memory. A turn neither reads that memory nor writes it, and turns of one run leave none of it to each other. A chat keeps your CLI's memory as you set it up, except that Claude Code's auto memory is off in chats too.
+
+Where Humanize cannot keep that memory out, the session fails rather than run with it, and the error says what to change:
+
+- **A setting that outranks Humanize**: a session in a flow fails while an administrator's requirements file or managed config keeps a CLI's memory on, until that setting is removed or set to the value the error names.
+- **The CLI on another machine**: a flow's session of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code fails if the flow asks for the runtime's own CLI or for Humanize's CLI on another machine, since they keep their memory out only when they run here, so leave `harness_runtime` unset or name this machine.
+- **MiMo Code without sessions kept in the run**: a flow's MiMo Code turn fails where Humanize keeps no sessions with the run, because its memory is kept beside them: on a Mac, in a Linux container that forbids tracing, or with `sessions_in_epic = false`; it runs on a Linux machine where Humanize can supervise the CLI, with `sessions_in_epic` on.
+- **MiMo Code with `MIMOCODE_HOME`**: a flow's MiMo Code turn fails while `MIMOCODE_HOME` moves its directories away from where Humanize keeps its sessions, until it is unset for the run.
+
+Humanize turns off no memory that a vendor keeps on its servers, nor any of a CLI added over ACP: turn those off in the vendor's account or the CLI's own settings.
+
 ## Credentials
 
 - **Accounts.** An account is a named set of credentials for one coding agent, stored under `~/.local/share/hmz/providers/`. Humanize never displays saved values; the app and terminal list only the variable names an account sets. A turn running under an account ignores any other credentials for that agent in your environment. See [Accounts](/user/accounts).

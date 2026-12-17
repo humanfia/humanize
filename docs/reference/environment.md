@@ -304,9 +304,11 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
 | `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | every `claude` turn | `1` unless the account or, if unset there, the daemon sets `0`, `false`, `no` or `off` (case-insensitive). These enable [background tasks](/reference/agents#claude-background-tasks). |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
+| `GROK_MEMORY` | `grok` turns of a flow | `0`, which turns off Grok Build's memory |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
 | `OPENCODE_PERMISSION`, `MIMOCODE_PERMISSION` | `opencode` and `mimo` turns with a sandbox or a web search setting | the tool permissions that follow from them, as JSON |
+| `MIMOCODE_CONFIG_CONTENT` | `mimo` turns of a flow, and `mimo` turns offered a flow's tools or skills | its configuration, as JSON: what you exported, with the flow's tools and skills added and, in a flow, `memory.disable_write` on |
 | `MIMOCODE_DISABLE_CLAUDE_CODE` | `mimo` turns whose sandbox cannot read `~/.claude.json` | `1` |
 | `MIMOCODE_ENABLE_EXA` | `mimo` turns of an agent allowed to search the web | `1`, which turns on its `websearch` and `codesearch` tools |
 | `OPENCODE_DB`, `MIMOCODE_DB` | every `opencode` and `mimo` turn | `opencode.db` and `mimocode.db`, the database under the data directory that Humanize reads sessions from, whatever the build's channel or an exported value says |

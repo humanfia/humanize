@@ -196,6 +196,83 @@ def test_no_web_takes_its_code_search_too(spawner: Spawner, tmp_path: Path) -> N
     assert "--dangerously-skip-permissions" not in proc.args
 
 
+#: What a turn that keeps mimocode's memory out says of it in its config.
+_FORGOTTEN = {"disable_write": True}
+
+
+#: What a person exported as its config: theirs, with a comment in it, as mimocode reads one.
+_THEIRS = '{\n  // theirs\n  "theme": "dark",\n}'
+
+
+@pytest.mark.parametrize(
+    ("supervised", "moved", "resolved", "refused"),
+    [
+        (True, False, {"memory": _FORGOTTEN}, ""),
+        # Refused as the turn's own start would refuse it, not as an answer not had.
+        (True, False, {"memory": _FORGOTTEN}, "MIMOCODE_CONFIG_CONTENT is not"),
+        # Its managed config, over the run's own.
+        (True, False, {"memory": {"disable_write": False}}, r"memory\.disable_write"),
+        (True, False, None, "did not say"),
+        # Nothing here keeps its sessions where the run does, nor so its memory; nor where
+        # its directories are moved from the ones its sessions are kept from.
+        (False, False, {"memory": _FORGOTTEN}, "where the run keeps its sessions"),
+        (True, True, {"memory": _FORGOTTEN}, "MIMOCODE_HOME"),
+    ],
+)
+def test_a_turn_that_keeps_memory_out_keeps_it_with_the_runs_sessions_or_is_refused(
+    spawner: Spawner,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    supervised: bool,
+    moved: bool,
+    resolved: dict[str, Any] | None,
+    refused: str,
+) -> None:
+    unstarted = refused.startswith("MIMOCODE_CONFIG_CONTENT")
+    if not unstarted:
+        # What its `debug config` resolves, which a supervised process asks the controller
+        # for; left as it is where the config cannot be started with at all.
+        def debug(_self: MimoCodeSession, what: str, *, strict: bool) -> object:
+            del what, strict
+            return resolved
+
+        monkeypatch.setattr(MimoCodeSession, "_debug", debug)
+    monkeypatch.setattr(
+        "hmz.coganchor.providers.redirect.supervises", lambda: supervised
+    )
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    if moved:
+        monkeypatch.setenv("MIMOCODE_HOME", str(tmp_path / "mimocode"))
+    else:
+        monkeypatch.delenv("MIMOCODE_HOME", raising=False)
+    # What the run's own memory setting is laid over may not stand in for a value that
+    # could not be written.
+    exported = '{"memory": {"disable_write": NaN}}' if unstarted else _THEIRS
+    monkeypatch.setenv("MIMOCODE_CONFIG_CONTENT", exported)
+    agent = _mimo(memory=False)
+    agent.keeps = tmp_path / "run"
+    session = agent.new(tmp_path)
+
+    if refused:
+        with pytest.raises(
+            ValueError if unstarted else (Failed, ValueError), match=refused
+        ):
+            session("go")
+        assert not spawner.started
+        return
+    session("go")
+    configured = json.loads(spawner.last.environ["MIMOCODE_CONFIG_CONTENT"])
+    assert configured == {"theme": "dark", "memory": _FORGOTTEN}
+    launch = agent.spawned(["mimo"])
+    assert launch.cred is not None
+    # Its memory, and Claude Code's that it would index, each an empty one of the run's.
+    for theirs, ours in (
+        (tmp_path / "data/mimocode/memory", "memory"),
+        (tmp_path / "home/.claude/projects", ".claude/projects"),
+    ):
+        assert [str(theirs), str(tmp_path / "run/mimo" / ours)] in launch.cred["keep"]
+
+
 def test_an_agent_nobody_fenced_is_told_nothing(
     spawner: Spawner, tmp_path: Path
 ) -> None:

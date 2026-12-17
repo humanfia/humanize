@@ -238,6 +238,8 @@ class Wired:
     workspace: Path
     flows: set[str] = field(default_factory=set[str])
     specs: list[AgentSpec] = field(default_factory=list["AgentSpec"])
+    #: Whether each assistant opened keeps its CLI's own memory, as it was opened.
+    memories: list[bool] = field(default_factory=list[bool])
     accounts: set[str] = field(default_factory=set[str])
     #: Where each local environment was asked for.
     placed: list[Path] = field(default_factory=list[Path])
@@ -249,8 +251,9 @@ def wired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Wired:
     workspace.mkdir()
     made = Wired(Driver(), Env(workspace.resolve()), workspace)
 
-    def open_agent(spec: AgentSpec, name: str = "") -> Driver:
+    def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> Driver:
         made.specs.append(spec)
+        made.memories.append(memory)
         return made.driver
 
     def local_env(at: Path) -> Env:
@@ -329,6 +332,8 @@ def test_each_answer_is_shown_and_the_next_message_is_the_next_turn(
     assert (wired.driver.closes, wired.env.closes) == (1, 1)
     assert ended == ChatEnd(ended.at, "stopped")
     assert [str(one) for one in wired.specs] == ["assistant=claude/haiku:low"]
+    # A chat keeps its CLI's own memory as the person set it up.
+    assert wired.memories == [True]
 
 
 def test_a_chat_is_written_down_as_one_spending_without_a_budget(
@@ -1524,6 +1529,7 @@ def test_a_chat_given_another_model_and_effort_is_carried_on_at_them_by_its_harn
         ("claude", "haiku", "low"),
         ("claude", "opus", "high"),
     ]
+    assert wired.memories == [True, True]
     assert person.shown == ["did: hi", "did: more", "did: and more"]
     (set_,) = [one for one in _events(ended.at) if one["event"] == "set"]
     assert (set_["agents"][0]["model"], set_["agents"][0]["effort"]) == ("opus", "high")

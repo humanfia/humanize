@@ -287,6 +287,8 @@ class Flowing:
     impl: Impl
     refuses: BaseException | None = None
     opened_agents: list[AgentSpec] = field(default_factory=list[AgentSpec])
+    #: Whether each agent opened keeps its CLI's own memory, as it was opened.
+    memories: list[bool] = field(default_factory=list[bool])
     opened_envs: list[EnvSpec] = field(default_factory=list[EnvSpec])
     env_refuses: BaseException | None = None
     agent_refuses: BaseException | None = None
@@ -308,10 +310,13 @@ class Flowing:
         self.named = named
         return self.impl
 
-    def open_agent(self, spec: AgentSpec, name: str = "") -> Agent:
+    def open_agent(
+        self, spec: AgentSpec, name: str = "", *, memory: bool = True
+    ) -> Agent:
         if self.agent_refuses is not None:
             raise self.agent_refuses
         self.opened_agents.append(spec)
+        self.memories.append(memory)
         return Agent(str(spec.harness), spec.model, spec.effort, spec.provider)
 
     def open_env(self, spec: EnvSpec, role: object) -> Env:
@@ -463,6 +468,8 @@ def test_specs_are_opened_as_drivers_and_spelled_as_given(engine_: Flowing) -> N
         "builder=claude/opus:high",
         "reviewer=codex/o3:auto",
     ]
+    # A flow's agents keep their CLI's own memory out of every turn.
+    assert engine_.memories == [False, False]
     assert [str(one) for one in engine_.opened_envs] == ["box=local/srv"]
     assert set(runner.agents) == {"builder", "reviewer"}
     assert runner.used == {"box": "local/srv"}

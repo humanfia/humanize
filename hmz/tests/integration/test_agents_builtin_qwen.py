@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import fence
+from hmz.coganchor import AnchorConfig, fence
 from hmz.coganchor.agents import (
     Failed,
     Moment,
@@ -19,6 +19,8 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
+from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.opened import Opened
 from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
@@ -262,7 +264,7 @@ def test_partial_messages_stream_their_deltas_rather_than_the_whole(
     ]
 
 
-_WRITERS = "edit,notebook_edit,save_memory,write_file"
+_WRITERS = "edit,notebook_edit,write_file"
 _WRITES = ("/somewhere",)
 
 
@@ -365,6 +367,41 @@ def test_without_headless_defaults_none_is_said(
     assert env is not None
     assert "NODE_COMPILE_CACHE" not in env
     assert not (tmp_path / "home/.qwen/settings.json").exists()
+
+
+@pytest.mark.parametrize("memory", [False, True])
+# Started in the user's home too, whose `.qwen/settings.json` Qwen Code reads as theirs alone.
+@pytest.mark.parametrize("homed", [False, True])
+def test_a_turn_that_keeps_memory_out_says_it_off_and_has_none_of_the_users(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, memory: bool, homed: bool
+) -> None:
+    theirs = tmp_path / "home/.qwen"
+    (theirs / "memories").mkdir(parents=True)
+    (theirs / "memories/MEMORY.md").write_text("- what an earlier session noted\n")
+    (theirs / "QWEN.md").write_text("## Qwen Added Memories\n- the codeword\n")
+    (theirs / "AGENTS.md").write_text("the user's own instructions\n")
+    said = {"memory": {"enableManagedAutoMemory": True, "enableTeamMemory": True}}
+    (theirs / "settings.json").write_text(json.dumps(said))
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    homes = housed(monkeypatch, "QWEN_HOME")
+    agent = _agent(memory=memory)
+    heard(agent)
+
+    _turn(agent.new(theirs.parent if homed else tmp_path))
+
+    (home,) = homes
+    assert "AGENTS.md" in home
+    assert json.loads((theirs / "settings.json").read_text()) == said
+    if memory:
+        assert {"QWEN.md", "memories/MEMORY.md"} <= home.keys()
+        assert json.loads(home["settings.json"])["memory"] == said["memory"]
+        return
+    assert not {"QWEN.md", "memories/MEMORY.md"} & home.keys()
+    assert json.loads(home["settings.json"])["memory"] == {
+        "enableManagedAutoMemory": False,
+        "enableManagedAutoDream": False,
+        "enableTeamMemory": True,
+    }
 
 
 def test_the_flow_s_skills_are_lodged_in_the_virtual_home_not_the_workspace(
@@ -735,6 +772,76 @@ def test_hooks_a_trusted_workspace_turns_off_refuse_the_turn_too(
     else:
         _turn(agent.new(work))
     assert len(spawned) == (0 if refused else 1)
+
+
+@pytest.mark.parametrize(
+    ("memory", "system", "refused"),
+    [
+        (False, {"memory": {"enableManagedAutoMemory": True}}, True),
+        # The table, or the switch, said null over the run's: the default, which is on.
+        (False, {"memory": None}, True),
+        (False, {"memory": {"enableManagedAutoMemory": None}}, True),
+        # Consolidation alone runs nothing while auto-memory is off.
+        (False, {"memory": {"enableManagedAutoDream": True}}, False),
+        (True, {"memory": {"enableManagedAutoMemory": True}}, False),
+    ],
+)
+def test_a_memory_the_system_layer_turns_on_refuses_a_turn_that_keeps_it_out(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    memory: bool,
+    system: dict[str, Any],
+    refused: bool,
+) -> None:
+    work = _policed(monkeypatch, tmp_path, json.dumps(system))
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent = _agent(memory=memory)
+    heard(agent)
+
+    if refused:
+        with pytest.raises(Unrecoverable, match=r"memory\.enableManagedAutoMemory"):
+            _turn(agent.new(work))
+    else:
+        _turn(agent.new(work))
+    assert len(spawned) == (0 if refused else 1)
+
+
+def test_a_memory_a_far_workspace_turns_on_refuses_a_turn_kept_here(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Read off the work's machine, the folder trusted or not where this one mirrors it."""
+    _policed(monkeypatch, tmp_path)
+    mirror = tmp_path / "mirror"
+    (mirror / "desk/.qwen").mkdir(parents=True)
+    (mirror / "desk/.qwen/settings.json").write_text("{}")
+    _trusting(tmp_path, {str(mirror): "TRUST_FOLDER"})
+    there = {
+        "/far/desk/.qwen/settings.json": b'{"memory": {"enableManagedAutoMemory": true}}'
+    }
+
+    class Far:
+        def __enter__(self) -> Self:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def read(self, path: str) -> bytes:
+            return there[path]
+
+    def at(_cls: type[Opened], anchor: AnchorConfig) -> tuple[Far, str]:
+        del anchor
+        return Far(), "/far"
+
+    monkeypatch.setattr(Opened, "at", classmethod(at))
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
+    agent = _agent(memory=False, machine=AnchoredConfig(anchor=anchor))
+    heard(agent)
+
+    with pytest.raises(Unrecoverable, match=r"/far/desk/\.qwen/settings\.json turns"):
+        _turn(agent.new("/far/desk"))
+    assert not spawned
 
 
 def _asking(request: dict[str, Any]) -> Callable[[str], Iterable[str]]:

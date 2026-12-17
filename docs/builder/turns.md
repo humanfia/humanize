@@ -167,6 +167,7 @@ function = "__init__:review"
 - What fails, such as `HarnessNotInstalled` or `HarnessSandboxed`, fails at the turn, not before the epic starts. Catch it like any other [turn error](#handle-turn-errors).
 - A mirror needs Linux on the harness's machine.
 - A `litellm` agent takes no `harness_runtime`: leave it `None`; any other value raises `UnsupportedOperation`. The person (`Outworlder`) has none, and raises `UnsupportedOperation` for one too.
+- Qwen Code, MiniMax Code, Oh My Pi, Grok Build and MiMo Code keep their own memory out of a turn only when the harness runs on this machine, so with `None` they run here, and an `Env` or a `Machine` elsewhere raises `UnsupportedOperation`. See [Memory across sessions](/user/security#memory-across-sessions).
 - Chats always use the default.
 
 ## Read the turn's answer
