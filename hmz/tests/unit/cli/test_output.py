@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
-from hmz.cli.output import Out, Shown, colours, terminal
+from hmz.cli.output import Out, Shown, colours, terminal, unclocking
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -149,6 +150,46 @@ def test_no_clock_is_drawn_where_no_terminal_reads(
         out.spins(lambda: "working")
         out.spins(None)
     assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.usefixtures("plain_environment")
+@pytest.mark.parametrize(
+    ("environ", "stderr", "written"),
+    [
+        ({}, "terminal", b"\r\x1b[2K\x1b[?25h"),
+        ({"NO_COLOR": "1"}, "terminal", b""),
+        ({"TERM": "dumb"}, "terminal", b""),
+        ({}, "file", b""),
+        # Closed as the process began: no terminal, though stdout is one.
+        ({}, "closed", b""),
+    ],
+)
+def test_a_clock_is_taken_down_by_its_descriptor_alone_where_one_may_be_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+    environ: dict[str, str],
+    stderr: str,
+    written: bytes,
+) -> None:
+    read, write = os.pipe()
+
+    class _Descriptor(_Tty):
+        def fileno(self) -> int:
+            return write
+
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "stdout", _Tty())
+    streams = {"terminal": _Descriptor(), "file": io.StringIO(), "closed": None}
+    monkeypatch.setattr(sys, "stderr", streams[stderr])
+    with os.fdopen(read, "rb") as reading:
+        try:
+            unclocks = unclocking()
+            # As from a signal's handler, which asks no stream anything, not even which it is.
+            monkeypatch.setattr(sys, "stderr", None)
+            unclocks()
+        finally:
+            os.close(write)
+        assert reading.read() == written
 
 
 #: What every `event` record says but its kind and text, as a host writes it.
