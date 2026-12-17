@@ -111,3 +111,4 @@ A Claude turn whose response reaches the model's own output-token maximum ends t
 - To stop an epic before its budget runs out, see [Stop a run](/user/stopping).
 - On `agy`, `grok`, and `qwen`, tokens are reported only when a turn ends. A flow's per-turn output-token limit cannot cut that turn short, though a time limit can.
 - A harness driven over ACP reports no tokens at all, so cost and output-token limits count nothing for it. Give its epics a time limit.
+- Codex can run agents and models of its own beside a turn, and it reports what a turn spends as a running total rather than request by request at the model that served it, so what a Codex agent's turns cost is not known to be complete.

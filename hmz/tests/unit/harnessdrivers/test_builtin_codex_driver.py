@@ -23,12 +23,13 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.codex_driver import (
     ASKING_FEATURE,
     UNTRUSTED,
     CodexDriver,
 )
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.harnessdrivers.builtin.codex.profile import PROFILE
 from hmz.model.accounts import Model
 

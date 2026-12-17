@@ -19,7 +19,8 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:

@@ -33,7 +33,8 @@ from hmz.flows import (
     HarnessKind,
     flow,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
 from tests.homes import setting
 from tests.integration.doubles_agents import standins

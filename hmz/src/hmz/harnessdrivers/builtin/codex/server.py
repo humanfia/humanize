@@ -27,7 +27,14 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.harnessdrivers.builtin.codex.settings import _DRAWN, _MEMORIES, _Requirements
+from hmz.harnessdrivers.builtin.codex.settings import _Requirements
+from hmz.harnessdrivers.builtin.codex.settled import (
+    REPORTING,
+    agents_left,
+    answered,
+    memory_left,
+    pins,
+)
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Event,
@@ -221,6 +228,25 @@ _ABOUT = {
 #: per activity would be a fleet of one agent drawn as ten.
 _FLEET = ("collabAgentToolCall",)
 
+#: The items that are an agent of Codex's own at work: one called up, and what one says while it
+#: works. A server started to run none may still show either, and Codex does not always show
+#: the first of them -- so both are read, off every message, before anything routes it.
+_DELEGATED = (*_FLEET, "subAgentActivity")
+
+#: What a model of Codex's own reviewing an approval in the user's place says, which is an agent
+#: of its own too: its spending is written into the thread's rollout and not reported here.
+_REVIEWING = ("item/autoApprovalReview/started", "item/autoApprovalReview/completed")
+
+#: What says a turn spent what this server does not report as it was spent: a compaction of the
+#: context, whose request the thread's totals do not count, and a turn the service moved to
+#: another model than the one it was started on.
+_COMPACTING = "contextCompaction"
+_REROUTED = "model/rerouted"
+
+#: What says a request is being made again, which an `error` the server will retry after is:
+#: the try before it may have done its work and been cut off before it said what it spent.
+_RETRYING = "error"
+
 #: What the items every other backend also has are called there, so that one flow's transcript
 #: reads as one transcript -- and so an interface picks the icon it picks for that tool anywhere
 #: else. An item that is not here is shown under the name the server gave it.
@@ -338,6 +364,15 @@ class _AppServer:
         self._owners: dict[str, weakref.ref[SessionBase]] = {}
         self._routing = threading.Lock()  # those books, and whether it has stopped
         self._gone = False
+        #: Whether it was started to keep Codex's own agents out (`CodexAgentConfig.own_agents`),
+        #: which each thread opened on it is then asked to hold (:meth:`confirm_alone`).
+        self.alone = False
+        #: The threads picked back up or forked here that the server may still be saying again
+        #: what they had spent -- which it does after answering the pick-up and before answering
+        #: anything asked after it -- by the first call asked after (:meth:`_rose`).
+        self._replaying: dict[str, int] = {}
+        #: Why its reader stopped reading, where something it was handing on raised.
+        self._failure: Exception | None = None
         #: How many turns are running here, counted under `_routing`. A conversation belongs
         #: to the server that opened it -- Codex refuses to pick a thread up anywhere else
         #: while the first server still holds its rollout open -- so this is not a lock: it
@@ -380,74 +415,68 @@ class _AppServer:
                     self.call("configRequirements/read", None)
                 )
             if forgets:
-                self._forgets()
+                try:
+                    configured = self.call("config/read", {})
+                except Failed as failed:
+                    said = (
+                        f"codex: its app server did not say whether its memory is off "
+                        f"({failed}); {REPORTING} reports it"
+                    )
+                    raise Unrecoverable(1, self._argv, "", said) from failed
+                if said := memory_left(answered(configured), self.requires.pinned):
+                    # Raised where it is found: the server is stopped on the way out, as for
+                    # every failure here.
+                    raise Unrecoverable(1, self._argv, "", said)  # noqa: TRY301
         except BaseException:
             # Reaped before its home is dropped, rather than the home pulled out from under a
             # process that is still up.
             self.stop()
             raise
 
-    def _forgets(self) -> None:
-        """Refuses a server whose Codex keeps its memory in whatever it was started with.
+    def confirm_alone(self, cwd: str, *, forgets: bool = False) -> None:
+        """Refuses a thread at `cwd` where Codex may run a model of its own beside the turn's.
 
-        Asked of the server's `config/read`, which answers with what it settled over the
-        command line it was started with, the user's config and whatever outranks both -- a
-        requirement, a managed config -- rather than read off the layers: `features.memories`
-        as it resolved the feature, both its names and its requirements applied (0.177.4),
-        `memories.generate_memories`, and where each came from. Anything but an outright false
-        is refused: a server that cannot say keeps nothing out that anyone can tell. Where the
-        feature is on, a requirement it has said pins it is named, or else the older name
-        where some layer said that, or else the feature's own layer.
+        Asked for each thread rather than once: Codex reads its configuration and the
+        requirements it runs under afresh for every thread it opens, the workspace's own layer
+        included -- which it may only read once it has trusted the workspace in opening the
+        thread there -- so what held as the server started need not hold for the next one. Its
+        requirements are read here as well, since `config/read` leaves out what they pin; a
+        server that will not say either, or says what is no answer, is refused, as one that
+        says too much is.
+
+        Args:
+          cwd: Where the thread is opened.
+          forgets: Whether its memory is to be kept out too
+            (:func:`~hmz.harnessdrivers.builtin.codex.settled.memory_left`).
 
         Raises:
-          Unrecoverable: If its memory is on, or its threads are left to be drawn into one,
-            naming what keeps it so; or if it could not say.
+          Unrecoverable: If Codex could run agents of its own, or another model aside
+            (:data:`_ASIDE`), or keep its memory, on a thread opened there, naming what lets
+            it; or if it would not say.
         """
         try:
-            configured = self.call("config/read", {})
+            pinned = pins(self.call("configRequirements/read", None))
+            configured = self.call("config/read", {"cwd": cwd})
         except Failed as failed:
             said = (
-                f"codex: its app server did not say whether its memory is off ({failed}); "
-                f"{_REPORTING} reports it"
+                f"codex: its app server did not say whether its own agents are off "
+                f"({failed}); {REPORTING} says it"
             )
             raise Unrecoverable(1, self._argv, "", said) from failed
-        read = (
-            cast("dict[str, Any]", configured) if isinstance(configured, dict) else {}
-        )
-        config = _under(read, "config")
-        resolved = _under(config, f"features.{_MEMORIES[0]}")
-        if resolved is None or _under(config, _DRAWN) is None:
+        if pinned is None:
             said = (
-                f"codex: its app server's config/read left features.{_MEMORIES[0]} or "
-                f"{_DRAWN} unsaid, so whether its memory is off is unknown; {_REPORTING} "
-                "says both"
+                "codex: its app server answered configRequirements/read with no "
+                "requirements to read, so whether its own agents are off is unknown"
             )
             raise Unrecoverable(1, self._argv, "", said)
-        pinned = sorted(self.requires.pinned.intersection(_MEMORIES))
-        if resolved is not False:
-            key = (
-                _MEMORIES[1]
-                if _under(config, f"features.{_MEMORIES[1]}")
-                else _MEMORIES[0]
+        read = answered(configured)
+        said = agents_left(read, pinned)
+        if said is None and forgets:
+            said = memory_left(
+                read, frozenset(name for name, on in pinned.items() if on)
             )
-            if pinned:
-                where = f"its requirements pin [features] {pinned[0]} on"
-                remedy = "take that pin out of them"
-            else:
-                where = f"{_origin(read, f'features.{key}')} turns [features] {key} on"
-                remedy = "turn it off there"
-            what = "the turn would read and write Codex's own memory"
-        elif _under(config, _DRAWN) is not False:
-            where = f"{_origin(read, _DRAWN)} sets {_DRAWN}"
-            what = "a session of Codex's with memory on could draw this turn into it"
-            remedy = "set it to false there"
-        else:
-            return
-        said = (
-            f"codex: {where}, which outranks what a turn is started with, so {what}; "
-            f"{remedy}"
-        )
-        raise Unrecoverable(1, self._argv, "", said)
+        if said is not None:
+            raise Unrecoverable(1, self._argv, "", said)
 
     @property
     def _agents(self) -> list[AgentBase]:
@@ -527,7 +556,12 @@ class _AppServer:
         return self._holding.get(thread) == dict(settings)
 
     def holding(
-        self, thread: str, settings: Mapping[str, Any], session: SessionBase
+        self,
+        thread: str,
+        settings: Mapping[str, Any],
+        session: SessionBase,
+        *,
+        replays: bool = False,
     ) -> None:
         """Remembers that this server has that thread open under those settings, for a session.
 
@@ -536,9 +570,17 @@ class _AppServer:
           settings: What it was started or picked up under.
           session: The conversation the thread is, whether a turn or a goal opened it: what
             the thread spends while none of its turns is reading it is charged there.
+          replays: Whether it was picked back up or forked, which the server may answer by
+            saying again what it had spent -- spent already, where it was counted -- before it
+            answers anything asked after (:meth:`_rose`).
         """
         self._holding[thread] = dict(settings)
-        self._owners[thread] = weakref.ref(session)
+        with self._routing:
+            # At once, where the stream is routed: a replay read between the two would be
+            # charged to the session as spending.
+            self._owners[thread] = weakref.ref(session)
+            if replays and thread not in self._counted:
+                self._replaying[thread] = next(self._pending)
 
     def chooses(
         self, wanted: Mapping[str, Any], outside: Callable[[str], bool]
@@ -677,6 +719,12 @@ class _AppServer:
             #: The turns the goal ran that the server has not said completed, in the order they
             #: started: what is said of them late is the goal's however the goal ended.
             mine: dict[str, None] = {}
+            #: Every turn the goal ran; those in which the model said or did something, and
+            #: those said to have cost something: one of the second not among the third is
+            #: spending nobody reported.
+            ran: set[str] = set()
+            worked: set[str] = set()
+            costed: set[str] = set()
             try:
                 while (
                     message := self._take(mailbox, _QUIET_SECONDS if idle else None)
@@ -686,8 +734,13 @@ class _AppServer:
                         self._answer(message, said)
                         if first := _turn_id(message.get("result")):
                             mine[first] = None
+                            ran.add(first)
                     match message.get("method"):
                         case "item/started" | "item/completed":
+                            item: dict[str, Any] = told.get("item") or {}
+                            named = str(told.get("turnId") or "")
+                            if item.get("type") not in _OURS and named in ran:
+                                worked.add(named)
                             for event in self._shown(
                                 message["method"], told, started, None
                             ):
@@ -697,6 +750,9 @@ class _AppServer:
                                     heard(event)
                                 else:
                                     say(event.text, sys.stderr)
+                        case "thread/tokenUsage/updated":
+                            if message.get("_usage") is not None:
+                                costed.add(str(told.get("turnId") or ""))
                         case "thread/goal/updated":
                             pursuing = told["goal"]["status"] == "active"
                         case "thread/goal/cleared":
@@ -707,6 +763,7 @@ class _AppServer:
                             begun: dict[str, Any] = told.get("turn") or {}
                             if turn := str(begun.get("id") or ""):
                                 mine[turn] = None
+                                ran.add(turn)
                         case "turn/completed":
                             ended: dict[str, Any] = told.get("turn") or {}
                             turn = str(ended.get("id") or "")
@@ -731,6 +788,8 @@ class _AppServer:
                         break
                 return said.strip()
             finally:
+                if worked - costed and spent_in is not None:
+                    spent_in[0].inexact()
                 with self._routing:
                     self._accepting.pop(ident, None)
                     for turn in mine:
@@ -871,6 +930,7 @@ class _AppServer:
             failed: str | None = None
             costing = Usage()
             started: set[Any] = set()  # the items this turn has already shown
+            worked = False  # whether the model said or did anything in it
             try:
                 while (message := self._take(mailbox)) is not None:
                     if message.get("id") == ident and "method" not in message:
@@ -891,6 +951,7 @@ class _AppServer:
                     match message.get("method"):
                         case "item/started" | "item/completed":
                             reviewed: dict[str, Any] = told.get("item") or {}
+                            worked = worked or reviewed.get("type") not in _OURS
                             if reviewed.get("type") == "exitedReviewMode":
                                 # A review's findings, which the message after it repeats
                                 # on codex-cli 0.163.0 and which are the answer without one.
@@ -931,6 +992,10 @@ class _AppServer:
                         case _:  # the rest of the stream is not this turn's to show
                             pass
             finally:
+                if worked and not costing.total and running.attempt is not None:
+                    # The model was reached, whether or not the turn then landed, and nothing
+                    # said what that cost: not known, never known to be nothing.
+                    running.attempt.inexact()
                 # Both at once, so that nothing the stream says of this turn after it has
                 # ended can tell it that it is running again: it is remembered as over.
                 with self._routing:
@@ -958,11 +1023,13 @@ class _AppServer:
                             whose = (
                                 self._spent_in.get((thread, named)) if late else None
                             )
+                            owner = self._owners.get(thread)
                         self._charges(
                             thread,
                             risen,
                             late=late,
                             whose=whose or self._spent_by(running),
+                            owner=owner,
                         )
             if failed is not None:
                 raise Failed(1, self._argv, said, failed)
@@ -1122,7 +1189,11 @@ class _AppServer:
             # a server was put down, or a fork. Its total is the thread's whole history, which
             # the server it was picked up from counted already, so what this request cost is
             # what the server says it cost -- `last` -- and the total is where the next rise
-            # is read from.
+            # is read from. Unless it is the server saying that history again, which it does
+            # after answering the pick-up and before answering anything asked after: then
+            # nothing was spent.
+            if thread in self._replaying:
+                return None
             return Usage(last, tiered=tiered)
         rose = {
             kind: float(tokens)
@@ -1318,14 +1389,15 @@ class _AppServer:
         *,
         late: bool,
         whose: tuple[Attempt | None, str] | None,
+        owner: weakref.ref[SessionBase] | None,
     ) -> None:
         """Charges one rise of a thread to the conversation it is, with no budget read.
 
         A budget is read at the turn's next response: cutting a turn off from here would be
         doing it on the stream's one reader. A late total settles what was counted, rather
-        than being another request.
+        than being another request. `owner` is the conversation as the rise was routed, read
+        under the same lock as what it rose by.
         """
-        owner = self._owners.get(thread)
         if (session := owner() if owner is not None else None) is None:
             return
         attempt, model = whose or (None, self._models.get(thread, ""))
@@ -1407,8 +1479,16 @@ class _AppServer:
         turn = str(told.get("turnId") or named.get("id") or "")
         held: list[dict[str, Any]] = []
         charging: tuple[Usage, bool, tuple[Attempt | None, str] | None] | None = None
+        owner: weakref.ref[SessionBase] | None = None
         with self._routing:
             if (ident := message.get("id")) is not None:
+                # Whatever was asked after a thread was picked up is answered after the server
+                # has said again what that thread had spent, if it says it at all.
+                self._replaying = {
+                    one: after
+                    for one, after in self._replaying.items()
+                    if int(ident) < after
+                }
                 answering = self._waiting.get(int(ident))
                 if answering is None:
                     return
@@ -1475,6 +1555,7 @@ class _AppServer:
                     message["_usage"] = risen
                     if risen is not None:
                         charging = (risen, late, whose)
+                        owner = self._owners.get(thread)
             elif len(self._listening) == 1:
                 reading = list(self._listening.values())
             else:
@@ -1485,7 +1566,7 @@ class _AppServer:
             self._dispatch(waited)
         if charging is not None:
             risen, late, whose = charging
-            self._charges(thread, risen, late=late, whose=whose)
+            self._charges(thread, risen, late=late, whose=whose, owner=owner)
         for mailbox in reading:
             mailbox.put(message)
 
@@ -1504,6 +1585,12 @@ class _AppServer:
         """
         try:
             self._read()
+        except Exception as failure:  # noqa: BLE001 -- handed to every reader of the stream
+            # Something it handed on raised -- a charge, told what a turn spent: it reads
+            # nothing more, so the server goes down with it, and whoever waits on the stream is
+            # told why rather than left waiting on a process still up.
+            self._failure = failure
+            self.stop()
         finally:
             with self._routing:
                 self._gone = True
@@ -1522,7 +1609,46 @@ class _AppServer:
                 # the server was still writing, cut off where it went down, with the end of
                 # the stream right after it.
                 continue
+            self._unreported(message)
             self._dispatch(message)
+
+    def _unreported(self, message: dict[str, Any]) -> None:
+        """Takes what Codex spends without this server reporting it at its model for what it is.
+
+        An agent of Codex's own at work or a model of its own reviewing an approval
+        (:data:`_DELEGATED`, :data:`_REVIEWING`), a compaction of the context, a request made
+        again or a turn moved to another model: each is spending on threads, by requests or at
+        models nothing this server reports as spent, so neither the attempt the message is of
+        nor the one under way on its thread -- a turn's, a goal's or an operation's -- is exact
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`). Read before anything routes
+        the message, which drops what a turn no longer reading its thread says.
+
+        Args:
+          message: The message read.
+        """
+        method = message.get("method")
+        told = message.get("params")
+        params = cast("dict[str, Any]", told) if isinstance(told, dict) else {}
+        item = params.get("item")
+        kind = (
+            cast("dict[str, Any]", item).get("type") if isinstance(item, dict) else None
+        )
+        delegated = kind in _DELEGATED or method in _REVIEWING
+        retried = method == _RETRYING and bool(params.get("willRetry"))
+        if not (delegated or retried) and kind != _COMPACTING and method != _REROUTED:
+            return
+        thread = str(params.get("threadId") or "")
+        turn = str(params.get("turnId") or "")
+        with self._routing:
+            active = self._turning.get(thread)
+            whose = self._whose(thread, turn, active)
+            owner = self._owners.get(thread)
+        session = owner() if owner is not None else None
+        now = session._attempting() if session is not None else None
+        of = whose[0] if whose is not None else now
+        under = active.attempt if active is not None and active.attempt else now
+        for attempt in {one for one in (of, under) if one is not None}:
+            attempt.inexact()
 
     def _dispatch(self, message: dict[str, Any]) -> None:
         """Answers what the server asks of us, and routes everything else.
@@ -1703,6 +1829,9 @@ class _AppServer:
             return None
         if message is None:
             mailbox.put(None)  # so that every later read finds it stopped too
+            if self._failure is not None:
+                said = f"codex: reading its app server failed: {self._failure!r}"
+                raise Unrecoverable(1, self._argv, "", said) from self._failure
             raise Failed(self._proc.wait(), self._argv, "", self._stopped_saying())
         return message
 
@@ -1722,33 +1851,6 @@ class _AppServer:
         if (refused := message.get("error")) is not None:
             raise Failed(1, self._argv, said, json.dumps(refused))
         return message.get("result")
-
-
-#: The Codex whose `config/read` was read to say both of what keeps its memory out: the
-#: feature as it resolved it, and whether a thread is drawn into memory. Named by a refusal
-#: of a server that did not say.
-_REPORTING = "codex-cli 0.177.4 or later"
-
-
-def _under(said: object, dotted: str) -> object:
-    """What a config says at a dotted key, or None where it says nothing there."""
-    held = said
-    for key in dotted.split("."):
-        held = cast("dict[str, Any]", held).get(key) if isinstance(held, dict) else None
-    return held
-
-
-def _origin(read: Mapping[str, Any], dotted: str) -> str:
-    """Where `config/read` says one setting was set: its file, or else the kind of layer."""
-    named = _under(read, "origins")
-    meta = (
-        cast("dict[str, Any]", named).get(dotted) if isinstance(named, dict) else None
-    )
-    layer = _under(meta, "name")
-    if isinstance(layer, dict):
-        said = cast("dict[str, Any]", layer)
-        return str(said.get("file") or said.get("type"))
-    return "a layer over the command line"
 
 
 def _turn_id(result: object) -> str:

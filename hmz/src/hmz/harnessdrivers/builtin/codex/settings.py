@@ -272,7 +272,7 @@ _NAMED = {re.sub(r"[^a-z]", "", one): one for one in (*_WIDTHS, *_ASKING, "never
 #: in the order of its keys, so a `memory_tool = true` in any layer was seen to turn memory
 #: back on over `--disable memories` alone. What outranks both -- a requirement pinning it, a
 #: managed config -- is asked of the server as it starts
-#: (:meth:`~hmz.harnessdrivers.builtin.codex.server._AppServer._forgets`).
+#: (:func:`~hmz.harnessdrivers.builtin.codex.settled.memory_left`).
 _MEMORIES = ("memories", "memory_tool")
 
 #: The setting that writes each thread down as one no memory is drawn from: its rollout kept
@@ -280,6 +280,27 @@ _MEMORIES = ("memories", "memory_tool")
 #: then never read into a memory by a Codex of the user's that has the feature on. Said off
 #: with :data:`_MEMORIES`; true unless it is told, since 0.153.4.
 _DRAWN = "memories.generate_memories"
+
+
+#: What lets Codex run agents of its own, by codex-cli 0.177.4's own rule: `agents.enabled`,
+#: true unless it is told otherwise, and the `multi_agent_v2` feature, under which it runs them
+#: whatever `agents.enabled` says. A server started with both off runs none. Said off for an
+#: agent that keeps them out (`CodexAgentConfig.own_agents`), and what outranks the command
+#: line is asked of the server as it starts
+#: (:func:`~hmz.harnessdrivers.builtin.codex.settled.agents_left`).
+_AGENTS = "agents.enabled"
+_MULTI_AGENT = "multi_agent_v2"
+
+#: The features under which Codex runs a model of its own beside the turn's that it reports to
+#: no client, each off unless told (0.177.4): the one that compacts a thread's context in the
+#: background, by a request the thread's totals do not count and no item need say, and Guardian
+#: v2 and v3, which score the agent's tools on a model of their own. Said off with
+#: :data:`_AGENTS` and :data:`_MULTI_AGENT`, by flags a workspace's own layer cannot outrank.
+_ASIDE = ("async_compaction", "guardianv2", "guardianv3")
+
+#: The setting that runs Guardian v2 whatever its feature says, unless a requirement pins the
+#: feature off.
+_GUARDIAN_PROVIDER = "guardian_model_provider"
 
 
 def _plain(value: str) -> str:

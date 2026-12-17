@@ -28,7 +28,8 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.places import config
 from tests.homes import setting
