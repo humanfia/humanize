@@ -693,7 +693,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.6.0"
+    assert welcome["protocol"] == "4.7.0"
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"
@@ -928,6 +928,13 @@ def test_a_flow_that_will_not_start_is_said_as_why(
     assert alice.asks("start", flow="ralph") == {
         "ok": False,
         "why": "ralph needs an agent for 'builder'",
+    }
+    # What it was refused with goes with it: an epic that saved no progress said apart.
+    where.refuses = Refused("e1 has no saved progress", data={"unsaved": True})
+    assert alice.asks("start", flow="ralph") == {
+        "ok": False,
+        "why": "e1 has no saved progress",
+        "data": {"unsaved": True},
     }
     # And it is not left starting.
     where.refuses = None

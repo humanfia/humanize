@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 #: The protocol version every daemon here speaks.
-PROTOCOL = "4.6.0"
+PROTOCOL = "4.7.0"
 
 
 def test_all_names_what_the_module_offers() -> None:

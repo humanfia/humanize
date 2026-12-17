@@ -789,6 +789,7 @@ def one(
         checked,
         line,
         liveness,
+        picking,
     )
 
     ran = runs.named(name)
@@ -799,22 +800,38 @@ def one(
         """Whether the call may be told of another epic of this one's workspace."""
         return kept is None or epic == ran.name or kept(epic, ran.workspace)
 
-    # One look at whether it goes, which everything answered of it is read off.
-    live = liveness(ran.at)
-    # Whether it can be picked up, and what stands in the way, off one reading: naming another
-    # epic only to a session that may be told of every one. A run that saved no progress is
-    # not stood in the way of starting afresh.
-    try:
-        checked(ran.at, named=kept is None, live=live)
-    except Unsaved:
-        picks_up, barred = False, ""
-    except Unreadable as why:
-        # Read whole a moment ago, and not now: not known, as any record that cannot be read.
-        raise RpcError(Code.UNAVAILABLE, str(why), {"unreadable": True}) from why
-    except Uncarried as why:
-        picks_up, barred = False, str(why)
-    else:
-        picks_up, barred = True, ""
+    # Whether it goes, whether it can be picked up, what stands in the way and the line it
+    # is of, off one moment: read under the lock a pick-up takes, so that no epic is put in
+    # place beside it, nor claims it, meanwhile; one look at whether it goes, which
+    # everything answered of it is read off. Naming another epic only to a session that may
+    # be told of every one. A run that saved no progress is not stood in the way of starting
+    # afresh.
+    with contextlib.ExitStack() as still:
+        try:
+            still.enter_context(picking(ran.at.parent))
+        except OSError as why:
+            live = liveness(ran.at)
+            picks_up, barred = (
+                False,
+                f"{ran.name} cannot be resumed: {why.strerror or why}",
+            )
+        else:
+            live = liveness(ran.at)
+            try:
+                checked(ran.at, named=kept is None, live=live)
+            except Unsaved:
+                picks_up, barred = False, ""
+            except Unreadable as why:
+                # Read whole a moment ago, and not now: not known, as any record that cannot
+                # be read.
+                raise RpcError(
+                    Code.UNAVAILABLE, str(why), {"unreadable": True}
+                ) from why
+            except Uncarried as why:
+                picks_up, barred = False, str(why)
+            else:
+                picks_up, barred = True, ""
+        lined = [one.name for one in line(ran.at) if told(one.name)]
     try:
         kept_state: dict[str, Any] | None = hmz.epics.state(ran.at, strict=True)
     except OSError:
@@ -832,7 +849,7 @@ def one(
         "unread": ran.unread,
         "calls": calls(hmz.epics.tree(ran.at)),
         "liveness": str(live),
-        "line": [one.name for one in line(ran.at) if told(one.name)],
+        "line": lined,
         "barred": barred,
     }
 

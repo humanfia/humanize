@@ -72,9 +72,10 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert set(epics.state(second)) == {"turn"}
     # Picked up once: the line goes on from its newest, which carries what it spent.
     assert ran.spent_before is not None
-    assert epics.line(first) == [first, second]
-    assert not epics.picks_up(first)
-    assert f"picked up already by {second}" in epics.barred(first)
+    standing = epics.standing(first)
+    assert standing.line == (first, second)
+    assert not standing.picks_up
+    assert f"picked up already by {second}" in standing.barred
     assert epics.resumed("flame_chase") == second
 
 
@@ -93,7 +94,9 @@ def test_an_epic_whose_record_cannot_be_read_is_listed_as_one_not_known(
     assert torn.path.name in epics.every()
     with pytest.raises(OSError, match="cannot be read"):
         epics.read(torn.path.name)
-    assert epics.liveness(torn.path.name) == "unknown"
+    with pytest.raises(OSError, match="cannot be read"):
+        epics.standing(torn.path.name)
+    assert epics.going(torn.path.name)
 
     # One whose directory cannot be looked into is one of them too, and hides no other.
     shut = under(project) / "20990101T000000.000Z-ffffff"

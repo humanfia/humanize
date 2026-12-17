@@ -166,7 +166,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `run()` | the result | Calls `start()`, then `wait()`. Returns `result` or raises `raised`. |
-| `start()` | `None` | Attaches to a new exec slot, marks `Outworlder` roles away or claims them for the driver, and starts the epic. Returns once the daemon has loaded the flow and accepted the start, without waiting for the epic. Raises `Refused` if refused, `OSError` if the daemon is unreachable, `RuntimeError` if already started. |
+| `start()` | `None` | Attaches to a new exec slot, marks `Outworlder` roles away or claims them for the driver, and starts the epic. Returns once the daemon has loaded the flow and accepted the start, without waiting for the epic. Raises `Refused` if refused, `OSError` if the daemon is unreachable, `RuntimeError` if already started. A resume refused because the epic's run saved no progress carries `data` `{"unsaved": True}`, which no other refusal has: a run started afresh is not stood in the way of by it. |
 | `wait(timeout=None)` | `bool` | Blocks until the epic ends or `timeout` seconds pass. Returns whether it ended. |
 | `stop()` | `None` | Requests a stop without waiting for the epic to unwind. Thread-safe. |
 | `close()` | `None` | Calls `stop()`, forces the epic if still running, and disconnects from the daemon. |
@@ -432,7 +432,7 @@ Nous are stored by this machine's daemon. Each member that reads or writes them 
 
 ## Epics {#epics}
 
-Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by name. Every call asks this machine's daemon, starting it if needed; the SDK reads no epic files itself. Every method except `read` raises `Refused` (code 404) for an unknown name, and every method raises `OSError` if the daemon is unreachable. For an epic whose record is there but cannot be read now, `read` raises `OSError`, `liveness` returns `unknown`, and the others raise `Refused` (code 503).
+Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by name. Every call asks this machine's daemon, starting it if needed; the SDK reads no epic files itself. Every method except `read` raises `Refused` (code 404) for an unknown name, and every method raises `OSError` if the daemon is unreachable. For an epic whose record is there but cannot be read now, `read`, `standing` and `picks_up` raise `OSError`, `going` returns `True`, and the others raise `Refused` (code 503).
 
 | Method | Returns | What it does |
 | --- | --- | --- |
@@ -440,16 +440,14 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `every()` | list of `str` | Names of the epics in all workspaces the daemon holds, including any whose record cannot be read now. Raises `OSError` if the epics keep changing while they are listed or the daemon does not say which it cannot read. |
 | `read(epic)` | `Ran` or `None` | The epic's record, or `None` if no epic has that name. |
 | `ending(epic)` | `str` | `done`, `failed`, `stopped`, `running`, or `unfinished` if abandoned. |
-| `going(epic)` | `bool` | Whether the epic may still be running in any process: `liveness` is not `stopped`. |
-| `liveness(epic)` | `str` | `running` while its lock is held, `stopped` once it is free, `unknown` where nothing can say. Never read as ended. |
+| `going(epic)` | `bool` | Whether the epic may still be running in any process: its `standing`'s `liveness` is not `stopped`, or its record cannot be read now. |
 | `sessions(epic)` | list of `Session` | Sessions opened by the epic. |
 | `opened(epic)` | `dict` | Session IDs grouped by agent name. |
 | `tree(epic)` | tuple of `Called` | Call tree of flows invoked during the epic. |
 | `resumed(flow)` | `str` or `None` | Name of the epic that `--resume` would select, as the daemon chooses it for a flow on offer. Raises `Refused` (404) for a flow not on offer. |
 | `attempt(attempt)` | `(str, str)` | Where a start of this workspace is, by its `Run.attempt`: `("present", epic)`, `("pending", "")` while its starter is attached or a host's run of it has not put its epic in place, `("absent", "")` where neither is so and no epic of the workspace says it, `("unknown", "")` where a host does not answer, an epic cannot be read, or more than one epic says it. |
-| `picks_up(epic)` | `bool` | Whether the epic can be resumed now. |
-| `barred(epic)` | `str` | Why the epic cannot be resumed now, or `""`, which it also is for an epic that saved no progress. |
-| `line(epic)` | list of `str` | The epics of its line, oldest first, each resumed by the next: the last is the one to resume. |
+| `standing(epic)` | `Standing` | From one reading of the epic: `picks_up`, whether it can be resumed now; `barred`, why not, or `""`, which it also is for an epic that saved no progress (`picks_up` tells the two apart); `line`, the epics of its line, oldest first, each resumed by the next, the last the one to resume; `liveness`, `running` while its lock is held, `stopped` once it is free, `unknown` where nothing can say, never read as ended. Raises `OSError` if its record cannot be read now. |
+| `picks_up(epic)` | `bool` | Whether the epic can be resumed now: `standing(epic).picks_up`. |
 | `foreign(epic)` | `str` | Reason an imported run cannot be resumed here, or `""`. |
 | `state(epic)` | `dict` | Saved `ctx.state` of the epic's own flow, `{}` for none. Raises `OSError` if it cannot be told: the journal cannot be read whole, or is missing for a flow that keeps one. |
 | `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Gathers a Chrome trace of the run and returns its path and content. Written to `output` if given; otherwise the daemon writes it into the epic's `traces/` directory and the path is on the daemon's machine. |

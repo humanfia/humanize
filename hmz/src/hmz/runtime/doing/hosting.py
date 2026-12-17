@@ -1572,9 +1572,10 @@ class Host:
                 self._unsettled.pop(attempt, None)
             from hmz.model import Refused
 
-            if isinstance(why, Refused) and why.data.get("unreadable") is True:
-                # What cannot be read now is unknown, not refused: said as it was.
-                return _no(str(why), why.code, why.data)
+            if isinstance(why, Refused):
+                # What it was refused with travels with it: what cannot be read now is
+                # unknown (503), an epic that saved no progress is said apart (409).
+                return _no(str(why), why.code or None, why.data or None)
             return _no(str(why) or type(why).__name__)
         if not self._begins(_Run(number, run, started)):
             return _no("this host has closed")

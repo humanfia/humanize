@@ -432,7 +432,7 @@ class Runner:
         from hmz.model.epics import Liveness
 
         from .epic import Uncarried, liveness, outlay, resumed, under
-        from .epic.lines import Unreadable, checked, newest
+        from .epic.lines import Unreadable, Unsaved, checked, newest, picking
 
         if resume is False:
             return None
@@ -465,13 +465,32 @@ class Runner:
             # An epic by its name, as `hmz epic list` prints one: of this workspace's.
             plain = said and not {"/", os.sep} & set(said) and not said.startswith(".")
             found = under(self._workspace) / said if plain else Path(said)
+        # Checked under the lock a pick-up takes, as `runs.get` reads what stands in the way:
+        # one that cannot be held stands in the way, never read as saving nothing. Taken only
+        # where this workspace's epics are kept: an epic anywhere else is refused unlocked,
+        # leaving nothing behind there.
+        store = under(self._workspace)
         try:
-            checked(found, self._workspace, (self._impl.ref, self._named))
+            here = store.is_dir() and found.parent.resolve() == store.resolve()
+        except OSError:
+            # A store that cannot be looked at is checked unlocked: unreadable, as it is.
+            here = False
+        beside = picking(store) if here else contextlib.nullcontext()
+        try:
+            with beside:
+                checked(found, self._workspace, (self._impl.ref, self._named))
         except Unreadable as why:
             # What cannot be read now may be read again: unknown, never not there.
             raise Refused(str(why), code=503, data={"unreadable": True}) from why
+        except Unsaved as why:
+            # Said apart from the rest: a run started afresh is not stood in the way of by it.
+            raise Refused(str(why), data={"unsaved": True}) from why
         except Uncarried as why:
             raise Refused(str(why)) from why
+        except OSError as why:
+            raise Refused(
+                f"{found.name} cannot be resumed: {why.strerror or why}"
+            ) from why
         self._effective = self._held_to(outlay(found), found)
         return found
 
