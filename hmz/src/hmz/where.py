@@ -98,6 +98,12 @@ LOCK = "daemon.lock"
 #: it.
 UNIT = "hmz-daemon.service"
 
+#: What the daemon's directory is called, inside it: made at random by whichever process asks
+#: first, and the same from then on, until the directory goes -- one in the machine's runtime
+#: directory goes as the machine restarts. Each machine's directory names itself, however many
+#: machines mount one home and keep the directory at the same path.
+NAME = "name"
+
 #: The longest a socket may be reached by its whole path. What a Unix socket address holds is
 #: about a hundred bytes -- 108 on Linux, 104 on macOS -- and the shorter of the two is what
 #: is measured against, so that a Humanize which works here works there. A path longer than
@@ -112,15 +118,40 @@ DAEMON_DIGITS = 12
 NAMED_FOR = re.compile(rf"([0-9a-f]{{{DAEMON_DIGITS}}})_[A-Za-z0-9_-]+")
 
 
-def daemon_id() -> str:
-    """Which daemon this is: its store and its directory, the same across its restarts.
+def _named(where: Path) -> str:
+    """What the daemon's directory `where` is called (:data:`NAME`), made where it is not yet.
 
-    Two daemons are one where both are: one on another store, or another directory, cannot
-    have seen what this one took.
+    Made whole beside it and linked into place, which refuses where another process made one
+    meanwhile: every process then reads the one that was first.
+    """
+    import secrets
+
+    named = where / NAME
+    with contextlib.suppress(FileNotFoundError):
+        if said := named.read_text(encoding="ascii").strip():
+            return said
+    beside = where / f".{NAME}.{secrets.token_hex(8)}.new"
+    handle = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as writing:
+            writing.write(secrets.token_hex(16) + "\n")
+        with contextlib.suppress(FileExistsError):
+            os.link(beside, named)
+    finally:
+        beside.unlink(missing_ok=True)
+    return named.read_text(encoding="ascii").strip()
+
+
+def daemon_id() -> str:
+    """Which daemon this is: its directory, as that directory names itself, and its store.
+
+    The same across its restarts. Another daemon -- on another store, in another directory, or
+    on another machine that mounts the same home and keeps its directory at the same path,
+    since each machine's directory names itself -- cannot have seen what this one took.
     """
     from hmz.places import data
 
-    said = f"{data().resolve()}\0{at().resolve()}".encode()
+    said = f"{_named(at())}\0{data().resolve()}".encode()
     return hashlib.sha256(said).hexdigest()[:DAEMON_DIGITS]
 
 
