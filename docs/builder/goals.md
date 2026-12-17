@@ -85,12 +85,12 @@ Start the flow from **New epic** (see [Flows](/user/flows)), then open the epic 
 ### From the command line
 
 ```sh
-hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
+hmz run -f @local/aim -a worker=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 \
     "checkout takes a coupon code, and pytest -q passes"
 ```
 
-![hmz exec running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
+![hmz run running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
 
 ## Check harness support
 
@@ -102,9 +102,9 @@ hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
 | `dsh` | yes | no |
 | `acp`, `agy`, `cursor-agent`, `grok`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | no | no |
 
-A harness without the command cannot fill a role that declares the mixin. `hmz exec` refuses before the epic starts:
+A harness without the command cannot fill a role that declares the mixin. `hmz run` refuses before the epic starts:
 
-![hmz exec refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
+![hmz run refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
 
 In the terminal, the role picker lists only compatible harnesses. In Python, this raises `CapabilityMissing`.
 

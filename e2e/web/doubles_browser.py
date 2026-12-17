@@ -390,8 +390,22 @@ class Another:
         }
 
 
-#: A secret, as `hmz daemon secrets generate` says it.
+#: A secret, as `hmz secret create` says it.
 _SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
+
+
+def holds(serving: subprocess.Popen[str], directory: Path) -> None:
+    """Waits until a daemon just started holds its directory: asked before, it starts another.
+
+    Args:
+      serving: The `hmz daemon serve` started.
+      directory: The daemon's own directory: `hmz/` of its `XDG_RUNTIME_DIR`.
+    """
+    ending = time.monotonic() + 30
+    while where.held(directory).get("pid") != serving.pid:
+        assert serving.poll() is None, "the daemon there ended"
+        assert time.monotonic() < ending, "the daemon there holds no directory"
+        time.sleep(0.1)
 
 
 @contextlib.contextmanager
@@ -423,14 +437,9 @@ def another(under: Path) -> Generator[Another]:
         text=True,
     )
     try:
-        # A secret is asked of it once it holds its directory, else the asking starts another.
-        ending = time.monotonic() + 30
-        while where.held(Path(short) / "hmz").get("pid") != serving.pid:
-            assert serving.poll() is None
-            assert time.monotonic() < ending
-            time.sleep(0.1)
+        holds(serving, Path(short) / "hmz")
         made = subprocess.run(
-            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            [sys.executable, "-m", "hmz", "secret", "create", "web"],
             env=there,
             capture_output=True,
             text=True,
@@ -520,7 +529,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     from hmz.places import config
     from hmz.runtime.epic import every
-    from tests.integration.doubles_core import AGENT, hmz_exec
+    from tests.integration.doubles_core import AGENT, hmz_run
 
     bare = tmp_path / "epics.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
@@ -532,7 +541,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
         (config() / "settings.toml").write_text(tomlkit.dumps(said))
 
     targets()
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "goal",
         "-a",

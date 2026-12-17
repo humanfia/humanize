@@ -11,7 +11,7 @@ Everything here is threads and blocking calls, as the daemon is: see :mod:`hmz.r
 
 from hmz.rpc.dispatch import Dispatcher, Handler
 from hmz.rpc.document import document
-from hmz.rpc.errors import Closed, Code, RpcError
+from hmz.rpc.errors import Closed, Code, RpcError, Unsent, Untaken
 from hmz.rpc.hello import PROTOCOL, Kind, admit, hello
 from hmz.rpc.lines import LONGEST, LineError, Lines, encode
 from hmz.rpc.peer import Call, Peer, Pending
@@ -32,6 +32,8 @@ __all__ = [
     "Pending",
     "Pipe",
     "RpcError",
+    "Unsent",
+    "Untaken",
     "admit",
     "document",
     "encode",

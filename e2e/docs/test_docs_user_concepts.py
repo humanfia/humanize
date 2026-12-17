@@ -63,7 +63,7 @@ def test_a_flow_is_run_from_the_command_line(world: World) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

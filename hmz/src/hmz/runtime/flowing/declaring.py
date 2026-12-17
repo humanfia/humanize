@@ -972,7 +972,7 @@ def _bound(declared: type, where: str, what: str) -> Kind | None:
     if kind is None:
         raise FlowDefinitionError(
             f"{where}.driver is {driver!r}, and no env driver {driver} is installed; "
-            f"install it with hmz env-drivers install, or name one of {', '.join(there)}"
+            f"install it with hmz driver env install, or name one of {', '.join(there)}"
         )
     return kind
 
@@ -1242,7 +1242,7 @@ def _driven(declared: type, where: str) -> list[HarnessKind]:
         except KeyError:
             raise FlowDefinitionError(
                 f"{where}.driver is {kind!r}, and no harness driver {kind} is installed; "
-                "install it with hmz harness-drivers install"
+                "install it with hmz driver harness install"
             ) from None
         if lacking := capabilities_of(declared) - serves:
             raise FlowDefinitionError(

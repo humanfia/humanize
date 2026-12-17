@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
@@ -97,11 +98,67 @@ LOCK = "daemon.lock"
 #: it.
 UNIT = "hmz-daemon.service"
 
+#: What the daemon's directory is called, inside it: made at random by whichever process asks
+#: first, and the same from then on, until the directory goes -- one in the machine's runtime
+#: directory goes as the machine restarts. Each machine's directory names itself, however many
+#: machines mount one home and keep the directory at the same path.
+NAME = "name"
+
 #: The longest a socket may be reached by its whole path. What a Unix socket address holds is
 #: about a hundred bytes -- 108 on Linux, 104 on macOS -- and the shorter of the two is what
 #: is measured against, so that a Humanize which works here works there. A path longer than
 #: this is reached by standing in its directory and naming the socket alone.
 _LONGEST = 100
+
+
+#: How many hexadecimal digits name a daemon (`daemon_id`).
+DAEMON_DIGITS = 12
+
+#: A start's name that names the daemon it was made for: `<daemon>_<the rest>`.
+NAMED_FOR = re.compile(rf"([0-9a-f]{{{DAEMON_DIGITS}}})_[A-Za-z0-9_-]+")
+
+
+def _named(where: Path) -> str:
+    """What the daemon's directory `where` is called (:data:`NAME`), made where it is not yet.
+
+    Made whole beside it and linked into place, which refuses where another process made one
+    meanwhile: every process then reads the one that was first.
+    """
+    import secrets
+
+    named = where / NAME
+    with contextlib.suppress(FileNotFoundError):
+        if said := named.read_text(encoding="ascii").strip():
+            return said
+    beside = where / f".{NAME}.{secrets.token_hex(8)}.new"
+    handle = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as writing:
+            writing.write(secrets.token_hex(16) + "\n")
+        with contextlib.suppress(FileExistsError):
+            os.link(beside, named)
+    finally:
+        beside.unlink(missing_ok=True)
+    return named.read_text(encoding="ascii").strip()
+
+
+def daemon_id() -> str:
+    """Which daemon this is: its directory, as that directory names itself, and its store.
+
+    The same across its restarts. Another daemon -- on another store, in another directory, or
+    on another machine that mounts the same home and keeps its directory at the same path,
+    since each machine's directory names itself -- cannot have seen what this one took.
+    """
+    from hmz.places import data
+
+    said = f"{_named(at())}\0{data().resolve()}".encode()
+    return hashlib.sha256(said).hexdigest()[:DAEMON_DIGITS]
+
+
+def named_for(attempt: str) -> str:
+    """The daemon a start's name says it was made for, or "" for a name that says none."""
+    found = NAMED_FOR.fullmatch(attempt)
+    return found.group(1) if found else ""
 
 
 def at() -> Path:
@@ -201,7 +258,7 @@ def workspace(where: str | os.PathLike[str] | None = None) -> str:
 
 
 #: What names a host beside a workspace's own: a chat's, `chat:` and a few hex digits, an
-#: Ai-chan conversation's, `ai:` and a few, or one `hmz exec`'s, `exec:` and a few. A
+#: Ai-chan conversation's, `ai:` and a few, or one `hmz run`'s, `exec:` and a few. A
 #: workspace's own host -- the one its flows run in, one at a time -- is the slot "".
 _SLOT = re.compile(r"(?:(?:chat|ai|exec):[0-9a-f]{1,32})?")
 
@@ -215,7 +272,7 @@ def slot(said: object) -> str:
 
     Args:
       said: What was asked for: "" or None for the workspace's own host, `chat:<hex>` for a
-        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz exec`'s.
+        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz run`'s.
 
     Returns:
       The slot.

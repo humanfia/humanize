@@ -18,7 +18,7 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 - [Humanize Desktop](/user/desktop): use the desktop window, menus, tray and notifications.
 - [The browser page](/user/web): open the web interface with `hmz web` and navigate it.
 - [The terminal interface](/user/terminal): use the prompt, slash commands, views and keys of `hmz`.
-- [The command line](/user/command-line): run flows and chats from scripts with `hmz exec` and `hmz chat`.
+- [The command line](/user/command-line): run flows and chats from scripts with `hmz run` and `hmz chat`.
 - [Security](/user/security): control agent actions, store credentials and manage the secrets other machines reach your daemon with.
 
 ## Chat

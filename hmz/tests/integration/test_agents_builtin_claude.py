@@ -11,13 +11,14 @@ import json
 import plistlib
 import re
 import subprocess
+import types
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import AnchorConfig, models, prices
+from hmz.coganchor import AnchorConfig, models
 from hmz.coganchor.agents import (
     Event,
     Failed,
@@ -584,7 +585,9 @@ def test_one_hour_cache_writes_are_counted_beside_the_kinds_once(
     assert dict(spent) == {"input": 6, "output": 500, "cache_write": 100_000}
     assert spent.hour == 100_000
     assert dict(result.spent) == dict(spent)
-    assert result.spent.hour == (100_000 if split else 0)
+    # The totals leave the split out where they do not state it: the request's own one-hour
+    # writes stand, never read as none.
+    assert result.spent.hour == 100_000
 
 
 def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
@@ -602,7 +605,9 @@ def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
         marked = {f"{kind}>1000": tokens for kind, tokens in request.items()}
         return marked | ({"cache_write_1h>1000": hour} if hour else {})
 
-    monkeypatch.setattr(prices, "tiered", tiered)
+    # Marked off the list the agent's run read as it started, as a run hands its agents one.
+    agent = _agent()
+    agent.prices = cast("Any", types.SimpleNamespace(tiered=tiered))
     message = _assistant(
         {"type": "text", "text": "x"},
         input_tokens=6,
@@ -636,7 +641,7 @@ def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
             _result("x", modelUsage={"claude-long": used}),
         )
     ]
-    session = _agent().new(tmp_path)
+    session = agent.new(tmp_path)
     result = list(session.stream("go"))[-1]
     spent = session.spent()
     marked = {
@@ -2001,6 +2006,83 @@ def test_a_model_chosen_for_the_subagents_is_no_stray_and_the_turns_own_is_named
     claude.answers = [_says(_result("one", modelUsage=spent))]
     said = list(agent.new(tmp_path).stream("one"))
     assert [one.text for one in said if one.kind == "notice"] == notices
+
+
+def _charging(session: ClaudeCodeSession) -> list[tuple[dict[str, float], bool]]:
+    """What `session`'s attempts are charged as it moves: output tokens by model, and exactness."""
+    told: list[tuple[dict[str, float], bool]] = []
+    session.bills(
+        lambda _: (
+            lambda charged, exact: told.append(
+                ({model: usage.output for model, usage in charged.items()}, exact)
+            )
+        )
+    )
+    return told
+
+
+def _labelled(model: str, output: int = 5) -> tuple[dict[str, Any], ...]:
+    """A request an endpoint says `model` wrote, of `output` tokens: opened, said, closed."""
+    message = _assistant({"type": "text", "text": "x"}, output_tokens=output)
+    message["message"]["model"] = model
+    return (
+        {
+            "type": "stream_event",
+            "event": {"type": "message_start", "message": {"id": "m1", "model": model}},
+        },
+        message,
+        {
+            "type": "stream_event",
+            "event": {"type": "message_delta", "usage": {"output_tokens": output}},
+        },
+    )
+
+
+def test_a_gateway_agents_request_counts_live_at_the_model_it_was_asked_of(
+    spawner: Spawner, claude: _Claude, gateway: None, tmp_path: Path
+) -> None:
+    claude.model = "deepseek-v4-pro"
+    used = {"deepseek-v4-pro": {"outputTokens": 5}}
+    # What a message says wrote it is the endpoint's own name for the model.
+    claude.answers = [
+        _says(*_labelled("DeepSeek V4 Pro"), _result("x", modelUsage=used))
+    ]
+    session = _agent(model="deepseek-v4-pro").new(tmp_path)
+    told = _charging(session)
+
+    list(session.stream("go"))
+
+    # At the model every choice of the turn was pointed at, from the first report on, and
+    # exactly what its total says.
+    assert told == [({"deepseek-v4-pro": 5.0}, True)]
+
+
+def test_a_gateway_request_of_a_turn_pointed_at_two_models_is_counted_at_none(
+    spawner: Spawner,
+    claude: _Claude,
+    gateway: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claude.model = "deepseek-v4-pro"
+    agent = _agent(model="deepseek-v4-pro")
+    monkeypatch.setattr(
+        agent,
+        "environment",
+        lambda: {"ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-v4-flash"},
+    )
+    used = {"deepseek-v4-pro": {"outputTokens": 5}}
+    claude.answers = [_says(*_labelled("DeepSeek V4"), _result("x", modelUsage=used))]
+    session = agent.new(tmp_path)
+    told = _charging(session)
+
+    list(session.stream("go"))
+
+    # Which of the two it was asked of, its message cannot say: counted at no model, never
+    # at the endpoint's name for it, and not exactly from its first report on; the totals
+    # then say what each model spent.
+    assert all(not exact for _, exact in told)
+    assert told[-1][0] == {"deepseek-v4-pro": 5.0}
 
 
 def test_moving_a_gateway_agent_to_another_model_by_hand_starts_claude_at_it(

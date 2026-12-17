@@ -150,7 +150,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
 
 `run_fake` runs the flow with a `FakeAgentDriver` in each role, which answers from a script at once.
 
-![The same flow run two ways: hmz exec gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
+![The same flow run two ways: hmz run gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
 
 A list in `reply` gives one answer per turn, and a mapping is parsed as the `Verdict`. Any role you omit gets a fake that answers `ok`. On each fake, `prompts` records every prompt received and `sessions` records every session opened.
 
@@ -209,7 +209,7 @@ Run the pytest command again. Both tests pass in about a second without starting
 Run the flow with `-a` to assign each role an agent and `-p` to set the required budget:
 
 ```sh
-hmz exec -f @local/review_loop \
+hmz run -f @local/review_loop \
     -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```

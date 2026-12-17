@@ -238,7 +238,7 @@ _YES = {"json": {"approved": True, "notes": "The empty cart is covered. Tests pa
 #: The page's line that runs the flow for real.
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/review_loop",
     "-a",

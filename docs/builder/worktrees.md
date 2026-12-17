@@ -154,10 +154,10 @@ function = "__init__:guarded"
 Run the flow on a task where the agent's edit breaks a test:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
-![hmz exec runs the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
+![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
 
 The rewind removes both the edit and the new file:
 

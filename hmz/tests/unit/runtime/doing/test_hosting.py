@@ -74,6 +74,10 @@ class Agent:
     waiting: object = None
     #: Where it keeps its sessions, where somebody has said.
     keeps: Path | None = None
+    #: The price list its run read as it started: none, which is the list as it is kept.
+    prices: object = None
+    #: Whether every token it spends is reported at the model that served it.
+    attributes: bool = True
 
     def kept(self) -> Path | None:
         return None
@@ -86,6 +90,7 @@ class Event:
     whose: str = "agent"
     tokens: dict[str, int] = field(default_factory=dict[str, int])
     spent: dict[str, float] = field(default_factory=dict[str, float])
+    models: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def _record(
@@ -96,12 +101,12 @@ def _record(
 
 @pytest.fixture
 def cost(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.coganchor.prices.cost`, mocked: half a dollar unless told otherwise."""
-    import hmz.coganchor.prices
+    """What the price list as it is kept quotes, mocked: half a dollar, all of it, unless told."""
+    from hmz.coganchor import prices
 
-    held = mock.Mock(return_value=0.5)
-    monkeypatch.setattr(hmz.coganchor.prices, "cost", held)
-    return held
+    quote = mock.Mock(return_value=prices.Quote(0.5, complete=True))
+    monkeypatch.setattr(prices, "read", mock.Mock(return_value=mock.Mock(quote=quote)))
+    return quote
 
 
 def test_an_event_is_written_down_the_one_way_every_frontend_reads_it(
@@ -149,35 +154,107 @@ def test_an_event_is_written_down_the_one_way_every_frontend_reads_it(
     assert (said["tokens"], said["spent"]) == ({"out": 3}, {"cost": 0.5})
     assert (said["cost"], said["money"]) == (0.5, "$0.50")
     # Priced as the one model the turn named, over the one the agent was configured with.
-    cost.assert_called_once_with({"cost": 0.5}, "out")
+    cost.assert_called_once_with({"cost": 0.5}, "out", hour=0.0, tiered={})
 
 
-def test_a_turn_is_priced_as_the_agents_model_where_it_named_none_or_several(
+def test_a_turn_of_an_agent_not_saying_whose_its_tokens_were_says_no_exact_bill(
+    cost: mock.Mock,
+) -> None:
+    said = _record(
+        Agent(attributes=False),
+        Session(named="abc"),
+        Event("result", "done", tokens={"opus": 3}, spent={"output": 3.0}),
+    )
+
+    # What its tokens came to at the models they were counted at is under what it spent.
+    assert (said["cost"], said["money"]) == (None, "$0.50+")
+
+
+def test_a_turn_is_priced_at_the_one_model_it_names_or_else_the_agents(
     cost: mock.Mock,
 ) -> None:
     assert hosting.priced({"input": 9}, {}, "opus") == (0.5, "$0.50")
-    cost.assert_called_with({"input": 9}, "opus")
-    hosting.priced({"input": 9}, {"a": 1, "b": 2}, "opus")
-    cost.assert_called_with({"input": 9}, "opus")
+    cost.assert_called_with({"input": 9}, "opus", hour=0.0, tiered={})
+    assert hosting.priced({"input": 9}, {"haiku": 9}, "opus") == (0.5, "$0.50")
+    cost.assert_called_with({"input": 9}, "haiku", hour=0.0, tiered={})
 
 
 def test_a_turn_nobody_prices_has_no_money_and_one_that_spent_nothing_is_not_asked(
     cost: mock.Mock,
 ) -> None:
-    cost.return_value = None
+    from hmz.coganchor.prices import Quote
+
+    cost.return_value = Quote(0.0, complete=False, missing=("input",))
     assert hosting.priced({"input": 9}, {}, "opus") == (None, "")
     cost.reset_mock()
     assert hosting.priced({}, {"m": 1}, "opus") == (None, "")
     cost.assert_not_called()
 
 
-def test_a_price_list_nobody_can_read_is_a_bill_nobody_can_read(
+def test_a_turn_priced_in_part_says_no_cost_and_what_was_priced_as_not_exact(
     cost: mock.Mock,
 ) -> None:
-    from hmz.coganchor.prices import PriceError
+    from hmz.coganchor.prices import Quote
 
-    cost.side_effect = PriceError("NaN")
+    cost.return_value = Quote(0.5, complete=False, missing=("cache_read",))
+    assert hosting.priced({"input": 9, "cache_read": 9}, {}, "opus") == (None, "$0.50+")
+
+
+def test_a_turn_is_priced_model_by_model_where_its_backend_tells_them_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import prices
+    from hmz.coganchor.agents import Usage as Tokens
+
+    def quote(usage: Tokens, model: str, **_: Any) -> prices.Quote:
+        if model == "elsewhere":
+            return prices.Quote(0.0, complete=False, missing=tuple(usage))
+        return prices.Quote({"opus": 1.0, "haiku": 0.25}[model], complete=True)
+
+    reading = mock.Mock(quote=quote)
+    monkeypatch.setattr(prices, "read", mock.Mock(return_value=reading))
+    spent = Tokens({"input": 9.0})
+    apart = {"opus": Tokens({"input": 5.0}), "haiku": Tokens({"input": 4.0})}
+    tokens = {"opus": 5, "haiku": 4}
+
+    # Each model at its own price; a model nothing prices leaves it not exact; several models
+    # nothing tells apart, no bill at all.
+    assert hosting.priced(spent, tokens, "opus", models=apart) == (1.25, "$1.25")
+    unpriced = apart | {"elsewhere": Tokens({"input": 1.0})}
+    assert hosting.priced(spent, tokens, "opus", models=unpriced) == (None, "$1.25+")
+    assert hosting.priced(spent, tokens, "opus") == (None, "")
+
+
+def test_a_turn_that_spent_nothing_has_no_money_even_where_it_says_so_kind_by_kind(
+    cost: mock.Mock,
+) -> None:
+    assert hosting.priced({"input": 0, "output": 0}, {}, "opus") == (None, "")
+    cost.assert_not_called()
+
+
+def test_a_price_list_nobody_can_read_is_a_bill_nobody_can_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import prices
+
+    monkeypatch.setattr(prices, "read", mock.Mock(side_effect=prices.PriceError("NaN")))
     assert hosting.priced({"input": 9}, {}, "opus") == (None, "$?")
+
+
+def test_a_turn_is_priced_off_the_list_its_run_read_and_not_the_one_kept_now(
+    cost: mock.Mock,
+) -> None:
+    from hmz.coganchor.prices import Quote
+
+    read_then = mock.Mock(quote=mock.Mock(return_value=Quote(2.0, complete=True)))
+    said = _record(
+        Agent(prices=read_then),
+        Session(named="abc"),
+        Event("result", "done", tokens={"out": 3}, spent={"output": 3.0}),
+    )
+
+    assert (said["cost"], said["money"]) == (2.0, "$2.00")
+    cost.assert_not_called()
 
 
 def test_what_the_agent_said_for_every_conversation_names_none(
@@ -616,7 +693,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.5.0"
+    assert welcome["protocol"] == "4.8.0"
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"
@@ -851,6 +928,13 @@ def test_a_flow_that_will_not_start_is_said_as_why(
     assert alice.asks("start", flow="ralph") == {
         "ok": False,
         "why": "ralph needs an agent for 'builder'",
+    }
+    # What it was refused with goes with it: an epic that saved no progress said apart.
+    where.refuses = Refused("e1 has no saved progress", data={"unsaved": True})
+    assert alice.asks("start", flow="ralph") == {
+        "ok": False,
+        "why": "e1 has no saved progress",
+        "data": {"unsaved": True},
     }
     # And it is not left starting.
     where.refuses = None

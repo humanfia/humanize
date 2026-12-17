@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+import hmz.migration
 from hmz.flows import FlowNotFound, FlowRefError
 from hmz.model.verses import LOCAL, OFFICIAL, USER
 from hmz.places import data
@@ -354,6 +355,19 @@ def test_shown_takes_the_entry_points_name_over_the_flows(places: Places) -> Non
 # ---------------------------------------------------------------------------- fork
 
 
+def _never_earlier(at: Path) -> bool:
+    """Whether a workspace's `.hmz` is an earlier release's home: here, never."""
+    del at
+    return False
+
+
+@pytest.fixture
+def not_earlier(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No workspace here is an earlier release's home, which `hmz.migration` would say."""
+    monkeypatch.setattr(hmz.migration, "earlier_workspace", _never_earlier)
+
+
+@pytest.mark.usefixtures("not_earlier")
 def test_fork_copies_a_flow_into_this_project(places: Places) -> None:
     theirs = flow_dir(places.yours / "deep", "zz_f")
     (theirs.parent / "zz_helper.py").write_text("x = 1\n")
@@ -370,6 +384,7 @@ def test_fork_copies_a_flow_into_this_project(places: Places) -> None:
     assert find("zz_f") == str(theirs.parent.resolve())
 
 
+@pytest.mark.usefixtures("not_earlier")
 def test_fork_names_the_copy_by_the_flows_id(places: Places, tmp_path: Path) -> None:
     flow_file(places.yours / "elsewhere", "zz_one")
     (places.yours / "elsewhere" / "zz_one").rename(places.yours / "renamed")
@@ -378,6 +393,7 @@ def test_fork_names_the_copy_by_the_flows_id(places: Places, tmp_path: Path) -> 
     assert (Path(copied) / "zz_one.py").is_file()
 
 
+@pytest.mark.usefixtures("not_earlier")
 @pytest.mark.parametrize(
     ("make", "says"),
     [

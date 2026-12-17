@@ -100,10 +100,10 @@ function = "__init__:review"
 Run it from the command line:
 
 ```sh
-hmz exec -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![The output of hmz exec for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
+![The output of hmz run for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
 
 *The first turn runs inside `goal`, the second inside `review`.*
 
@@ -125,7 +125,7 @@ If a flow is defined in the same file, it is already a flow object. You can awai
 
 ## Name the flow
 
-Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review`.
+Pass a flow ref to `load`. `hmz run -f` accepts the same forms, except `:review`.
 
 | Ref | What it names |
 | --- | --- |
@@ -170,7 +170,7 @@ All of these exceptions inherit from `RequirementError`. Passing an object that 
 
 Your agent can only pass on capabilities that your own role declares. Because `goal` requires `GoalCommandAgentMixin`, `Coder` must declare it too. If `coder` is a plain `Agent`, Humanize refuses the call:
 
-![The output of hmz exec when the coder role is a plain Agent: CapabilityMissing, goal's worker needs GoalCommandAgentMixin](/shots/builder-calling-flows-refused.svg)
+![The output of hmz run when the coder role is a plain Agent: CapabilityMissing, goal's worker needs GoalCommandAgentMixin](/shots/builder-calling-flows-refused.svg)
 
 The called flow receives only what its own role declares: its mixins, permission, skills, tools, and command lines. It never receives extra capabilities held by your flow.
 

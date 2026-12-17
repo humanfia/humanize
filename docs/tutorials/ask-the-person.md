@@ -240,15 +240,15 @@ pytest -q tests/test_sign_off.py
 
 ## 6. Run it with nobody there
 
-When you run `hmz exec`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](/user/questions)).
+When you run `hmz run`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](/user/questions)).
 
 Run the flow unattended:
 
 ```sh
-hmz exec -f @local/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f @local/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec runs the agent, then ends with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
+![hmz run running the agent, then ending with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
 
 Check `reviewer.away` before asking. In `__init__.py`, add two lines above `while True:`:
 

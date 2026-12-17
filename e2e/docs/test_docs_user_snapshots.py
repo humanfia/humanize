@@ -36,7 +36,7 @@ _TASK = "Add a discount code to checkout"
 _FLOW = '''
 """Checkpointed -- an agent works in two rounds, and the workspace is snapshotted at each.
 
-    hmz exec -f @local/checkpointed -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
+    hmz run -f @local/checkpointed -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
 """
 
 from hmz.flows import (

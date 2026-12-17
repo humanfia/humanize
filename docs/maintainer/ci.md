@@ -12,16 +12,16 @@ how much of it a commit gets:
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
 | `check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit: for a tag on its `release/X.Y` branch, the run a push to that branch started; for any other tag, on `main`'s current commit as well |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit, in the run a push to its `release/X.Y` branch started; a tag on any other commit is refused |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import |
-| `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
-| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import; or, for every shard, `.github/actions/coganchor-debug/` |
+| `js` | the page's modules, by `node --test` | `web/static/`, the page's tests in `web/tests/`, or `prot/daemon/openrpc.json` |
+| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
 | `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10 and 6.12 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
@@ -56,18 +56,24 @@ A full run asks for several macOS jobs, and macOS runners are the scarcest, so `
 `publish.yml` share one concurrency group: one full run at a time, and up to 100
 more wait their turn instead of being cancelled. A job GitHub could not give a runner ends with
 "The job was not acquired by Runner of type hosted even after multiple attempts" (in our runs,
-after 15 minutes or more): rerun the failed jobs.
+after 15 minutes or more): rerun the failed jobs. For the newest run on `main`, `alert.yml` does
+that once by itself, as below.
 
-A red nightly is fixed forward, by a pull request of its own on `main`. A release cut from its
-`release/X.Y` branch needs no passing run on `main`: it needs the full run that a push to that
-branch started on the commit it tags ([Releasing](/maintainer/releasing)). To see how the latest
-full runs on `main` ended: `gh run list --workflow check.yml --branch main`.
+A red nightly is fixed forward, by a pull request of its own on `main`. A new `release/X.Y`
+branch starts at the newest commit of `main` whose full run passed, and a release needs the full
+run that a push to its branch started on the commit it tags, not one on `main`
+([Releasing](/maintainer/releasing)). To see how the latest full runs on `main` ended:
+`gh run list --workflow check.yml --branch main`.
 
 `alert.yml` opens an issue when the newest `check.yml` run on `main` fails, is cancelled (such as
 by a job's time limit), times out or fails to start, or comments on the issue that is open, once
 for each attempt; when the newest run passes, it closes the issue. Only the newest run on `main`
-speaks. It posts only fixed text with the run's id, attempt, commit, conclusion and URL, each
-checked against its form first: which jobs did not pass, and why, is on the run's page.
+speaks. When its first attempt ended so only because no runner took its jobs, as GitHub's own
+annotation on each of them says, `alert.yml` reruns the failed jobs once instead, notes the rerun
+in its job summary and posts nothing; a rerun it cannot make or confirm, and a second attempt that
+fails too, are told in the issue. It posts only fixed text with the run's id, attempt, commit,
+conclusion and URL, each checked against its form first: which jobs did not pass, and why, is on
+the run's page.
 
 ## Caches
 

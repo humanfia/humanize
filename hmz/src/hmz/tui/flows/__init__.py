@@ -20,7 +20,7 @@ fetched is not a draft -- and said under the list and, once the menu is left, in
 transcript.
 
 What is listed and what is done are asked of this machine's daemon
-(:class:`hmz.tui.flows.shelf.Shelf`), as `hmz flows`, `hmz flowverses` and the web page ask it, so
+(:class:`hmz.tui.flows.shelf.Shelf`), as `hmz flow`, `hmz flowverse` and the web page ask it, so
 that the daemon whose flows they are can be another one's. Nothing reaches a network to draw a
 page: a flowverse lists what the last fetch left of it, and fetching one is a button.
 

@@ -3,7 +3,7 @@
 `flows.*`, `paths.*` and `notices.*` registered on an `hmz.rpc.Dispatcher` the way the daemon
 discovers them, each family's `METHODS`, and called from a `Peer` at the other end of a
 `socket.socketpair()`: the flows and backends of a workspace, `flows.check` refusing what
-`hmz exec` refuses in the same words, `-a` and `-e` read in the workspace named, a directory
+`hmz run` refuses in the same words, `-a` and `-e` read in the workspace named, a directory
 listed, and notices followed, dropped and taken up again from the last one heard.
 """
 
@@ -105,14 +105,14 @@ def client(project: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Client]:
     made.close()
 
 
-def _exec_refuses(project: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> str:
-    """What `hmz exec` prints after `hmz exec: error: ` for a line, run in the workspace."""
+def _run_refuses(project: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> str:
+    """What `hmz run` prints after `hmz run: error: ` for a line, run in the workspace."""
     with contextlib.chdir(project), pytest.raises(SystemExit) as stopped:
-        main(["exec", *argv])
+        main(["run", *argv])
     assert stopped.value.code == 2
     said = capsys.readouterr().err.strip()
-    assert said.startswith("hmz exec: error: ")
-    return said.removeprefix("hmz exec: error: ")
+    assert said.startswith("hmz run: error: ")
+    return said.removeprefix("hmz run: error: ")
 
 
 def test_a_workspace_lists_its_flows_and_the_backends_installed(
@@ -291,7 +291,7 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
         assert missing.message == f"There is no directory {gone}."
 
 
-def test_a_line_checks_as_hmz_exec_would_without_starting_anything(
+def test_a_line_checks_as_hmz_run_would_without_starting_anything(
     client: Client, project: Path, tmp_path: Path
 ) -> None:
     checked = client.call(
@@ -387,7 +387,7 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
         ),
     ],
 )
-def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
+def test_a_line_is_refused_in_the_words_hmz_run_refuses_it(
     client: Client,
     project: Path,
     tmp_path: Path,
@@ -398,7 +398,7 @@ def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
     refused = client.refused("flows.check", workspace=str(project), **said)
 
     assert refused.code == Code.REFUSED
-    assert refused.message == _exec_refuses(project, capsys, *argv)
+    assert refused.message == _run_refuses(project, capsys, *argv)
     assert not started(tmp_path)
 
 
@@ -418,7 +418,7 @@ def test_specs_use_the_named_workspace_for_install_hints_and_require_an_active_d
     path = str(toy.resolve())
     refused = client.refused("flows.parse", workspace=str(project), **line)
     assert refused.code == Code.REFUSED
-    assert f"hmz env-drivers install {shlex.quote(path)}" in refused.message
+    assert f"hmz driver env install {shlex.quote(path)}" in refused.message
     home = client.refused("flows.parse", **line)
     assert home.code == Code.REFUSED
     assert path not in home.message

@@ -71,6 +71,8 @@ if TYPE_CHECKING:
         SessionBase,
     )
     from hmz.coganchor.agents.native import NativeCommand
+    from hmz.coganchor.prices import Listing
+    from hmz.flows import Usage
     from hmz.model import Refused
     from hmz.model.chat import Prefer
     from hmz.runtime.chatting import Role
@@ -159,7 +161,7 @@ def record(
     key: str = "",
     run: int = 0,
 ) -> dict[str, Any]:
-    """One thing an agent said, as every frontend reads it and `hmz exec --json` writes it.
+    """One thing an agent said, as every frontend reads it and `hmz run --json` writes it.
 
     Args:
       agent: Whose turn said it.
@@ -173,10 +175,20 @@ def record(
     Returns:
       The record, JSON-native: `session` is `key` where the event named a conversation and
       "" where it did not, and `ident` is what the backend calls that conversation, "" until
-      it has said. `cost` and `money` are what its `spent` came to, as :func:`priced` says.
+      it has said. `cost` and `money` are what its `spent` came to, as :func:`priced` says,
+      off the price list the agent reads (`AgentBase.prices`).
     """
     model = agent.config.model
-    cost, money = priced(dict(event.spent), dict(event.tokens), model)
+    # Not exact, where the agent does not report every token at the model that served it, as
+    # the run counts it.
+    cost, money = priced(
+        event.spent,
+        dict(event.tokens),
+        model,
+        agent.prices,
+        models=event.models,
+        complete=agent.attributes,
+    )
     return {
         "type": "event",
         "run": run,
@@ -201,39 +213,72 @@ def record(
 
 
 def priced(
-    spent: Mapping[str, float], tokens: Mapping[str, int], model: str
+    spent: Mapping[str, float],
+    tokens: Mapping[str, int],
+    model: str,
+    listing: Listing | None = None,
+    *,
+    models: Mapping[str, Mapping[str, float]] | None = None,
+    complete: bool = True,
 ) -> tuple[float | None, str]:
     """What a turn's tokens came to, in money, for every frontend to say rather than work out.
 
-    Priced as the model the turn ran on, where the backend named one, over the one the agent
-    was configured with: a turn a fallback carried to another place was spent there, and
-    priced as the place it left it would be a bill for a model that never answered.
+    Each model's at its own price, as the run's meter prices them: model by model where the
+    backend tells them apart (`models`), all of `spent` at the one model `tokens` names, or at
+    the agent's where it names none. A turn naming several models without telling them apart
+    has no bill to say: what each spent, nothing says. The cache writes that went to a
+    one-hour cache, and the tokens of requests past a long-context line, where a count says
+    them (as `hmz.coganchor.agents.Usage` does), are priced at what the list charges for them.
 
     Args:
       spent: The turn's tokens by kind, empty for an event that spent none.
       tokens: Its tokens by model.
       model: The model the agent was configured with.
+      listing: The price list the agent's run read as it started, or None for the list as
+        it is kept.
+      models: Its tokens by model and kind, from a backend that tells the two apart.
+      complete: Whether every token the agent spends is reported at the model that served
+        it (`AgentBase.attributes`): False has no bill to say but one that is not exact.
 
     Returns:
-      The US dollars, or None where nothing was spent, the model is one nobody lists, or the
-      list prices something at a figure that is not a number; and the money as a line says
-      it, :func:`hmz.model.figures.money`'s spelling -- `$?` for that last, a bill nobody can
-      read -- or "" where there is no bill to say, which is not the same as nothing spent.
+      The US dollars, or None where nothing was spent, where some of it could not be priced
+      -- a model nobody lists, a kind of token the list gives that model no price of its own
+      for -- or where the list prices something at a figure that is not a number; and the
+      money as a line says it, :func:`hmz.model.figures.money`'s spelling: what could be
+      priced of it with a `+` after it, not exact, where not all of it could be; `$?` for a
+      list nobody can read; or "" where nothing could be priced, which is not the same as
+      nothing spent.
     """
-    if not spent:
+    hour: float = getattr(spent, "hour", 0.0)
+    tiered: Mapping[str, float] = getattr(spent, "tiered", {})
+    if not any(tokens > 0 for tokens in (*spent.values(), hour, *tiered.values())):
         return None, ""
-    from hmz.coganchor.prices import PriceError, cost
+    from hmz.coganchor import prices
     from hmz.model.figures import money
 
-    if len(tokens) == 1:
-        model = str(next(iter(tokens)))
-    try:
-        bill = cost(spent, model)
-    except PriceError:
-        return None, "$?"
-    if bill is None:
+    if models:
+        parts = list(models.items())
+    elif len(tokens) <= 1:
+        parts = [(next(iter(tokens), model), spent)]
+    else:
         return None, ""
-    return bill, money(bill)
+    try:
+        reading = listing or prices.read()
+    except prices.PriceError:
+        return None, "$?"
+    quotes = [
+        reading.quote(
+            usage,
+            one,
+            hour=getattr(usage, "hour", 0.0),
+            tiered=getattr(usage, "tiered", {}),
+        )
+        for one, usage in parts
+    ]
+    dollars = sum(quote.dollars for quote in quotes)
+    if complete and all(quote.complete for quote in quotes):
+        return dollars, money(dollars)
+    return None, money(dollars, complete=False) if dollars > 0 else ""
 
 
 def _clipped(said: Any, longest: int = _LONGEST, *, shows: bool = False) -> Any:
@@ -356,6 +401,20 @@ def _user() -> str:
 def _json(model: Any) -> Any:
     """A pydantic model as JSON-native values, `Infinity` spelled as it reads back; None, None."""
     return None if model is None else json.loads(model.model_dump_json())
+
+
+def _spending(usage: Usage | None) -> dict[str, Any]:
+    """What a run has spent, as a snapshot says it: `usage`, and `cost_complete` beside it.
+
+    Beside rather than in it: `usage` is said as it always was, which a client written before
+    a cost could be not known reads as a `Usage` that refuses a key it does not know.
+    """
+    if usage is None:
+        return {"usage": None, "cost_complete": None}
+    return {
+        "usage": json.loads(usage.model_dump_json(exclude={"cost_complete"})),
+        "cost_complete": usage.cost_complete,
+    }
 
 
 #: A class's own name, read past whatever a metaclass of a flow's own says it is.
@@ -781,7 +840,7 @@ class Host:
             self._snap("calls", calls=[])
             self._snap_waiting()
             self._snap_pending()
-            self._snap("usage", run=0, usage=None, budget=None)
+            self._snap("usage", run=0, budget=None, **_spending(None))
             self._snap("board", items=None)
             self._snap("envs", envs=[])
 
@@ -1050,7 +1109,7 @@ class Host:
             "ended": ended,
             **turn,
             "budget": _json(running.run.budget) if running is not None else None,
-            "usage": _json(running.run.usage) if running is not None else None,
+            **_spending(running.run.usage if running is not None else None),
             "flows": [one["ref"] for one in calls],
             "calls": calls,
         }
@@ -1336,7 +1395,7 @@ class Host:
             self._spent_at, self._budgeted = now, budget
             spent = {
                 "run": running.number,
-                "usage": _json(running.run.usage),
+                **_spending(running.run.usage),
                 "budget": budget,
             }
         with self._lock:
@@ -1513,9 +1572,10 @@ class Host:
                 self._unsettled.pop(attempt, None)
             from hmz.model import Refused
 
-            if isinstance(why, Refused) and why.data.get("unreadable") is True:
-                # What cannot be read now is unknown, not refused: said as it was.
-                return _no(str(why), why.code, why.data)
+            if isinstance(why, Refused):
+                # What it was refused with travels with it: what cannot be read now is
+                # unknown (503), an epic that saved no progress is said apart (409).
+                return _no(str(why), why.code or None, why.data or None)
             return _no(str(why) or type(why).__name__)
         if not self._begins(_Run(number, run, started)):
             return _no("this host has closed")
@@ -1571,7 +1631,9 @@ class Host:
                 self._snap_sessions(current)
                 self._snap_waiting()
                 self._snap("board", items=None)
-                self._snap("usage", run=number, usage=None, budget=started["budget"])
+                self._snap(
+                    "usage", run=number, budget=started["budget"], **_spending(None)
+                )
                 self._budgeted = started["budget"]
                 self._ticks()
         except BaseException:
@@ -2083,7 +2145,7 @@ class Host:
         with contextlib.suppress(Exception):
             spent = {
                 "run": current.number,
-                "usage": _json(current.run.usage),
+                **_spending(current.run.usage),
                 "budget": _json(current.run.budget),
             }
         with self._lock:
@@ -2267,7 +2329,7 @@ class Host:
     def _noticed(self, current: _Run, said: str) -> None:
         """Says Humanize's own word about the run where every frontend reads it.
 
-        An environment moved off the runtime its `-e` named, as `hmz exec` says it on its
+        An environment moved off the runtime its `-e` named, as `hmz run` says it on its
         stderr.
         """
         with self._lock:

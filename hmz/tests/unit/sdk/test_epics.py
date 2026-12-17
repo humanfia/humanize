@@ -13,7 +13,7 @@ import pytest
 from hmz.model.epics import Called, Drove, Ran, Session
 from hmz.sdk import Epics, Hmz, Refused
 from hmz.sdk.client import Client
-from hmz.sdk.epics import Backups
+from hmz.sdk.epics import Backups, Standing
 from hmz.sdk.families.backups import Backups as BackupsFamily
 from hmz.sdk.families.files import Files
 from hmz.sdk.families.flows import Flows
@@ -71,6 +71,7 @@ class Daemon:
 class Session_:  # noqa: N801 -- a session with the daemon, not an epic's `Session`
     def __init__(self, daemon: Daemon) -> None:
         daemon.sessions += 1
+        self.daemon = "0123456789ab"
         self.call = daemon.call
         self.runs = Runs(cast("Any", self))
         self.backups = BackupsFamily(cast("Any", self))
@@ -284,12 +285,42 @@ def test_an_epic_is_read_back_as_its_record(daemon: Daemon) -> None:
     assert epics.sessions("e2") == list(ran.sessions)
     assert epics.opened("e2") == {"NeiKos": ["s1", "s2"]}
     assert (epics.ending("e2"), epics.going("e2")) == ("running", True)
-    assert (epics.liveness("e2"), epics.line("e2")) == ("running", ["e1", "e2"])
     assert ran.spent_before == 1.25
+    assert epics.standing("e2") == Standing(
+        picks_up=False,
+        barred="e2 cannot be resumed: it is still going",
+        line=("e1", "e2"),
+        liveness="running",
+    )
     assert (epics.picks_up("e2"), epics.foreign("e2")) == (False, "")
-    assert epics.barred("e2") == "e2 cannot be resumed: it is still going"
     assert epics.state("e2") == {"turn": 3}
     assert {one["name"] for one in daemon.asked("runs.get")} == {"e2"}
+
+
+def test_whether_an_epic_can_be_picked_up_is_told_from_one_reading(
+    daemon: Daemon,
+) -> None:
+    daemon.answers["runs.get"] = GOT
+
+    Epics().standing("e2")
+
+    # Every part of it from the same moment: one runs.get, never one per part.
+    assert len(daemon.asked("runs.get")) == 1
+
+
+def test_an_epic_not_read_now_may_be_going_and_a_daemon_not_reached_is_raised(
+    daemon: Daemon,
+) -> None:
+    daemon.answers["runs.get"] = Refused(
+        "The record of epic e2 cannot be read.", code=503, data={"unreadable": True}
+    )
+    assert Epics().going("e2")
+    with pytest.raises(OSError, match="cannot be read"):
+        Epics().standing("e2")
+
+    daemon.answers["runs.get"] = OSError("no daemon answers here")
+    with pytest.raises(OSError, match="no daemon"):
+        Epics().going("e2")
 
 
 def test_an_epic_that_ended_says_how(daemon: Daemon) -> None:

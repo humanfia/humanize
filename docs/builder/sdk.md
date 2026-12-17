@@ -43,12 +43,12 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `profile_flow` | `True` to sample the flow's Python code while it runs. |
 | `profile_environment` | `True` to profile the programs the agents start. |
 
-If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz exec` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
+If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz run` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
 
 You can also check or run flows in three other ways:
 
 - `hmz.runner(flow, ...)` takes the same arguments except `task` and `outworlder`. It checks the epic and stores the daemon's response in `checked`.
-- `hmz.exec(argv)` runs an `hmz exec` argument list and returns the flow's result.
+- `hmz.exec(argv)` runs an `hmz run` argument list and returns the flow's result.
 - `hmz.read(argv)` parses the argument list without running it.
 
 ```python
@@ -236,9 +236,9 @@ Use `hmz.epics` to inspect epics by name. This machine's daemon answers every ca
 | --- | --- |
 | `all()`, `every()` | Names of the epics in this workspace or across the machine, oldest first. |
 | `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, spend, and backups. |
-| `ending(epic)`, `going(epic)`, `liveness(epic)` | Outcome (`running` if active), whether the epic may still be running, and `running`, `stopped` or `unknown`. |
+| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic may still be running. |
 | `tree(epic)`, `sessions(epic)`, `opened(epic)` | Called flows, sessions, and agent session IDs. |
-| `resumed(flow)`, `picks_up(epic)`, `barred(epic)`, `line(epic)`, `foreign(epic)`, `state(epic)` | The epic `resume=True` picks up for a flow, whether an epic can be resumed now and why not, the epics of its line, why an imported epic cannot, and the state its flow saved. |
+| `resumed(flow)`, `standing(epic)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | The epic `resume=True` picks up for a flow; from one reading, whether an epic can be resumed now and why not, the epics of its line and whether its run is going (`picks_up` alone is its first part); why an imported epic cannot be resumed here; and the state its flow saved. |
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
 | `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |

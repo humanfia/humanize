@@ -1,4 +1,4 @@
-"""`hmz harness-drivers`, asked of a real daemon over its socket, and the SDK's `HarnessDrivers`.
+"""`hmz driver harness`, asked of a real daemon over its socket, and the SDK's `HarnessDrivers`.
 
 A harness driver package the test writes, depending on one package that a `uv` of the test's own
 installs: installed from its directory and from an archive of it, alongside a copy in the
@@ -115,7 +115,7 @@ def test_listing_skips_a_project_driver_without_importing_it(
     with module.open("a") as out:
         out.write(f"\nfrom pathlib import Path\nPath({str(marker)!r}).touch()\n")
 
-    listed = _json(capsys, "harness-drivers", "list")
+    listed = _json(capsys, "driver", "harness", "list")
     assert not marker.exists()
     assert any(one["at"] == str(source) for one in listed["skipped"])
 
@@ -125,7 +125,7 @@ def test_a_project_source_cannot_hide_an_installed_driver(
 ) -> None:
     source = _package(tmp_path / "toy")
 
-    installed = _json(capsys, "harness-drivers", "install", str(source))
+    installed = _json(capsys, "driver", "harness", "install", str(source))
 
     touched = installed["touched"]
     assert installed["said"] == "installed toy"
@@ -145,7 +145,7 @@ def test_a_project_source_cannot_hide_an_installed_driver(
     (broken / "hmz.toml").write_text(
         (broken / "hmz.toml").read_text().replace(":Toy", ":Nothing")
     )
-    listed = _json(capsys, "harness-drivers", "list")
+    listed = _json(capsys, "driver", "harness", "list")
     assert _packaged(listed["harness_drivers"]) == [
         ("broken", "user"),
         ("toy", "user"),
@@ -166,11 +166,11 @@ def test_a_project_source_cannot_hide_an_installed_driver(
     assert listed["shadowed"] == []
     skipped, source = listed["skipped"]
     assert source["at"] == str(mine / "toy")
-    assert "harness-drivers install" in source["why"]
+    assert "driver harness install" in source["why"]
     assert skipped["at"] == str(mine / "bad")
     assert "id: Field required" in skipped["why"]
 
-    shown = _json(capsys, "harness-drivers", "show", "toy-code")
+    shown = _json(capsys, "driver", "harness", "show", "toy-code")
     assert (shown["id"], shown["origin"], shown["site"]) == (
         "toy",
         "user",
@@ -178,19 +178,19 @@ def test_a_project_source_cannot_hide_an_installed_driver(
     )
     assert shown["shadowed"] == []
     assert (
-        _json(capsys, "harness-drivers", "show", "nope", status=1)["error"]["code"]
+        _json(capsys, "driver", "harness", "show", "nope", status=1)["error"]["code"]
         == 404
     )
 
-    removed = _json(capsys, "harness-drivers", "remove", "toy", "-y")
+    removed = _json(capsys, "driver", "harness", "rm", "toy", "-y")
     assert (removed["said"], removed["removed"]) == ("removed toy", True)
-    again = _json(capsys, "harness-drivers", "remove", "toy", "-y", status=1)
+    again = _json(capsys, "driver", "harness", "rm", "toy", "-y", status=1)
     assert again["error"]["code"] == 400
-    assert "harness-drivers install" not in again["error"]["message"]
+    assert "driver harness install" not in again["error"]["message"]
     assert (mine / "toy" / "hmz.toml").is_file()
-    missing = _json(capsys, "harness-drivers", "show", "toy", status=1)
+    missing = _json(capsys, "driver", "harness", "show", "toy", status=1)
     assert missing["error"]["code"] == 404
-    assert "harness-drivers install" in missing["error"]["message"]
+    assert "driver harness install" in missing["error"]["message"]
 
 
 def test_an_archive_is_installed_and_the_sdk_sees_it(
@@ -202,7 +202,7 @@ def test_an_archive_is_installed_and_the_sdk_sees_it(
         writing.add(packed, arcname="boxed")
 
     assert (
-        _json(capsys, "harness-drivers", "install", str(archive))["touched"]["id"]
+        _json(capsys, "driver", "harness", "install", str(archive))["touched"]["id"]
         == "boxed"
     )
 

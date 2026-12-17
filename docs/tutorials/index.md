@@ -17,7 +17,7 @@ Run agents with Humanize Desktop, the browser page, the terminal or the command 
 - [Leave a long task running overnight](/tutorials/overnight-run): set a time and cost budget, leave the task running and review what it did.
 - [Run two coding agents with a fallback](/tutorials/two-agents-with-fallback): set up two coding agents and build a virtual nous that falls back from one to the other.
 - [Run the work on a server or in a container](/tutorials/work-on-a-server): point a chat or an epic at an SSH host or a Docker container.
-- [Run a flow every night in CI](/tutorials/nightly-in-ci): run `hmz exec` in GitHub Actions and save the epic as an artifact.
+- [Run a flow every night in CI](/tutorials/nightly-in-ci): run `hmz run` in GitHub Actions and save the epic as an artifact.
 - [Read back, export and share a run](/tutorials/read-back-a-run): open a finished epic, read its trace and usage, export it and back it up.
 
 ## Building flows

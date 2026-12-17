@@ -2,7 +2,7 @@
 
 One epic of `stateful_ralph`, which can be picked up, ended by its budget, and then carried
 on three ways: with **Resume** on its page in the app, from `/epics` and with `/resume` in
-the terminal interface, and with `hmz exec --resume` on a command line -- and the refusal a
+the terminal interface, and with `hmz run --resume` on a command line -- and the refusal a
 flow that cannot be picked up gets. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_resuming.py`.
 """
@@ -194,7 +194,7 @@ def test_an_epic_is_resumed_from_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             _FLOW,
             "-a",
@@ -213,7 +213,7 @@ def test_a_flow_that_cannot_be_resumed_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             _PLAIN,
             "-a",

@@ -36,7 +36,7 @@ def test_many_says_a_count_as_english_does(
 
 
 def test_the_commands_are_these() -> None:
-    assert list(COMMANDS) == ["exec", "web", "daemon", "update", "migrate"]
+    assert list(COMMANDS) == ["run", "web", "daemon", "update", "migrate"]
     for run, summary in COMMANDS.values():
         assert callable(run)
         assert summary
@@ -92,7 +92,7 @@ def test_the_summaries_are_of_every_command_those_that_read_their_own_line_first
 ) -> None:
     found = summaries()
     assert list(found)[: len(COMMANDS)] == list(COMMANDS)
-    assert found["exec"] == "run an agent flow in this directory"
+    assert found["run"] == "run an agent flow in this directory"
     assert found["remote"] == "list, add and remove the daemons of other machines"
     assert found["help"] == "show the help of hmz or of one command"
 
@@ -161,9 +161,13 @@ def app(monkeypatch: pytest.MonkeyPatch) -> type[_App]:
 
 @pytest.fixture
 def attach(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """Attaching to the runs this machine's daemon holds, mocked."""
+    """Attaching to the runs this machine's daemon holds, mocked.
+
+    And, before it, the offer of moving an earlier release's storage, with nothing to move.
+    """
     held = mock.Mock()
     monkeypatch.setattr(hmz.reach.local, "attach", held)
+    monkeypatch.setattr(hmz.cli.migrate, "offer", mock.Mock(return_value=0))
     return held
 
 

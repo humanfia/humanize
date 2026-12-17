@@ -184,6 +184,178 @@ def test_a_start_refused_is_raised_and_the_daemon_let_go(daemon: _Daemon) -> Non
         run.start()
 
 
+def test_a_start_whose_answer_was_lost_is_no_refusal(daemon: _Daemon) -> None:
+    daemon.refusing["epic.start"] = Refused(
+        "this host has closed", code=409, data={"lost": True}
+    )
+    run = Run(_Runner(daemon), "do it")
+
+    # It may have started: told apart from a refusal, for `Epics.attempt` to settle.
+    with pytest.raises(ConnectionError, match="this host has closed") as lost:
+        run.start()
+    assert isinstance(lost.value.__cause__, Refused)
+    assert run.raised is lost.value
+    assert (run.running, run.wait(0)) == (False, True)
+
+
+def test_a_host_gone_before_its_start_is_answered_leaves_the_answer_to_say(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asks = daemon.call
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.start":
+            # The host goes as it is asked: its going says not whether it started.
+            daemon.tells(type="gone", why="the host went away")
+            raise Refused("this host has closed", code=409, data={"lost": True})
+        return asks(method, params, **said)
+
+    monkeypatch.setattr(daemon, "call", call)
+    run = Run(_Runner(daemon), "do it")
+
+    with pytest.raises(ConnectionError, match="this host has closed") as lost:
+        run.start()
+    assert run.raised is lost.value
+
+
+def test_a_host_gone_before_its_start_is_refused_leaves_the_refusal_to_say(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asks = daemon.call
+    meanwhile: list[tuple[bool, bool]] = []
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.start":
+            # The host goes as it is checked; the start is refused before it went to it.
+            daemon.tells(type="gone", why="the host went away")
+            # Not ended for it, nor its session let go of: the refusal still comes back.
+            meanwhile.append((run.wait(0), daemon.closed))
+            raise Refused("this host has closed", code=409)
+        return asks(method, params, **said)
+
+    monkeypatch.setattr(daemon, "call", call)
+    run = Run(_Runner(daemon), "do it")
+
+    with pytest.raises(Refused, match="this host has closed") as refused:
+        run.start()
+    assert meanwhile == [(False, False)]
+    assert run.raised is refused.value
+
+
+def test_a_host_gone_as_its_start_is_carried_out_ends_the_run_once_it_started(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asks = daemon.call
+    meanwhile: list[tuple[bool, bool]] = []
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.start":
+            daemon.tells(type="gone", why="the host went away")
+            meanwhile.append((run.wait(0), daemon.closed))
+            return {}
+        return asks(method, params, **said)
+
+    monkeypatch.setattr(daemon, "call", call)
+    run = Run(_Runner(daemon), "do it")
+
+    run.start()
+    assert meanwhile == [(False, False)]
+    # Started, and its host gone: the run ends with the going once the answer is taken.
+    assert run.wait(5)
+    assert isinstance(run.raised, RuntimeError)
+    assert str(run.raised) == "the host went away"
+
+
+class _GoneAsRead(Refused):
+    """A refusal whose host is told gone as the start reads it.
+
+    As the session's pump may tell it while the start is taking this answer.
+    """
+
+    def __init__(self, message: str, daemon: _Daemon, **said: Any) -> None:
+        self._daemon = daemon
+        self._read = False
+        super().__init__(message, **said)
+
+    @property
+    def data(self) -> dict[str, Any]:
+        if not self._read:
+            self._read = True
+            self._daemon.tells(type="gone", why="the host went away")
+        return self._said
+
+    @data.setter
+    def data(self, value: dict[str, Any]) -> None:  # pyright: ignore[reportIncompatibleVariableOverride] -- the field, as it is read
+        self._said = value
+
+
+@pytest.mark.parametrize(
+    ("data", "raised"), [({}, Refused), ({"lost": True}, ConnectionError)]
+)
+def test_a_host_gone_as_a_failed_start_is_taken_leaves_its_answer_to_say(
+    daemon: _Daemon,
+    monkeypatch: pytest.MonkeyPatch,
+    data: dict[str, Any],
+    raised: type[Exception],
+) -> None:
+    asks = daemon.call
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.start":
+            raise _GoneAsRead("this host has closed", daemon, code=409, data=data)
+        return asks(method, params, **said)
+
+    monkeypatch.setattr(daemon, "call", call)
+    run = Run(_Runner(daemon), "do it")
+
+    with pytest.raises(raised):
+        run.start()
+    assert isinstance(run.raised, raised)
+
+
+def test_an_end_told_before_a_lost_start_answer_stands_however_long_it_takes_to_read(
+    daemon: _Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reading, read = threading.Event(), threading.Event()
+
+    class _Slow(dict[str, Any]):
+        """An `ended` record whose result takes until it is let go of to read."""
+
+        def get(self, key: str, default: Any = None) -> Any:
+            if key == "result":
+                reading.set()
+                assert read.wait(5)
+            return super().get(key, default)
+
+    asks = daemon.call
+    pumps: list[threading.Thread] = []
+
+    def call(method: str, params: dict[str, Any] | None = None, **said: Any) -> Any:
+        if method == "epic.start":
+            # Its end told on the session's pump, and still being read as the answer is lost.
+            assert daemon.listener is not None
+            ended = _Slow(type="ended", how="done", result=42)
+            pump = threading.Thread(
+                target=daemon.listener,
+                args=("epic.event", {"sub": "s1", "message": ended}),
+            )
+            pump.start()
+            pumps.append(pump)
+            assert reading.wait(5)
+            raise Refused("this host has closed", code=409, data={"lost": True})
+        return asks(method, params, **said)
+
+    monkeypatch.setattr(daemon, "call", call)
+    run = Run(_Runner(daemon), "do it")
+
+    # The end came first: it stands, and nothing is raised.
+    run.start()
+    read.set()
+    pumps[0].join(5)
+    assert run.wait(5)
+    assert (run.raised, run.result) == (None, 42)
+
+
 def test_the_epic_is_told_as_it_happens_and_returns_what_it_ended_with(
     daemon: _Daemon,
 ) -> None:

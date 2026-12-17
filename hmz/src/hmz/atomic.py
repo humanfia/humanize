@@ -12,20 +12,27 @@ Either by its path, or by its name in a directory held open (`dir_fd`): then it 
 moved and linked there, and nothing on its way is looked up again -- how Humanize writes
 outside an agent's fence where its directory was reached through no link
 (:mod:`hmz.coganchor.beneath`).
+
+A record kept a line at a time, as an epic's is, is appended to instead, each line whole in
+one write (:func:`appended`); and what a file holds, or which names a directory holds, is made
+to last a crash (:func:`synced`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
+import json
 import os
 import secrets
 import stat
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+    from pathlib import Path
 
-__all__ = ["creates", "writes"]
+__all__ = ["appended", "creates", "synced", "writes"]
 
 
 def writes(
@@ -89,6 +96,59 @@ def creates(
         os.link(beside, at, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     finally:
         _unlinked(beside, dir_fd)
+
+
+def appended(
+    at: Path, said: Mapping[str, Any], *, cut: bool = False, synced: bool = False
+) -> None:
+    """Appends one line to a record, whole, in one write, after a line of its own.
+
+    How every line of a record is written, by the run and by anything beside it.
+
+    Where the record ends partway through a line -- what a process killed while writing it
+    left -- that is cut off where `cut`, which only one that holds the epic alone may do;
+    else the line written starts a line of its own rather than finishing that one, which
+    would leave neither readable.
+
+    Args:
+      at: The record.
+      said: What the line says.
+      cut: Whether a half-written last line may be cut off.
+      synced: Whether the line is to last a crash of the machine before this returns.
+    """
+    line = (json.dumps(said) + "\n").encode()
+    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        end = os.lseek(held, 0, os.SEEK_END)
+        if end and os.pread(held, 1, end - 1) != b"\n":
+            if cut:
+                os.ftruncate(held, at.read_bytes().rfind(b"\n") + 1)
+            else:
+                line = b"\n" + line
+        while line:
+            line = line[os.write(held, line) :]
+        if synced:
+            os.fsync(held)
+    finally:
+        os.close(held)
+
+
+def synced(at: Path) -> None:
+    """Makes what a file holds, or which names a directory holds, last a crash.
+
+    A file system that syncs no directory says so, and is taken at its word.
+
+    Raises:
+      OSError: Where it cannot be synced.
+    """
+    held = os.open(at, os.O_RDONLY)
+    try:
+        os.fsync(held)
+    except OSError as why:
+        if why.errno not in (errno.EINVAL, errno.ENOTSUP) or not at.is_dir():
+            raise
+    finally:
+        os.close(held)
 
 
 def _written(

@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.atomic import synced
 from hmz.model.epics import Liveness
 
 from .replay import LOST, framed
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Sequence
 
 __all__ = [
+    "ACCOUNTING",
     "HELD",
     "PICKING",
     "TAKEN",
@@ -50,6 +52,7 @@ __all__ = [
     "Unsaved",
     "alone",
     "attempted",
+    "certified",
     "checked",
     "claims",
     "foreign",
@@ -70,6 +73,13 @@ __all__ = [
     "taking",
     "unclaimed",
 ]
+
+#: The rule what an epic spent is written under, as its `began` says it (`cost_accounting`): a
+#: figure says its cost exactly where that is all the epic had spent -- with no turn of it
+#: under way, every token of it priced, a sum of dollars -- and what its line spent before it
+#: was counted under the same rule. A record that does not say it was written before that
+#: rule, and a cost it says may leave out what could not be priced.
+ACCOUNTING = 1
 
 #: What claims an epic for the one that picked it up, in its own directory, naming that one:
 #: made once that one is in place, so that it outlives it -- an epic is picked up once, whatever
@@ -248,24 +258,6 @@ def _handle(held: int) -> str:
         raise OSError(failed, os.strerror(failed))
     said = bytes(handle.f_handle[: handle.handle_bytes]).hex()
     return f"{handle.handle_type}:{said}"
-
-
-def synced(at: Path) -> None:
-    """Makes what a file holds, or which names a directory holds, last a crash.
-
-    A file system that syncs no directory says so, and is taken at its word.
-
-    Raises:
-      OSError: Where it cannot be synced.
-    """
-    held = os.open(at, os.O_RDONLY)
-    try:
-        os.fsync(held)
-    except OSError as why:
-        if why.errno not in (errno.EINVAL, errno.ENOTSUP) or not at.is_dir():
-            raise
-    finally:
-        os.close(held)
 
 
 def _lines(at: Path) -> tuple[list[dict[str, Any]], bool]:
@@ -1015,11 +1007,13 @@ class Taking:
       journal: Its journal, as read and checked: what the new epic goes on from.
       spent: What its line spent, it included, in US dollars, or None where that cannot be
         counted.
+      certified: Whether that is counted under the rule in force (:func:`certified`).
     """
 
     source: Path
     journal: bytes
     spent: float | None
+    certified: bool
 
     def claim(self, name: str) -> None:
         """Claims the epic for the one named that picks it up, once that one is in place.
@@ -1194,7 +1188,7 @@ def taking(
             raise Uncarried(f"{source.name} cannot be resumed: {why.strerror}") from why
         journal = checked(source, workspace, flows)
         # What its line spent, read once its run is known to have stopped: the last it wrote.
-        yield Taking(source, journal, outlay(source))
+        yield Taking(source, journal, outlay(source), certified(source))
 
 
 def staged(under: Path, name: str) -> Path:
@@ -1254,6 +1248,33 @@ def outlay(epic: Path) -> float | None:
             return None
         whole += before
     return whole if math.isfinite(whole) else None
+
+
+def certified(epic: Path) -> bool:
+    """Whether what a line of epics spent up to one is counted under the rule in force.
+
+    The rule (:data:`ACCOUNTING`) that every epic it is counted over (:func:`outlay`) says in
+    its `began`: a line one of which does not say it was counted, in part, before a cost an
+    epic said was all it spent, and that cost may leave out what could not be priced.
+
+    Args:
+      epic: The epic's directory.
+
+    Returns:
+      Whether it is; never for a line whose spend cannot be counted over its epics at all.
+    """
+    chain, counted, why = _back(epic)
+    if why or not counted:
+        return False
+    for at in chain:
+        try:
+            began = _first(at)
+        except (OSError, ValueError):
+            return False
+        said: object = None if began is None else began.get("cost_accounting")
+        if type(said) is not int or said != ACCOUNTING:
+            return False
+    return True
 
 
 def _back(epic: Path) -> tuple[list[Path], bool, str]:

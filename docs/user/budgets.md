@@ -14,7 +14,7 @@ A budget caps what one epic can spend in time, money, output tokens, or any mix 
 | Limit | What it counts |
 | --- | --- |
 | Time | Wall-clock time since the epic started. This is a deadline, not the sum of agent working time. |
-| Cost | US dollars for every turn of every agent in the epic, at list prices. |
+| Cost | US dollars for every turn of every agent in the epic, at list prices. A turn costs what each of its attempts spent, a failed try and a fallback's included, each model at its own price. |
 | Output tokens | Tokens written by every agent in the epic. |
 
 Each limit is graceful by default: the turn under way when it is reached finishes before the epic stops.
@@ -63,10 +63,10 @@ While the epic runs, the first row of the monitor shows each limit as spent out 
 
 ## From the command line
 
-Pass a budget to `hmz exec` with `-p`. The command refuses to start if you omit a budget, and exits with status `2`.
+Pass a budget to `hmz run` with `-p`. The command refuses to start if you omit a budget, and exits with status `2`.
 
 ```sh
-hmz exec -f ralph_loop -a agent=claude/claude-haiku-4-5 \
+hmz run -f ralph_loop -a agent=claude/claude-haiku-4-5 \
   -p budget.duration=1h30m -p budget.cost=5 -p budget.output_tokens=200k \
   "Add a discount code to checkout"
 ```
@@ -79,15 +79,15 @@ hmz exec -f ralph_loop -a agent=claude/claude-haiku-4-5 \
 | `budget.graceful` | `true` or `false` for every limit; also `1`, `yes`, `on`, `0`, `no`, `off` |
 | `budget.graceful.duration`, `budget.graceful.cost`, `budget.graceful.output_tokens` | the same, for one limit; it overrides `budget.graceful` |
 
-When the budget ends the epic, `hmz exec` writes a line starting with `hmz exec: stopped --` and the limit name to standard error, then exits with status `0`.
+When the budget ends the epic, `hmz run` writes a line starting with `hmz run: stopped --` and the limit name to standard error, then exits with status `0`.
 
-![hmz exec run with an output-token limit: four rounds, then "stopped" naming the limit, and exit status 0](/shots/user-budgets-exec.svg)
+![hmz run with an output-token limit: four rounds, then "stopped" naming the limit, and exit status 0](/shots/user-budgets-exec.svg)
 
 ## Models with no listed price
 
-Add a time or output-token limit when running a model with no listed price. A cost limit only counts models on the price list. A turn by an unpriced model counts as $0, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway.
+Add a time or output-token limit when running a model with no listed price. A cost limit only counts what the price list prices. A turn by an unpriced model is never counted as $0: its cost is not known, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway, and the epic's cost is recorded as not known. See [Costs that are not known](/user/usage#unknown).
 
-![hmz exec warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
+![hmz run warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
 
 *This picture was taken with no price list on the machine, so even a known model has no price.*
 
@@ -107,7 +107,8 @@ A Claude turn whose response reaches the model's own output-token maximum ends t
 - On the command line, `0` is a limit of zero, not "no limit" as in the terminal sheet. To leave a limit off, omit its param.
 - Once a limit is reached, no new turn starts, whether graceful or not.
 - A graceful limit can be overshot by whatever the last turn spends.
-- Resuming an epic starts its budget from zero, and earlier spending does not count. See [Resume a run](/user/resuming).
+- Resuming an epic counts what the earlier epics of its line spent against a finite cost limit; duration and output tokens start from zero. A line whose cost is not known cannot be resumed under a finite cost limit. See [Resume a run](/user/resuming).
 - To stop an epic before its budget runs out, see [Stop a run](/user/stopping).
 - On `agy`, `grok`, and `qwen`, tokens are reported only when a turn ends. A flow's per-turn output-token limit cannot cut that turn short, though a time limit can.
 - A harness driven over ACP reports no tokens at all, so cost and output-token limits count nothing for it. Give its epics a time limit.
+- Codex can run agents and models of its own beside a turn, and it reports what a turn spends as a running total rather than request by request at the model that served it, so what a Codex agent's turns cost is not known to be complete.

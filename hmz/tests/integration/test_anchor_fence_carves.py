@@ -218,7 +218,8 @@ def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_ru
     from hmz.coganchor import launch, providers
     from hmz.coganchor.providers import redirect
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.places import config, data, machine, state
     from hmz.runtime.flowing.harnessing import fenced
 
@@ -360,7 +361,8 @@ def test_a_process_reaches_its_own_virtual_home_and_no_other(
     from hmz.coganchor import launch
     from hmz.coganchor.homes import GIVEN, STAGED, UNPACKED
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.runtime.flowing.harnessing import fenced
 
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
@@ -467,7 +469,8 @@ def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.runtime.flowing.harnessing import fenced
 
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
@@ -605,7 +608,8 @@ def test_a_staged_credential_is_read_by_its_own_agent_alone(
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.providers import redirect
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.runtime.flowing.harnessing import fenced
 
     if not redirect.supervises():
@@ -661,7 +665,8 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.providers import redirect
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.places import machine
     from hmz.runtime.flowing.harnessing import fenced
 
@@ -717,7 +722,8 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.providers import redirect
     from hmz.flows import Permission
-    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+    from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
     from hmz.runtime.flowing.harnessing import fenced
 
     if not redirect.supervises():

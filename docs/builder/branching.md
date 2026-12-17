@@ -89,7 +89,7 @@ Call `derive_worktree` to give each attempt its own checkout so they do not over
 Run the flow in a git repository with at least one commit:
 
 ```sh
-hmz exec -f @local/two_ways -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/two_ways -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

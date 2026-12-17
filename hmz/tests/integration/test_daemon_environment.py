@@ -188,6 +188,8 @@ def test_installed_service_keeps_the_installers_locations(
     expected = {name: os.environ[name] for name in (*BASES, "TMPDIR")}
     absent = {"HUMANIZE_HOME", "XDG_RUNTIME_DIR"}
     program = tmp_path / 'hmz=tool ${HOME} %n "quoted"'
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
 
     def manager(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         output = (

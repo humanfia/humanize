@@ -266,7 +266,7 @@ class Runs:
     def going(self, ran: Ran) -> bool:
         """Whether a run may still be going in whatever process holds it, or cannot be told.
 
-        The host says which run it holds; a run another process holds -- `hmz exec`, a
+        The host says which run it holds; a run another process holds -- `hmz run`, a
         terminal interface holding its runs itself -- says so only by holding its epic,
         whatever its record says, as one closing does, and a chat being opened again.
         """
@@ -580,7 +580,12 @@ def row(
 
 
 def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What a run spent, with each figure also said as the terminal interface says it."""
+    """What a run spent, with each figure also said as the terminal interface says it.
+
+    A cost not known is never said as `$0.00`: a run's with no `cost` says no money, and runs'
+    whose `cost_complete` is false say what was known of it as not exact
+    (:func:`hmz.model.figures.money`).
+    """
     if spent is None:
         return None
     from hmz.model.figures import lasting, money, thousands
@@ -589,7 +594,9 @@ def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
     tokens = spent.get("output_tokens")
     seconds = spent.get("seconds")
     return spent | {
-        "money": money(float(cost)) if isinstance(cost, (int, float)) else "",
+        "money": money(float(cost), complete=spent.get("cost_complete") is not False)
+        if isinstance(cost, (int, float))
+        else "",
         "tokens": thousands(float(tokens)) if isinstance(tokens, (int, float)) else "",
         "worked": lasting(float(seconds)) if isinstance(seconds, (int, float)) else "",
     }
@@ -782,6 +789,7 @@ def one(
         checked,
         line,
         liveness,
+        picking,
     )
 
     ran = runs.named(name)
@@ -792,22 +800,38 @@ def one(
         """Whether the call may be told of another epic of this one's workspace."""
         return kept is None or epic == ran.name or kept(epic, ran.workspace)
 
-    # One look at whether it goes, which everything answered of it is read off.
-    live = liveness(ran.at)
-    # Whether it can be picked up, and what stands in the way, off one reading: naming another
-    # epic only to a session that may be told of every one. A run that saved no progress is
-    # not stood in the way of starting afresh.
-    try:
-        checked(ran.at, named=kept is None, live=live)
-    except Unsaved:
-        picks_up, barred = False, ""
-    except Unreadable as why:
-        # Read whole a moment ago, and not now: not known, as any record that cannot be read.
-        raise RpcError(Code.UNAVAILABLE, str(why), {"unreadable": True}) from why
-    except Uncarried as why:
-        picks_up, barred = False, str(why)
-    else:
-        picks_up, barred = True, ""
+    # Whether it goes, whether it can be picked up, what stands in the way and the line it
+    # is of, off one moment: read under the lock a pick-up takes, so that no epic is put in
+    # place beside it, nor claims it, meanwhile; one look at whether it goes, which
+    # everything answered of it is read off. Naming another epic only to a session that may
+    # be told of every one. A run that saved no progress is not stood in the way of starting
+    # afresh.
+    with contextlib.ExitStack() as still:
+        try:
+            still.enter_context(picking(ran.at.parent))
+        except OSError as why:
+            live = liveness(ran.at)
+            picks_up, barred = (
+                False,
+                f"{ran.name} cannot be resumed: {why.strerror or why}",
+            )
+        else:
+            live = liveness(ran.at)
+            try:
+                checked(ran.at, named=kept is None, live=live)
+            except Unsaved:
+                picks_up, barred = False, ""
+            except Unreadable as why:
+                # Read whole a moment ago, and not now: not known, as any record that cannot
+                # be read.
+                raise RpcError(
+                    Code.UNAVAILABLE, str(why), {"unreadable": True}
+                ) from why
+            except Uncarried as why:
+                picks_up, barred = False, str(why)
+            else:
+                picks_up, barred = True, ""
+        lined = [one.name for one in line(ran.at) if told(one.name)]
     try:
         kept_state: dict[str, Any] | None = hmz.epics.state(ran.at, strict=True)
     except OSError:
@@ -825,7 +849,7 @@ def one(
         "unread": ran.unread,
         "calls": calls(hmz.epics.tree(ran.at)),
         "liveness": str(live),
-        "line": [one.name for one in line(ran.at) if told(one.name)],
+        "line": lined,
         "barred": barred,
     }
 
@@ -849,6 +873,10 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
     """
     from hmz.daemon import routing
 
+    if (other := where.named_for(named)) and other != where.daemon_id():
+        # Made for another daemon, on another machine, store or directory: this one cannot have
+        # seen it.
+        return _attempt("unknown", why=f"{named} names another daemon ({other})")
     hosts = routing.serving.hosts if routing.serving is not None else None
     if hosts is not None and hosts.attempted(workspace, named):
         return _attempt("pending")
@@ -943,8 +971,6 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
     holds no link of -- left running by a daemon before it, that has not dialled this one
     yet -- or that does not answer, is noted as unseen.
     """
-    from hmz.places import data
-
     machine = where.at()
     try:
         at = where.hosts(machine)
@@ -952,7 +978,6 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
     except OSError as why:
         unseen.append(f"the hosts' records cannot be listed ({why})")
         locks = []
-    ours = str(data())
     slots: set[str] = set()
     for lock in locks:
         if _held(lock) is False:
@@ -971,7 +996,7 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
             continue
         if theirs != workspace:
             continue
-        if said.get("data") != ours:
+        if not _stores_here(said):
             # Its epics are written where this daemon reads none of them.
             unseen.append(
                 f"the host of {slot or 'the workspace'} keeps its epics elsewhere"
@@ -989,6 +1014,41 @@ def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, A
             continue
         stood.append(cast("dict[str, Any]", status))
     return stood
+
+
+def _stores_here(said: dict[str, Any]) -> bool:
+    """Whether a runner's record says it writes its epics where this daemon keeps its own.
+
+    The same directory however it is spelt; a record that says none does not.
+    """
+    from hmz.places import data
+
+    theirs = said.get("data")
+    # Whole, as its record says it: one relative to the runner's own directory says nowhere.
+    if not isinstance(theirs, str) or not Path(theirs).is_absolute():
+        return False
+    try:
+        return Path(theirs).resolve() == data().resolve()
+    except OSError:
+        return False
+
+
+def elsewhere(hosted: Any) -> str:
+    """Why a start named for this daemon may not be taken by a host, in words; "" where it may.
+
+    A host of this process writes its epics where this daemon reads them; a runner of another
+    process does only where its record says this daemon's store: one adopted from a daemon
+    of another store writes its epics there, where this one would never find them.
+    """
+    record = getattr(hosted, "record", None)
+    if record is None:
+        return ""
+    if _stores_here(where.recorded(record)):
+        return ""
+    return (
+        "This host's runner keeps its epics in another store, or says not where: "
+        "stop the host, and start the epic again."
+    )
 
 
 def _held(lock: Path) -> bool | None:

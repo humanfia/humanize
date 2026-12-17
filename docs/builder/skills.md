@@ -104,7 +104,7 @@ Check that every public function has a docstring and a test, and that no price i
 Run the flow:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```
@@ -131,7 +131,7 @@ An entry with `#` or `://` is read as a git URL. A role without `skills` gets no
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 
-![hmz exec refuses to start: reviewer names the skill house-style, and the flow's skills folder has none of it](/shots/builder-skills-missing.svg)
+![hmz run refuses to start: reviewer names the skill house-style, and the flow's skills folder has none of it](/shots/builder-skills-missing.svg)
 
 For installed flows, installing fetches every skill a role names by a URL written as a string literal into the flow's `skills/`, so runs need no network for skills. For uninstalled flows (in `.hmz/flows/` or from a git ref), hmz fetches URLs into a local cache when a run needs them. If the flow's `skills/` and a repository have a skill with the same name, the role gets the flow's copy.
 
@@ -216,7 +216,7 @@ await scout.run("List what checkout imports.", session=await scout.spawn())
 
 `derive` only narrows. Passing a permission that the agent's own permission does not cover, or a skill it was not granted, raises `CapabilityNotGranted`.
 
-![hmz exec stops with CapabilityNotGranted: workspace-write is wider than the read-only permission the reviewer was granted](/shots/builder-skills-widened.svg)
+![hmz run stops with CapabilityNotGranted: workspace-write is wider than the read-only permission the reviewer was granted](/shots/builder-skills-widened.svg)
 
 *The flow asked for `workspace-write` on a `read-only` reviewer.*
 

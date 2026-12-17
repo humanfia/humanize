@@ -23,7 +23,7 @@ from hmz.flows import CostExceeded
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Holding, Host
-from hmz.runtime.epic import JOURNAL, under
+from hmz.runtime.epic import JOURNAL, Epic, under
 from hmz.sdk import Hmz
 from tests.integration.doubles_daemon import (
     ASKS,
@@ -273,10 +273,40 @@ def test_an_epic_is_picked_up_once_by_a_runner_of_its_own_going_on_from_its_stat
     ran = hmz.epics.read(second.epic)
     assert ran is not None
     assert (ran.picked_up, ran.spent_before) == (first.epic, 0.0)
-    assert hmz.epics.line(first.epic) == [first.epic, second.epic]
+    assert hmz.epics.standing(first.epic).line == (first.epic, second.epic)
 
-    with pytest.raises(Refused, match="picked up already"):
+    with pytest.raises(Refused, match="picked up already") as barred:
         hmz.run("./counts", "count", budget={"cost": 1}, resume=first.epic)
+    assert "unsaved" not in barred.value.data
+
+    # One that saved no progress is told apart from one barred, in one reading and on
+    # its start alike: a start afresh is not stood in the way of by it.
+    with Epic(ran.flow, "count", workspace, ref=ran.ref, resumable=True) as unsaved:
+        pass
+    standing = hmz.epics.standing(unsaved.path.name)
+    assert (standing.picks_up, standing.barred) == (False, "")
+    with pytest.raises(Refused, match="no saved progress") as refused:
+        hmz.run("./counts", "count", budget={"cost": 1}, resume=unsaved.path.name)
+    assert refused.value.data == {"unsaved": True}
+    # The same of a start asked of the daemon directly, which checks it before its host.
+    from hmz.sdk.client import Client
+
+    with Client.local(kind="sdk") as client:
+        sub = client.call(
+            "epic.attach", {"workspace": where.workspace(workspace), "slot": "exec:"}
+        )["sub"]
+        with pytest.raises(Refused, match="no saved progress") as direct:
+            client.call(
+                "epic.start",
+                {
+                    "sub": sub,
+                    "flow": "./counts",
+                    "task": "count",
+                    "budget": {"cost": 1},
+                    "resume": str(unsaved.path),
+                },
+            )
+    assert (direct.value.code, direct.value.data) == (409, {"unsaved": True})
 
 
 def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_made(
@@ -286,6 +316,28 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     hmz = Hmz(workspace)
     run = hmz.run("./late", "late", budget={"cost": 1})
     attempt = run.attempt
+    from hmz.sdk.client import Client
+
+    with Client.local(kind="sdk") as client:
+        # Named for the daemon that checked it, which alone takes it.
+        assert where.named_for(attempt) == client.daemon == where.daemon_id()
+        other = ("f" if client.daemon[0] != "f" else "e") * where.DAEMON_DIGITS
+        with pytest.raises(Refused, match="names another daemon") as elsewhere:
+            client.call(
+                "epic.attach",
+                {
+                    "workspace": where.workspace(workspace),
+                    "slot": "exec:",
+                    "attempt": f"{other}_{attempt[-16:]}",
+                },
+            )
+        assert elsewhere.value.code == 409
+        # Refused before any host was opened for it.
+        assert not [
+            one
+            for one in client.call("hosts.list", {})["held"]
+            if one["workspace"] == where.workspace(workspace)
+        ]
     assert hmz.epics.attempt(attempt) == ("absent", "")
     threading.Thread(target=lambda: _quietly(run.start), daemon=True).start()
     assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))

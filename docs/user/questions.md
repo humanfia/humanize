@@ -153,9 +153,9 @@ Both commands accept `on` or `off`, and toggle when run without arguments. While
 
 ## From the command line
 
-`hmz exec` runs non-interactively, so every person role starts away and the run never pauses to ask.
+`hmz run` runs non-interactively, so every person role starts away and the run never pauses to ask.
 
-![hmz exec runs the ship_it flow: the agent works and answers, and the run ends without asking anything](/shots/user-questions-exec.svg)
+![hmz run running the ship_it flow: the agent works and answers, and the run ends without asking anything](/shots/user-questions-exec.svg)
 
 An epic started with `hmz epic start` does ask. Answer it from any shell:
 

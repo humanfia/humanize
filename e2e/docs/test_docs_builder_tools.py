@@ -224,7 +224,7 @@ def test_the_agent_calls_the_tool_and_runs_the_command_line(world: World) -> Non
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/triage",
             "-a",

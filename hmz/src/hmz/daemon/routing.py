@@ -1,6 +1,6 @@
 """This machine's one daemon: one JSON-RPC endpoint, on its sockets alone.
 
-Every client -- the terminal interface, `hmz exec`, the page, the desktop application, a
+Every client -- the terminal interface, `hmz run`, the page, the desktop application, a
 program of the SDK -- reaches the daemon over a JSON-RPC session and nothing else:
 on the socket, trusted as the device `local` from its start; carried to the ingress socket by the
 network connector (:mod:`hmz.connector`), only through the TLS of one of the daemon's secrets,
@@ -957,7 +957,7 @@ def serves(
                 },
             )
             _logs()
-            from hmz.runtime.migration import notice
+            from hmz.migration import notice
 
             notice(_log.warning)
             router = Router(at, listening, ingress=ingress, kept=connector is not None)

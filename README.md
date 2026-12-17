@@ -82,19 +82,19 @@ your own in `.hmz/flows/` with Python and an `hmz.toml` manifest. Use `@local/<i
 a project flow. To run the installed `ralph_loop` from your shell with a budget:
 
 ```sh
-hmz exec -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
+hmz run -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
 ```
 
 Or name a version by its repository and tag, with nothing installed:
 
 ```sh
-hmz exec -f git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop \
+hmz run -f git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop \
     -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
 ```
 
 A flow's environments can be put on another machine with `-e`: an ssh host, a docker container,
 a Slurm job, or any [env driver](https://humanfia.ai/humanize/builder/env-drivers) installed
-with `hmz env-drivers install`.
+with `hmz driver env install`.
 
 Or teach your coding agents the `hmz` command line, as a skill in each one's own folder:
 

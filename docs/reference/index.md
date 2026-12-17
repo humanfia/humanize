@@ -30,7 +30,7 @@ Look up any Humanize command, key, Python name, setting or file. To learn how to
 | Page | Contents |
 | --- | --- |
 | [Daemon and wire](/reference/daemon) | Routes, carriers, listeners, named secrets and NDJSON lines. |
-| [Events and records](/reference/events) | The `hmz exec --json` event stream, epic record events and notices. |
+| [Events and records](/reference/events) | The `hmz run --json` event stream, epic record events and notices. |
 | [Trace formats](/reference/tracing) | Timeline document, Chrome trace output and harness trace readers. |
 | [settings.toml](/reference/settings) | Every `settings.toml` key, with its type, default and meaning. |
 | [hmz.toml](/reference/hmz-toml) | Every type and key of the file that describes a flow or a flowverse, archives, URLs and versions. |

@@ -386,9 +386,9 @@
    "text": "add the default WSL distribution as the daemon `wsl`"
   },
   {
-   "wants": "`hmz runtime`: A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz exec` and `hmz chat` names it as `<driver>@<name>`.",
+   "wants": "`hmz runtime`: A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz run` and `hmz chat` names it as `<driver>@<name>`.",
    "where": "paragraph of --help, one or two sentences",
-   "text": "A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz exec` and `hmz chat` names it as `<driver>@<name>`."
+   "text": "A runtime is a machine an environment runs on, other than the daemon's own, of any env driver. `-e` of `hmz run` and `hmz chat` names it as `<driver>@<name>`."
   },
   {
    "wants": "`hmz runtime`: Asks the driver for the runtimes it finds on the daemon's machine -- for ssh, the hosts of the SSH config -- each as it would be saved.",

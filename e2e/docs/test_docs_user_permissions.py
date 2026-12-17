@@ -205,7 +205,7 @@ def test_a_read_only_role_cannot_write(world: World) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/audit",
             "-a",

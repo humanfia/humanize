@@ -4,7 +4,7 @@ Three places hold active drivers, each searched as :func:`manifest.scan` searche
 holding an `hmz.toml`, and every archive holding one, is an entry -- for entries of
 `type = "env-driver"`:
 
-1. `user`: the user's, `envdrivers/` in Humanize's data directory, where `hmz env-drivers install`
+1. `user`: the user's, `envdrivers/` in Humanize's data directory, where `hmz driver env install`
    puts one given by a path or a URL;
 2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/envdrivers/` in the data
    directory;
@@ -198,7 +198,8 @@ def project(kind: DriverType, name: str | None = None) -> list[Skipped]:
                 Skipped(
                     entry.at,
                     f"{said.id} runs only from an installed copy. Install or refresh it with "
-                    f"hmz {kind}s install {shlex.quote(str(entry.at))}",
+                    f"hmz driver {kind.removesuffix('-driver')} install "
+                    f"{shlex.quote(str(entry.at))}",
                 )
             )
     return skipped

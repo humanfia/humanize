@@ -1,8 +1,12 @@
-# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
-# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# ${NAME} is an environment variable; ${XDG_*_HOME} stand for their defaults ($HOME/.config,
+# $HOME/.local/share, $HOME/.local/state, $HOME/.cache) where unset, and ${TMPDIR} for the
+# temporary directory as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or
+# /usr/tmp).
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {arg:...} what the calling program passes a member, {flow:dir} the directory of a flow it
-# passes or names, {route:...} a route of a daemon of `daemons` that `Client.named` reaches.
+# {arg:...} what the calling program passes a member or a function of `hmz`, {arg:at:ancestor}
+# each directory above the one it passes `hmz.scratch`, {flow:dir} the directory of a flow it
+# passes or names, {route:...} a route of a daemon of `daemons` that
+# `Client.named` reaches.
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
 # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp); {ice:candidate} a
 # daemon's ICE candidate; {dht:node} a Mainline DHT node; {proxy:variable} and {proxy:url}
@@ -30,6 +34,12 @@ filesystem:
     - "{flow:dir}/**"  # its hmz.toml, and a flow `hmz.sdk.fakes.run_fake` loads in the calling process
     - ${XDG_CACHE_HOME}/hmz/archives/**
     - ${XDG_DATA_HOME}/hmz/flows/  # whether the user's flows are there, for a private daemon's home to link them
+    - ${XDG_RUNTIME_DIR}/  # `hmz.machine()` and `hmz.location_environment()`: whether it is a directory of this user's
+    - ${XDG_RUNTIME_DIR}/hmz/  # `hmz.machine()`: whether the machine directory is a directory of this user's that nobody else can write
+    - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/  # the same, of a private daemon's machine directory, while one is up
+    - ${TMPDIR}/hmz-{uid}/sdk/hmz.*/
+    - "{arg:at}/"  # `hmz.scratch(at)`: whether it is there already
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
@@ -63,7 +73,10 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/sdk/
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/  # a private daemon's machine directory
     - ${TMPDIR}/hmz-{uid}/sdk/hmz.*/
-    - ${TMPDIR}/hmz.*/  # a private daemon's temporary directory
+    - ${TMPDIR}/hmz.*/  # a private daemon's temporary directory; and a directory `hmz.scratch()` makes, which its caller removes
+    - "{arg:at}/"  # `hmz.scratch(at)`: `at`, of mode 0700, where it is not there
+    - "{arg:at:ancestor}/"  # each directory missing above it, of the default mode, as mkdir -p makes them
+    - "{arg:at}/hmz.*/"  # `hmz.scratch(at)`, of mode 0700, in `at`
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
     - ${XDG_CACHE_HOME}/hmz/
@@ -122,6 +135,7 @@ network:
 env:
   read:
     - HUMANIZE_AICHAN_LINK
+    - HUMANIZE_HOME  # `hmz.former_homes()` and `hmz.location_environment()`
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 _TASK = "Add a coupon code to checkout"
 
-#: "Run a flow": the shortest program that runs one, and the same as one `hmz exec` line.
+#: "Run a flow": the shortest program that runs one, and the same as one `hmz run` line.
 _SHORT = """
 from hmz.sdk import Hmz
 

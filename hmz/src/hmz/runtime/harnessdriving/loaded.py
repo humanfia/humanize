@@ -121,7 +121,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                 # Not kept: the next ask with `prepare` installs it.
                 raise OSError(
                     f"{said.id} depends on {', '.join(said.dependencies)}, which are not "
-                    "installed: install it with hmz harness-drivers install, or drive it once"
+                    "installed: install it with hmz driver harness install, or drive it once"
                 )
             prepared(said)
         if held is not None:

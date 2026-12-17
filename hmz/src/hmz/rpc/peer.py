@@ -39,7 +39,7 @@ import threading
 from concurrent.futures import Future, InvalidStateError
 from typing import TYPE_CHECKING, Any, TypeIs, cast
 
-from hmz.rpc.errors import Closed, Code, RpcError
+from hmz.rpc.errors import Closed, Code, RpcError, Unsent, Untaken
 from hmz.rpc.lines import LineError, Lines, encode
 
 if TYPE_CHECKING:
@@ -259,7 +259,8 @@ class Peer:
         Raises:
           RpcError: 413, if the call is more than a line may carry; it is not sent.
           ValueError: If it holds text that is not UTF-8; it is not sent.
-          Closed: If the session has closed.
+          Unsent: If the session had closed before it was sent: it was never carried out.
+          Closed: If the session closed as it was sent.
         """
         ident = next(self._ids)
         message: dict[str, Any] = {"jsonrpc": "2.0", "id": ident, "method": method}
@@ -282,11 +283,11 @@ class Peer:
         """Holds a call's future until it is answered; refused once the session has closed.
 
         Raises:
-          Closed: If the session has closed.
+          Unsent: If the session has closed.
         """
         with self._lock:
             if self.closed:
-                raise Closed("the session has closed") from self._why
+                raise Unsent("the session has closed") from self._why
             self._pending[ident] = future
 
     def call(
@@ -310,6 +311,7 @@ class Peer:
         Raises:
           RpcError: If the call was answered with an error, or was too large to send.
           ValueError: If it holds text that is not UTF-8; it is not sent.
+          Unsent: If the session had closed before it was sent: it was never carried out.
           Closed: If the session closed before it was answered.
           TimeoutError: If `timeout` passed first.
         """
@@ -393,16 +395,26 @@ class Peer:
         the pipe's own error is chained as a copy of its words, raised once it is handled.
         """
         failed: OSError | None = None
+        unsent = False
         try:
             if self.closed:
-                raise Closed("the session has closed") from self._why
+                raise Unsent("the session has closed") from self._why
             try:
                 with self._writing:
-                    self._pipe.sendall(line)
+                    # Closed while it waited its turn to write: never sent.
+                    unsent = self.closed
+                    if not unsent:
+                        self._pipe.sendall(line)
+            except Untaken:
+                # Closed before it took any of it.
+                unsent = True
             except OSError as e:
                 failed = _copied(e)
         finally:
             del line
+        if unsent:
+            self.close()
+            raise Unsent("the session has closed") from self._why
         if failed is not None:
             self.close()
             # What the read was told first is why, where the pipe took no more for it.

@@ -415,7 +415,7 @@ COMMANDS = (
         "runtime",
         "list, write, check and remove the runtimes environments are put on",
         says="A runtime is a machine an environment runs on, other "
-        "than the daemon's own, of any env driver. `-e` of `hmz exec` and "
+        "than the daemon's own, of any env driver. `-e` of `hmz run` and "
         "`hmz chat` names it as `<driver>@<name>`.",
         commands=(
             Command(

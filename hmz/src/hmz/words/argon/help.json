@@ -11,17 +11,12 @@
    "text": "With no command, `hmz` opens the terminal interface in this folder."
   },
   {
-   "wants": "heading over the commands for talking to agents and running flows: chat, exec, epic, host",
+   "wants": "heading over the commands for talking to agents and running flows: chat, run, epic, host, backup",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Chats and epics"
   },
   {
-   "wants": "heading over the commands for looking back at what was run: runs, backup",
-   "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
-   "text": "Past work and backups"
-  },
-  {
-   "wants": "heading over the commands that set things up: flows, flowverses, workspace, settings, account, nous, runtime",
+   "wants": "heading over the commands that set things up: flow, flowverse, workspace, settings, account, nous, runtime, driver",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "Setting things up"
   },
@@ -46,19 +41,19 @@
    "text": "Shared conventions"
   },
   {
-   "wants": "sentence: commands share these options and exit codes unless their own help says otherwise",
+   "wants": "first line of the shared conventions in `hmz --help`: every command but {commands} (the commands that read their own line) shares these options and exit codes, unless its own help says otherwise; keep {commands}",
    "where": "sentence with a full stop, under that heading",
-   "text": "Commands share these options and exit codes unless their own help says otherwise."
+   "text": "Every command but {commands} shares these options and exit codes, unless its own help says otherwise."
   },
   {
-   "wants": "sentence: with `--json`, a command prints exactly one JSON document on standard output; keep `--json` in backticks",
+   "wants": "shared convention: with `--json` a command prints one JSON document on standard output, or one object a line where its own help says so; keep the backticks",
    "where": "sentence with a full stop, in the conventions of `hmz --help`",
-   "text": "With `--json`, a command prints one JSON document on standard output."
+   "text": "With `--json`, a command prints one JSON document on standard output, or one object a line where its help says so."
   },
   {
-   "wants": "sentence: with `--json`, a command that fails prints one object whose `error` field holds a `code` and a `message`; keep the three backticked words",
+   "wants": "shared convention: with `--json`, a refusal, a daemon not reached or a command line found wrong once read is one object whose `error` field holds a `code` and a `message`; a command that writes to several daemons, given more than one `--daemon`, answers for each daemon in its `daemons` field; keep the backticks",
    "where": "sentence with a full stop, in the conventions of `hmz --help`",
-   "text": "With `--json`, a command that fails prints one object whose `error` field holds a `code` and a `message`."
+   "text": "With `--json`, a refusal, a daemon not reached or a line found wrong once read is one object whose `error` field holds a `code` and a `message`; a command that writes to several daemons, given more than one `--daemon`, answers for each in `daemons`."
   },
   {
    "wants": "sentence telling the reader to run `{line}` to read every command as one JSON document; keep `{line}` in backticks",
@@ -319,6 +314,11 @@
    "wants": "example `hmz help --json remote`; keep the backticks",
    "where": "what an example line in --help does",
    "text": "print `hmz remote` and the commands under it as one JSON document"
+  },
+  {
+   "wants": "shared convention: a command line the parser refuses is a usage error, said on standard error, under `--json` too; keep the backticks",
+   "where": "a line of the shared conventions in `hmz --help`, a sentence with a full stop",
+   "text": "A line the parser refuses is a usage error on standard error, under `--json` too."
   }
  ]
 }

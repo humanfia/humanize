@@ -7,9 +7,9 @@ description: Know what the daemon is, when it starts and stops, how to keep it r
 
 The daemon is one background process per machine and user. It holds every epic and chat so they keep running when you close a window. The first interface that needs the daemon starts it automatically.
 
-![Humanize Desktop, hmz web, hmz, hmz exec, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
+![Humanize Desktop, hmz web, hmz, hmz run, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
-Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and `hmz exec` run. If the daemon exits or restarts, its hosts normally keep running. Hosts and interfaces reconnect to the next daemon.
+Every interface connects to that one daemon. The daemon starts a host process for each workspace, chat, and epic started by `hmz run`. If the daemon exits or restarts, its hosts normally keep running. Hosts and interfaces reconnect to the next daemon.
 
 **The Linux login service is an exception.** When its daemon exits, systemd also stops the hosts the service started. Let their runs finish before you stop or restart the service.
 
@@ -19,7 +19,7 @@ You do not need to start or stop the daemon by hand.
 
 | What happens | When |
 | --- | --- |
-| The daemon starts | The first time you run `hmz`, `hmz exec`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way. |
+| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way. |
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
@@ -53,7 +53,7 @@ Use `hmz daemon` to manage the daemon process directly.
 
 ![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
 
-This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz daemon secrets`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
+This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz secret`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
 
 ### Run it in the foreground
 
@@ -63,9 +63,9 @@ hmz daemon serve
 
 Run `hmz daemon serve` to keep the daemon in your terminal until you press <kbd>ctrl+c</kbd>. It never exits when idle. Pressing <kbd>ctrl+c</kbd> leaves the hosts running. If you use the Linux login service instead, let runs finish before stopping it.
 
-Pass `--listen` as many times as you need to open listeners for other machines. Each listener prints one line when it opens.
+Pass `--listen` as many times as you need to open listeners for other machines. Each listener prints one line when it opens. A TCP or p2p listener opens only once the daemon holds a secret; until then, `serve` says how to make one:
 
-![hmz daemon serve with a TCP listener prints: hmz daemon: listening on tcp://127.0.0.1:41817](/shots/user-daemon-serve.svg)
+![hmz daemon serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
 
 See [Connect to other machines](/user/daemons) for how listeners work, and the [daemon reference](/reference/daemon) for listener specs.
 
@@ -167,7 +167,7 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - Each user on a machine has one daemon. Two users on the same machine have separate daemons.
 - `hmz daemon install` runs on macOS and Linux only.
 - `hmz daemon install` refuses, exits with status 1 and writes nothing when the daemon of hmz is not installed in the Python environment `hmz` runs from. The `hmz` package ships it: install that package in full into the same environment, or run `hmz daemon install` again from an `hmz` that has it, such as the one `uv tool install --python '>=3.13' hmz` installs. The check covers only the invoking environment, not the `hmz` binary the service will run. `hmz daemon uninstall` works without it.
-- The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service.
+- The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz daemon install` refuses and writes nothing.
 - Running `hmz daemon uninstall` when no service is installed prints `hmz: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
 - If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](/user/troubleshooting).

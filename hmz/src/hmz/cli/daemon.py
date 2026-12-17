@@ -8,8 +8,6 @@
   the route is untrusted.
 - `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running. A
   service runs `hmz daemon serve`, so none is installed where the daemon of hmz is not.
-- `secrets ...`: the named secrets clients reach it with, a declared command
-  (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
 """
 
 from __future__ import annotations
@@ -70,7 +68,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon, and keep its secrets.",
+        description="Run, reach and install this machine's daemon.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(
@@ -102,12 +100,6 @@ def _parser() -> argparse.ArgumentParser:
         "install", help="run the daemon as a service at login", allow_abbrev=False
     )
     doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
-    # Read by `hmz daemon secrets` itself: here to be listed.
-    doing.add_parser(
-        "secrets",
-        help="list, generate, rotate and revoke the secrets that admit clients",
-        add_help=False,
-    )
     return parser
 
 
@@ -120,10 +112,6 @@ def daemon(argv: list[str]) -> int:
     Returns:
       Its exit status.
     """
-    if argv[:1] == ["secrets"]:
-        from .commands.secrets import secrets
-
-        return secrets(argv[1:])
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
@@ -299,14 +287,32 @@ def _service(*, install: bool) -> int:
 
 
 def _hmz() -> Path:
-    """The absolute path of the hmz that runs this."""
+    """The absolute path of the hmz that runs this.
+
+    Raises:
+      ValueError: Where there is none a service could run: `python -m hmz` with no hmz on
+        `PATH` is run as `hmz/__main__.py`, which is no command.
+    """
+    import os
     import shutil
     from pathlib import Path
 
     # Not resolved: a link an installer keeps in place across upgrades is what stays there.
     ran = sys.argv[0]
     found = shutil.which("hmz") if ran.endswith(".py") else shutil.which(ran)
-    return Path(found or ran).absolute()
+    if found is None and Path(ran).is_file() and os.access(ran, os.X_OK):
+        # What ran it, by a path `PATH` does not hold: `./python hmz` in its own directory.
+        found = ran
+    # This package's own `__main__.py` is no command, however it was found and whatever its
+    # mode says.
+    if found is not None and Path(found).resolve() == (
+        Path(__file__).resolve().parents[1] / "__main__.py"
+    ):
+        found = None
+    if found is None:
+        missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
+        raise ValueError(f"no hmz command for the service to run: {missing}")
+    return Path(found).absolute()
 
 
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:

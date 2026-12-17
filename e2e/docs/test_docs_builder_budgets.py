@@ -171,7 +171,7 @@ def test_a_turn_over_its_own_limit_is_cut_off_and_the_flow_goes_on(
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/capped",
             "-a",

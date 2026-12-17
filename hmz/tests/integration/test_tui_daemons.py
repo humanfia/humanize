@@ -666,7 +666,7 @@ def _written() -> dict[str, dict[str, Any]]:
     return {one.pop("name"): one for one in held["daemons"]}
 
 
-#: A secret of another machine's daemon, as `hmz daemon secrets generate` writes one.
+#: A secret of another machine's daemon, as `hmz secret create` writes one.
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 

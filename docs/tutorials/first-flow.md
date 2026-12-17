@@ -7,7 +7,7 @@ description: Write a flow in one Python file and its hmz.toml, run it from the c
 
 Write a flow in one Python file, describe it in an `hmz.toml`, and run it from the command line and the app. A flow is a Python function that tells agents what to do and in what order. Your flow runs an agent on a task, then sends it back to review and fix its work for as many rounds as you ask.
 
-![A terminal runs hmz exec with the new flow: the agent works, edits a file, runs the tests and answers](/shots/tutorials-first-flow-exec.svg)
+![A terminal runs hmz run with the new flow: the agent works, edits a file, runs the tests and answers](/shots/tutorials-first-flow-exec.svg)
 
 ## What you need
 
@@ -80,18 +80,18 @@ function = "__init__:polish"
 Humanize finds every directory under `.hmz/flows/` that holds an `hmz.toml`. Check that it finds yours:
 
 ```sh
-hmz flows list
-hmz flows show @local/polish
+hmz flow list
+hmz flow show @local/polish
 ```
 
-`hmz flows list` prints `@local/polish` among the flows on offer. `hmz flows show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flows list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
+`hmz flow list` prints `@local/polish` among the flows on offer. `hmz flow show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flow list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
 
 ## 2. Run it from the command line
 
 Run the flow on a task. Pass `-f` to name the flow, `-a` to assign a coding agent to the `coder` role, and `-p budget.duration` to cap the run time. Every run needs a budget.
 
 ```sh
-hmz exec -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
+hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m \
     "Add a discount code to checkout"
 ```
 
@@ -145,15 +145,15 @@ async def polish(
 Set the param with `-p`. If you omit it, `rounds` defaults to 2.
 
 ```sh
-hmz exec -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
+hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p rounds=3 \
     -p budget.duration=10m "Add a discount code to checkout"
 ```
 
 ![The run with rounds=3: the agent does the task, then is sent over its change three more times](/shots/tutorials-first-flow-rounds.svg)
 
-`hmz exec` rejects unknown params before the flow starts. Here `round` is typed instead of `rounds`:
+`hmz run` rejects unknown params before the flow starts. Here `round` is typed instead of `rounds`:
 
-![hmz exec refuses the param round: extra inputs are not permitted](/shots/tutorials-first-flow-refused.svg)
+![hmz run refuses the param round: extra inputs are not permitted](/shots/tutorials-first-flow-refused.svg)
 
 Each name in the file maps to a flag on the command line:
 
@@ -183,7 +183,7 @@ Click the session under the agent in the sidebar. Each run is recorded as an epi
 ## What you did
 
 - Wrote a flow in `.hmz/flows/polish/` with one agent role and one environment, described it in its `hmz.toml`, and checked that Humanize finds it.
-- Ran it with `hmz exec` and from **New epic** in the app.
+- Ran it with `hmz run` and from **New epic** in the app.
 - Turned a single turn into a multi-turn loop in one session.
 - Added a param and set it with `-p` and in the form.
 - Inspected the completed epic turn by turn.

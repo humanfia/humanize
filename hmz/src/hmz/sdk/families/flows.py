@@ -403,11 +403,11 @@ class Flows(Family):
         resume: bool | str | None = None,
         backup: Sequence[str] | None = None,
     ) -> Checked:
-        """Checks the epic a flow and its set-up make, as `hmz exec` does, starting nothing.
+        """Checks the epic a flow and its set-up make, as `hmz run` does, starting nothing.
 
         Args:
           workspace: The workspace.
-          flow: The flow: a name, a path or a ref, as `hmz exec -f` takes one.
+          flow: The flow: a name, a path or a ref, as `hmz run -f` takes one.
           agents: What each agent role runs, as `setup` takes it.
           envs: What each environment role is.
           params: The flow's params, None for its defaults.
@@ -418,7 +418,7 @@ class Flows(Family):
           backup: The backup targets it goes to, None for the defaults.
 
         Raises:
-          hmz.sdk.Refused: 400, with what `hmz exec` prints after `hmz exec: error: `.
+          hmz.sdk.Refused: 400, with what `hmz run` prints after `hmz run: error: `.
         """
         said = self._call(
             "flows.check",
@@ -451,7 +451,7 @@ class Flows(Family):
         *,
         workspace: str | None = None,
     ) -> Parsed:
-        """Reads `-a` and `-e` as `hmz exec` reads them in a workspace, starting nothing.
+        """Reads `-a` and `-e` as `hmz run` reads them in a workspace, starting nothing.
 
         Accepts no flow reference and loads no flow. Use `check` to check a flow
         with its roles. A workspace flow needs `@local/<id>` or a path.
@@ -464,7 +464,7 @@ class Flows(Family):
             naming their source in this workspace.
 
         Raises:
-          hmz.sdk.Refused: 400, with what `hmz exec` prints after `hmz exec: error: `.
+          hmz.sdk.Refused: 400, with what `hmz run` prints after `hmz run: error: `.
         """
         from pathlib import PurePosixPath
 

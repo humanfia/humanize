@@ -1,4 +1,4 @@
-"""`hmz runs`: the epics written down listed, read back, exported, imported and totalled."""
+"""`hmz epic`: the epics written down listed, read back, exported, imported and totalled."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, tree
-from hmz.cli.commands.runs import fields, folder, local
+from hmz.cli.commands.epic_kept import fields, folder, local
 from hmz.sdk import Refused
 
 
@@ -49,7 +49,7 @@ def test_epics_are_listed_in_columns_by_what_the_line_filters(
 ) -> None:
     runs.list.return_value = _listing(_row("e2"), _row("e1", how="failed"), total=2)
 
-    line = "runs list --workspace /w --status failed --flow ralph -q parser --offset 0"
+    line = "epic list --workspace /w --status failed --flow ralph -q parser --offset 0"
     assert main(list(line.split())) == 0
 
     said = capsys.readouterr()
@@ -73,12 +73,12 @@ def test_a_listing_says_where_more_epics_match_than_it_listed(
 ) -> None:
     runs.list.return_value = _listing(_row("e2"), total=5, offset=2)
 
-    assert main(["runs", "list", "--limit", "1", "--offset", "2"]) == 0
+    assert main(["epic", "list", "--limit", "1", "--offset", "2"]) == 0
     assert capsys.readouterr().err == (
         "1 of 5 epics listed; pass `--offset 3` for the next ones.\n"
     )
 
-    assert main(["runs", "list", "--json"]) == 0
+    assert main(["epic", "list", "--json"]) == 0
     said = capsys.readouterr()
     assert json.loads(said.out) == {
         "runs": [_row("e2")],
@@ -95,10 +95,10 @@ def test_a_status_that_is_none_is_a_line_that_cannot_be_read(
     runs: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit) as exit_:
-        main(["runs", "list", "--status", "lost"])
+        main(["epic", "list", "--status", "lost"])
 
     assert exit_.value.code == 2
-    assert "hmz runs list --help" in capsys.readouterr().err
+    assert "hmz epic list --help" in capsys.readouterr().err
     runs.list.assert_not_called()
 
 
@@ -115,7 +115,7 @@ def test_an_epic_is_shown_a_field_a_line_with_its_whole_task_last(
     }
     runs.get.return_value = one
 
-    assert main(["runs", "show", "e1"]) == 0
+    assert main(["epic", "show", "e1"]) == 0
     assert capsys.readouterr().out == (
         "name       e1\n"
         "resumable  yes\n"
@@ -128,7 +128,7 @@ def test_an_epic_is_shown_a_field_a_line_with_its_whole_task_last(
     )
     runs.get.assert_called_once_with("e1")
 
-    assert main(["runs", "show", "e1", "--json"]) == 0
+    assert main(["epic", "show", "e1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == one
 
 
@@ -137,10 +137,10 @@ def test_an_epic_that_is_not_there_is_refused_in_the_daemons_words(
 ) -> None:
     runs.get.side_effect = Refused("There is no epic e9.", code=404)
 
-    assert main(["runs", "show", "e9"]) == 1
-    assert capsys.readouterr().err == "hmz runs show: There is no epic e9.\n"
+    assert main(["epic", "show", "e9"]) == 1
+    assert capsys.readouterr().err == "hmz epic show: There is no epic e9.\n"
 
-    assert main(["runs", "show", "e9", "--json"]) == 1
+    assert main(["epic", "show", "e9", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
         "error": {"code": 404, "message": "There is no epic e9."}
     }
@@ -167,7 +167,7 @@ def test_a_trace_is_each_session_and_what_it_did_under_it(
     ]
     runs.trace.return_value = sessions
 
-    assert main(["runs", "trace", "e1"]) == 0
+    assert main(["epic", "trace", "e1"]) == 0
     assert capsys.readouterr().out == (
         "claude:s1  coder\n"
         "  09:15:00  2.500  turn  turn 1\n"
@@ -175,7 +175,7 @@ def test_a_trace_is_each_session_and_what_it_did_under_it(
         "codex:s2\n"
     )
 
-    assert main(["runs", "trace", "e1", "--json"]) == 0
+    assert main(["epic", "trace", "e1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {"sessions": sessions}
 
 
@@ -205,7 +205,7 @@ def test_a_timeline_is_its_processes_and_their_tracks(
 ) -> None:
     runs.timeline.return_value = TIMELINE
 
-    assert main(["runs", "timeline", "e1"]) == 0
+    assert main(["epic", "timeline", "e1"]) == 0
     assert capsys.readouterr().out == (
         "0  flow  ralph  0.000  3.000\n"
         "  main  1 span\n"
@@ -213,7 +213,7 @@ def test_a_timeline_is_its_processes_and_their_tracks(
         "  main  2 spans\n"
     )
 
-    assert main(["runs", "timeline", "e1", "--json"]) == 0
+    assert main(["epic", "timeline", "e1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == TIMELINE
 
 
@@ -222,7 +222,7 @@ def test_a_timeline_with_its_spans_gives_each_the_id_a_span_is_read_by(
 ) -> None:
     runs.timeline.return_value = TIMELINE
 
-    assert main(["runs", "timeline", "e1", "--spans"]) == 0
+    assert main(["epic", "timeline", "e1", "--spans"]) == 0
 
     assert capsys.readouterr().out == (
         "0  flow  ralph  0.000  3.000\n"
@@ -241,13 +241,13 @@ def test_a_span_is_shown_a_field_a_line_with_what_it_carried_last(
     span = {"id": 2, "cat": "tool", "name": "Bash", "args": {"input": "ls"}}
     runs.span.return_value = span
 
-    assert main(["runs", "span", "e1", "2"]) == 0
+    assert main(["epic", "span", "e1", "2"]) == 0
     assert capsys.readouterr().out == (
         'id    2\ncat   tool\nname  Bash\nargs\n  {\n    "input": "ls"\n  }\n'
     )
     runs.span.assert_called_once_with("e1", 2, None)
 
-    assert main(["runs", "span", "e1", "2", "--layout", "L1", "--json"]) == 0
+    assert main(["epic", "span", "e1", "2", "--layout", "L1", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == span
     runs.span.assert_called_with("e1", 2, "L1")
 
@@ -259,11 +259,11 @@ def test_an_export_prints_where_the_file_went(
         path=Path("/here/e1.hmzepic"), filename="e1.hmzepic", size=12
     )
 
-    assert main(["runs", "export", "e1"]) == 0
+    assert main(["epic", "export", "e1"]) == 0
     assert capsys.readouterr().out == "/here/e1.hmzepic\n"
     runs.export.assert_called_once_with("e1", None)
 
-    assert main(["runs", "export", "e1", "-o", "/there", "--json"]) == 0
+    assert main(["epic", "export", "e1", "-o", "/there", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "path": "/here/e1.hmzepic",
         "filename": "e1.hmzepic",
@@ -278,13 +278,13 @@ def test_a_file_that_cannot_be_written_is_refused_and_no_daemon_blamed(
     runs.export.side_effect = PermissionError(13, "Permission denied", "/there")
     runs.import_.side_effect = FileNotFoundError(2, "No such file", "gone.hmzepic")
 
-    assert main(["runs", "export", "e1", "-o", "/there"]) == 1
+    assert main(["epic", "export", "e1", "-o", "/there"]) == 1
     assert capsys.readouterr().err == (
-        "hmz runs export: [Errno 13] Permission denied: '/there'\n"
+        "hmz epic export: [Errno 13] Permission denied: '/there'\n"
     )
-    assert main(["runs", "import", "gone.hmzepic"]) == 1
+    assert main(["epic", "import", "gone.hmzepic"]) == 1
     assert capsys.readouterr().err == (
-        "hmz runs import: [Errno 2] No such file: 'gone.hmzepic'\n"
+        "hmz epic import: [Errno 2] No such file: 'gone.hmzepic'\n"
     )
 
 
@@ -296,11 +296,11 @@ def test_an_import_sends_the_file_and_says_what_it_became(
         name="e1", workspace="/w", resumable=False, why=""
     )
 
-    assert main(["runs", "import", "e1.hmzepic"]) == 0
+    assert main(["epic", "import", "e1.hmzepic"]) == 0
     assert capsys.readouterr().out == "Imported e1\n"
     runs.import_.assert_called_once_with("e1.hmzepic")
 
-    assert main(["runs", "import", "e1.hmzepic", "--json"]) == 0
+    assert main(["epic", "import", "e1.hmzepic", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
         "name": "e1",
         "workspace": "/w",
@@ -316,7 +316,7 @@ def test_an_import_of_a_file_on_the_daemons_machine_sends_only_its_path(
         name="e1", workspace="/w", resumable=False, why="it ran on another machine"
     )
 
-    assert main(["runs", "import", "/srv/e1.hmzepic", "--there"]) == 0
+    assert main(["epic", "import", "/srv/e1.hmzepic", "--there"]) == 0
 
     assert capsys.readouterr().out == (
         "Imported e1\nImported · not resumable here: it ran on another machine\n"
@@ -348,7 +348,7 @@ def test_usage_is_the_flows_then_the_days_something_ran_then_the_total(
     }
     runs.usage.return_value = said
 
-    assert main(["runs", "usage", "--days", "2", "--workspace", str(tmp_path)]) == 0
+    assert main(["epic", "usage", "--days", "2", "--workspace", str(tmp_path)]) == 0
     assert capsys.readouterr().out == (
         "Flow        Epics  Cost   Output tokens  Time working\n"
         "ralph       2      $3.00  2.0k           2m\n"
@@ -359,7 +359,7 @@ def test_usage_is_the_flows_then_the_days_something_ran_then_the_total(
     )
     runs.usage.assert_called_once_with(days=2, workspace=str(tmp_path))
 
-    assert main(["runs", "usage", "--json"]) == 0
+    assert main(["epic", "usage", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == said
     runs.usage.assert_called_with(days=30, workspace=None)
 

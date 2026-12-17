@@ -198,6 +198,8 @@ class Runner:
       workspace: The workspace, as the daemon knows it.
       started: What `epic.start` is called with, but the task.
       checked: What the daemon's `flows.check` answered.
+      daemon: The daemon that checked it, as it says itself (`session.hello`); "" for one
+        that says not.
     """
 
     def __init__(
@@ -210,6 +212,7 @@ class Runner:
         self.workspace = workspace
         self.started = started
         self.checked = checked
+        self.daemon = ""
         self._fakes = fakes
 
     @property
@@ -411,11 +414,16 @@ def checked(
                 started["resume"] = str(client.runs.get(resume)["at"])
         # A `git+` flow is loaded only once fetched, which a check does not do:
         # `epic.start` checks it there.
-        if not started["flow"].startswith("git+"):
+        checks = not started["flow"].startswith("git+")
+        if checks or fakes is None:
             with runner.client() as client:
-                runner.checked = client.call(
-                    "flows.check", {"workspace": runner.workspace, **started}
-                )
+                # Which daemon its start is to be found at, named in the start's own name;
+                # none for a private daemon, which goes with everything it held.
+                runner.daemon = client.daemon if fakes is None else ""
+                if checks:
+                    runner.checked = client.call(
+                        "flows.check", {"workspace": runner.workspace, **started}
+                    )
     finally:
         # A private daemon goes once it has checked: the run started of this is held by
         # one started again, and one never started leaves none behind.
@@ -604,13 +612,13 @@ class Hmz:
         return telemetry.start()
 
     def read(self, argv: list[str]) -> Line:
-        """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.
+        """Reads an `hmz run` line: the flow, what each role is given, the params and budget.
 
         `-a` and `-e` are read by this machine's daemon, for this workspace; a line with
         neither reaches no daemon.
 
         Args:
-          argv: The line, as `hmz exec` takes it.
+          argv: The line, as `hmz run` takes it.
 
         Returns:
           The line, read. Nothing is loaded: whether the flow takes what it names is asked
@@ -662,7 +670,7 @@ class Hmz:
           none runs, and a private one of this program's where any role is a driver.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts, and a `Flow`
+          Refused: For everything `hmz run` refuses before an epic starts, and a `Flow`
             or module a daemon cannot load from a file.
           OSError: If the daemon cannot be reached.
         """
@@ -713,7 +721,7 @@ class Hmz:
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts.
+          Refused: For everything `hmz run` refuses before an epic starts.
           OSError: If the daemon cannot be reached.
         """
         return Run(
@@ -733,10 +741,10 @@ class Hmz:
         )
 
     def exec(self, argv: list[str]) -> Any:
-        """Runs the flow one `hmz exec` line names, on what it names, through the daemon.
+        """Runs the flow one `hmz run` line names, on what it names, through the daemon.
 
         Args:
-          argv: The line, as `hmz exec` takes it.
+          argv: The line, as `hmz run` takes it.
 
         Returns:
           What the flow returned, as its `ended` record says it.
@@ -800,10 +808,17 @@ class Run:
         self._names: dict[str, str] = dict(runner.checked.get("names") or {})
         self._epic = ""
         self._usage: Any = None
+        # Whether its cost is all the run spent, as the same snapshot says beside it: an
+        # older daemon, which says nothing of it, counted nothing it could not price apart.
+        self._complete = True
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
         self._over = False
+        # Whether its start is being asked, and why its host went meanwhile: taken once the
+        # start's own answer is, which says first whether it started.
+        self._starting = False
+        self._went: str | None = None
         # Whether the host let go of this for falling behind, to attach again.
         self._behind = False
         self._claimed: set[str] = set()
@@ -816,8 +831,9 @@ class Run:
         self._result: Any = None
         self._letting_go = threading.Event()
         # Named before anything is sent, so that whoever starts it knows what to find it by
-        # however its start goes.
-        self._attempt = secrets.token_urlsafe(16)
+        # however its start goes: after the daemon it is to be found at, where one says so.
+        own = secrets.token_urlsafe(16)
+        self._attempt = f"{runner.daemon}_{own}" if runner.daemon else own
 
     # ----------------------------------------------------------------------- what it is
 
@@ -872,12 +888,17 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, as the latest `usage` snapshot says."""
+        """What the epic has spent so far, as the latest `usage` snapshot says.
+
+        Its `cost_complete` as the snapshot says beside it.
+        """
         from hmz.flows import Usage
 
         with self._lock:
-            usage = self._usage
-        return Usage() if usage is None else Usage.model_validate(usage)
+            usage, complete = self._usage, self._complete
+        if usage is None:
+            return Usage()
+        return Usage.model_validate({**usage, "cost_complete": complete})
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -978,14 +999,16 @@ class Run:
         and nothing is raised.
 
         Raises:
-          Refused: If `epic.start` was refused.
+          Refused: If `epic.start` was refused before it was carried out.
+          ConnectionError: If an answer was lost, the daemon's session or its host's link
+            gone first: the start may have been carried out.
           RuntimeError: If it has already been started.
           OSError: If the daemon cannot be reached.
         """
         with self._lock:
             if self._started:
                 raise RuntimeError("this run has already been started")
-            self._started = True
+            self._started, self._starting = True, True
         fakes = self._runner.fakes
         try:
             client = self._attaches(self._runner.client(), attempt=self._attempt)
@@ -1003,8 +1026,23 @@ class Run:
                 task=self._task, idem=_key(), **self._runner.started
             )
             threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
-        except BaseException as refused:
             with self._lock:
+                self._starting, went = False, self._went
+            if went is not None:
+                # Its host went as it was started: an end its answer did not stand in for.
+                self._ends(RuntimeError(went or "the host went away"), None)
+        except BaseException as said:
+            refused: BaseException = said
+            if isinstance(said, Refused) and said.data.get("lost") is True:
+                # Its answer lost on the way, never a refusal: it may have started, which
+                # `Epics.attempt` tells by `attempt`.
+                refused = ConnectionError(str(said))
+                refused.__cause__ = said
+            with self._lock:
+                # Started no longer, and over already only where its end came first or it was
+                # closed, at one moment: a host gone meanwhile waited for this answer, and
+                # what the start raised is the end.
+                self._starting = False
                 began, client = self._over, self._client
                 if not began:
                     self._client = None
@@ -1023,7 +1061,9 @@ class Run:
                     fakes.close()
             finally:
                 self._ended.set()
-            raise
+            if refused is said:
+                raise
+            raise refused from said
 
     def _said(self, key: str) -> Any:
         """One field of the daemon's check, or of the `started` record where none answered."""
@@ -1180,8 +1220,13 @@ class Run:
         if why.startswith(_BEHIND):
             with self._lock:
                 self._behind = True
-        else:
-            self._ends(RuntimeError(why or "the host went away"), None)
+            return
+        with self._lock:
+            if self._starting:
+                # Its start is still being asked: whether it started is the answer's to say.
+                self._went = why
+                return
+        self._ends(RuntimeError(why or "the host went away"), None)
 
     def _opens(self, message: dict[str, Any]) -> None:
         opened = Opened(
@@ -1214,6 +1259,7 @@ class Run:
                 self._open = [str(one) for one in message.get("open") or ()]
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
+                self._complete = message.get("cost_complete") is not False
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
@@ -1294,21 +1340,29 @@ class Run:
 
     def _ended_as(self, message: dict[str, Any]) -> None:
         """Takes the `ended` record: what the epic returned, or the exception its end names."""
-        fakes = self._runner.fakes
-        ended = fakes.ended() if fakes is not None else None
-        if ended is not None:
-            # In this process: the very object the flow returned or raised.
-            raised, result = ended
-        else:
-            how, why = str(message.get("how") or ""), str(message.get("why") or "")
-            raised = _raised(message, how, why)
-            result = message.get("result") if how == "done" else None
-        # Taken first, so that nothing asked while it is let go of -- a start that lost its
-        # answer meanwhile -- is taken in its place.
-        if not self._takes(raised, result):
-            return
+        # Taken before it is read, so that nothing asked while it is read or let go of -- a
+        # start that lost its answer meanwhile -- is taken in its place.
+        with self._lock:
+            if self._over:
+                return
+            self._over = True
         try:
+            try:
+                fakes = self._runner.fakes
+                ended = fakes.ended() if fakes is not None else None
+                if ended is not None:
+                    # In this process: the very object the flow returned or raised.
+                    raised, result = ended
+                else:
+                    how = str(message.get("how") or "")
+                    why = str(message.get("why") or "")
+                    raised = _raised(message, how, why)
+                    result = message.get("result") if how == "done" else None
+            except BaseException as unread:  # noqa: BLE001 -- taken, an end ends the run
+                # Its end all the same, never a success: what reading it raised.
+                raised, result = unread, None
             with self._lock:
+                self._raised, self._result = raised, result
                 client, named = self._client, self._epic
             if client is not None and not named:
                 # Named by the `run` snapshot that follows; asked now, before letting go.

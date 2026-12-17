@@ -23,8 +23,9 @@ from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.pick.runs import Exporting, ImportingEpic
-from tests.integration.doubles_core import hmz_exec, write_flow
+from tests.integration.doubles_core import hmz_run, priced, write_flow
 from tests.integration.doubles_tui import (
+    MODEL,
     OWN,
     SIZE,
     WRITES,
@@ -117,8 +118,10 @@ async def test_a_run_ended_is_listed_with_its_task_and_what_it_came_to(
         await typed(pilot, "/epics")
         await on(pilot, Epics)
 
-        # Who it was run by, what it spent and how long it took, as the web lists it.
-        await shows(pilot, f"· {OWN}", "hello · ", " · $0.00 · 200 out · took ")
+        # Who it was run by, what it spent and how long it took, as the web lists it: no
+        # money, at a model nobody prices, which is never $0.00.
+        await shows(pilot, f"· {OWN}", "hello · ", " · 200 out · took ")
+        assert "$0.00" not in screen(app)
         # Apart: an agent's name long enough wraps the row between the two, or within this.
         await wrapped(pilot, "1 session")
         assert listed(app) == [one.name for one in epics(workspace)]
@@ -127,7 +130,7 @@ async def test_a_run_ended_is_listed_with_its_task_and_what_it_came_to(
 async def test_a_run_another_process_holds_is_listed_as_still_going(
     workspace: Path,
 ) -> None:
-    # Held as `hmz exec` holds the run it goes with, which no host here speaks for.
+    # Held as `hmz run` holds the run it goes with, which no host here speaks for.
     with Epic(OWN, "elsewhere", workspace):
         async with Humanize().run_test(size=SIZE) as pilot:
             await opened(pilot)
@@ -167,6 +170,8 @@ async def test_a_run_exported_from_epics_is_an_archive_where_it_was_asked_for(
 async def test_resume_picks_the_last_run_of_a_resumable_flow_back_up(
     workspace: Path,
 ) -> None:
+    # What the line spent known, for the epic picking it up to hold to the flow's dollar.
+    priced(MODEL)
     async with Humanize().run_test(size=SIZE) as pilot:
         await set_up_own_flow(pilot)
         await typed(pilot, f"${OWN} make it so")
@@ -191,8 +196,10 @@ async def test_a_run_of_a_flow_given_by_its_path_is_picked_up_from_epics(
     # On offer nowhere: a directory of its own, named by its path when it ran, which the
     # daemon loads by that path as the run is picked up.
     flow = write_flow(tmp_path / "elsewhere", "writes", WRITES)
-    ran = hmz_exec(
-        "-f", flow, "-a", "coder=claude/claude-x", "-p", "budget.cost=1", "make it so"
+    # Asked for as the model the stand-in says it ran, and priced, so the line is counted.
+    priced(MODEL)
+    ran = hmz_run(
+        "-f", flow, "-a", f"coder=claude/{MODEL}", "-p", "budget.cost=1", "make it so"
     )
     assert ran.returncode == 0, ran.stderr
     async with Humanize().run_test(size=SIZE) as pilot:

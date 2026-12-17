@@ -220,7 +220,7 @@ def test_the_public_agent_reader_reports_invalid_specs(
     assert exited.value.code == 2
     assert (
         capsys.readouterr().err.splitlines()[-1]
-        == f"hmz exec: error: -a {spec!r}: {diagnostic}"
+        == f"hmz run: error: -a {spec!r}: {diagnostic}"
     )
 
 

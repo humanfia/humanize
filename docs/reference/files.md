@@ -103,11 +103,11 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<data>/flowverses/<verse>/tags.json` | What the repositories its refs to flows name were tagged when it was last listed after a fetch, and the commits found to hold no flow. A fetch deletes it. | umask | The tags are asked again. |
 | `<data>/flowverses/<verse>/downloads/` | Flowverse and flow archives from HTTPS, grouped by a hash of the URL without login details. | umask | Downloaded again on the next fetch or install. |
 | `<data>/flowverses/<verse>/installed/<id>/` | One installed flow: the version's files, the skills it names by URL under `skills/<skill>/`, and `.installed.json`. | umask | The flow is no longer installed. |
-| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz env-drivers install @<verse>/<id>`: its files and `.installed.json`. | umask | The driver is no longer installed. |
-| `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz env-drivers install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](/reference/hmz-toml#env-driver). | umask | Your env drivers are gone. |
-| `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz harness-drivers install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](/reference/hmz-toml#harness-driver). | umask | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
+| `<data>/flowverses/<verse>/envdrivers/<id>/` | One env driver installed out of the flowverse with `hmz driver env install @<verse>/<id>`: its files and `.installed.json`. | umask | The driver is no longer installed. |
+| `<data>/envdrivers/` | Your own env drivers, found in any folder under it. `hmz driver env install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [env-driver](/reference/hmz-toml#env-driver). | umask | Your env drivers are gone. |
+| `<data>/harnessdrivers/` | Your own harness drivers, found in any folder under it. `hmz driver harness install` puts one given by a path or a URL in `<id>/`, with `.installed.json`. See [harness-driver](/reference/hmz-toml#harness-driver). | umask | Your harness drivers are gone; a harness one of them answered is driven by Humanize's own driver again, if Humanize has one. |
 | `<data>/flows/` | Your own flows, of the flowverse `user`, found in any folder under it. Humanize writes here when you copy a flow in by name, and when you add a flowverse. | umask | Your flows and the flowverses you added are gone. |
-| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverses add` writes it and `remove` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
+| `<data>/flows/<verse>/hmz.toml` | A ref to a flowverse: `format = "0"`, `type = "ref"` and a `[ref]` of `of = "flowverse"` and the flowverse's `url`. `hmz flowverse add` writes it and `hmz flowverse rm` deletes it. A ref to a flowverse anywhere under `<data>/flows/` or `<workspace>/.hmz/flows/` adds the flowverse under its folder's name, unless the name is taken. | umask | The flowverse is no longer listed. |
 | `<state>/envs/` | Directories derived from a working directory. See [Environment state](#environment-state). | umask | Copies, scratch and worktrees are gone. |
 | `<state>/nofolder/<random>/` | The working directory of an epic or a chat started in no folder. See [Folderless workspaces](#folderless-workspaces). | `0700` | The epic or chat has no files left in its folder. |
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
@@ -155,7 +155,7 @@ Removing the account deletes its directory.
 
 ### Secrets {#secrets}
 
-`<data>/secrets.json` has mode `0600`. Only the daemon writes to it: through `hmz daemon secrets`, and `used` as it admits a session under a secret, at most once a minute and where it can. It is one JSON object, keyed by each secret's name:
+`<data>/secrets.json` has mode `0600`. Only the daemon writes to it: through `hmz secret`, and `used` as it admits a session under a secret, at most once a minute and where it can. It is one JSON object, keyed by each secret's name:
 
 | Key | Holds |
 | --- | --- |
@@ -264,7 +264,7 @@ Events in `chat.jsonl`:
 | `set` | The preference, agent, permission, environment or title changes, a title is generated, or the chat is archived or put back. | Any of `prefer`, `agents`, `permission`, `env`, `title`, `auto_title` (the title its agent wrote from the first message), `archived`. |
 | `opened` | A session's CLI gave it an id. | As in an epic record. |
 | `reopened` | You send a message to a chat that had ended. | `task`, that message. |
-| `usage` | The chat ends. | As in an epic record. What a chat spent is the sum of its `usage` events. |
+| `usage` | The chat ends, or is made from another's conversation, which spent nothing. | As in an epic record. What a chat spent is the sum of its `usage` events: not known where one lacks `cost`, or a time it was opened has none. |
 | `backed` | A backup of the chat finished or failed. | As in an epic record. |
 | `ended` | The chat ends. | `how`: `stopped` or `failed`. |
 | `imported` | The chat was downloaded from a backup target. | `from`, `head`. |
@@ -376,7 +376,7 @@ Releases up to 0.3.0 kept these under `~/.cache/humanize/`. Run `hmz migrate` to
 | `<cache>/archives/.<hex32>/` | An archive being unpacked, renamed to its `<sha256>/` when done. | When the unpacking ends |
 | `<cache>/envdrivers/<id>/<digest>/site/` | The Python packages an env driver's `dependencies` name, installed by `uv pip install --target` for the Python Humanize runs on; `<digest>` is of the requirements and that Python. | Never; you can delete it, and it is installed again when next needed |
 | `<cache>/envdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
-| `<cache>/envdrivers/.downloads/<hash>/` | An env driver archive `hmz env-drivers install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |
+| `<cache>/envdrivers/.downloads/<hash>/` | An env driver archive `hmz driver env install` downloaded from an `https://` URL. | When the next one of that URL is downloaded |
 | `<cache>/harnessdrivers/<id>/<digest>/site/` | The Python packages a harness driver's `dependencies` name, installed as an env driver's are. | Never; you can delete it, and it is installed again when next needed |
 | `<cache>/harnessdrivers/<id>/.<digest>.<hex32>/` | Dependencies being installed, renamed to `<digest>/` when done. | When the install ends |
 | `<cache>/sdk/hmz.<random>/` | The home of the private daemons of one Python process: their config, data, state and cache directories, with a copy of `settings.toml` and a link to your own flows. Mode `0700`. | When the last of them closes |

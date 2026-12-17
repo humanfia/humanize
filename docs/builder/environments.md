@@ -217,23 +217,23 @@ In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per a
 
 ### From the command line
 
-Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
+Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
+![hmz run refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
 
 Provide the `reports` directory to run the flow:
 
 ```sh
-hmz exec -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec runs the flow with -e reports=local/~/reports: the agent edits checkout.py and answers](/shots/builder-environments-exec.svg)
+![hmz run running the flow with -e reports=local/~/reports: the agent edits checkout.py and answers](/shots/builder-environments-exec.svg)
 
 The flow runs the tests in the workspace and writes the output to `reports`:
 
@@ -253,7 +253,7 @@ Humanize connects to every environment and verifies it before calling the flow f
 
 If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. Here is the same command on a machine without `bash`:
 
-![hmz exec refuses the run: 'workspace' needs BashEnvMixin, which the workspace's directory on this machine does not support: BashEnvMixin needs bash on the machine's PATH, and it has none](/shots/builder-environments-missing.svg)
+![hmz run refuses the run: 'workspace' needs BashEnvMixin, which the workspace's directory on this machine does not support: BashEnvMixin needs bash on the machine's PATH, and it has none](/shots/builder-environments-missing.svg)
 
 ## Good to know
 

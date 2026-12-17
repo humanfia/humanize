@@ -95,10 +95,10 @@ A tag `v<semver>` is a version in order: the newest one is what an install picks
 Run the version directly by URL from any project without installing it:
 
 ```sh
-hmz exec -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
-![hmz exec runs the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
+![hmz run running the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
 
 ## 3. Point a flowverse at the flow
 
@@ -167,7 +167,7 @@ Open the **Installed** tab to see `@team/review`. Click the card to view its dec
 Run the installed flow by name from the command line:
 
 ```sh
-hmz exec -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
 ## 5. Publish an update
@@ -201,8 +201,8 @@ To install, update, or switch versions, press <kbd>enter</kbd> on the flowverse,
 Or from the command line:
 
 ```sh
-hmz flowverses add git+https://github.com/alex/flowverse --name team
-hmz flowverses install @team/review --version v0.1.0
+hmz flowverse add git+https://github.com/alex/flowverse --name team
+hmz flow install @team/review --version v0.1.0
 ```
 
 ![In the terminal: /flow lists @team/review at v0.1.0 with v0.2.0 available; Browse Flowverses opens the flowverses, then team, then the releases of review, and enter on v0.2.0 installs it](/shots/tutorials-publish-a-flow-terminal.svg)

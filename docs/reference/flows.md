@@ -381,6 +381,7 @@ class Usage(BaseModel):
     duration: timedelta = timedelta(0)
     cost: float = 0.0
     output_tokens: int = 0
+    cost_complete: bool = True
 ```
 
 | Name | Meaning |
@@ -392,8 +393,9 @@ class Usage(BaseModel):
 | Field | Meaning |
 | --- | --- |
 | `duration` | Wall-clock time limit in `Budget`; active agent turn time in `Usage`. |
-| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. |
+| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. In `Usage`, priced at the price list the epic read when it started. |
 | `output_tokens` | Output tokens allowed or spent. |
+| `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 
@@ -623,7 +625,7 @@ The runtime fills `Outworlder` roles automatically (never via `-a`). In a top-le
 
 | Member | Meaning |
 | --- | --- |
-| `away` | `True` when no one can answer (`/afk` is active or running under `hmz exec`). |
+| `away` | `True` when no one can answer (`/afk` is active or running under `hmz run`). |
 | `new` | Creates a virtual outworlder answered by the flow via `on_outworlder_run`. Starts `away` until a hook is set. |
 | `spawn` | Opens a session. `face` sets a custom web UI page for questions (`None` renders a form from `output_schema`). |
 | `run` | Asks the person a question alongside `context` and returns the text or `output_schema` response. |

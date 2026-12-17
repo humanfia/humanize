@@ -23,12 +23,13 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.codex_driver import (
     ASKING_FEATURE,
     UNTRUSTED,
     CodexDriver,
 )
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.harnessdrivers.builtin.codex.profile import PROFILE
 from hmz.model.accounts import Model
 
@@ -107,7 +108,9 @@ def test_ask_codex_that_says_something_else(said: str, error: type[Exception]) -
 # ------------------------------------------------------------------------ what it spends
 
 
-def _counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
+def _counted(
+    total: int, cached: int, inputs: int, out: int, written: int = 0
+) -> dict[str, Any]:
     return {
         "payload": {
             "info": {
@@ -115,6 +118,7 @@ def _counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
                     "total_tokens": inputs + out,
                     "input_tokens": inputs,
                     "cached_input_tokens": cached,
+                    "cache_write_input_tokens": written,
                     "output_tokens": out,
                 },
                 "total_token_usage": {"total_tokens": total},
@@ -125,17 +129,25 @@ def _counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
 
 def test_reported_says_the_kinds_its_log_holds() -> None:
     kinds = {kind for kind, _ in DRIVER.tallying().kinds}
-    assert kinds == {"input", "output", "cache_read"}
+    assert kinds == {"input", "output", "cache_read", "cache_write"}
 
 
-def test_codex_takes_cached_reads_out_of_its_input() -> None:
+def test_codex_takes_cached_reads_and_writes_out_of_its_input() -> None:
     spent = DRIVER.tallying().spent
     first = spent(_counted(110, 60, 100, 10))
     again = spent(_counted(110, 60, 100, 10))  # the same request, said again
     cached = spent(_counted(150, 30, 30, 10))  # wholly cached: no plain input left
+    written = spent(
+        _counted(160, 40, 100, 10, written=60)
+    )  # read and written: none left
     assert first == again
     assert first[:3] == (None, 110, {"input": 40.0, "cache_read": 60.0, "output": 10.0})
     assert cached[:3] == (None, 40, {"cache_read": 30.0, "output": 10.0})
+    assert written[:3] == (
+        None,
+        110,
+        {"cache_read": 40.0, "cache_write": 60.0, "output": 10.0},
+    )
     assert first[3] != cached[3]
 
 

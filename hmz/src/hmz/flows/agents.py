@@ -683,7 +683,7 @@ class Outworlder(Agent, Protocol):
 
     @property
     def away(self) -> bool:
-        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz exec`."""
+        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz run`."""
         ...
 
     def on_outworlder_run(

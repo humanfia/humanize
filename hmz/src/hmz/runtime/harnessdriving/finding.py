@@ -5,7 +5,7 @@ holding an `hmz.toml`, and every archive holding one, is an entry -- for entries
 `type = "harness-driver"`:
 
 1. `user`: the user's, `harnessdrivers/` in Humanize's data directory, where
-   `hmz harness-drivers install` puts one given by a path or a URL;
+   `hmz driver harness install` puts one given by a path or a URL;
 2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
    data directory;
 3. `builtin`: Humanize's own, `harnessdrivers/builtin/` inside the package.

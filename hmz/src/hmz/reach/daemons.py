@@ -854,6 +854,11 @@ class Client:
         """The name of the secret this session was let in by, `local` over a trusted carrier."""
         return str(self._session.said.get("device", ""))
 
+    @property
+    def daemon(self) -> str:
+        """Which daemon this is (its machine, store and directory), as it says; "" for none."""
+        return str(self._session.said.get("daemon", ""))
+
     def call(
         self,
         method: str,
@@ -866,12 +871,15 @@ class Client:
 
         Raises:
           Refused: With the error's message, `code` and `data` where the daemon answers one,
-            and `code` 503 where the session has ended.
+            and `code` 503 where the session has ended. Data `{lost: true}` says its answer
+            was lost rather than refused -- the session ended under it, or a host it was
+            carried to went before it answered -- so that it may have been carried out.
           TimeoutError: If no answer came within `seconds`.
         """
-        from hmz.rpc import Closed, RpcError
+        from hmz.rpc import Closed, RpcError, Unsent
 
         if self._closed or self._session.peer.closed:
+            # Never sent: nothing of it was carried out.
             raise Refused(_WENT, code=503)
         given = dict(params or {})
         if idem is not None:
@@ -880,8 +888,10 @@ class Client:
             return self._session.peer.call(method, given, timeout=seconds)
         except RpcError as why:
             raise Refused(why.message, code=why.code, data=why.data) from why
-        except Closed as why:
+        except Unsent as why:
             raise Refused(_WENT, code=503) from why
+        except Closed as why:
+            raise Refused(_WENT, code=503, data={"lost": True}) from why
         except TimeoutError:
             raise TimeoutError(f"no answer to {method!r} in {seconds}s") from None
 

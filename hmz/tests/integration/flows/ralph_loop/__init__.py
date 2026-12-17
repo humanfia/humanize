@@ -1,6 +1,6 @@
 """Ralph loop (flowbench: ralph_loop) -- a fresh session every turn, so nothing carries over.
 
-    hmz exec -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
+    hmz run -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
 
 The task again and again, each round in a session of its own: what one round leaves the next
 is the repository and nothing else. The budget ends it -- the turn that finds it spent raises

@@ -38,7 +38,7 @@ _log = logging.getLogger(__name__)
 type Admit = Callable[[Pipe, str], None]
 
 #: Why a listener is not open while no secret exists.
-UNKEYED = "There is no secret yet; make one with hmz daemon secrets generate <name>."
+UNKEYED = "There is no secret yet; make one with hmz secret create <name>."
 
 #: Why a `p2p` listener is not open where its optional dependencies are not installed.
 NO_P2P = "p2p needs the p2p extra; install hmz[p2p]."

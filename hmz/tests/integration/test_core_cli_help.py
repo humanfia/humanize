@@ -80,9 +80,10 @@ def _own(command: Command) -> list[str]:
 def _typed(line: str) -> list[list[str]]:
     """Each `hmz` line an example runs: a pipeline is cut where the shell takes over.
 
-    An example may feed `hmz` from another program, `hmz` into one, or one `hmz` into
-    another's line with `$(...)`; what is held to the command's parser is every part of it
-    that begins with `hmz`, with `1` standing where a substitution would write its answer.
+    An example may feed `hmz` from another program, `hmz` into one, run `hmz` on another
+    machine with `ssh HOST`, or one `hmz` into another's line with `$(...)`; what is held to
+    the command's parser is every part of it that begins with `hmz`, or with `ssh HOST hmz`,
+    with `1` standing where a substitution would write its answer.
     """
     lines = [line]
     while (found := _SUBSTITUTED.search(lines[0])) is not None:
@@ -98,7 +99,11 @@ def _typed(line: str) -> list[list[str]]:
                 parts.append([])
             else:
                 parts[-1].append(word)
-    return [part for part in parts if part[:1] == ["hmz"]]
+    return [
+        part[2:] if part[:1] == ["ssh"] else part
+        for part in parts
+        if part[:1] == ["hmz"] or (part[:1] == ["ssh"] and part[2:3] == ["hmz"])
+    ]
 
 
 def test_there_are_commands_to_ask_this_of() -> None:
@@ -140,7 +145,7 @@ def test_an_example_is_a_line_its_own_parser_takes(name: str) -> None:
             named, found, rest = tree.named(words[1:])
             own += named == path
             if found.passes is not None:
-                continue  # a command that reads its own line, as `hmz exec` does
+                continue  # a command that reads its own line, as `hmz run` does
             try:
                 tree.parser(named, found).parse_args(rest)
             except SystemExit:

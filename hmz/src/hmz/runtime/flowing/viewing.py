@@ -251,13 +251,22 @@ class _Sink:
         self._node = node
         self._lock = node.run.lock
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
         with self._lock:
             node: Call | None = self._node
             while node is not None:
                 node.cost += cost
+                node.peak = max(node.peak, node.cost)
                 node.tokens += output_tokens
                 node.secs += duration
+                node.complete = node.complete and complete
                 node = node.parent
 
 
@@ -277,8 +286,17 @@ class _Naming(_Sink):
         super().__init__(node)
         self._session = session
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
-        super().add(cost=cost, output_tokens=output_tokens, duration=duration)
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
+        super().add(
+            cost=cost, output_tokens=output_tokens, duration=duration, complete=complete
+        )
         session = self._session
         handle = session._handle
         if handle is None or (ident := handle.id) is None or ident == session._noted_as:
@@ -748,6 +766,16 @@ class AgentView:
         turns[id(handle)] = (handle, asyncio.current_task())
         cut = None if hard is None else _Cut(node.run.loop, handle, hard)
         try:
+            # What a run that goes while this turn is under way spent is not known, and its
+            # record says so before the turn spends anything; where that cannot be written
+            # down, the turn is not taken.
+            if (
+                recorder := node.run.recorder
+            ) is not None and recorder.turning() is False:
+                node.run.unaccounted = True
+                if (journal := node.run.journal) is not None:
+                    journal.stop("what the run spent could not be written down")
+                node.run.accounted(node.ref)
             said = await handle.turn(
                 TurnRequest(prompt, output_schema, limits),
                 _Naming(node, taken) if taken._naming else _Sink(node),

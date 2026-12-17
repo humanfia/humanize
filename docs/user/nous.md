@@ -90,7 +90,7 @@ A balance node picks among several nous. Click **Add member** for each nous and 
 | **Least busy** | Fewest active turns right now. |
 | **Fastest** | Fastest recent turn responses. |
 | **Least used** | Fewest tokens spent in the last minute. |
-| **Cheapest** | Lowest model cost per token. |
+| **Cheapest** | Lowest model cost per input and output token, by the price list the epic read when it started. A model the list does not price for both comes last. |
 
 **Then** is a second graph that runs when the nous exhausts its tries. Without **Then**, the nous fails with its last fault.
 
@@ -127,7 +127,7 @@ Pass a concrete or virtual nous wherever a command accepts an agent:
 
 ```sh
 hmz chat start -a careful "Add a discount code to checkout"
-hmz exec -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 The CLI logs each wait and each fallback to another nous.

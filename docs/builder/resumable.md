@@ -93,20 +93,20 @@ Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow i
 1. Run the flow. Here, a small budget stops the epic after two rounds:
 
 ```sh
-hmz exec -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=160 "Add a discount code to checkout"
 ```
 
-![hmz exec runs rounds 1 and 2, then stops because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
+![hmz run running rounds 1 and 2, then stopping because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
 
 2. Run it again with `--resume`. A new epic starts from the saved state and continues at round 3:
 
 ```sh
-hmz exec -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
+![hmz run --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
 
 `--resume` picks up the newest epic of this flow in the current directory that no epic resumed yet, saved progress, and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`, or with `<flow> has no run to resume here: <epic>, the newest epic of its line, is still going` where that is why. If that epic cannot be resumed, the command fails saying why, and never falls back to an older epic.
 
@@ -174,9 +174,7 @@ print("returned:", run.run())
 | --- | --- |
 | `hmz.flows.resumes(name)` | Whether the flow is resumable. |
 | `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`, for a flow on offer. |
-| `hmz.epics.picks_up(epic)` | Whether that epic can be picked up now. |
-| `hmz.epics.barred(epic)` | Why it cannot be picked up now, or `""`. |
-| `hmz.epics.line(epic)` | The epics of its line, oldest first: the last is the one to pick up. |
+| `hmz.epics.standing(epic)` | From one reading: whether that epic can be picked up now (`picks_up`), why not or `""` (`barred`), the epics of its line, oldest first, the last the one to pick up (`line`), and whether its run is going (`liveness`). |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 
 See [The Python SDK](/builder/sdk).

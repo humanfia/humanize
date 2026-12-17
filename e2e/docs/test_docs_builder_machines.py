@@ -159,7 +159,7 @@ def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/train",
             "-a",
@@ -180,7 +180,7 @@ def test_one_session_plans_here_and_builds_in_a_worktree(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/plan_then_build",
             "-a",

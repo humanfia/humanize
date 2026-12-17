@@ -105,8 +105,8 @@ class ScratchDriver:
 Review the driver and install it from the project folder. The active drivers are shown below.
 
 ```sh
-hmz env-drivers install ./.hmz/envdrivers/scratch
-hmz env-drivers list
+hmz driver env install ./.hmz/envdrivers/scratch
+hmz driver env list
 ```
 
 ```text
@@ -206,7 +206,7 @@ function = "__init__:probe"
 Run it with `box` on your runtime, working in `~/work`:
 
 ```sh
-hmz exec -f @local/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=scratch@mine/~/work -p budget.duration=10m "probe"
 ```
 
 ```text
@@ -228,11 +228,11 @@ The command prints nothing. Since the driver says `here-default = true`,
 Ask for a directory your driver does not take:
 
 ```sh
-hmz exec -f @local/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=scratch@mine/srv/work -p budget.duration=10m "probe"
 ```
 
 ```text
-hmz exec: error: scratch: '/srv/work' does not start with ~/
+hmz run: error: scratch: '/srv/work' does not start with ~/
 ```
 
 The `EnvUnavailable` your `open` raised reached you in its own words, and the run stopped.
@@ -241,7 +241,7 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 
 - Wrote an env driver package: an `hmz.toml` with `type = "env-driver"`, and a class with a
   `config`, `open`, `close` and `check`.
-- Installed a copy from the project with `hmz env-drivers install`.
+- Installed a copy from the project with `hmz driver env install`.
 - Saved a runtime of it and checked it with `hmz runtime check`.
 - Ran a flow in an environment your driver brought up and took down.
 

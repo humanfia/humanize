@@ -86,10 +86,10 @@ A machine with a secret has the same access you do, except it cannot open a term
 ### From the command line
 
 ```sh
-hmz daemon secrets generate laptop
-hmz daemon secrets list
-hmz daemon secrets rotate laptop
-hmz daemon secrets revoke laptop
+hmz secret create laptop
+hmz secret list
+hmz secret rotate laptop
+hmz secret revoke laptop
 ```
 
 ## Error reports
@@ -112,7 +112,7 @@ Open **Settings**, then **General**, and set **Error reports** to **On** or **Of
 
 ### From the command line
 
-`hmz exec`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](/reference/settings) to configure reporting without the prompt.
+`hmz run`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](/reference/settings) to configure reporting without the prompt.
 
 ## Settings
 

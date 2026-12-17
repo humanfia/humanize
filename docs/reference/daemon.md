@@ -99,14 +99,14 @@ listen = ["tcp://0.0.0.0:41817", "p2p"]
 
 ## Named secrets
 
-An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz daemon secrets`:
+An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz secret`:
 
 | Command | Does |
 | --- | --- |
-| `hmz daemon secrets list` | Lists every secret's name, when it was made and when it was last used. |
-| `hmz daemon secrets generate <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
-| `hmz daemon secrets rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
-| `hmz daemon secrets revoke <name>` | Deletes the secret and closes its sessions. |
+| `hmz secret list` | Lists every secret's name, when it was made and when it was last used. |
+| `hmz secret create <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
+| `hmz secret rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
+| `hmz secret revoke <name>` | Deletes the secret and closes its sessions. |
 
 | Rule | Value |
 | --- | --- |
@@ -151,7 +151,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 ## Versions
 
-A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.5.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.8.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

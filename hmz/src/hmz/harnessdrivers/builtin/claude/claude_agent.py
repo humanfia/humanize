@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import itertools
 import json
 import os
 import platform
@@ -52,7 +51,7 @@ from hmz.harnessdrivers.engine import (
 from .background import Background
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -117,8 +116,6 @@ _ENABLED = frozenset({"0", "false", "no", "off"})
 #: answer. A stop request can succeed without causing Claude to reply.
 BACKGROUND_WAIT = 7800.0
 BACKGROUND_CLEANUP = 15.0
-#: The most messages of one model a held result is matched against, set by set.
-_WRITERS = 12
 
 #: Humanize falls back only where `agent.spec` says a turn may move to.
 #: And a fresh session remembers nothing of the last: the `projects/` it shares with the run's
@@ -588,18 +585,19 @@ _RESUMES = frozenset({"dropped", "killed", "throttled", "spent"})
 
 
 def _lines(written: Path) -> Iterator[dict[str, Any]]:
-    """Each line of a conversation Claude wrote down, as read; none of one not there."""
-    try:
-        with written.open(encoding="utf-8", errors="replace") as lines:
-            for line in lines:
-                try:
-                    one: object = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(one, dict):
-                    yield cast("dict[str, Any]", one)
-    except OSError:
-        return
+    """Each line of a conversation Claude wrote down, as read.
+
+    Raises:
+      OSError: Where it cannot be read, at its start or part of the way through.
+    """
+    with written.open(encoding="utf-8", errors="replace") as lines:
+        for line in lines:
+            try:
+                one: object = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(one, dict):
+                yield cast("dict[str, Any]", one)
 
 
 def _answered(written: Path, besides: frozenset[str] = frozenset()) -> bool:
@@ -614,18 +612,25 @@ def _answered(written: Path, besides: frozenset[str] = frozenset()) -> bool:
         parent's, under the same uuids, whose answers are the parent's.
 
     Returns:
-      Whether a message of the model's is in it.
+      Whether a message of the model's is in it; False for one that cannot be read.
     """
-    return any(
-        one.get("type") == "assistant"
-        and _model_said(one)
-        and one.get("uuid") not in besides
-        for one in _lines(written)
-    )
+    try:
+        return any(
+            one.get("type") == "assistant"
+            and _model_said(one)
+            and one.get("uuid") not in besides
+            for one in _lines(written)
+        )
+    except OSError:
+        return False
 
 
 def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
-    """What each model has cost a conversation, by kind, as Claude states its totals."""
+    """What each model has cost a conversation, by kind, as Claude states its totals.
+
+    Each model's under one spelling, without the long-context mark: a total spelled with it
+    one turn and without it the next is the one total it is.
+    """
     totals: dict[str, Counter[str]] = {}
     for model, usage in used.items():
         counted = Counter(
@@ -637,11 +642,11 @@ def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
         )
         if hour := int(usage.get("cacheCreationEphemeral1hInputTokens") or 0):
             counted[_HOUR] = hour
-        totals[model] = counted
+        totals.setdefault(_bare(model), Counter()).update(counted)
     return totals
 
 
-def _restored(written: Path) -> dict[str, Counter[str]]:
+def _restored(written: Path) -> dict[str, Counter[str]] | None:
     """The totals Claude 2.1.345 restores as it resumes a conversation it wrote down.
 
     Its last `cost-state`, which Claude writes as a process ends cleanly and not when it is
@@ -651,12 +656,16 @@ def _restored(written: Path) -> dict[str, Counter[str]]:
       written: The conversation's file.
 
     Returns:
-      What each model had cost it, by kind.
+      What each model had cost it, by kind; None where the file cannot be read, which is
+      not knowing where Claude goes on from, rather than nothing.
     """
     last: dict[str, Any] = {}
-    for one in _lines(written):
-        if one.get("type") == "cost-state":
-            last = cast("dict[str, Any]", one.get("modelUsage") or {})
+    try:
+        for one in _lines(written):
+            if one.get("type") == "cost-state":
+                last = cast("dict[str, Any]", one.get("modelUsage") or {})
+    except OSError:
+        return None
     return _totals(last)
 
 
@@ -674,6 +683,47 @@ def _usage(counts: Mapping[str, float]) -> Usage:
         },
         hour=counts.get(_HOUR, 0.0),
         tiered={kind: tokens for kind, tokens in counts.items() if ">" in kind},
+    )
+
+
+def _bare(model: str) -> str:
+    """The model a spelling of Claude's names, without the `[1m]` of a long context.
+
+    The mark says how much context Claude asked for, which is no other model: what a request
+    past a long-context line costs is its tier of that model (`hmz.coganchor.prices.tiered`).
+    """
+    return model.removesuffix("[1m]")
+
+
+def _undated(model: str) -> str:
+    """A model's id with no release date: what the spellings Claude gives one model share.
+
+    Claude names a model by its id in one place and dated in another -- `claude-haiku-4-5`
+    and `claude-haiku-4-5-20251001`.
+    """
+    return re.sub(r"-\d{8}$", "", model)
+
+
+def _candidates(name: str, risen: Collection[str]) -> list[str]:
+    """The models whose totals rose that a request named so could have been spent on.
+
+    Its own, or another spelling of it (:func:`_alike`): an undated name may be any dated
+    release, and a dated one its undated name. One naming no model could be any of them.
+    """
+    if not name:
+        return sorted(risen)
+    return sorted(model for model in risen if model == name or _alike(model, name))
+
+
+def _alike(one: str, other: str) -> bool:
+    """Whether two spellings are one model's: one dated, the other not, and otherwise one.
+
+    Two releases dated apart are two models, whatever else they share.
+    """
+    return (
+        one != other
+        and _undated(one) == _undated(other)
+        and _undated(one) in (one, other)
     )
 
 
@@ -889,11 +939,25 @@ class ClaudeCodeSession(StreamSessionBase):
         #: Whether the process starting now goes on in a failed try's conversation, where the
         #: ask is in already: told to go on rather than asked again (:meth:`_write`).
         self._picking_up = False
-        #: What the turn now running has already been counted as spending, from the messages
-        #: it answered with -- so that the total it states at the end adds only the rest --
-        #: and what each of those messages last said it had cost.
-        self._fed: Counter[str] = Counter()
+        #: What each request has been counted at live since the last totals, by the request
+        #: -- Claude's id for its message -- and the model each report of it named ("" for
+        #: none) (:meth:`_tells_totals`); and what each of those messages last said it had
+        #: cost.
+        self._reported: dict[tuple[str, str], Counter[str]] = {}
         self._seen: dict[str, Counter[str]] = {}
+        #: The messages whose start the stream showed, those it then showed closing -- their
+        #: usage final -- and those already settled by a total, since the last turn ended.
+        self._opened: set[str] = set()
+        self._closed: set[str] = set()
+        self._done: set[str] = set()
+        #: The latest messages of subagents still running that the last totals could not be
+        #: told to hold or not, kept in those books for the next totals and charged at nothing
+        #: meanwhile (:meth:`_tells_totals`).
+        self._pending: set[str] = set()
+        #: The model each of those messages is counted at, the first a report of it named: one
+        #: message is one model's for the whole of it, however its later reports spell it
+        #: (:meth:`_identified`).
+        self._served_by: dict[str, str] = {}
         #: The message each agent on the stream is writing now, and the model writing it, by
         #: the call it was started under ("" for this one's own), since what closes one names
         #: neither.
@@ -945,6 +1009,7 @@ class ClaudeCodeSession(StreamSessionBase):
         #: Anthropic's this session has been told answered in the agent's place.
         self._aliasing: dict[str, str] | None = None
         self._aliases_told: dict[str, str] = {}
+        self._asked_of: frozenset[str] = frozenset()
         self._strayed: set[str] = set()
         #: The agents this turn has started of its own, by the id of the call that started
         #: each: Claude ends one by answering that call, and what comes back names no tool,
@@ -1054,9 +1119,13 @@ class ClaudeCodeSession(StreamSessionBase):
         written = self._written(named)
         # A fork's file starts with its parent's lines, whose answers are not the fork's.
         parent = None if self._forked_from is None else self._written(self._forked_from)
-        besides = frozenset(
-            str(one.get("uuid")) for one in (() if parent is None else _lines(parent))
-        )
+        try:
+            besides = frozenset(
+                str(one.get("uuid"))
+                for one in (() if parent is None else _lines(parent))
+            )
+        except OSError:
+            besides = frozenset[str]()  # none that can be read
         if written is None or not _answered(written, besides):
             return None
         self._resuming = named
@@ -1569,48 +1638,59 @@ class ClaudeCodeSession(StreamSessionBase):
 
         Not a `result`, though: the process may live on -- a prompt Claude took into a turn of
         its own is tried again in it -- with totals newer than the ones written down. So the
-        count never goes back, what was heard live beyond the totals is kept for its next
-        result, and nothing beyond them is nothing to charge, or to hold a budget against.
+        count never goes back (:meth:`_rises`), and nothing beyond it is nothing to charge, or
+        to hold a budget against. What it holds beyond what was counted is charged as a
+        result's totals are (:meth:`_tells_totals`); where it cannot be read, what was spent
+        beyond what was heard is not known.
         """
         tried = self._tried_in
         named = self._id or (
             tried[1] if tried is not None and tried[0] == self._nth_ask else None
         )
-        written = None if named is None else self._written(named)
-        if written is None:
+        if named is None:
+            return  # no conversation was ever named, so no request was made
+        written = self._written(named)
+        restored = None if written is None else _restored(written)
+        if restored is None:
+            # What it spent beyond what was heard is not known.
+            self._attempting().inexact()
             return
-        beyond: Counter[str] = Counter()
-        for model, total in _restored(written).items():
-            before = self._counted.get(model) or Counter()
-            beyond += total - before
-            self._counted[model] = before | total
-        rest, self._fed = beyond - self._fed, self._fed - beyond
-        if rest:
-            self._spends(_usage(rest), turn=False)
+        self._tells_totals(self._rises(restored, stale=True), stale=True)
 
     def _restarted(self) -> None:
         """Forgets what the last process had spent, unless the new one goes on counting it.
 
         Claude 2.1.345 restores what a conversation had cost as it resumes it -- the last
         `cost-state` it wrote down (:func:`_restored`) -- and states its totals from there: a
-        process resuming or forking a conversation starts where those stood, or the whole of
-        the conversation so far would be counted a second time. One that opens a
-        conversation starts from nothing.
+        process resuming or forking a conversation starts where those stood, whatever was
+        charged before, or the whole of the conversation so far would be counted a second
+        time. One that opens a conversation starts from nothing, a reset known. Where what it
+        restores cannot be read, where it starts from is not known, and neither is what its
+        totals then add (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
         """
         carried: dict[str, Counter[str]] = {}
         if self._resumed is not None:
             written = self._written(self._resumed)
-            if written is not None:
+            restored = None if written is None else _restored(written)
+            if restored is not None:
                 # Exactly what Claude restores: a fork its parent's, a process killed before
                 # it could say what it had spent nothing of that.
-                carried = _restored(written)
-            elif self._resumed == self._id:
-                # Not readable here: a process on another machine, ended cleanly between
-                # turns, whose totals the last `result` stated.
-                carried = {
-                    model: Counter(total) for model, total in self._counted.items()
-                }
-        self._counted, self._fed, self._seen = carried, Counter(), {}
+                carried = restored
+            else:
+                # Not readable here -- a process on another machine, say, or a file that will
+                # not be read. The last `result`'s totals are the likeliest start, but not a
+                # known one.
+                self._attempting().inexact()
+                if self._resumed == self._id:
+                    carried = {
+                        model: Counter(total) for model, total in self._counted.items()
+                    }
+        self._counted = {}
+        for model, total in carried.items():
+            self._counted.setdefault(self._canonical(model), Counter()).update(total)
+        self._reported, self._seen, self._served_by = {}, {}, {}
+        self._opened, self._closed, self._done = set(), set(), set()
+        self._pending = set()
         self._messages.clear()
         self._picking_up = (
             self._resuming is not None and self._resumed == self._resuming
@@ -1624,6 +1704,24 @@ class ClaudeCodeSession(StreamSessionBase):
         self._at = self.effort
         self._modeled = self._agent.config.model
         self._aliasing = self._aliases_told
+        # The models its requests are asked of, where its choices of model were pointed: the
+        # one it runs on and every one a choice points at (:meth:`_asked`).
+        self._asked_of = (
+            frozenset(
+                _bare(one)
+                for one in (
+                    self._runs_on(self._surroundings()),
+                    *(
+                        model
+                        for name, model in self._aliasing.items()
+                        if name != "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+                    ),
+                )
+                if one
+            )
+            if self._aliasing
+            else frozenset[str]()
+        )
         self._offering = self._telling
         self._gated = self._gating
         self._built = self._configured()
@@ -1744,36 +1842,76 @@ class ClaudeCodeSession(StreamSessionBase):
             self._offering is not None and self._offering != self._agent.toolbox.names()
         )
 
-    def _spent(self, said: dict[str, Any]) -> tuple[dict[str, int], Usage]:
-        """What the turn just ending cost, per model and by the kind it went on.
+    def _spent(self, said: dict[str, Any]) -> dict[str, Counter[str]]:
+        """What the turn just ending cost, model by model and kind by kind.
 
         Claude reports each model's usage as a running total for the session, so what this
         turn cost is the rise since the last one. Every kind of token counts: what a rate is
-        measuring is the traffic, and a cache read crosses the wire like anything else.
+        measuring is the traffic, and a cache read crosses the wire like anything else. Each
+        model under the name the totals give it: they are what the turn is charged at, and a
+        name its messages were counted at that no total gives -- a guess, another spelling --
+        is netted against them (:class:`~hmz.coganchor.agents.metering.Attempt`). A result
+        saying it spent something and stating no model's totals is settled at nothing, and not
+        exactly (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
 
         Args:
           said: The `result` event, as read.
 
         Returns:
-          Tokens spent per model since the previous turn, models that did not move omitted,
-          and the same spending by kind.
+          What each model spent since the previous turn, its one-hour cache writes beside the
+          kinds, models that did not move omitted.
         """
-        spent: dict[str, int] = {}
-        risen: Counter[str] = Counter()
-        for model, counted in _totals(said.get("modelUsage") or {}).items():
+        used = cast("dict[str, Any]", said.get("modelUsage") or {})
+        stated = cast("dict[str, Any]", said.get("usage") or {})
+        if not used and any(
+            int(stated.get(kind) or 0) for kind in _AS_IT_GOES.values()
+        ):
+            self._attempting().inexact()
+        return self._rises(_totals(used))
+
+    def _rises(
+        self, totals: Mapping[str, Counter[str]], *, stale: bool = False
+    ) -> dict[str, Counter[str]]:
+        """What each model's total rose by since what was settled, which then stands settled.
+
+        One baseline per model and kind, across every result, held or not, and every
+        conversation written down: totals said again add nothing, and the baseline is never
+        set back -- totals written down a while ago (`stale`) are no lower count. A result's
+        totals below it are a counter that went back, from where nothing knows
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`). A gateway's name for the
+        turn's own model is that model (:meth:`_canonical`).
+
+        Args:
+          totals: What each model has cost the conversation, by kind, as Claude states it.
+          stale: Whether they were written down, and so may be older than what was settled.
+
+        Returns:
+          What each model rose by, models that did not rise omitted.
+        """
+        merged: dict[str, Counter[str]] = {}
+        for model, total in totals.items():
+            merged.setdefault(self._canonical(model), Counter()).update(total)
+        risen: dict[str, Counter[str]] = {}
+        for model, total in merged.items():
             before = self._counted.get(model) or Counter()
-            moved = Counter(
-                {
-                    kind: tokens
-                    for kind in set(counted) | set(before)
-                    if (tokens := counted[kind] - before[kind]) > 0
-                }
-            )
-            if total := sum(tokens for kind, tokens in moved.items() if kind != _HOUR):
-                spent[model] = total
-            risen.update(moved)
-            self._counted[model] = counted
-        return spent, _usage(risen)
+            if not stale and any(total[kind] < n for kind, n in before.items()):
+                self._attempting().inexact()
+            if rose := total - before:
+                risen[model] = rose
+            self._counted[model] = before | total
+        return risen
+
+    def _canonical(self, model: str) -> str:
+        """The name a model is counted under: the turn's own, for a gateway's name for it.
+
+        An endpoint routing the turn's model may name it without the route the agent names it
+        by -- `deepseek-v4-pro` for `hosting/deepseek-v4-pro` -- which is one model
+        (:meth:`_runs_on`).
+        """
+        bound = self._runs_on(self._surroundings())
+        if "/" in bound and "/" not in model and bound.rsplit("/", 1)[1] == model:
+            return bound
+        return model
 
     def _live(self, said: dict[str, Any]) -> None:
         """Takes what one request to the model came to, as its answer arrives.
@@ -1787,11 +1925,14 @@ class ClaudeCodeSession(StreamSessionBase):
           said: The `assistant` event, as read.
         """
         message: dict[str, Any] = said.get("message") or {}
+        named = str(message.get("id") or "")
+        under = str(said.get("parent_tool_use_id") or "")
+        started, model = self._messages.get(under, ("", ""))
         self._rose(
-            str(message.get("id") or ""),
+            named,
             message.get("usage") or {},
-            str(message.get("model") or ""),
-            under=str(said.get("parent_tool_use_id") or ""),
+            str(message.get("model") or "") or (model if started == named else ""),
+            under=under,
         )
 
     def _rose(
@@ -1807,14 +1948,19 @@ class ClaudeCodeSession(StreamSessionBase):
 
         A message is one request, so it is also where a prompt past the model's long-context
         line is seen: its tokens are counted again beside the kinds, under the tier's names,
-        and rise the way the kinds do.
+        and rise the way the kinds do. A request that goes on past a further line leaves the
+        nearer line's surcharge charged beside the further one's, and one charged naming no
+        model is charged at the attempt's own: neither is then exact
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
 
         Args:
           named: Claude's id for the message.
           usage: What it says the message has cost, as Anthropic spells each kind.
-          model: The model that wrote it, or "" for the one this session was told.
+          model: The model that wrote it, or "" for one this message has not named, which is
+            counted naming none until a report of it names one (:meth:`_identified`).
           under: The call an agent it started is running under, "" for the agent itself.
         """
+        model = self._identified(named, self._asked(self._canonical(_bare(model))))
         counted: Counter[str] = Counter(
             {
                 kind: int(usage.get(spelled) or 0)
@@ -1835,10 +1981,8 @@ class ClaudeCodeSession(StreamSessionBase):
         before = self._seen.get(named) or Counter()
         whole = before | counted  # the request, as the most any copy of it has said
         counted.update(
-            prices.tiered(
-                {kind: whole[kind] for kind in _AS_IT_GOES},
-                model or self._agent.config.model,
-                hour=whole[_HOUR],
+            self._tiered(
+                {kind: whole[kind] for kind in _AS_IT_GOES}, model, hour=whole[_HOUR]
             )
         )
         rises = {
@@ -1846,6 +1990,8 @@ class ClaudeCodeSession(StreamSessionBase):
             for kind in set(counted) | set(before)
             if (tokens := counted[kind] - before[kind]) > 0
         }
+        if any(counted[kind] < n for kind, n in before.items() if ">" in kind):
+            self._attempting().inexact()  # past a further line than it was charged at
         risen = _usage(rises)
         # A request the first time its message is told of, and the same request after: what
         # the rest add is what it came to, not another turn of the model in the average.
@@ -1853,154 +1999,289 @@ class ClaudeCodeSession(StreamSessionBase):
         # The most each kind has been said to be, since a `message_delta` names some kinds and
         # not others: one it left out has not gone back to nothing.
         self._seen[named] = before | counted
-        work, model = self._background, model or self._agent.config.model
+        work = self._background
         if under and work is not None:
             work.latest[under] = (named, model)
-        if risen.total:
-            self._fed.update(rises)
-            if work is not None:
-                work.fed.setdefault(model, Counter()).update(rises)
-            self._spends(risen, turn=asked)
+        # Whatever rose, the one-hour part of the writes alone included, which a later copy
+        # of the message may be the first to say.
+        if rises:
+            if not model:
+                self._attempting().inexact()  # charged at a model nobody named
+            self._reported.setdefault((named, model), Counter()).update(rises)
+            self._spends(risen, turn=asked, model=model)
 
-    def _settle(self, risen: Usage, *, carry: Counter[str] | None = None) -> Usage:
-        """Adds whatever the turn's own total says was spent beyond what was counted live.
+    def _tiered(
+        self, request: Mapping[str, float], model: str, *, hour: float = 0.0
+    ) -> dict[str, float]:
+        """Which of one request's tokens are past a long-context line, and which lines.
+
+        Off the list the agent's run prices by, whose lines are the ones it counts
+        (`hmz.coganchor.prices.Listing.tiered`) -- or, for an agent no run drives, the list as
+        it is kept.
+        """
+        listing = self._agent.prices
+        return (prices.tiered if listing is None else listing.tiered)(
+            request, model, hour=hour
+        )
+
+    def _asked(self, model: str) -> str:
+        """The model a request was asked of, where a report of its message names `model`.
+
+        Behind an endpoint serving another vendor's model, where the process's choices of
+        model were pointed at the agent's (:meth:`_aliased`), what a message says wrote it is
+        whatever the endpoint calls the model that answered, which is no evidence of which
+        was asked (:meth:`_strays`): where every choice points at one model, the request was
+        asked of that one, as Claude's totals name it -- counted there as it comes; where
+        they point at several, of none a message can tell, until the totals say. Anywhere
+        else the message's name is the model's.
 
         Args:
-          risen: What the turn cost, by kind, as the `result` states it.
-          carry: What the messages subagents are still writing were counted live at, for a
-            result held open: no total includes them yet, so their credit is kept.
+          model: The model the report names, without the long-context mark, or "".
 
         Returns:
-          The same, with what its requests past a long-context line were counted live at
-          beside it: the total names no request, and says nothing of how long any one was.
+          The model to count it at, or "" for none.
         """
-        said = {**risen, _HOUR: risen.hour}
-        held = carry or Counter()
-        owed = _usage(
-            {
-                kind: tokens
-                for kind in set(said) | set(self._fed)
-                if (tokens := said.get(kind, 0.0) - self._fed[kind] + held[kind]) > 0
+        if model and self._asked_of:
+            return next(iter(self._asked_of)) if len(self._asked_of) == 1 else ""
+        return model
+
+    def _identified(self, named: str, model: str) -> str:
+        """The model one message is counted at: the first its reports name, once and for all.
+
+        One no report of which has named a model yet is counted naming none -- no model's
+        long-context line read for it either -- until one does: what Claude's totals say of
+        the answer is what says whose it was (:meth:`_settle`).
+
+        Args:
+          named: Claude's id for the message.
+          model: The model this report names, without the long-context mark, or "".
+
+        Returns:
+          The model to count it at, or "" for none yet.
+        """
+        if known := self._served_by.get(named):
+            return known
+        if model:
+            self._served_by[named] = model
+        return model
+
+    def _settle(
+        self,
+        risen: dict[str, Counter[str]],
+        *,
+        writing: dict[str, str] | None = None,
+    ) -> tuple[dict[str, int], Usage, dict[str, Counter[str]]]:
+        """Charges what the turn's totals say each model spent (:meth:`_tells_totals`).
+
+        Args:
+          risen: What the turn cost, model by model, as the `result` states it (:meth:`_spent`).
+          writing: The latest message of each subagent still running, and the model each was
+            counted at, for a result that leaves them running -- held open, or failing while
+            they write; None for one that leaves nothing running.
+
+        Returns:
+          What each model spent in tokens, models that spent none omitted; what all of them
+          were charged by kind, the one-hour writes and the long-context surcharges beside it;
+          and what each model was charged so, as the attempt was told it.
+        """
+        models = self._tells_totals(risen, writing=writing or {})
+        if writing is None:
+            self._seen, self._served_by = {}, {}
+            self._opened, self._closed, self._done = set(), set(), set()
+            self._pending = set()
+        tokens = {
+            model: total
+            for model, said in risen.items()
+            if (total := sum(n for kind, n in said.items() if kind != _HOUR)) > 0
+        }
+        return tokens, _usage(sum(models.values(), Counter[str]())), models
+
+    def _tells_totals(
+        self,
+        risen: dict[str, Counter[str]],
+        *,
+        writing: Mapping[str, str] | None = None,
+        stale: bool = False,
+    ) -> dict[str, Counter[str]]:
+        """Tells the attempt what Claude's totals say was spent, and whether that is exact.
+
+        Each model is charged what its total rose by (:meth:`_rises`), with the one-hour part of
+        its writes and the long-context surcharges of the requests settled at it beside: the
+        totals count every request that finished, and so they supersede what was counted of
+        those requests live (`whole`). What a subagent still running is still writing -- a
+        message the stream showed starting and not closing -- no total has yet: held back, and
+        counted on as it was reported.
+
+        Exact only where the requests the stream showed are the whole of what the totals hold:
+        each request settled has an id, final usage a `message_delta` said, and one model whose
+        total rose that its name can be (:func:`_candidates`); and at each model, the requests
+        settled there add up, kind by kind, to exactly what its total rose by, and to the
+        one-hour writes it states. Each request's surcharge and one-hour writes are then its
+        own, and the charge is what was spent. Nothing is apportioned: anything else is not
+        exact (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), and neither is a
+        request held back at a name the totals have not given that more than one model could
+        have (:func:`_alike`); a latest message of a subagent still running that the stream
+        neither showed closing nor still being written, charged at nothing; nor, against totals
+        written down when a process ended (`stale`), a request it was still writing, charged at
+        nothing beyond them, or one they do not hold, kept as it was reported, since they may
+        be older than it.
+
+        Args:
+          risen: What each model spent since the last totals, models that spent none omitted.
+          writing: The latest message of each subagent still running, and the model each was
+            counted at, for totals that leave them running; empty for none.
+          stale: Whether the totals were written down by a process that ended.
+
+        Returns:
+          What each model was charged by kind, with its one-hour writes and surcharges.
+        """
+        requests: dict[str, Counter[str]] = {}
+        named: dict[str, str] = {}
+        for (request, model), counted in self._reported.items():
+            requests.setdefault(request, Counter()).update(counted)
+            if model or request not in named:
+                named[request] = model
+        exact = True
+        going: set[str] = set()
+        # Latest messages of subagents still running that the stream neither showed closing
+        # nor showed being written: charged at nothing here, which is all that is known of
+        # them, and counted on at the next totals, which say whether they hold them.
+        pending: set[str] = set()
+        for request in writing or {}:
+            if request not in requests or request in self._closed:
+                continue
+            if request in self._opened:
+                going.add(request)  # started and not closed: still being written
+            else:
+                pending.add(request)
+                exact = False
+        if stale:
+            # What a process that ended was still writing: whether the totals it wrote down
+            # hold it is not known, so it is charged at nothing beyond them.
+            unclosed = {
+                one
+                for one in requests
+                if one in self._opened and one not in self._closed
             }
+            exact = exact and not unclosed
+            pending |= unclosed
+        mine: dict[str, list[str]] = {}
+        for request in requests:
+            if request in going or request in pending:
+                continue
+            if request in self._done:
+                exact = False  # spans a settlement already made
+                continue
+            if not request or request not in self._closed:
+                exact = False  # no id tells it apart, or what it came to was never said
+            candidates = _candidates(named[request], risen)
+            if len(candidates) == 1:
+                mine.setdefault(candidates[0], []).append(request)
+                continue
+            exact = False
+            if stale and not candidates:
+                going.add(request)  # perhaps spent after the totals were written down
+        said: dict[str, Counter[str]] = {}
+        for model, rise in risen.items():
+            heard: Counter[str] = Counter()
+            tiers: Counter[str] = Counter()
+            for request in mine.get(model, []):
+                whole = Counter(
+                    {
+                        kind: n
+                        for kind, n in (self._seen.get(request) or Counter()).items()
+                        if ">" not in kind
+                    }
+                )
+                heard.update(whole)
+                tiers.update(
+                    self._tiered(
+                        {kind: whole[kind] for kind in _AS_IT_GOES},
+                        model,
+                        hour=whole[_HOUR],
+                    )
+                )
+            if any(heard[kind] != rise[kind] for kind in _AS_IT_GOES) or (
+                rise[_HOUR] and heard[_HOUR] != rise[_HOUR]
+            ):
+                exact = False  # the requests settled here are not all its total holds
+            said[model] = Counter({kind: rise[kind] for kind in _AS_IT_GOES}) + tiers
+            if hour := rise[_HOUR] or heard[_HOUR]:
+                said[model][_HOUR] = hour
+        kept: dict[str, Counter[str]] = {}
+        for (request, model), counted in self._reported.items():
+            if request in going:
+                kept.setdefault(model, Counter()).update(counted)
+                if model not in self._counted and model == _undated(model):
+                    exact = False  # held back at a name more than one model could have
+        attempt = self._attempting()
+        if not exact:
+            attempt.inexact()
+        attempt.states(
+            {model: _usage(spent) for model, spent in said.items()},
+            Usage(),
+            {model: _usage(counted) for model, counted in kept.items()},
+            whole=True,
         )
-        tiered = {kind: tokens for kind, tokens in self._fed.items() if ">" in kind}
-        if carry is not None:
-            # Kept, with each message's high-water mark: the rest of an unfinished one
-            # adds to what it was already counted at.
-            self._fed = Counter(carry)
-        else:
-            self._fed, self._seen = Counter(), {}
-        # Not a turn of the model: the requests it is settling up for have each been counted
-        # already, and counting this as one more would put a turn in the average that never
-        # happened.
-        self._spends(owed, turn=False)
-        return Usage(risen, hour=risen.hour, tiered=tiered)
+        # What crossed the wire beyond what was counted live of the requests these totals
+        # settle: what is pending is netted once the totals that settle it are read.
+        whole = sum(risen.values(), Counter[str]())
+        settled = sum(
+            (
+                counted
+                for part, counted in self._reported.items()
+                if part[0] not in going and part[0] not in pending
+            ),
+            Counter[str](),
+        )
+        owed = {
+            kind: tokens
+            for kind in set(whole)
+            if ">" not in kind and (tokens := whole[kind] - settled[kind]) > 0
+        }
+        self._done |= {
+            one for one in requests if one not in going and one not in pending
+        }
+        self._pending = pending
+        self._reported = {
+            part: Counter(counted)
+            for part, counted in self._reported.items()
+            if part[0] in going or part[0] in pending
+        }
+        if owed:
+            # Not a turn of the model: the requests it is settling up for have each been
+            # counted already, and counting this as one more would put a turn in the average
+            # that never happened.
+            self._metered(_usage(owed), turn=False)
+        return said
 
     def _charge(
         self, said: dict[str, Any], *, holding: bool = False
-    ) -> tuple[dict[str, int], Usage]:
-        """Meter each reply now. Report the sum once on the turn's last answer."""
-        work, before = self._background, dict(self._counted)
-        tokens, risen = self._spent(said)
-        carry = (
-            self._unfinished(work, risen, before)
-            if work is not None and holding
+    ) -> tuple[dict[str, int], Usage, dict[str, Usage]]:
+        """Meter each reply now. Report the sum once on the turn's last answer.
+
+        Returns:
+          What the answer cost in tokens by model, by kind, and by model and kind -- a result
+          held open adding to the answer it is held for.
+        """
+        work = self._background
+        risen = self._spent(said)
+        writing = (
+            dict(work.latest.values())
+            if work is not None and work.outstanding
             else None
         )
-        cost = self._settle(risen, carry=carry)
+        tokens, cost, models = self._settle(risen, writing=writing)
         if work is not None:
             work.tokens.update(tokens)
             work.usage = work.usage + cost
+            for model, spent in models.items():
+                work.models.setdefault(model, Counter()).update(spent)
             if not holding:
                 tokens, work.tokens = work.tokens, Counter()
                 cost, work.usage = work.usage, Usage()
-        return tokens, cost
-
-    def _unfinished(
-        self, work: Background, risen: Usage, before: dict[str, Counter[str]]
-    ) -> Counter[str]:
-        """What a result held open leaves out, by kind: what subagents are still writing.
-
-        A message's prompt is counted whole as it starts, and a result counts only requests
-        that finished, so what a model's total leaves out of the prompts counted live is,
-        kind by kind, the prompts of its messages still being written: the latest messages
-        of subagents on that model that add up to it are carried, and of several such sets
-        the one counted at the least output, which charges nothing that may not have been
-        spent yet. Matched only where each model writing is one Claude's totals have named:
-        a total is told from a message by its model. What no match accounts for is netted
-        against the result by kind, and a later result settles the rest.
-
-        Args:
-          work: The turn's background work. Its :attr:`Background.fed` is left holding what
-            is carried, per model.
-          risen: What the result moved, by kind.
-          before: The totals it moved from, per model.
-
-        Returns:
-          What to carry, by kind.
-        """
-        prompt = ("input", "cache_read", "cache_write")
-        moved = {
-            model: total - (before.get(model) or Counter())
-            for model, total in self._counted.items()
-        }
-        writing: dict[str, list[str]] = {}
-        for named, model in work.latest.values():
-            writing.setdefault(model, []).append(named)
-        kept: dict[str, Counter[str]] = {}
-        for model, names in writing.items():
-            if model not in moved or len(names) > _WRITERS:
-                continue
-            fed, total = work.fed.get(model) or Counter(), moved[model]
-            left = [fed[kind] - total[kind] for kind in prompt]
-            sets = (
-                sum(
-                    (self._seen.get(named) or Counter[str]() for named in group),
-                    Counter[str](),
-                )
-                for size in range(len(names) + 1)
-                for group in itertools.combinations(names, size)
-            )
-            least = min(
-                (one for one in sets if [one[kind] for kind in prompt] == left),
-                key=lambda one: one["output"],
-                default=None,
-            )
-            if least is not None:
-                kept[model] = Counter(
-                    {kind: n for kind, n in least.items() if ">" not in kind}
-                )
-        said = {**risen, _HOUR: risen.hour}
-        carry = Counter(
-            {
-                kind: n
-                for kind in {
-                    *self._fed,
-                    *(kind for one in kept.values() for kind in one),
-                }
-                if ">" not in kind
-                and (
-                    n := max(
-                        self._fed[kind] - int(said.get(kind, 0)),
-                        sum(one[kind] for one in kept.values()),
-                    )
-                )
-                > 0
-            }
-        )
-        work.fed = {
-            model: kept[model]
-            if model in kept
-            else Counter(
-                {
-                    kind: n
-                    for kind, n in (fed - (moved.get(model) or Counter())).items()
-                    if ">" not in kind
-                }
-            )
-            for model, fed in work.fed.items()
-        }
-        return carry
+                models, work.models = work.models, {}
+        return tokens, cost, {model: _usage(spent) for model, spent in models.items()}
 
     def _running(self, running: str) -> str:
         """What to say where Claude is running another model than the one it was told.
@@ -2498,14 +2779,23 @@ class ClaudeCodeSession(StreamSessionBase):
                 raise
             # The reader normally reconstructs a cut answer from streamed text.
             # It cannot see the replies Claude has already charged to this turn.
+            models = {model: Counter(spent) for model, spent in work.models.items()}
+            heard: dict[str, Counter[str]] = {}
+            for (request, model), counted in self._reported.items():
+                if request not in self._pending:
+                    heard.setdefault(model, Counter()).update(counted)
+            for model, fed in heard.items():
+                if model:
+                    models.setdefault(model, Counter()).update(fed)
             yield Event(
                 kind="result",
                 text="\n".join(self._sofar).strip(),
                 tokens=work.tokens
                 + Counter(
-                    {model: int(_usage(fed).total) for model, fed in work.fed.items()}
+                    {model: int(_usage(fed).total) for model, fed in heard.items()}
                 ),
-                spent=work.usage + _usage(self._fed),
+                spent=work.usage + _usage(sum(heard.values(), Counter[str]())),
+                models={model: _usage(spent) for model, spent in models.items()},
             )
         finally:
             if work := self._background:
@@ -2723,7 +3013,7 @@ class ClaudeCodeSession(StreamSessionBase):
             if self._lifecycle and not self._ours:
                 # The end of a turn Claude started by itself: what it cost is this session's,
                 # and what it said is nobody's answer.
-                self._settle(self._spent(said)[1])
+                self._settle(self._spent(said))
                 self._ours, merged, self._merged = None, self._merged, False
                 if merged:
                     # The prompt it took in is owed an answer that is not coming, and a turn
@@ -2767,17 +3057,18 @@ class ClaudeCodeSession(StreamSessionBase):
                 # Claude has emitted `subtype: success` with `is_error: true`, so neither
                 # field is sufficient alone. The remaining reasons also guard a malformed
                 # success result that arrives while Claude is still asking to use a tool.
-                tokens, risen = self._charge(said)
+                tokens, risen, models = self._charge(said)
                 yield Event(
                     kind="failed",
                     text=failure,
                     tokens=tokens,
                     spent=risen,
+                    models=models,
                 )
                 return
             if self._named is not None:
                 self._adopt(self._named)  # a turn has landed, so the session is open
-            tokens, risen = self._charge(said)
+            tokens, risen, models = self._charge(said)
             for stray in self._strays(tokens):
                 yield Event(kind="notice", text=stray)
             # The turn is over, so what it reached for is nothing the next one has to know
@@ -2796,6 +3087,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 tokens=tokens,
                 spent=risen,
                 cut=cut,
+                models=models,
             )
         elif said.get("type") == "assistant":
             self._live(said)
@@ -2835,13 +3127,14 @@ class ClaudeCodeSession(StreamSessionBase):
                 if part.get("type") != "tool_result":
                     continue
                 marked = str(part.get("tool_use_id") or "")
-                if work is not None:
-                    # An agent run in the foreground has written its last message.
-                    work.latest.pop(marked, None)
                 if work is not None and not part.get("is_error"):
                     with work.guard:
                         if work.launched(marked, said):
+                            # A receipt for an agent that runs on, whatever it is writing.
                             continue
+                if work is not None:
+                    # An agent run in the foreground has written its last message.
+                    work.latest.pop(marked, None)
                 if was := self._fleet.pop(marked, ""):
                     yield Event(kind="subagent-ends", text=was, whose=marked)
 
@@ -2919,23 +3212,28 @@ class ClaudeCodeSession(StreamSessionBase):
                 )
             case "message_start":
                 message = cast("dict[str, Any]", event.get("message") or {})
-                self._messages[under] = (
+                named, model = (
                     str(message.get("id") or ""),
                     str(message.get("model") or ""),
                 )
+                self._messages[under] = (named, model)
+                self._opened.add(named)
+                # Its prompt, which is spent as the request is made: a process that dies before
+                # the message closes has still spent it.
+                if usage := cast("dict[str, Any]", message.get("usage") or {}):
+                    self._rose(named, usage, model, under=under)
             case "message_delta":
                 # What the message came to, which the messages carrying its parts never say:
                 # each states the output as it stood when the message began. Read as it
                 # lands, a turn writing a hundred thousand tokens is a turn the budget and
                 # the rate see writing them, rather than a few hundred and then the rest at
                 # the end -- past a cap that was meant to stop it on the way.
+                # Its usage final only where the delta says what the output came to.
                 named, model = self._messages.get(under, ("", ""))
-                self._rose(
-                    named,
-                    cast("dict[str, Any]", event.get("usage") or {}),
-                    model,
-                    under=under,
-                )
+                usage = cast("dict[str, Any]", event.get("usage") or {})
+                self._rose(named, usage, model, under=under)
+                if "output_tokens" in usage:
+                    self._closed.add(named)
             case _:  # the fragments of words
                 pass
 
@@ -3127,13 +3425,16 @@ class ClaudeCodeSession(StreamSessionBase):
             with found.open("rb") as reading:
                 atomic.writes(copy, reading)
 
+    def _tells_answer(self, end: Event) -> None:
+        """Says nothing: each answer was told the attempt as it settled (:meth:`_settle`)."""
+
     def _pursue(self, objective: str) -> str:
         """Runs the turn as Claude Code's own ``/goal``, which print mode expands like any other.
 
         Claude keeps the session going itself, by refusing to stop while the objective is
         unmet, so the turn is over only once it has been reached or given up on.
         """
-        return self(f"/goal {objective}")
+        return self._goal_turn(f"/goal {objective}")
 
 
 class ClaudeCodeAgent(AgentBase):
@@ -3170,6 +3471,18 @@ class ClaudeCodeAgent(AgentBase):
         self._versions: set[str] = set()
         self._probing = threading.Lock()
         self._noting = threading.Lock()
+
+    @property
+    def attributes(self) -> bool:
+        """True: every model Claude ran is reported with what it spent.
+
+        Each message names the model that wrote it as it lands, and the totals each turn ends
+        on (`modelUsage`) name every model the process ran -- its subagents' and its own side
+        requests' included -- with what each of them spent, which is what each is charged
+        at. A result without those totals would say nothing of the side requests no message
+        shows; Claude Code's results carry them.
+        """
+        return True
 
     def check_background(self, probe: Callable[[], None]) -> None:
         """Check only the first opted-in launch on each account of this agent."""

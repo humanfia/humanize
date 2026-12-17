@@ -91,7 +91,7 @@ def test_one_session_takes_two_turns_on_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/finish",
             "-a",

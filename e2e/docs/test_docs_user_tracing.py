@@ -2,7 +2,7 @@
 
 One epic of the project, started with both profiling switches on, as the page tells it: the
 switches where an epic is set up (the app's New epic form, the terminal's `/flow` page, a line
-of `hmz exec`), then its Exomyth in the app -- opened from the epic, a span picked on the
+of `hmz run`), then its Exomyth in the app -- opened from the epic, a span picked on the
 timeline, a stretch of time picked, the flame graph and its table of slices -- and in the
 terminal, view by view. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_tracing.py`.
@@ -407,7 +407,7 @@ def test_a_profiled_run_from_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

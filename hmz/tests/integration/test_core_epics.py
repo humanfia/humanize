@@ -1,6 +1,6 @@
-"""What a run leaves behind -- its epic -- picked up by `hmz exec --resume` and exported.
+"""What a run leaves behind -- its epic -- picked up by `hmz run --resume` and exported.
 
-Each run is a real `python -m hmz exec` driving the stand-in `claude`; what it wrote down is
+Each run is a real `python -m hmz run` driving the stand-in `claude`; what it wrote down is
 read back through `hmz.sdk.Hmz.epics`, which is how every tool outside reads a run.
 """
 
@@ -19,7 +19,7 @@ from hmz.runtime import Hmz as Workspace
 from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
 from hmz.sdk import Hmz, Refused
 from tests.homes import rehome
-from tests.integration.doubles_core import AGENT, hmz_exec, install, started
+from tests.integration.doubles_core import AGENT, hmz_run, install, priced, started
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,7 +37,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _loop(*more: str) -> None:
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "flame_chase",
         "-a",
@@ -54,6 +54,8 @@ def _loop(*more: str) -> None:
 
 def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     epics = Hmz(project).epics
+    # What the line spent known, for the epic picking it up to carry.
+    priced()
     _loop()
     (first,) = epics.all()
     assert epics.picks_up(first)
@@ -70,9 +72,10 @@ def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     assert set(epics.state(second)) == {"turn"}
     # Picked up once: the line goes on from its newest, which carries what it spent.
     assert ran.spent_before is not None
-    assert epics.line(first) == [first, second]
-    assert not epics.picks_up(first)
-    assert f"picked up already by {second}" in epics.barred(first)
+    standing = epics.standing(first)
+    assert standing.line == (first, second)
+    assert not standing.picks_up
+    assert f"picked up already by {second}" in standing.barred
     assert epics.resumed("flame_chase") == second
 
 
@@ -91,7 +94,9 @@ def test_an_epic_whose_record_cannot_be_read_is_listed_as_one_not_known(
     assert torn.path.name in epics.every()
     with pytest.raises(OSError, match="cannot be read"):
         epics.read(torn.path.name)
-    assert epics.liveness(torn.path.name) == "unknown"
+    with pytest.raises(OSError, match="cannot be read"):
+        epics.standing(torn.path.name)
+    assert epics.going(torn.path.name)
 
     # One whose directory cannot be looked into is one of them too, and hides no other.
     shut = under(project) / "20990101T000000.000Z-ffffff"
@@ -152,7 +157,7 @@ def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
     with pytest.raises(SystemExit) as stopped:
         main(
             [
-                "exec",
+                "run",
                 "-f",
                 "goal",
                 "-a",
@@ -178,7 +183,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     Workspace(project).accounts.write(
         "claude", "work", env={"ANTHROPIC_API_KEY": SECRET}
     )
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         "goal",
         "-a",

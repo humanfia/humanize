@@ -355,7 +355,7 @@ def test_nobody_is_there_from_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/ship_it",
             "-a",

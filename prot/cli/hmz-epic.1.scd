@@ -134,7 +134,10 @@ in the words they were refused with.
 
 *usage*
 	Totals what the epics and chats spent over the last *--days* days, today
-	included, by flow (chats as the flow *chat*), by day and in all.
+	included, by flow (chats as the flow *chat*), by day and in all. A cost is
+	summed over those whose cost is known; a total that leaves one out says so,
+	and is not exact: not the whole of what they spent, nor a bound on it either
+	way.
 
 A file of this machine that cannot be read or written is refused with status 1.
 

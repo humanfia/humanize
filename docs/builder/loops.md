@@ -80,10 +80,10 @@ function = "__init__:until_green"
 
 :::
 
-Pass a budget when you run it. `hmz exec` requires one.
+Pass a budget when you run it. `hmz run` requires one.
 
 ```sh
-hmz exec -f @local/until_green -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/until_green -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 

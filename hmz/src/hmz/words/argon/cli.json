@@ -46,9 +46,9 @@
    "text": "options"
   },
   {
-   "wants": "what the --json option does: prints one JSON document instead of text",
+   "wants": "the --json option every declared command takes: print JSON instead of text (one document, or one object a line where a command's help says so)",
    "where": "option description in --help, lower case start, no full stop",
-   "text": "print one JSON document instead of text"
+   "text": "print JSON instead of text"
   },
   {
    "wants": "what the --daemon NAME option is: which daemon to ask, by the name it is kept under in the daemon list; this machine's daemon when not given",
@@ -96,9 +96,9 @@
    "text": "may be given more than once"
   },
   {
-   "wants": "sentence introducing the list of fields of the JSON document a command prints with `--json`; ends with a colon; keep `--json` in backticks",
+   "wants": "sentence introducing the list of the fields a command prints with `--json`, in one document or across the objects it prints a line each; ends with a colon; keep `--json` in backticks",
    "where": "--help output section",
-   "text": "With `--json`, prints one object with these fields:"
+   "text": "The fields of what it prints with `--json`:"
   },
   {
    "wants": "sentence telling the reader to run `{line}` to read everything about one subcommand; keep `{line}` in backticks",

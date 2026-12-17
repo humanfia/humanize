@@ -12,20 +12,22 @@ release is never replaced: a broken one is yanked, and the next one fixes it.
 ## How it works
 
 `main`'s `hmz/pyproject.toml`, `desktop/src-tauri/tauri.conf.json` and
-`coganchor/Cargo.toml` say `0.0.0`. Any pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the
-like, releases the commit it names as that version: nothing checks the version.
+`coganchor/Cargo.toml` say `0.0.0`. A pushed tag `vX.Y.Z`, or `vX.Y.Z-beta.1` and the like,
+on a commit of `release/X.Y` releases that commit as that version. The gate takes the branch
+from its `X.Y`, and nothing checks that the version comes after the last release.
 
 A release of `X.Y` is cut from the branch `release/X.Y`, never from `main`, so `main` keeps
 merging while a release is made. The branch starts at a commit of `main` and takes only fixes
-that `main` already has, cherry-picked. A release tag goes on a commit of that branch whose
-`check.yml` run passed, and that contains the gate below. Only administrators can create, move or
-delete a `v*` tag, and `release/0.1`, `0.2` and `0.3`, which publish from their own old
-workflows, take no pushes.
+that `main` already has, cherry-picked. A release tag goes on the branch's tip once its
+`check.yml` run has passed, and the tip must contain the gate below. Only administrators can
+create, move or delete a `v*` tag, and `release/0.1`, `0.2` and `0.3`, which publish from their
+own old workflows, take no pushes.
 
-A release's text is a file, `.github/release-notes/X.Y.Z.md` for `vX.Y.Z`, which a pull request
-adds to `main` and the release branch takes with the fixes. The GitHub release is created with
-it as its notes and the tag's name as its title; nothing is generated. The tag carries no text
-of its own: it is annotated, its message is exactly its name, and it is signed.
+A release's text is a file, `.github/release-notes/X.Y.Z.md` for `vX.Y.Z` (the tag's name less
+its `v`), which a pull request adds to `main` and the release branch takes with the fixes. The
+GitHub release is created with it as its notes and the tag's name as its title; nothing is
+generated. The tag carries no text of its own: it is annotated, its message is exactly its name,
+and it is signed.
 
 **`publish.yml`**, on the tag's push, starts with its **gate**. The tag must be annotated, its
 message, less its signature, exactly the tag's name; GitHub must verify its signature; the
@@ -35,10 +37,9 @@ tagged commit must hold `.github/release-notes/X.Y.Z.md`, a regular file of 1 to
 must have passed on the commit the release rests on, which it keeps as its **baseline**. For a tag
 `vX.Y.*` on a commit of `release/X.Y`, the baseline is the tagged commit, on that branch: the
 newest run a push to `release/X.Y` started on it must have passed (a run by hand there does not
-count, and a rerun of the push's run stays one), and `main` is not asked. Any other tag is a tag
-on `main`: the baseline is then `main`'s current commit, whose newest run on `main`, nightly or by
-hand, must have passed, and so must the tagged commit's newest run, on `main` or pushed to
-`release/X.Y`, so that release waits for a green `main`. A commit's newest run decides, at its
+count, and a rerun of the push's run stays one), and `main` is not asked. Any other tag is
+refused: one that names no release line, whose line has no branch, or whose commit is neither that
+branch's tip nor behind it. A commit's newest run decides, at its
 newest attempt, passing over a first attempt still requested, pending or queued with no job
 started, such as one waiting behind the release: a run that is missing, still running, being
 rerun, cancelled or failed stops the release. Once the gate has admitted the tag, the workflow
@@ -47,14 +48,14 @@ check of `suite.yml` on every system, as `check.yml` does, and stops there if on
 builds; builds `coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four,
 and an sdist; runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/)
 by trusted publishing, from the `pypi` environment, with attestations; builds and attests
-`humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`; and only then
-creates the GitHub release with the apps' files, titled with the tag's name, its notes the
-tagged commit's `.github/release-notes/X.Y.Z.md`.
+`humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe` alongside the
+package; and only then creates the GitHub release with the apps' files, titled with the tag's
+name, its notes the tagged commit's `.github/release-notes/X.Y.Z.md`.
 
 `publish to PyPI` and `publish the release` ask again right before they act, after the
 environment's approval: the tag must still pass and still be the tag object the gate admitted,
 so a tag gone, or pushed again as another object, stops the upload; and the same baseline's
-newest run must still have passed, so a push or a merge meanwhile does not hold the release up,
+newest run must still have passed, so a push to the branch meanwhile does not hold the release up,
 and a rerun of the baseline's run that fails stops the upload.
 
 On PyPI a version is in PEP 440: `0.2.0-beta.1` is `0.2.0b1`. A tag with a `-` is a
@@ -66,9 +67,10 @@ pre-release on GitHub and never the latest release; the newest tag without one i
   secrets `APPLE_CERTIFICATE` (the `.p12`, in base64), `APPLE_CERTIFICATE_PASSWORD` and
   `APPLE_SIGNING_IDENTITY`; with `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` as well it is
   notarized.
-- An installed app updates itself from the `latest.json` of the newest release that is not a
-  pre-release. `publish.yml` builds the update (`humanize-X.Y.Z-macos-universal.app.tar.gz`;
-  on Windows the installer itself, with a `.sig` beside it), signs it with the updater's key
+- An installed app updates itself from the `latest.json` of the newest release that carries one,
+  a pre-release only for an app that is one. `publish.yml` builds the update
+  (`humanize-X.Y.Z-macos-universal.app.tar.gz`; on Windows the installer itself, with a `.sig`
+  beside it), signs it with the updater's key
   in the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and
   writes `latest.json`. Without those secrets the release has no update, with a warning.
 - **Back up the updater's key**, and its password, in the maintainers' password manager. Its
@@ -79,22 +81,25 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 ## Cut a release
 
 1. **Cut the branch, or take the fixes into it, and push the commit you mean to release.** A new
-   line starts at a commit of `main`: its tip below, or set `sha` to the newest one the nightly
-   `check.yml` passed on.
-   The push never moves a branch that already exists; if it reports everything up to date, the
-   branch was already at that commit, and step 2 finds the run its push started:
+   line starts at the newest commit of `main` whose `check.yml` run passed, nightly or by hand;
+   where none has, the command says so: start one (`gh workflow run check.yml --ref main`) and
+   cut once it passes. The push never moves a branch that already exists; if it reports
+   everything up to date, the branch was already at that commit, and step 2 finds the run its
+   push started:
 
    ```sh
    git fetch origin &&
-     sha="$(git rev-parse origin/main)" &&
+     sha="$(gh run list --workflow check.yml --branch main --status success --json event,headSha \
+       --jq 'map(select(.event == "schedule" or .event == "workflow_dispatch"))[0].headSha
+         // error("no nightly or by-hand check.yml run passed on main")')" &&
      git push --force-with-lease=refs/heads/release/0.5: origin "$sha:refs/heads/release/0.5"
    ```
 
    A patch takes fixes that have merged on `main`, cherry-picked in `main`'s order, `-x` noting
    where each came from; a fix `main` does not have yet merges there first. The release's
    notes, `.github/release-notes/X.Y.Z.md`, merge on `main` the same way, by a pull request of
-   their own, and are cherry-picked with the fixes; a new line cut from `main` after they
-   merged has them already. The commands stop at the first that fails, such as a cherry-pick
+   their own, and are cherry-picked with the fixes; a new line that starts at a commit of `main`
+   holding them has them already. The commands stop at the first that fails, such as a cherry-pick
    that does not apply, and the push is refused if the branch moved since you fetched it:
 
    ```sh
@@ -113,27 +118,29 @@ pre-release on GitHub and never the latest release; the newest tag without one i
 
    ```sh
    run="$(gh run list --workflow check.yml --branch release/0.5 --commit "$sha" --event push \
-     --limit 1 --json databaseId --jq '.[0].databaseId')"
-   gh run watch "$run" --exit-status
+     --limit 1 --json databaseId --jq '.[0].databaseId // error("no run yet: try again")')" &&
+     gh run watch "$run" --exit-status
    ```
 
 3. **Run the end-to-end tests that cover what changed** since the last release, on that commit
    (`git switch --detach "$sha"`), a file at a time: `uv run pytest e2e/test_flows_ralph.py`. CI
    never runs them.
-4. **Tag that commit, signed, and push the tag.** Its message is exactly its name. GitHub
-   verifies the signature when the key is one of your account's and the tag's email one of the
-   account's verified addresses.
+4. **Tag that commit, signed, and push the tag.** It must still be the branch's tip: the
+   command tags nothing if the branch has moved since; then set `sha` to its new tip and take
+   steps 2 and 3 again. The tag's message is exactly its name. GitHub verifies the signature when
+   the key is one of your account's and the tag's email one of the account's verified addresses.
 
    ```sh
-   git tag -s v0.5.0 -m v0.5.0 "$sha" && git push origin v0.5.0
+   git fetch origin && test "$(git rev-parse origin/release/0.5)" = "$sha" &&
+     git tag -s v0.5.0 -m v0.5.0 "$sha" && git push origin v0.5.0
    ```
 
 5. **Check it worked.** The tag's `publish.yml` run shows up a few seconds after the push.
 
    ```sh
    run="$(gh run list --workflow publish.yml --branch v0.5.0 --commit "$sha" --limit 1 \
-     --json databaseId --jq '.[0].databaseId')"
-   gh run watch "$run" --exit-status
+     --json databaseId --jq '.[0].databaseId // error("no run yet: try again")')" &&
+     gh run watch "$run" --exit-status
    uvx hmz@0.5.0 --version
    uvx pypi-attestations verify pypi --repository https://github.com/humanfia/humanize \
      pypi:hmz-0.5.0-py3-none-any.whl
@@ -155,18 +162,28 @@ workflow and the gate it has, which check less than this page says.
 
 Yank a broken release on PyPI (**Manage project**, the version, **Options**, **Yank**) with a
 reason naming the version to use instead, say so at the top of the GitHub release's notes, and
-release the next patch. Never delete a release from PyPI or move its tag: PyPI never takes the
-same file name twice.
+release the next patch. Never delete a release from PyPI, or move or delete its tag: PyPI never
+takes the same file name twice.
 
 ## When a run fails
 
+Let the run end first; to end it sooner, cancel it (`gh run cancel <run-id>`) and wait until it
+has ended (`gh run watch <run-id>`), as a job may go on for a while after the request.
+`desktop` and `desktop-windows` build beside the package and its upload, so PyPI can still take
+the version after one of them fails. A failure that needs no change, such as a job no runner
+took, is rerun on the same commit: `gh run rerun <run-id> --failed`. One that needs a fix turns
+on whether [PyPI](https://pypi.org/project/hmz/) has the version yet. Until it has, nothing is
+published, even where the upload failed: delete the tag
+(`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), fix it on `main`, take the fix onto
+`release/X.Y` (steps 1 and 2), and tag again. Once it has, never move or delete the tag: the fix
+ships in the next version.
+
 | The run fails with | Do |
 | --- | --- |
-| `gate` | nothing was published, and the log says why. Where the tag does not pass (a lightweight tag, a message other than its name, a signature GitHub does not verify, a tagger without the admin permission) or its commit's notes file is missing or not a regular file of 1 to 125,000 bytes, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), take the fixed notes onto the branch if they were the cause (steps 1 and 2), and tag again as step 4 says. Where GitHub did not answer, or left out what the gate needs (a lookup of the tag's branch, a comparison, the list of runs or their jobs, or a run's branch or trigger), rerun the gate once it does: `gh run rerun <run-id> --failed`. Where the newest run that counts is still running or red, wait for it, or rerun it, then rerun the gate the same way. Where none has started: a tag on a commit of `release/X.Y` that no push to it ran `check.yml` on, such as one below the tip of a push of several, has none, so delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`) and take steps 2 to 4 again with the commit a push ran on; for a tag on `main` whose current commit has no run, start one (`gh workflow run check.yml --ref main`). If the commit must not be released, delete the tag |
+| `gate` | nothing was published, and the log says why. Where the tag does not pass (a lightweight tag, a message other than its name, a signature GitHub does not verify, a tagger without the admin permission) or its commit's notes file is missing or not a regular file of 1 to 125,000 bytes, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), take the fixed notes onto the branch if they were the cause (steps 1 and 2), and tag again as step 4 says. Where the tag names no release line, its line's branch `release/X.Y` does not exist, or its commit is not on that branch (its tip or behind it), delete the tag the same way and tag a commit of the branch (steps 1 to 4). Where GitHub did not answer, or left out what the gate needs (a lookup of the tag's branch, a comparison, the list of runs or their jobs, or a run's branch or trigger), rerun the gate once it does: `gh run rerun <run-id> --failed`. Where the newest run that counts is still running or red, wait for it, or rerun it, then rerun the gate the same way. Where none has started: a tag on a commit of `release/X.Y` that no push to it ran `check.yml` on, such as one below the tip of a push of several, has none, so delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`) and take steps 2 to 4 again with the commit a push ran on. If the commit must not be released, delete the tag |
 | the check in `publish to PyPI` or `publish the release` | the tag is no longer the tag object the gate admitted, or no longer passes; or the baseline's newest run is no longer one that passed: a rerun or a newer run of that commit is running or red. For the baseline, wait for it, or rerun it, then `gh run rerun <run-id> --failed`: it reruns only what did not finish. Before PyPI has the version you may instead delete the tag and release again; once PyPI has it, never delete or move the tag, and where it no longer names the tag object the gate admitted, stop and find out who changed it and why before anything else |
-| a failure before `publish to PyPI` | nothing was published: delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), fix it on `main`, and cut the release again from step 1, cherry-picking the fix onto `release/X.Y` |
 | `invalid-publisher` in `publish to PyPI` | PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`; then `gh run rerun <run-id> --failed` |
 | `File already exists` | PyPI has this version: tag the next one |
-| a failed `publish the release`, `desktop` or `desktop-windows` | PyPI may have the release but GitHub has none yet: fix what the log says and `gh run rerun <run-id> --failed`; a fix that needs a commit goes to `main` and is cherry-picked onto `release/X.Y`, for the next version |
+| a failed `publish the release`, `desktop` or `desktop-windows` | GitHub has no release yet: where the log names a cause outside the commit, such as a secret, fix it and `gh run rerun <run-id> --failed`; a fix that needs a commit goes by whether PyPI has the version yet, as above |
 
 Admins: in **Settings → Environments → pypi**, require a second maintainer as reviewer.

@@ -6,6 +6,7 @@ import errno
 import fcntl
 import os
 import re
+import secrets
 import shutil
 import socket
 import stat
@@ -23,8 +24,8 @@ from hmz import where
 
 
 def test_the_names_in_the_directory_are_distinct_files() -> None:
-    names = {where.SOCKET, where.RECORD, where.LOG, where.LOCK}
-    assert len(names) == 4
+    names = {where.SOCKET, where.RECORD, where.LOG, where.LOCK, where.NAME}
+    assert len(names) == 5
     assert all("/" not in one for one in names)
 
 
@@ -345,3 +346,62 @@ def test_configured_is_dot_config_where_there_is_no_systemctl(
     monkeypatch.setattr(subprocess, "run", missing)
 
     assert where.configured() == tmp_path / ".config"
+
+
+def test_a_daemon_is_named_by_its_store_and_directory_and_a_start_by_its_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = where.daemon_id()
+    assert named == where.daemon_id()
+    assert len(named) == where.DAEMON_DIGITS
+    # Another store, or another directory, is another daemon.
+    with monkeypatch.context() as another:
+        another.setattr(hmz.places, "data", lambda: tmp_path / "other")
+        assert where.daemon_id() != named
+    (tmp_path / "elsewhere").mkdir()
+    with monkeypatch.context() as another:
+        another.setattr(where, "at", lambda: tmp_path / "elsewhere")
+        assert where.daemon_id() != named
+    # So is one on another machine that mounts the same home and keeps its directory at the same
+    # path: that machine's directory is another one, which names itself.
+    with monkeypatch.context() as another:
+        another.setattr(where, "at", lambda: tmp_path)
+        here = where.daemon_id()
+        (tmp_path / where.NAME).write_text("another machine's\n")
+        assert where.daemon_id() != here
+
+    assert where.named_for(f"{named}_abcdefgh") == named
+    assert where.named_for("abcdefgh") == ""
+    assert where.named_for("0123456789AB_abcdefgh") == ""
+
+
+def test_a_daemon_directory_is_named_once_and_by_whichever_process_names_it_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    makes = secrets.token_hex
+
+    def meanwhile(size: int | None = None) -> str:
+        if size == 16:
+            # Another process names the directory first, while this one makes its name.
+            (tmp_path / where.NAME).write_text("first\n")
+        return makes(size)
+
+    with monkeypatch.context() as racing:
+        racing.setattr(secrets, "token_hex", meanwhile)
+        named = where.daemon_id()
+
+    assert (tmp_path / where.NAME).read_text() == "first\n"
+    assert where.daemon_id() == named
+    # Nothing is left beside it.
+    assert [one.name for one in tmp_path.iterdir()] == [where.NAME]
+
+
+def test_a_daemon_directory_names_itself_for_this_user_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+
+    assert where.daemon_id() == where.daemon_id()
+    assert [one.name for one in tmp_path.iterdir()] == [where.NAME]
+    assert stat.S_IMODE((tmp_path / where.NAME).stat().st_mode) == 0o600

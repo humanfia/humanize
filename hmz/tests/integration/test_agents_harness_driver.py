@@ -120,7 +120,7 @@ def test_backend_queries_use_only_the_installed_snapshot(
 
     assert backends.named("echo") is None
     assert not marker.exists()
-    with pytest.raises(ValueError, match="harness-drivers install"):
+    with pytest.raises(ValueError, match="driver harness install"):
         backends.read("worker=echo/echo-small")
 
     harnessdriving.install(str(source))

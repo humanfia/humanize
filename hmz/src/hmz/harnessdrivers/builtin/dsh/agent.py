@@ -667,7 +667,7 @@ class DshSession(SessionBase):
 
     def _pursue(self, objective: str) -> str:
         """Runs the objective through Harness's persisted same-session goal service."""
-        return self(_GOAL.format(objective))
+        return self._goal_turn(_GOAL.format(objective))
 
     def interject(self, text: str) -> None:
         """Says nothing to a turn already running: the SDK can only queue another behind it.

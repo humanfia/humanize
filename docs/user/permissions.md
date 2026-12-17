@@ -76,7 +76,7 @@ New chats start at `workspace-write`. Pass `--permission read-only`, `workspace-
 
 ## Read a flow's permissions
 
-You choose which agent fills a role, but the flow defines what that role may touch. You cannot change role permissions from the **New epic** page or with `hmz exec` flags. A role's permission has three parts:
+You choose which agent fills a role, but the flow defines what that role may touch. You cannot change role permissions from the **New epic** page or with `hmz run` flags. A role's permission has three parts:
 
 | Part | Values | Default |
 | --- | --- | --- |
@@ -98,7 +98,7 @@ In the app, point at a role's name on the **New epic** page to see what the flow
 
 To change a role's permission, edit a local copy of the flow. See [Find and install flows](/user/flows) and [Skills and permissions](/builder/skills).
 
-![hmz exec runs a flow whose role is read-only: the agent's command to write AUDIT.md is refused and it says so](/shots/user-permissions-exec.svg)
+![hmz run running a flow whose role is read-only: the agent's command to write AUDIT.md is refused and it says so](/shots/user-permissions-exec.svg)
 
 *A `read-only` role tries to write a file and is refused.*
 

@@ -48,6 +48,9 @@ AGENT = f"claude/{MODEL}"
 #: The output tokens every turn of the stand-in reports.
 TOKENS = 7
 
+#: What `priced` lists the stand-in's model at, in US dollars per million tokens.
+RATES = {"input": 1.0, "output": 2.0}
+
 CLAUDE = r"""
 import datetime, json, os, pathlib, re, sys, uuid
 
@@ -198,9 +201,20 @@ for line in sys.stdin:
             "message": {"id": str(uuid.uuid4()), "model": model, "role": "assistant",
                         "content": [{"type": "text", "text": answered or " "}],
                         "usage": {"input_tokens": 10, "output_tokens": TOKENS}}}) + "\n")
-    out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
+    # One request, said as Claude Code streams it where asked to: opened, written, and closed
+    # with what it came to, which is what says its spending exactly.
+    request = str(uuid.uuid4())
+    streams = "--include-partial-messages" in flags
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_start", "message": {
+             "id": request, "model": model,
+             "usage": {"input_tokens": 10, "output_tokens": 1}}}})
+    out({"type": "assistant", "message": {"id": request, "model": model,
          "content": [{"type": "text", "text": answered or " "}],
          "usage": {"input_tokens": 10, "output_tokens": TOKENS}}})
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_delta",
+             "usage": {"output_tokens": TOKENS}}})
     out({"type": "result", "subtype": "success", "is_error": False, "session_id": session,
          "result": answered, "modelUsage": {model: {"inputTokens": spent["in"],
                                                      "outputTokens": spent["out"]}}})
@@ -231,6 +245,33 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     project.mkdir()
     monkeypatch.chdir(project)
     return project
+
+
+def priced(*models: str) -> None:
+    """Prices models on the price list kept on this machine, as a fetch keeps it, at `RATES`.
+
+    So that what a run of them spends is known: a model nobody lists spends what is not
+    known, which no cost cap holds, nor a line of epics carries.
+
+    Args:
+      models: The models, the stand-in's own where none is named.
+    """
+    from hmz.coganchor import prices
+
+    kept = prices.where()
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    listed = {"provider": "anthropic", "name": "", "per_million": RATES}
+    kept.write_text(
+        json.dumps(
+            {
+                "source": "",
+                "etag": "",
+                "fetched": 0,
+                "date": "2026-12-01",
+                "models": dict.fromkeys(models or (MODEL,), listed),
+            }
+        )
+    )
 
 
 def started(tmp_path: Path) -> list[dict[str, Any]]:
@@ -288,10 +329,10 @@ def declare(at: Path, source: str, id_: str = "") -> None:
     (at / "hmz.toml").write_text(said)
 
 
-def hmz_exec(*argv: str) -> subprocess.CompletedProcess[str]:
-    """Runs `hmz exec` as a program, in the working directory, and answers with how it went."""
+def hmz_run(*argv: str) -> subprocess.CompletedProcess[str]:
+    """Runs `hmz run` as a program, in the working directory, and answers with how it went."""
     return subprocess.run(
-        [sys.executable, "-m", "hmz", "exec", *argv],
+        [sys.executable, "-m", "hmz", "run", *argv],
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,

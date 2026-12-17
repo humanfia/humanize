@@ -989,11 +989,15 @@ class Call:
       since: When it started, on the monotonic clock.
       deadline: When its budget's duration is spent, its own or any above it.
       state: What it keeps, for a resumable flow.
+      peak: The most it has been counted as spending. A correction moving tokens to a
+        cheaper model lowers what it spent, which a budget it has not reached is held to; one
+        it reached on the way is spent for good (:meth:`leaves`).
     """
 
     __slots__ = (
         "_record",
         "clock",
+        "complete",
         "cost",
         "deadline",
         "default",
@@ -1005,6 +1009,7 @@ class Call:
         "old",
         "own",
         "parent",
+        "peak",
         "res",
         "resumed",
         "run",
@@ -1035,6 +1040,9 @@ class Call:
         self.since = time.monotonic()
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
+        self.peak = 0.0
+        #: Whether `cost` is all it and every call under it spent, as `Usage.cost_complete`.
+        self.complete = True
         self.tokens = 0
         self.secs = 0.0
         self.live = 1
@@ -1067,6 +1075,14 @@ class Call:
             raise FlowRuntimeError("the run's own call is no flow's")
         return impl
 
+    def leaves(self, cost: float) -> float:
+        """What a cap of `cost` dollars on this call leaves it, once it is spent nothing at all.
+
+        Spent once what it has been counted as spending reached it, at any moment: a turn cut
+        off by it, or refused for it, stays so, whatever a correction takes back after.
+        """
+        return cost - self.cost if self.peak < cost else 0.0
+
     @property
     def attempt(self) -> str:
         return self.run.attempt
@@ -1081,7 +1097,7 @@ class Call:
                 own = node.own
                 if own is not None:
                     if own.cost is not None:
-                        left = own.cost - node.cost + self.cost
+                        left = node.leaves(own.cost) + self.cost
                         # Nothing left where what was spent cannot be counted, rather than a
                         # NaN `min` would pass over as no limit at all.
                         cost = 0.0 if math.isnan(left) else min(cost, left)
@@ -1117,8 +1133,13 @@ class Call:
     def usage(self) -> Usage:
         with self.run.lock:
             cost, tokens, secs = self.cost, self.tokens, self.secs
+            complete = self.complete
         return Usage.model_construct(
-            duration=datetime.timedelta(seconds=secs), cost=cost, output_tokens=tokens
+            duration=datetime.timedelta(seconds=secs),
+            cost=cost,
+            output_tokens=tokens,
+            # A sum past what a float holds is no sum of dollars, however it was priced.
+            cost_complete=complete and math.isfinite(cost),
         )
 
     # --------------------------------------------------------------- what views ask
@@ -1174,7 +1195,7 @@ class Call:
             if own is not None:
                 grace = own.graces
                 if own.cost is not None:
-                    left, hard = own.cost - node.cost, not grace.cost
+                    left, hard = node.leaves(own.cost), not grace.cost
                     if left < cost or (hard and left == cost):
                         cost, cost_hard = left, hard
                 if own.output_tokens is not None:
@@ -1396,9 +1417,9 @@ async def _released(res: Reversible[Releasable]) -> None:
 class Recorder(Protocol):
     """What a way in hears of a run as it goes, to write it down.
 
-    `began`, `named`, `closed` and `turned` may be left out by a recorder that has no use
-    for them: :func:`run_flow` stands in for the ones missing, so one written before they
-    were asked goes on working.
+    `began`, `named`, `closed`, `turning` and `turned` may be left out by a recorder that has
+    no use for them: :func:`run_flow` stands in for the ones missing, so one written before
+    they were asked goes on working.
     """
 
     def began(self, spent: Callable[[], Usage]) -> None:
@@ -1429,8 +1450,23 @@ class Recorder(Protocol):
         """A session the run opened has closed, and will spend nothing more."""
         ...
 
+    def turning(self) -> bool:
+        """A turn of an agent is about to be sent: what it spends is in nothing `spent()` said.
+
+        Of an agent alone -- what spends -- and not of an outworlder's answer waited for,
+        which spends nothing. Each is followed by one `turned`, however the turn ends, so that
+        the turns under way are what a recorder counts of the two.
+
+        Returns:
+          Whether that was written down: the turn is not sent where it was not, since a run
+          that went in the middle of it would read as having spent no more than it had.
+        """
+        ...
+
     def turned(self) -> bool:
-        """A turn of the run is over, and cleaned up after: what `spent()` says now stands.
+        """A turn of an agent is over, and cleaned up after: what `spent()` says now stands.
+
+        What `spent()` says is all the run spent only where no other turn is under way.
 
         Returns:
           Whether it was written down: a run that cannot say what it spent takes no further
@@ -1439,19 +1475,28 @@ class Recorder(Protocol):
         ...
 
 
-#: What a recorder may leave out: the four a recorder was first written without, which one
+#: What a recorder may leave out: the five a recorder was first written without, which one
 #: that has no use for them -- a test counting calls, say -- need not grow.
-_LATER = ("began", "named", "closed", "turned")
+_LATER = ("began", "named", "closed", "turning", "turned")
 
 
 class _Whole:
-    """A recorder written before `began`, `named`, `closed` and `turned` were asked, made whole.
+    """A recorder written before the five it may leave out (:data:`_LATER`), made whole.
 
-    Put in front of only such a recorder, so that one answering all seven is called directly
+    Put in front of only such a recorder, so that one answering all eight is called directly
     and costs a run nothing to have been given.
     """
 
-    __slots__ = ("began", "closed", "entered", "left", "named", "spawned", "turned")
+    __slots__ = (
+        "began",
+        "closed",
+        "entered",
+        "left",
+        "named",
+        "spawned",
+        "turned",
+        "turning",
+    )
 
     def __init__(self, recorder: object) -> None:
         self.entered = getattr(recorder, "entered", _nothing)
@@ -1460,6 +1505,7 @@ class _Whole:
         self.began = getattr(recorder, "began", _nothing)
         self.named = getattr(recorder, "named", _nothing)
         self.closed = getattr(recorder, "closed", _nothing)
+        self.turning = getattr(recorder, "turning", _nothing)
         self.turned = getattr(recorder, "turned", _nothing)
 
 

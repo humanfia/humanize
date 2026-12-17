@@ -4,7 +4,7 @@ One flowverse, `alex/flowverse`, added as `team`. Its `hmz.toml` names `flows`, 
 two refs to flows and one entry that does not read: `review`, whose repository is tagged `v0.1.0`,
 `v0.2.0`, `v0.3.0-rc.1` and `nightly`, and `tools/lint`, tagged `v1.0.0` and `v1.1.0`. The
 page's own script adds the flowverse, installs `review` and says what it skipped, and copies
-`review` into the project; `hmz flowverses show` lists every version; and the app shows the
+`review` into the project; `hmz flowverse show` lists every version; and the app shows the
 flowverse with what it skipped. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_builder_publishing.py`.
 
@@ -184,7 +184,7 @@ def test_the_command_line_shows_every_version(world: World, tmp_path: Path) -> N
     world.call("flowverses.add", url=_URL, name=_VERSE)
     world.call("flowverses.install", flow=f"@{_VERSE}/review", version="")
     said = subprocess.run(
-        [sys.executable, "-m", "hmz", "flowverses", "show", _VERSE],
+        [sys.executable, "-m", "hmz", "flowverse", "show", _VERSE],
         capture_output=True,
         text=True,
         check=True,
@@ -199,7 +199,7 @@ def test_the_command_line_shows_every_version(world: World, tmp_path: Path) -> N
     assert shown == ["v0.3.0-rc.1", "v0.2.0", "v0.1.0", "nightly"], said
     assert "nightly *" in said, said
     assert "1 skipped" in said, said
-    shots.cli(["hmz", "flowverses", "show", _VERSE], f"{_PAGE}-show", columns=96)
+    shots.cli(["hmz", "flowverse", "show", _VERSE], f"{_PAGE}-show", columns=96)
 
 
 def test_the_app_lists_the_flowverse_and_what_it_skipped(

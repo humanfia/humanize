@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import math
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -1400,13 +1401,25 @@ class _Spending:
         """Nothing spent."""
         self._lock = threading.Lock()
         self._cost = 0.0
+        self._complete = True
         self._output_tokens = 0
         self._seconds = 0.0
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
-        """Adds what a turn spent since it last said, from whichever thread it says it on."""
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
+        """Adds what a turn spent since it last said, from whichever thread it says it on.
+
+        What could not all be priced leaves what the chat spent not known from then on.
+        """
         with self._lock:
             self._cost += cost
+            self._complete = self._complete and complete
             self._output_tokens += output_tokens
             self._seconds += duration
 
@@ -1419,6 +1432,7 @@ class _Spending:
                 cost=self._cost,
                 output_tokens=self._output_tokens,
                 duration=datetime.timedelta(seconds=self._seconds),
+                cost_complete=self._complete and math.isfinite(self._cost),
             )
 
 

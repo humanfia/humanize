@@ -77,24 +77,33 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
+from hmz.atomic import appended
 from hmz.coganchor import backends
 from hmz.model.epics import (
     CHAT,
+    CHATTED,
     FLOW,
+    JOURNAL,
+    MIGRATED,
     RUNNING,
     UNFINISHED,
     Called,
     Drove,
     Ran,
     Session,
+    began_record,
+    chat_began,
+    kind_of,
 )
 from hmz.places import data
 
 from .lines import (
+    ACCOUNTING,
     HELD,
     Taking,
     Uncarried,
     alone,
+    certified,
     foreign,
     going,
     guard,
@@ -111,7 +120,7 @@ from .replay import HEADER, framed, replayable, replayed
 from .spend import dollars, figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -139,6 +148,7 @@ __all__ = [
     "began_record",
     "called",
     "carried",
+    "certified",
     "chat_began",
     "chats",
     "chatted",
@@ -182,9 +192,6 @@ _PLAIN = re.compile(r"[^A-Za-z0-9]")
 #: narrower than a path, because it is one directory name on somebody's filesystem.
 _LEGIBLE = re.compile(r"[^A-Za-z0-9._@-]+")
 
-#: The file an epic's own record is written to, inside the epic's directory.
-JOURNAL = "epic.jsonl"
-
 #: The manifest an imported epic retains from its bundle or backup.
 MANIFEST = "manifest.json"
 
@@ -206,16 +213,12 @@ SESSIONS = "sessions"
 #: The engine's journal of a resumable run: what each flow call kept, and which calls ended.
 #: What `--resume` and `/resume` pick a run up from, kept beside the run it was written by.
 RESUME = "resume.jsonl"
-MIGRATED = "migrated"
 
 
 #: Where the traces gathered of one run go, inside that run's own directory. A trace of a run
 #: belongs with the run: the sessions it points at and the state it left are already there.
 TRACES = "traces"
 
-
-#: The file a chat's record is written to, inside the chat's directory.
-CHATTED = "chat.jsonl"
 
 #: The key of a chat record's `set` that gives the title generated for the chat, which any
 #: `title` set outranks (Section 6.12.6 of [DAEMON-FILES]).
@@ -593,6 +596,13 @@ class Epic:
                 **(
                     {"picked_up": taken.source.name, "spent_before": taken.spent}
                     if taken is not None
+                    else {}
+                ),
+                # What it spends is written under the rule in force, and so was what its
+                # line spent before it, where that was.
+                **(
+                    {"cost_accounting": ACCOUNTING}
+                    if taken is None or taken.certified
                     else {}
                 ),
                 "agents": [one._asdict() for one in agents],
@@ -1201,25 +1211,6 @@ def chatted(at: Path) -> bool:
         return False
 
 
-def began_record(lines: Iterable[str]) -> dict[str, Any] | None:
-    """Read the first beginning in a run journal."""
-    for line in lines:
-        try:
-            said: object = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(said, dict):
-            began = cast("dict[str, Any]", said)
-            if began.get("event") == "began":
-                return began
-    return None
-
-
-def chat_began(began: Mapping[str, Any]) -> bool:
-    """Whether a run journal began with a chat."""
-    return _kind(began) == CHAT
-
-
 def historical(epic: Path) -> bool:
     """Whether migration copied this run as history."""
     return any(one.get("event") == MIGRATED for one in _events(epic))
@@ -1284,12 +1275,28 @@ def forked(chat: Path) -> Path:
             if one.get("event") == "opened"
             and not Path(str(one.get("where") or "")).is_absolute()
         ),
+        _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
     (at / CHATTED).write_text(
         "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
     )
     return at
+
+
+def _unspent() -> dict[str, Any]:
+    """What a chat made from another's conversation spent being made: nothing, said so.
+
+    Said rather than left out, since an opening that says nothing of what it spent is one
+    whose spend is not known (:func:`figures`).
+    """
+    return {
+        "event": "usage",
+        "at": _now(),
+        "cost": 0.0,
+        "output_tokens": 0,
+        "seconds": 0.0,
+    }
 
 
 def adopted(
@@ -1353,6 +1360,7 @@ def adopted(
             "name": called(agent.name, agent.backend, agent.provider, session),
             "where": f"{SESSIONS}/{agent.backend}",
         },
+        _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
     (at / CHATTED).write_text(
@@ -1721,10 +1729,10 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         (one for one in reversed(events[last + 1 :]) if one.get("event") == "ended"),
         None,
     )
-    counted = [one for one in figures(events) if one is not None]
+    said_spent = figures(events)
     # A chat's agent, its own preference and its permission are what the last line to say
     # each says, its `began` among them: any is `set` again as the chat goes.
-    kind = CHAT if journal(epic).name == CHATTED else _kind(began)
+    kind = CHAT if journal(epic).name == CHATTED else kind_of(began)
     said_so = [began, *(one for one in events if one.get("event") == "set")]
     driven = next((one["agents"] for one in reversed(said_so) if "agents" in one), None)
     preferred = next(
@@ -1792,8 +1800,10 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         picked_up=str(began.get("picked_up") or ""),
         profile_flow=bool(began.get("profile_flow")),
         profile_environment=bool(began.get("profile_environment")),
-        # What each time it was opened spent, together, as far as each says.
-        spent=tallied(counted) if counted else None,
+        # What each time it was opened spent, together: its cost only where each says one.
+        spent=tallied(said_spent)
+        if any(one is not None for one in said_spent)
+        else None,
         reopened=str(events[last].get("at") or "") if last >= 0 else "",
         backup=tuple(
             str(one)
@@ -1837,17 +1847,6 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         if began.get("picked_up")
         else 0.0,
     )
-
-
-def _kind(began: Mapping[str, Any]) -> str:
-    """The kind of an epic, off its `began`: as it says, or as one that says none is read.
-
-    One that says none was written before an epic had a kind, when a chat was the flow `chat`.
-    """
-    kind = began.get("kind")
-    if kind in (FLOW, CHAT):
-        return str(kind)
-    return CHAT if kind is None and began.get("flow") == CHAT else FLOW
 
 
 def _here(events: list[dict[str, Any]]) -> int:
@@ -1923,41 +1922,6 @@ def settled(epic: Path, how: str, *, pid: int, workspace: str) -> bool:
             appended(record, {"event": "ended", "at": _now(), "how": how}, cut=True)
             return True
     return False
-
-
-def appended(
-    at: Path, said: Mapping[str, Any], *, cut: bool = False, synced: bool = False
-) -> None:
-    """Appends one line to a record, whole, in one write, after a line of its own.
-
-    How every line of a record is written, by the run and by anything beside it.
-
-    Where the record ends partway through a line -- what a process killed while writing it
-    left -- that is cut off where `cut`, which only one that holds the epic alone may do;
-    else the line written starts a line of its own rather than finishing that one, which
-    would leave neither readable.
-
-    Args:
-      at: The record.
-      said: What the line says.
-      cut: Whether a half-written last line may be cut off.
-      synced: Whether the line is to last a crash of the machine before this returns.
-    """
-    line = (json.dumps(said) + "\n").encode()
-    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
-    try:
-        end = os.lseek(held, 0, os.SEEK_END)
-        if end and os.pread(held, 1, end - 1) != b"\n":
-            if cut:
-                os.ftruncate(held, at.read_bytes().rfind(b"\n") + 1)
-            else:
-                line = b"\n" + line
-        while line:
-            line = line[os.write(held, line) :]
-        if synced:
-            os.fsync(held)
-    finally:
-        os.close(held)
 
 
 def _respelled(one: object) -> str:

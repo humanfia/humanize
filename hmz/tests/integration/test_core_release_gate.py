@@ -88,8 +88,6 @@ elif path == "graphql" and fields.get("oid") == tag["id"]:
     body = {"data": {"repository": {"object": {"tagger": {"user": user}}}}}
 elif permission:
     body = {"permission": tag["permission"] if permission[1] == tag["login"] else "read"}
-elif route == "git/ref/heads/main":
-    body = {"ref": "refs/heads/main", "object": {"sha": branches["main"][0]}}
 elif route.startswith("git/matching-refs/heads/"):
     name = route.removeprefix("git/matching-refs/heads/")
     body = [{"ref": "refs/heads/" + branch} for branch in branches if branch.startswith(name)]
@@ -496,30 +494,39 @@ def test_a_tag_on_its_release_branch_waits_for_its_newest_push_run_there(
 
 
 @pytest.mark.parametrize(
-    ("fails", "answers"),
+    ("fails", "answers", "names"),
     [
-        pytest.param(["matching-refs"], {}, id="the branch's lookup fails"),
-        pytest.param([], {"matching-refs": {}}, id="the branch's lookup says nothing"),
+        pytest.param(["matching-refs"], {}, "HTTP 502", id="the branch's lookup fails"),
+        pytest.param(
+            [],
+            {"matching-refs": {}},
+            "did not say whether",
+            id="the branch's lookup says nothing",
+        ),
         pytest.param(
             [],
             {"matching-refs": [dict[str, Any]()]},
+            "did not say whether",
             id="the branch's lookup lists no ref",
         ),
         pytest.param(
             [],
             {"matching-refs": [{"ref": None}]},
+            "did not say whether",
             id="the branch's lookup lists a null",
         ),
-        pytest.param(["compare"], {}, id="the comparison fails"),
-        pytest.param([], {"compare": {}}, id="the comparison says nothing"),
-        pytest.param([], {"/jobs": {"jobs": {}}}, id="the jobs are no list"),
+        pytest.param(["compare"], {}, "HTTP 502", id="the comparison fails"),
+        pytest.param(
+            [], {"compare": {}}, "did not say where", id="the comparison says nothing"
+        ),
+        pytest.param([], {"/jobs": {"jobs": {}}}, "run 102", id="the jobs are no list"),
     ],
 )
-def test_a_tag_whose_place_cannot_be_looked_up_is_refused_not_taken_for_one_on_main(
-    github: GitHub, fails: list[str], answers: dict[str, Any]
+def test_a_lookup_that_fails_or_says_nothing_refuses_the_tag(
+    github: GitHub, fails: list[str], answers: dict[str, Any], names: str
 ) -> None:
     # A green push run on the line under a newer first attempt queued there, and `main` green:
-    # taken for a tag on main, or the queued run passed over, it would pass.
+    # with the queued run passed over, or `main` standing in, it would pass.
     github.runs = [
         run(1),
         run(2, status="queued", conclusion=None),
@@ -531,102 +538,68 @@ def test_a_tag_whose_place_cannot_be_looked_up_is_refused_not_taken_for_one_on_m
     said = github.gate("admit")
 
     assert said.status != 0
+    assert names in said.printed, said.printed
+    # Not taken for a tag off its line either: that tag is deleted, while this gate is rerun.
+    assert "does not exist" not in said.printed, said.printed
+    assert f"is not on {LINE}" not in said.printed, said.printed
     assert said.outputs == {}
     assert not said.asked_main(), said.asked
 
 
 @pytest.mark.parametrize(
-    ("tag", "branches"),
+    ("tag", "branches", "names"),
     [
-        pytest.param(TAG, {"main": [MAIN, TAGGED]}, id="its line has no branch"),
+        pytest.param(
+            TAG,
+            {"main": [MAIN, TAGGED]},
+            f"{LINE} does not exist",
+            id="its line has no branch",
+        ),
         pytest.param(
             TAG,
             {"main": [MAIN, TAGGED], LINE: [NEWER]},
+            f"{TAGGED} is not on {LINE}",
             id="its commit is not on its line's branch",
         ),
         pytest.param(
             TAG,
             {"main": [MAIN, TAGGED, OLDER], LINE: [OLDER]},
+            f"{TAGGED} is not on {LINE}",
             id="its line was cut below it",
         ),
         pytest.param(
             TAG,
             {"main": [MAIN, TAGGED], "release/0.40": [TAGGED]},
+            f"{LINE} does not exist",
             id="a branch only starts with its line's name",
         ),
         pytest.param(
-            "vnext", {"main": [MAIN, TAGGED], LINE: [TAGGED]}, id="it names no line"
+            "vnext",
+            {"main": [MAIN, TAGGED], LINE: [TAGGED]},
+            "vnext names no release line",
+            id="it names no line",
         ),
     ],
 )
-def test_any_other_tag_is_one_on_main_and_rests_on_mains_current_commit(
-    github: GitHub, tag: str, branches: dict[str, list[str]]
+def test_a_tag_not_on_its_release_branch_is_refused_with_the_reason(
+    github: GitHub, tag: str, branches: dict[str, list[str]], names: str
 ) -> None:
     github.branches = branches
+    # The tagged commit passed on `main`, and pushed to the line before it moved on, and so did
+    # `main`'s commit: none of it may stand in for a place on the line.
     github.runs = [
         run(1, "main", MAIN, event="schedule"),
         run(2, "main", event="workflow_dispatch"),
+        run(3, LINE),
     ]
 
     said = github.gate("admit", tag=tag)
 
-    assert said.status == 0, said.printed
-    assert "check.yml run 101 for main's current commit" in said.printed
-    assert "check.yml run 102 for the tagged commit" in said.printed
-    assert said.outputs == {"branch": "main", "baseline": MAIN, "tag": TAG_OBJECT}
-
-
-def test_a_tag_on_main_rests_on_its_newest_run_on_main_or_pushed_to_its_line(
-    github: GitHub,
-) -> None:
-    # Pushed to the line before it moved on, after its run on main failed.
-    github.branches = {"main": [MAIN, TAGGED], LINE: [NEWER]}
-    github.runs = [
-        run(1, "main", MAIN, event="schedule"),
-        run(2, "main", event="schedule", conclusion="failure"),
-        run(3, LINE),
-    ]
-
-    said = github.gate("admit")
-
-    assert said.status == 0, said.printed
-    assert "check.yml run 103 for the tagged commit" in said.printed
-    assert said.outputs == {"branch": "main", "baseline": MAIN, "tag": TAG_OBJECT}
-
-
-@pytest.mark.parametrize(
-    "runs",
-    [
-        pytest.param(
-            [
-                run(1, "main", MAIN, event="schedule", conclusion="failure"),
-                run(2, "main"),
-            ],
-            id="main red",
-        ),
-        pytest.param(
-            [run(1, "main", MAIN, event="schedule")], id="the tagged commit has no run"
-        ),
-        pytest.param(
-            [
-                run(1, "main", MAIN, event="schedule"),
-                run(2, "main"),
-                run(3, conclusion="failure"),
-            ],
-            id="the tagged commit's newer push run on its line failed",
-        ),
-    ],
-)
-def test_a_tag_on_main_waits_for_main_and_for_itself(
-    github: GitHub, runs: list[dict[str, Any]]
-) -> None:
-    github.branches = {"main": [MAIN, TAGGED], LINE: [NEWER]}
-    github.runs = runs
-
-    said = github.gate("admit")
-
     assert said.status != 0
+    assert names in said.printed, said.printed
     assert said.outputs == {}
+    assert not any("actions/" in p for p in said.asked), said.asked
+    assert not said.asked_main(), said.asked
 
 
 def test_the_jobs_that_publish_ask_again_about_the_tagged_commit_on_its_line(
@@ -652,32 +625,6 @@ def test_the_jobs_that_publish_ask_again_about_the_tagged_commit_on_its_line(
     assert not any("refs" in p or "compare" in p for p in still.asked + rerun.asked)
 
 
-def test_the_jobs_that_publish_ask_again_about_main_at_admission(
-    github: GitHub,
-) -> None:
-    github.branches = {"main": [MAIN, TAGGED]}
-    github.runs = [
-        run(1, "main", MAIN, event="schedule"),
-        run(2, "main", event="schedule"),
-    ]
-    admitted = github.gate("admit")
-    baseline = (admitted.outputs["branch"], admitted.outputs["baseline"])
-    # A merge moves `main` on to a commit whose run fails.
-    github.branches = {"main": [NEWER, MAIN, TAGGED]}
-    github.runs.append(run(3, "main", NEWER, event="schedule", conclusion="failure"))
-
-    still = github.gate("baseline", *baseline)
-    github.runs[0] = run(
-        1, "main", MAIN, event="schedule", attempt=2, conclusion="failure"
-    )
-    rerun = github.gate("baseline", *baseline)
-
-    assert baseline == ("main", MAIN)
-    assert still.status == 0, still.printed
-    assert rerun.status != 0
-    assert "run 101" in rerun.printed
-
-
 @pytest.mark.parametrize(
     "args",
     [
@@ -686,6 +633,7 @@ def test_the_jobs_that_publish_ask_again_about_main_at_admission(
         pytest.param((LINE, "HEAD"), id="no commit's name"),
         pytest.param(("release/next", TAGGED), id="no line"),
         pytest.param(("feature", TAGGED), id="another branch"),
+        pytest.param(("main", MAIN), id="main"),
     ],
 )
 def test_a_baseline_not_given_in_full_is_refused(
@@ -788,7 +736,7 @@ def test_an_administrators_signed_tag_with_notes_is_admitted(
         pytest.param(Tag(), ["/permission"], "", id="the permission's lookup fails"),
     ],
 )
-def test_a_tag_no_administrator_made_is_refused_before_any_run_is_asked_about(
+def test_a_tag_no_administrator_made_is_refused_before_its_place_or_a_run_is_asked_about(
     github: GitHub, tag: Tag, fails: list[str], names: str
 ) -> None:
     github.runs, github.tag, github.fails = [run(1)], tag, fails
@@ -798,7 +746,8 @@ def test_a_tag_no_administrator_made_is_refused_before_any_run_is_asked_about(
     assert said.status != 0
     assert names in said.printed, said.printed
     assert said.outputs == {}
-    assert not any("actions/" in p for p in said.asked), said.asked
+    asked = ("matching-refs/", "compare/", "actions/")
+    assert not any(part in p for p in said.asked for part in asked), said.asked
 
 
 def test_the_jobs_that_publish_ask_again_about_the_tag_the_gate_admitted(

@@ -72,23 +72,23 @@ The new effort takes effect on the next turn and persists for the rest of the ch
 
 ## From the command line
 
-Add the effort after the last colon of the agent spec in `hmz exec` and `hmz chat`:
+Add the effort after the last colon of the agent spec in `hmz run` and `hmz chat`:
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -a claude/claude-haiku-4-5:low "Add a discount code to checkout"
 ```
 
-![hmz exec run with an agent at :low, and the answer it printed](/shots/user-efforts-exec.svg)
+![hmz run with an agent at :low, and the answer it printed](/shots/user-efforts-exec.svg)
 
 If you pass an effort the harness does not support, the command exits immediately with status `2`, spends nothing, and lists the valid efforts:
 
-![hmz exec refusing :turbo and listing the efforts claude takes](/shots/user-efforts-refused.svg)
+![hmz run refusing :turbo and listing the efforts claude takes](/shots/user-efforts-refused.svg)
 
 Set a separate effort for each role by specifying each role's agent:
 
 ```sh
-hmz exec -f rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
+hmz run -f rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
 ```
 
 ## Run a turn in swarm mode
@@ -108,12 +108,12 @@ The model list marks capable models with `swarms`:
 On the command line, prefix the effort with `swarm`:
 
 ```sh
-hmz exec -f goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 Harnesses without swarm mode reject the value like any other unknown effort:
 
-![hmz exec refusing :swarmmax on claude](/shots/user-efforts-noswarm.svg)
+![hmz run refusing :swarmmax on claude](/shots/user-efforts-noswarm.svg)
 
 The app chip has no swarm toggle. Configure swarm mode in the terminal or on the command line; the app displays it with `swarm` at the end, such as **Max swarm**.
 

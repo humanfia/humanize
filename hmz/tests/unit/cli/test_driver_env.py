@@ -1,4 +1,4 @@
-"""`hmz env-drivers`: the env drivers listed, one shown, one installed and one removed."""
+"""`hmz driver env`: the env drivers listed, one shown, one installed and one removed."""
 
 from __future__ import annotations
 
@@ -72,7 +72,7 @@ def test_the_drivers_are_listed_with_what_hides_and_what_was_skipped(
         skipped=(Said(at="/w/.hmz/envdrivers/x", why="it is not TOML"),),
     )
 
-    assert main(["env-drivers", "list"]) == 0
+    assert main(["driver", "env", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Env drivers",
@@ -91,7 +91,7 @@ def test_no_drivers_says_so(
 ) -> None:
     drivers.list.return_value = _kept()
 
-    assert main(["env-drivers", "list"]) == 0
+    assert main(["driver", "env", "list"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Env drivers",
@@ -117,7 +117,7 @@ def test_one_driver_is_shown(
         answer={},
     )
 
-    assert main(["env-drivers", "show", "e2b"]) == 0
+    assert main(["driver", "env", "show", "e2b"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "e2b  E2B  user",
@@ -140,8 +140,8 @@ def test_a_path_written_from_here_is_installed_whole(
 ) -> None:
     drivers.install.return_value = _kept(said="installed toy current")
 
-    assert main(["env-drivers", "install", "./toy"]) == 0
-    assert main(["env-drivers", "install", "@team/e2b", "--version", "v1"]) == 0
+    assert main(["driver", "env", "install", "./toy"]) == 0
+    assert main(["driver", "env", "install", "@team/e2b", "--version", "v1"]) == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "installed toy current",
@@ -163,9 +163,9 @@ def test_remove_asks_first(
     typed.isatty = lambda: True  # type: ignore[method-assign]
     monkeypatch.setattr("sys.stdin", typed)
 
-    assert main(["env-drivers", "remove", "e2b"]) == 1
+    assert main(["driver", "env", "rm", "e2b"]) == 1
     drivers.remove.assert_not_called()
 
-    assert main(["env-drivers", "remove", "e2b", "-y", "--json"]) == 0
+    assert main(["driver", "env", "rm", "e2b", "-y", "--json"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"said": "x"}
     drivers.remove.assert_called_once_with("e2b", workspace=str(Path.cwd()))

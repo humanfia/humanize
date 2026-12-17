@@ -1,15 +1,15 @@
 ---
 title: Events and records
-description: Look up every event of the hmz exec --json stream, every message of an attached epic, every event of an epic's and a chat's record on disk, and every notice the daemon raises.
+description: Look up every event of the hmz run --json stream, every message of an attached epic, every event of an epic's and a chat's record on disk, and every notice the daemon raises.
 ---
 
 # Events and records
 
-Read a run in four places: the `hmz exec --json` stream while an epic runs, the messages of an attached epic, the record on disk, and the notices the daemon raises when a run ends or asks for input.
+Read a run in four places: the `hmz run --json` stream while an epic runs, the messages of an attached epic, the record on disk, and the notices the daemon raises when a run ends or asks for input.
 
 ## The event stream
 
-`hmz exec --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](/user/command-line) for usage and [CLI](/reference/cli) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](/user/command-line) for usage and [CLI](/reference/cli) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
@@ -56,7 +56,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 - Nothing else reaches standard output. What the flow prints goes to standard error.
 - The stream has no object for the end of the epic. The exit status says how it ended.
 - Nobody is at the prompt: a question is answered at once, and its `asks` event is still written.
-- This stream is `hmz exec --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](/reference/cli#hmz-chat).
+- This stream is `hmz run --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](/reference/cli#hmz-chat).
 
 ## Messages of an attached epic
 
@@ -125,7 +125,7 @@ The host keeps the latest snapshot of each kind and sends a new one whenever it 
 | `calls` | `calls`: one `{ref, name, depth, since, id, parent}` per flow call going. |
 | `waiting` | `queued` and `given`: lines said and not yet taken. |
 | `pending` | `pending`: the questions not yet answered, each with the keys of its `asked`, `run` and `owner`. |
-| `usage` | `run`, `usage`, `budget`. Sent at most once a second. |
+| `usage` | `run`, `usage`, `budget`, and `cost_complete`: whether `usage.cost` is all the epic has spent, `null` with `usage`. Sent at most once a second. |
 | `board` | `items`: one `{key, value, about, whose, by, at}` each, or `null` for an epic with no board. |
 | `envs` | `envs`: the environments of the epic. |
 
@@ -151,8 +151,8 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `opened` | A session's harness first states the session's id. | See below. |
 | `called` | The flow calls a flow. | `flow` (the called flow's reference), `task`, `epic` (the file name of the call record). |
 | `returned` | That call ends, however it ends. | `flow` and `epic`, equal to those of its `called`. |
-| `spending` | As the epic begins, and each time one of its turns ends. | As `usage`: what the budget had counted so far. |
-| `usage` | Just before each `ended`. | `cost` (US dollars, left out where it is not a finite number), `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
+| `spending` | As the epic begins, as one of its turns begins while no other is under way, and each time one of its turns ends. | As `usage`: what the budget had counted so far. |
+| `usage` | Just before each `ended`. | `cost` (US dollars, never below 0; left out where a turn was under way, where something the epic spent could not be priced, or where it is not a finite number), `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
 | `ended` | The flow stops. | `how`: `done`, `failed` or `stopped`. `error`: the exception class of `hmz.flows` it ended with, named as in the `ended` message above. Only where one ended it. |
 | `backed` | Each time the epic is backed up. | `to` (the target), `ok`, `error` (`""` when `ok`), `why`: `session`, `interval`, `end` or `manual`. |
 | `imported` | The epic is imported or downloaded from a backup. | `from` (the archive's file name, or the backup it came from), `head` (the workspace commit the archive states, or `""`). |
@@ -175,6 +175,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
 | `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |
 | `held` | Which file the epic's `.held`, the lock its run holds, is: `ino`, its inode number, and `handle`, the file system's handle for it where the platform gives one. A `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the run is going. Only where the run could hold its lock. |
+| `cost_accounting` | `1`: every `cost` the epic writes is all it had spent, every token priced, and so is `spent_before`, which the epics it goes on from wrote under the same rule. Absent from an epic written before this rule and from one that resumes a line not all written under it: a `cost` there may leave out what could not be priced. |
 | `agents` | One object per role: `agent` (the role), `name` (the agent filling it), `backend` (the harness), `model`, `effort`, `provider` (the account, `""` for none). |
 | `envs` | The env specs given, one per env. |
 | `used` | Where each env was placed. Only where it differs from `envs`. |
@@ -238,7 +239,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 - Whether a record's run is going is what its lock, `.held` in its directory, says: running while a shared lock on it cannot be taken, stopped once one can. Where the lock cannot be asked, nothing can hold it, and a record that ended is stopped and any other is unknown; where there is no lock, a record that ended or was imported is stopped and any other is unknown. Unknown is never read as ended. A chat is carried on only by a process that holds its lock.
 - To append to a record from outside its run, take a shared lock on `.held` without waiting, then an exclusive lock on the record itself. Where the shared lock cannot be taken, as while a run holds the epic, cut nothing: start your line on a line of its own. Where it can be taken, cut off a last line without its newline before you append.
 - A record with no `ended` after its last `reopened` whose run is stopped is unfinished.
-- What an epic or chat spent is, for each time it was opened, its `usage` where it has one, otherwise its last `spending`: what an epic whose process went had spent as its last turn ended.
+- What an epic or chat spent is, for each time it was opened, its `usage` where it has one, otherwise its last `spending`: what an epic whose process went had spent as its last turn began or ended. A figure has `cost` exactly where it is all the epic had spent: no turn under way, and every token priced at the price list the epic read when it started. Where it has none, what the epic spent is not known; so is a sum over figures any of which has none, or over the times an epic was opened any of which says no figure.
 - `backed` and `imported` may follow the last `ended`.
 - Ignore `backup` on `began` and every `backed` before the last `imported`.
 - Side questions are never recorded.

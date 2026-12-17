@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: `polish`, whose four params say how many
 review rounds it takes, what each looks for and whether it commits. It is put among the
-project's own flows, run and refused by `hmz exec`, filled in on the app's New epic page and
+project's own flows, run and refused by `hmz run`, filled in on the app's New epic page and
 set up on the terminal's params sheet. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_builder_params.py`.
 """
@@ -152,7 +152,7 @@ def _written(world: World) -> None:
 def _exec(*params: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/polish",
         "-a",

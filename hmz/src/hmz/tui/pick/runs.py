@@ -256,7 +256,7 @@ def _how(ran: Ran) -> str:
 
     Returns:
       What became of it, in words, as its daemon says it: `running` while a process holds it
-      -- a host, an `hmz exec` -- and otherwise `unfinished` where it was abandoned where it
+      -- a host, an `hmz run` -- and otherwise `unfinished` where it was abandoned where it
       stood: the machine it was on went, or the interface came down under it.
     """
     return {

@@ -1,11 +1,11 @@
 ---
 title: Run a flow every night in CI
-description: Run a flow from a scheduled GitHub Actions job with hmz exec, under a budget, and keep its events, its epic and a backup of it.
+description: Run a flow from a scheduled GitHub Actions job with hmz run, under a budget, and keep its events, its epic and a backup of it.
 ---
 
 # Run a flow every night in CI
 
-Set up a scheduled GitHub Actions job that runs a flow on your repository with `hmz exec`. The job stops at a budget, opens a pull request with the changes, and saves the run's events, an epic artifact, and a git backup.
+Set up a scheduled GitHub Actions job that runs a flow on your repository with `hmz run`. The job stops at a budget, opens a pull request with the changes, and saves the run's events, an epic artifact, and a git backup.
 
 ![The nightly job: the runner takes the task and a secret from your repository, installs hmz, runs the flow and exports the epic, and leaves a pull request, a git backup and an artifact](/diagrams/tutorials-nightly-in-ci-1.svg)
 
@@ -25,12 +25,12 @@ Do the first open item in TODO.md.
 
 ## 2. Save the command in a script
 
-Save this command as `ci/nightly.sh`. Because a CI runner starts empty and `hmz exec` does not install flows, reference the flow by its git repository and release tag:
+Save this command as `ci/nightly.sh`. Because a CI runner starts empty and `hmz run` does not install flows, reference the flow by its git repository and release tag:
 
 ```sh
 #!/bin/sh
-# What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
-hmz exec \
+# What the nightly job runs. More options of `hmz run` go after it: a budget is required.
+hmz run \
   -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \
   -a agent=claude/claude-opus-4-1:high \
   "$@" "$(cat TASK.md)"
@@ -51,17 +51,17 @@ Run the script on your machine with a small budget so it stops after a round or 
 sh ci/nightly.sh -p budget.output_tokens=200
 ```
 
-![The script run at a terminal: the agent works two rounds, each ending with what it spent, then hmz exec says the budget's output tokens are spent](/shots/tutorials-nightly-in-ci-try.svg)
+![The script run at a terminal: the agent works two rounds, each ending with what it spent, then hmz run says the budget's output tokens are spent](/shots/tutorials-nightly-in-ci-try.svg)
 
-`hmz exec` writes progress to standard error and each turn's answer to standard output. The final line, `hmz exec: stopped`, shows that the budget ended the run cleanly with exit status 0.
+`hmz run` writes progress to standard error and each turn's answer to standard output. The final line, `hmz run: stopped`, shows that the budget ended the run cleanly with exit status 0.
 
-Every `hmz exec` command requires at least one `-p` budget: `budget.duration`, `budget.cost` (in US dollars), or `budget.output_tokens`. Run the script without a budget to see `hmz exec` refuse the command before starting an agent, exiting with status 2:
+Every `hmz run` command requires at least one `-p` budget: `budget.duration`, `budget.cost` (in US dollars), or `budget.output_tokens`. Run the script without a budget to see `hmz run` refuse the command before starting an agent, exiting with status 2:
 
 ```sh
 sh ci/nightly.sh
 ```
 
-![The script run with no budget: hmz exec refuses the line, saying the flow requires a budget](/shots/tutorials-nightly-in-ci-refused.svg)
+![The script run with no budget: hmz run refuses the line, saying the flow requires a budget](/shots/tutorials-nightly-in-ci-refused.svg)
 
 ## 4. Add the repository secrets
 
@@ -155,7 +155,7 @@ The job runs at 02:00 UTC. It installs Humanize into a dedicated environment and
 
 ## 6. Read the events
 
-Pass `--json` to make `hmz exec` write the run to standard output as NDJSON, one object per event. The workflow saves this stream to a file and prints a line per event with `jq`:
+Pass `--json` to make `hmz run` write the run to standard output as NDJSON, one object per event. The workflow saves this stream to a file and prints a line per event with `jq`:
 
 ![jq prints the kind and the text of each event: begins, tool, text, result and ends, for each of two turns](/shots/tutorials-nightly-in-ci-events.svg)
 
@@ -185,7 +185,7 @@ The job uploads this file, together with `events.ndjson`, as the `epic` artifact
 
 ## 8. Back up the epic to git
 
-The workflow configures a backup target named `nightly` in `settings.toml` with the `end` policy, which backs up the epic when the run finishes. Passing `--backup nightly` sends the epic to that repository, and `hmz exec` waits up to 60 seconds for the push to finish before exiting.
+The workflow configures a backup target named `nightly` in `settings.toml` with the `end` policy, which backs up the epic when the run finishes. Passing `--backup nightly` sends the epic to that repository, and `hmz run` waits up to 60 seconds for the push to finish before exiting.
 
 To inspect the backups on your machine, add the `nightly` target to your local `~/.config/hmz/settings.toml` with a `url` your git client can access, then list the contents:
 
@@ -203,25 +203,25 @@ Run `hmz backup pull <epic> --target nightly` with the epic's name to download i
 2. Open the **Actions** tab, select **nightly**, and click **Run workflow** (enabled by `workflow_dispatch`).
 3. Check the first run before leaving it to the nightly schedule.
 
-The step succeeds or fails based on the exit status of `hmz exec`:
+The step succeeds or fails based on the exit status of `hmz run`:
 
 | Status | Meaning |
 | --- | --- |
 | `0` | The flow completed or reached its budget. The workflow opens the pull request. |
 | `1` | The run failed, for example because the agent's CLI could not sign in. Standard error shows the reason. |
-| `2` | `hmz exec` refused the command before starting an agent due to a missing budget, an unassigned role, or a missing flow. |
-| `130`, `143` | The job was cancelled. `hmz exec` stopped the epic on the signal and exited with 128 plus the signal number. |
+| `2` | `hmz run` refused the command before starting an agent due to a missing budget, an unassigned role, or a missing flow. |
+| `130`, `143` | The job was cancelled. `hmz run` stopped the epic on the signal and exited with 128 plus the signal number. |
 
 ## What you did
 
-- Saved an `hmz exec` command in a script and tested it locally with a small budget.
+- Saved an `hmz run` command in a script and tested it locally with a small budget.
 - Passed a repository secret to sign in the agent's CLI on the runner.
 - Scheduled the flow in GitHub Actions under a time and cost budget.
 - Saved each run as NDJSON events, an exported epic artifact, and a git backup.
 
 ## Next
 
-- [The command line](/user/command-line): every part of an `hmz exec` line.
+- [The command line](/user/command-line): every part of an `hmz run` line.
 - [Budgets](/user/budgets): what each limit does when it is reached.
 - [Read back, export and share a run](/tutorials/read-back-a-run): what to do with the artifact.
 - [CLI reference](/reference/cli): every flag and exit status.

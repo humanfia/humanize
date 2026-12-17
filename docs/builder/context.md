@@ -7,7 +7,7 @@ description: Read what a flow call knows about itself from ctx, catch the errors
 
 Each flow receives `ctx`, which tracks what the call can spend and has spent. Failures arrive as standard Python exceptions and stops arrive as cancellations, so `try`, `except`, and `finally` work as they do in any coroutine.
 
-![hmz exec runs the flow: the first conversation fails, the flow catches the error, and a second conversation edits the file and passes the tests](/shots/builder-context-caught.svg)
+![hmz run running the flow: the first conversation fails, the flow catches the error, and a second conversation edits the file and passes the tests](/shots/builder-context-caught.svg)
 
 *A turn fails, the flow catches the error, and a second conversation finishes the task.*
 
@@ -18,7 +18,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | Name | Type | What it is |
 | --- | --- | --- |
 | `ctx.budget` | `Budget` | The limits for this call, taking the tighter of its own limits and its caller's: `duration`, `cost`, `output_tokens`, and `graceful`. Unset limits are `None`; with no budget at all, `cost` is `inf`. |
-| `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), and `output_tokens`. |
+| `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything spent, see [Budgets in a flow](/builder/budgets)). |
 | `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, and `expected_params`. |
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
 | `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
@@ -148,18 +148,18 @@ See the [Flow API](/reference/flows) reference for a description of each class.
 
 ## See how a flow ends
 
-How the flow function exits determines the epic's final state and the exit code of `hmz exec`.
+How the flow function exits determines the epic's final state and the exit code of `hmz run`.
 
-| The flow | The epic ends | `hmz exec` |
+| The flow | The epic ends | `hmz run` |
 | --- | --- | --- |
 | returns | **Done** | exits `0` |
-| raises `BudgetExceeded` | **Budget spent** | writes `hmz exec: stopped -- <reason>`, exits `0` |
+| raises `BudgetExceeded` | **Budget spent** | writes `hmz run: stopped -- <reason>`, exits `0` |
 | is stopped from outside | **Stopped** | after <kbd>ctrl+c</kbd>, exits `128` plus the signal number |
 | raises another `FlowException` | **Failed** | writes the exception, exits `1` |
 | raises anything else | **Crashed** | writes the traceback, exits `1` |
-| is refused before it starts | **Refused** | writes `hmz exec: error: <reason>`, exits `2` |
+| is refused before it starts | **Refused** | writes `hmz run: error: <reason>`, exits `2` |
 
-![hmz exec runs the same flow when both tries fail: it ends with the line HarnessUnrecoverable and what the harness said](/shots/builder-context-failed.svg)
+![hmz run running the same flow when both tries fail: it ends with the line HarnessUnrecoverable and what the harness said](/shots/builder-context-failed.svg)
 
 *Both tries fail, so the second error leaves the flow and fails the epic.*
 
@@ -169,7 +169,7 @@ How the flow function exits determines the epic's final state and the exit code 
 
 ## Clean up when a run stops
 
-Use a `try`/`finally` block to run cleanup code when someone stops an epic via **Stop** in the app, `/stop` in the terminal, <kbd>ctrl+c</kbd> in `hmz exec`, or `run.stop()` in the SDK.
+Use a `try`/`finally` block to run cleanup code when someone stops an epic via **Stop** in the app, `/stop` in the terminal, <kbd>ctrl+c</kbd> in `hmz run`, or `run.stop()` in the SDK.
 
 ![When an epic is stopped: turns are interrupted, the flow gets CancelledError at its await, its finally blocks run, and then Humanize closes sessions and removes temporary copies](/diagrams/builder-context-2.svg)
 
@@ -269,13 +269,13 @@ import hmz
 flows = hmz.here() / "flows"  # this project's own flows, the @local source
 ```
 
-`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. While private daemons of your process are up (see [The Python SDK](/builder/sdk)), `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` answer the directories of their temporary home, and `hmz.machine()` their machine directory, all removed when the last of them closes; `hmz.state(lasting=True)` answers your own state directory even then, for what must outlive the process.
+`hmz.config()`, `hmz.data()`, `hmz.state()`, `hmz.cache()` and `hmz.here()` do not create the directory on disk. An `XDG_*` variable that is empty or not an absolute path counts as unset. Directory lookup leaves earlier homes untouched. See [Files on disk](/reference/files#moving-from-hmz) for the prompted migration. `hmz.machine()` creates its directory with user-only permissions, and raises `PermissionError` if what already exists at that path is not a directory of yours that nobody else can write. Inside a `with hmz.working_in(workspace):` block, `hmz.here()` returns `<workspace>/.hmz` for the current thread. While private daemons of your process are up (see [The Python SDK](/builder/sdk)), `hmz.config()`, `hmz.data()`, `hmz.state()` and `hmz.cache()` answer the directories of their temporary home, and `hmz.machine()` their machine directory, all removed when the last of them closes; `hmz.state(lasting=True)` answers your own state directory even then, for what must outlive the process. `hmz.scratch()` makes a directory of your process's alone (`hmz.<random>`, mode `0700`) in the temporary directory, or in the directory you pass (made, mode `0700`, where it is not there), and leaves removing it to you. `hmz.former_homes()` names the earlier home (the one `HUMANIZE_HOME` names, and `~/.hmz`). `hmz.location_environment()` maps `HUMANIZE_HOME`, `XDG_RUNTIME_DIR` and the four `XDG_*_HOME` variables to their values in your process, `None` for each it leaves unset, and adds `TMPDIR`, the temporary directory in effect, where `XDG_RUNTIME_DIR` names no absolute directory of yours.
 
 These paths always point to the machine running the flow. An agent's working directory lives in its environment, which may be on another machine; access agent files through the environment instead. See [Files on disk](/reference/files) for the directory layout.
 
 ## Good to know
 
-- `hmz exec` prints agent output, not the flow's return value.
+- `hmz run` prints agent output, not the flow's return value.
 - Humanize raises `RequirementError` and `ParamsError` for the top-level flow before the flow starts, so the flow cannot catch them itself and the epic ends **Refused**. A parent flow can catch them when calling a child flow.
 - Humanize closes a session as soon as no variable references it, so keep the session in a variable while turns remain.
 - To test error handling without a real agent, give a fake agent a `reply` function that raises one of these exceptions. See [Test a flow](/builder/testing).

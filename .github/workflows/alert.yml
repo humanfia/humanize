@@ -6,7 +6,9 @@
 # issue. So an older run never speaks for `main`, and an alert that GitHub drops while another waits
 # loses nothing: the one that runs does the same look, and the newest run's own end triggers one
 # after it. What it posts is fixed text and the run's id, attempt, commit, conclusion and URL, each
-# checked against its form first; which jobs failed, and why, is read on the run.
+# checked against its form first; which jobs failed, and why, is read on the run. A first attempt
+# that ended so only because no runner took its jobs, as GitHub's own annotation on each says, has
+# its failed jobs rerun once instead, with nothing posted.
 # docs/maintainer/ci.md has the rest.
 #
 # `workflow_run` runs this file as it is on `main`, with a token that can write, whatever the run it
@@ -36,8 +38,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # the script
-      actions: read # the runs of check.yml
-      issues: write
+      actions: write # the runs of check.yml, and the rerun of a run's failed jobs
+      checks: read # the annotations that say no runner took a job
+      issues: write # the issue that says main is red
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

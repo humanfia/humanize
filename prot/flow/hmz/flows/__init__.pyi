@@ -615,8 +615,9 @@ class Agent(Protocol):
             OutputSchemaError: No candidate validates as `output_schema`.
             HarnessError: The subclass the harness's failure maps to.
             FlowCancelled: The caller or the epic has ended.
-            FlowRuntimeError: What the epic spent could not be written down after an
-                earlier turn: it takes no further turn.
+            FlowRuntimeError: What the epic spent could not be written down, as an earlier
+                turn ended or before this one was sent, which is then not sent: it takes
+                no further turn.
             asyncio.CancelledError: The awaiting task was cancelled; the harness is
                 interrupted.
         """
@@ -2077,15 +2078,18 @@ class Budget(pydantic.BaseModel):
     """Limits on a flow call or turn.
 
     `duration` is wall-clock time, `cost` US dollars, and `output_tokens` the tokens
-    agents write.
+    agents write. A turn spends whatever each of its attempts did -- a try that failed,
+    and every try at a fallback included -- and each model's tokens cost that model's price.
 
     A graceful limit reached lets the turn under way finish and the next turn raise; a
     limit that is not graceful stops the harness and the turn raises. A spent budget
-    stays spent. Cost and tokens count against a call and every call above it;
+    stays spent, even when the CLI later says some of what it spent was a cheaper model's.
+    Cost and tokens count against a call and every call above it;
     `duration` is a deadline, the earliest over the chain of calls, past which the call
     is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
     of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
-    survives JSON as `"Infinity"`. Models absent from hmz's price table cost 0.
+    survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
+    counted as no money and leaves `Usage.cost_complete` false, never a cost of 0.
 
     Frozen; refuses undeclared keys; a `Graceful` whose fields agree reads as that
     `bool`.
@@ -2106,6 +2110,21 @@ class Budget(pydantic.BaseModel):
 class Usage(pydantic.BaseModel):
     """Spending: summed turn durations (concurrent turns each count), US dollars and tokens written.
 
+    A harness's turns are priced at hmz's price list as the epic read it when it
+    started, which a refresh of the list while the epic goes changes nothing in.
+    `cost_complete` says whether `cost` is all the turns cost. It is false where some of
+    what they spent could not be priced -- a model the list has no price for, or none
+    named; a kind of token the list gives that model no price of its own for; tokens
+    whose long-context tier the harness leaves unknown -- where the harness does not
+    report every token at the model that served it, where the harness cannot say
+    exactly what a turn spent -- a try of it left, its harness gone or cut off, with
+    some of what it had reported settled by no answer or totals, among others -- and
+    where a turn was given up on while its harness could still be
+    spending. A try that failed having said its totals spent what they say.
+    What was spent is otherwise not known, and `cost` is only what could be counted of
+    it. Once false it stays false for whatever this counts. A `Usage` given no
+    `cost_complete` is complete.
+
     Frozen; refuses undeclared keys.
     """
 
@@ -2113,6 +2132,7 @@ class Usage(pydantic.BaseModel):
     duration: datetime.timedelta = ...
     cost: float = 0.0
     output_tokens: int = 0
+    cost_complete: bool = True
 
 def load(ref: str) -> Flow:
     """The flow `ref` names, resolved relative to the calling module.

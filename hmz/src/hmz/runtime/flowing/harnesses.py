@@ -36,12 +36,19 @@ are told, no CLI waiting on either, so what their hooks answer changes nothing.
 
 A prompt that is `/goal <objective>` is the harness's own goal, on a harness that has one; every
 other prompt, `/loop` included, goes to the CLI as it is. A turn's
-:class:`~hmz.runtime.flowing.spi.Limits` are held by the driver: what it spends is read as the
-CLI reports it, priced with :func:`hmz.coganchor.prices.cost` -- a model nobody prices costs
-nothing there. A turn reaching a graceful limit runs to its end and answers as usual, whatever
-it spends, the engine refusing the next; one reaching a limit that is not graceful is cut off
-at once -- the CLI stops spending -- and raises the :class:`~hmz.flows.BudgetExceeded`
-leaf. Each limit is graceful or not on its own.
+:class:`~hmz.runtime.flowing.spi.Limits` are held by the driver: what it spends is what each of
+its attempts was charged as the CLI reports it (:meth:`~hmz.coganchor.agents.SessionBase.bills`)
+-- a try that failed, and every try at a stand-in it fell back to, included -- each model's
+tokens quoted at that model off the price list the run read as it started
+(:meth:`hmz.coganchor.prices.Listing.quote`). What of it nothing prices is counted as no money,
+and leaves what was spent not known from then on (`Usage.cost_complete`), never $0: a model,
+a kind or a long-context tier the list has no price for, a charge its conversation cannot say
+exactly (`Attempt.exact`), an agent that does not report every token at the model that served
+it (`AgentBase.attributes`), a turn let go of while its CLI may still be spending. A turn
+reaching a graceful limit runs to its end and answers as usual, whatever it spends, the engine
+refusing the next; one reaching a limit that is not graceful is cut off at once -- the CLI stops
+spending -- and raises the :class:`~hmz.flows.BudgetExceeded` leaf. Each limit is graceful or
+not on its own.
 
 A fork is the CLI's own: Claude Code, Codex and Kimi Code fork into another workdir,
 every other harness that forks does so only into the workdir it is in, and cursor-agent,
@@ -137,11 +144,13 @@ if TYPE_CHECKING:
         SessionBase,
         Verdict,
     )
+    from hmz.coganchor.agents import Usage as Tokens
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.backends import Profile
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.harnessed import Flowing
     from hmz.coganchor.machines import AnchoredConfig, MachineConfig
+    from hmz.coganchor.prices import Listing
     from hmz.flows import (
         BudgetExceeded,
         HookResult,
@@ -177,14 +186,6 @@ type Listener = Callable[[AgentBase, SessionBase | None, Event], None]
 
 #: The prefix of a prompt that is the harness's own goal.
 _GOAL: Final = "/goal "
-
-#: How often a turn's spending is read while nothing it says has been heard.
-_POLL: Final = 1.0
-
-#: What the cache writes that went to a one-hour cache are read under beside the kinds of a
-#: turn's spending: a name no kind has, since they are part of `cache_write` and only priced
-#: apart from the rest of it.
-_HOUR: Final = "1h"
 
 #: How often a turn that was cut off is cut again while it has not ended.
 _RECUT: Final = 1.0
@@ -388,6 +389,7 @@ class FlowHarness:
         "_profile",
         "_sessions",
         "_spec",
+        "prices",
     )
 
     def __init__(
@@ -431,6 +433,10 @@ class FlowHarness:
         ] = {}
         self._fences: dict[tuple[str, bool], tuple[type[HarnessError], str] | None] = {}
         self._asking = asyncio.Lock()
+        #: The price list every session's agent reads, as the run it serves read it as it
+        #: started, set by that run before its first turn; None for the list as it is kept,
+        #: read afresh each time -- a chat's.
+        self.prices: Listing | None = None
 
     @property
     def name(self) -> str:
@@ -481,8 +487,8 @@ class FlowHarness:
         """Has everything the CLI says in every session opened from now on reach `listener`.
 
         coganchor stops writing a watched agent's words to this process's own stdout and
-        stderr, and every session here is watched for what it spends -- so a way in that
-        shows a run shows it through this.
+        stderr, and every session here is watched (:func:`_quiet`) -- so a way in that shows
+        a run shows it through this.
 
         Args:
           listener: What to tell, from whichever thread the CLI is read on.
@@ -1117,6 +1123,7 @@ class FlowHarness:
 
         self.crossed(config.machine, cwd)
         agent = self._made_as(config)
+        agent.prices = self.prices
         agent.loads(Loaded(name=one.name, at=one.at) for one in skills)
         for listener in self._listeners:
             agent.watch(listener)
@@ -1341,6 +1348,41 @@ def _environ(config: AgentConfig, profile: Profile | None) -> Mapping[str, str]:
     return providers.composed(providers.find(profile.name, config.provider), profile)
 
 
+@dataclasses.dataclass(slots=True)
+class _Turn:
+    """One turn of a session, as what it spends is counted.
+
+    Attributes:
+      sink: Where what its attempts spend is told.
+      limits: What it is held to while it is in flight.
+      cost: What it has spent, in US dollars.
+      tokens: The output tokens it has written.
+    """
+
+    sink: UsageSink
+    limits: Limits
+    cost: float = 0.0
+    tokens: int = 0
+
+
+@dataclasses.dataclass(slots=True)
+class _Booked:
+    """What one attempt has been counted as spending so far, as it was last charged.
+
+    Attributes:
+      cost: Its charge priced, in US dollars.
+      written: The tokens it wrote, output and reasoning.
+      exact: Whether its conversation could say exactly what it spent, as it last said: a
+        charge that is not is not the whole of what was spent, nor a bound on it either way
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), which a
+        strict cap may not take as the whole of it.
+    """
+
+    cost: float = 0.0
+    written: float = 0.0
+    exact: bool = True
+
+
 class HarnessSession:
     """One session of a :class:`FlowHarness`: one conversation with its CLI.
 
@@ -1350,10 +1392,12 @@ class HarnessSession:
     __slots__ = (
         "_agent",
         "_asking",
+        "_booking",
         "_bridge",
         "_carry_on",
         "_clis",
         "_closed",
+        "_complete",
         "_cost",
         "_driver",
         "_duration",
@@ -1363,7 +1407,6 @@ class HarnessSession:
         "_interrupted",
         "_last",
         "_left",
-        "_limits",
         "_lock",
         "_loop",
         "_native",
@@ -1373,11 +1416,8 @@ class HarnessSession:
         "_placement",
         "_pre",
         "_returned",
-        "_rose",
         "_running",
-        "_seen",
         "_session",
-        "_sink",
         "_skills",
         "_started",
         "_steer_cut",
@@ -1386,8 +1426,8 @@ class HarnessSession:
         "_timers",
         "_tokens",
         "_tools",
-        "_turn_cost",
-        "_turn_tokens",
+        "_turn",
+        "_turned",
         "_written",
     )
 
@@ -1440,24 +1480,26 @@ class HarnessSession:
         # for as long as the loop runs.
         self._asking = HookBridge(self._loop, timeout=None)
         self._lock = threading.Lock()
-        # What the session has spent, and what of the CLI's own count has been read.
+        #: Held while what an attempt was charged is counted and told to its turn's sink, so
+        #: that the sink is told in the order it was counted: the flow above holds its budget
+        #: to the most it ever spent, which an order told otherwise would change.
+        self._booking = threading.Lock()
+        # What the session has spent.
         self._cost = 0.0
+        #: Whether `_cost` is all it spent, as `Usage.cost_complete`: never again, once not.
+        self._complete = True
         self._tokens = 0
         self._duration = 0.0
         self._written = 0.0
-        self._seen: dict[str, float] = {}
-        #: What the meter rose by in the coganchor turn now running, against which what its
-        #: answer says it spent is read.
-        self._rose: dict[str, float] = {}
         # The turn in flight, if one is.
         self._flying = False
         self._native = False
         self._onward = False
-        self._sink: UsageSink | None = None
-        self._limits: Limits | None = None
+        #: The turn in flight as it is counted, from its start to its end, and the last one to
+        #: end: what an attempt opened between two turns is charged to.
+        self._turn: _Turn | None = None
+        self._turned: _Turn | None = None
         self._last = 0.0
-        self._turn_cost = 0.0
-        self._turn_tokens = 0
         self._over: type[BudgetExceeded] | None = None
         self._timers: list[asyncio.TimerHandle] = []
         self._interrupted = False
@@ -1490,6 +1532,7 @@ class HarnessSession:
                 duration=datetime.timedelta(seconds=self._duration),
                 cost=self._cost,
                 output_tokens=self._tokens,
+                cost_complete=self._complete and math.isfinite(self._cost),
             )
 
     def keep(self, sessions: Path) -> Kept:
@@ -1569,7 +1612,8 @@ class HarnessSession:
                 hooks.on(moment, self._moment)
         if AskUserHookAgentMixin in capabilities:
             self._agent.ask = self._ask
-        self._agent.watch(self._heard)
+        self._agent.watch(_quiet)
+        self._session.bills(self._billing)
         self._settle_pre_tool_use()
         if self._tools:
             self._session.offers(self._tools)
@@ -1722,7 +1766,7 @@ class HarnessSession:
             with self._lock:
                 self._flying = False
             raise
-        self._begin(sink, request.limits)
+        counted = self._begin(sink, request.limits)
         try:
             if not self._started:
                 self._started = True
@@ -1764,7 +1808,7 @@ class HarnessSession:
         finally:
             self._end()
         if self._over is not None:
-            raise self._exceeded(self._over, request.limits)
+            raise self._exceeded(self._over, counted)
         if self._interrupted:
             # Interrupted between two of the CLI's turns -- while a STOP hook was deciding --
             # which is the turn interrupted all the same.
@@ -1796,38 +1840,47 @@ class HarnessSession:
         self._native = request.native and not goal
         return body, goal
 
-    def _begin(self, sink: UsageSink, limits: Limits) -> None:
-        """Starts counting a turn: its sink, its limits and its clocks."""
+    def _begin(self, sink: UsageSink, limits: Limits) -> _Turn:
+        """Starts counting a turn: its sink, its limits and its clocks.
+
+        Returns:
+          The turn, as it is counted.
+        """
+        turn = _Turn(sink, limits)
         with self._lock:
-            self._sink = sink
-            self._limits = limits
+            self._turn = turn
             self._last = time.monotonic()
-            self._turn_cost = 0.0
-            self._turn_tokens = 0
         loop = self._loop
         if limits.deadline is not None and not limits.deadline_graceful:
             self._timers.append(
                 loop.call_at(
-                    loop.time() + (limits.deadline - time.monotonic()), self._deadline
+                    loop.time() + (limits.deadline - time.monotonic()),
+                    self._deadline,
+                    turn,
                 )
             )
-        self._timers.append(loop.call_later(_POLL, self._poll))
+        return turn
 
     def _end(self) -> None:
-        """Stops counting a turn: its clocks, and the last of what it spent."""
+        """Stops counting a turn: its clocks, and the last of its time.
+
+        Once what was charged to it before has reached its sink (:attr:`_booking`): the turn
+        over is what lets the flow take another under its budget.
+        """
         for timer in self._timers:
             timer.cancel()
         self._timers = []
-        self._account()
-        with self._lock:
-            sink, self._sink = self._sink, None
+        with self._booking, self._lock:
+            turn, self._turn = self._turn, None
+            if turn is not None:
+                self._turned = turn
             now = time.monotonic()
             duration = now - self._last
             self._last = now
             self._duration += duration
             self._flying = False
-        if sink is not None:
-            sink.add(cost=0.0, output_tokens=0, duration=duration)
+        if turn is not None:
+            turn.sink.add(cost=0.0, output_tokens=0, duration=duration)
 
     async def _taken(
         self, body: str, schema: type[pydantic.BaseModel] | None, *, goal: bool
@@ -1869,7 +1922,13 @@ class HarnessSession:
             return await asyncio.shield(landed)
         except asyncio.CancelledError:
             self.interrupt()
-            await asyncio.wait({landed}, timeout=_DRAIN)
+            try:
+                await asyncio.wait({landed}, timeout=_DRAIN)
+            finally:
+                if not landed.done() and not returned.is_set():
+                    # Given up on -- past the drain, or cancelled again -- with its CLI maybe
+                    # still spending, which nothing counts once the turn has let go of it.
+                    self._unknown()
             raise
         except Exception as error:
             if self._cut_off():
@@ -1890,18 +1949,26 @@ class HarnessSession:
         schema: type[pydantic.BaseModel] | None,
         goal: bool,  # noqa: FBT001 -- positional, as a thread's arguments are
     ) -> None:
-        """The coganchor call one turn is, on the thread it runs on."""
+        """The coganchor call one turn is, on the thread it runs on.
+
+        Over -- `returned` set -- before the turn waiting on it hears so: the next call is only
+        made once this one is, so a cut meant for this one never reaches it (:meth:`_cutter`).
+        """
         try:
             said = self._called(take, settle, body, schema, goal=goal)
         except BaseException as why:  # noqa: BLE001 -- carried to the loop, not handled
+            self._over_with(take, returned)
             _posted(loop, _failed, landed, why)
         else:
+            self._over_with(take, returned)
             _posted(loop, _landed, landed, said)
-        finally:
-            with self._lock:
-                if self._take == take:
-                    self._running = False
-            returned.set()
+
+    def _over_with(self, take: int, returned: threading.Event) -> None:
+        """Notes that the coganchor call `take` has ended."""
+        with self._lock:
+            if self._take == take:
+                self._running = False
+        returned.set()
 
     def _called(
         self,
@@ -1919,7 +1986,6 @@ class HarnessSession:
             if self._take != take or self._cutting():
                 return ""
             self._running = True
-            self._rose = {}
         if goal:
             return self._session.pursue(body)
         said = ""
@@ -1991,138 +2057,188 @@ class HarnessSession:
 
     # --------------------------------------------------------------------- what it spends
 
-    def _heard(
-        self, agent: AgentBase, session: SessionBase | None, event: Event
+    def _billing(
+        self, agent: AgentBase
+    ) -> Callable[[Mapping[str, Tokens], bool], None]:
+        """Where an attempt opening now is charged: the turn in flight, or else the last one.
+
+        Asked by the conversation as each of its attempts opens (:meth:`SessionBase.bills`),
+        so that what an attempt reports after its turn ended is still that turn's; told the
+        agent it is taken at, a stand-in's included. One that does not report every token at
+        the model that served it (`AgentBase.attributes`) leaves what that turn spent not
+        known, whatever its reports are priced at.
+        """
+        with self._lock:
+            turn = self._turn or self._turned
+        if not agent.attributes:
+            self._unknown(turn)
+        return functools.partial(self._charged, turn, _Booked())
+
+    def _charged(
+        self,
+        turn: _Turn | None,
+        booked: _Booked,
+        charged: Mapping[str, Tokens],
+        exact: bool,  # noqa: FBT001 -- as a `Charge` is told it
     ) -> None:
-        """Reads what the turn has spent whenever the CLI says anything."""
-        del agent, session
-        self._account(event.spent if event.kind == "result" else None)
+        """Counts what an attempt of this session now comes to, and checks its turn's limits.
 
-    def _poll(self) -> None:
-        """Reads what the turn has spent, and again in a while, while one is in flight."""
-        if not self._flying:
-            return
-        self._account()
-        self._timers.append(self._loop.call_later(_POLL, self._poll))
-
-    def _account(self, answered: Mapping[str, float] | None = None) -> None:
-        """Reports what the CLI has said was spent since the last time, and checks limits.
-
-        Read off the conversation's meter, which most of coganchor's drivers feed as each
-        request lands, and off the answer a turn ends on, which states the whole turn: what
-        the answer states beyond what the meter rose by in that turn is counted then, which
-        is all of it for a driver that feeds no meter and nothing for one that feeds it all.
+        Told by the conversation as the CLI reports it, from whichever thread read the report:
+        a try that failed and a try at a stand-in the turn fell back to are charged here as
+        surely as the try that answered. Counted against the attempt's own turn, whose limits
+        it is held to while that turn is in flight; a report arriving after its turn ended is
+        counted in that turn's flow, its limits being past holding anything, and is held to no
+        later turn's.
 
         Args:
-          answered: What the answer a turn just ended on says it spent, or None.
+          turn: The attempt's turn, or None for an attempt opened before any turn began, which
+            nothing was sent for.
+          booked: What the attempt was counted as before this.
+          charged: What the attempt has been charged in all, by the model that served it.
+            Priced whole each time (:meth:`_priced`): what the attempt spent is its charge at
+            those prices, whatever order its backend said it in, and a correction moving
+            tokens to a cheaper model lowers it. The tokens it wrote are counted at the most it
+            was ever charged, so that an output budget it spent stays spent. A limit reached
+            stays reached (:attr:`_over`), and so does a flow's cost cap once what was spent
+            under it reached it (:meth:`Call.leaves`); and a charge some of which the list
+            does not price leaves what was spent not known for good, whatever is told after
+            it.
+          exact: Whether that is exactly what it spent, as its conversation says: kept on the
+            attempt's booking, once false for good (:attr:`_Booked.exact`). A charge that is
+            not leaves what was spent not known, as a price list's gap does.
+        """
+        booked.exact = booked.exact and exact
+        if turn is None:
+            return
+        cost, priced = self._priced(charged)
+        complete = priced and booked.exact
+        writing = sum(
+            one.output + one.get("reasoning", 0.0) for one in charged.values()
+        )
+        returned: threading.Event | None = None
+        with self._booking:
+            # A charge no number counts stays one: nothing told after it can take it back.
+            dollars = 0.0 if math.isinf(booked.cost) else cost - booked.cost
+            booked.cost = booked.cost if math.isinf(booked.cost) else cost
+            wrote = max(writing - booked.written, 0.0)
+            booked.written = max(booked.written, writing)
+            with self._lock:
+                written = self._written + wrote
+                tokens = int(written) - int(self._written)
+                self._written = written
+                self._cost += dollars
+                self._complete = self._complete and complete
+                self._tokens += tokens
+                duration = 0.0
+                if turn is self._turn:
+                    now = time.monotonic()
+                    duration, self._last = now - self._last, now
+                    self._duration += duration
+                    turn.cost += dollars
+                    turn.tokens += tokens
+                    # A graceful limit lets the turn run to its end, and the engine refuses
+                    # the next. One that is not is reached here, with the spending that reached
+                    # it: the turn ending meanwhile still raises for it, and the call it is cut
+                    # off is the one it was taking then.
+                    limits = turn.limits
+                    over: type[BudgetExceeded] | None = None
+                    if (
+                        not limits.cost_graceful
+                        and limits.cost is not None
+                        and turn.cost >= limits.cost
+                    ):
+                        over = CostExceeded
+                    elif (
+                        not limits.output_tokens_graceful
+                        and limits.output_tokens is not None
+                        and turn.tokens >= limits.output_tokens
+                    ):
+                        over = OutputTokensExceeded
+                    if over is not None and self._reaches(over) and self._running:
+                        returned = self._returned
+            turn.sink.add(
+                cost=dollars, output_tokens=tokens, duration=duration, complete=complete
+            )
+        if returned is not None:
+            self._cut("its budget is spent", returned)
+
+    def _priced(self, charged: Mapping[str, Tokens]) -> tuple[float, bool]:
+        """What tokens come to in US dollars, each model's at its own price, and if that is all.
+
+        The one place this session prices what it spends: off the price list the run read as
+        it started (:attr:`AgentBase.prices`), or, for an agent no run drives, the list as it
+        stands. What of it the list does not price -- a model, a kind, a long-context tier --
+        is counted as no money, and is not all it came to. A list read as it stands that went
+        bad under a session already going makes any spending a figure no cap can afford, so
+        the turn and every one after it stop on it.
+
+        Args:
+          charged: The tokens, by the model that spent them.
+
+        Returns:
+          What they came to, and whether that is all they came to.
         """
         from hmz.coganchor import prices
-        from hmz.coganchor.agents import Usage as Tokens
 
-        # The one-hour cache writes carried along with the kinds, under a name no kind has,
-        # and the tokens of requests past a long-context line under the tier's names, so
-        # that what rose of them is read the way what rose of each kind is.
-        held = self._session.spent()
-        spent = {
-            **held,
-            _HOUR: getattr(held, "hour", 0.0),
-            **getattr(held, "tiered", {}),
-        }
+        try:
+            listing = self._agent.prices or prices.read()
+            quotes = [
+                listing.quote(usage, model, hour=usage.hour, tiered=usage.tiered)
+                for model, usage in charged.items()
+            ]
+        except prices.PriceError:
+            return math.inf, False
+        return (
+            sum(quote.dollars for quote in quotes),
+            all(quote.complete for quote in quotes),
+        )
+
+    def _unknown(self, turn: _Turn | None = None) -> None:
+        """What this session, and every flow above `turn`, spent is not known from now on.
+
+        What a call let go of goes on spending, and what an agent spends that it does not
+        report at the model that served it is not known to be what it was priced at: none of
+        it is counted, and nothing later makes up for it.
+
+        Args:
+          turn: The turn it is of, or None for the turn in flight.
+        """
         with self._lock:
-            sink, limits = self._sink, self._limits
-            if sink is None or limits is None:
-                return
-            rose = {
-                kind: tokens - self._seen.get(kind, 0.0)
-                for kind, tokens in spent.items()
-                if tokens > self._seen.get(kind, 0.0)
-            }
-            if rose:
-                self._seen = dict(spent)
-                for kind, tokens in rose.items():
-                    self._rose[kind] = self._rose.get(kind, 0.0) + tokens
-            if answered is not None:
-                said = {
-                    **answered,
-                    _HOUR: getattr(answered, "hour", 0.0),
-                    **getattr(answered, "tiered", {}),
-                }
-                for kind, tokens in said.items():
-                    if (beyond := tokens - self._rose.get(kind, 0.0)) > 0:
-                        rose[kind] = rose.get(kind, 0.0) + beyond
-                self._rose = {}
-            if not rose:
-                return
-            try:
-                hour = rose.pop(_HOUR, 0.0)
-                tiered = {kind: rose.pop(kind) for kind in list(rose) if ">" in kind}
-                cost = (
-                    prices.cost(
-                        Tokens(rose),
-                        self._agent.config.model,
-                        hour=hour,
-                        tiered=tiered,
-                    )
-                    or 0.0
-                )
-            except prices.PriceError:
-                # A list that went bad under a run already going, which the run was refused
-                # for had it been so at the start: what these tokens cost is then a figure
-                # no cap can afford, so the turn and every one after it stop on it.
-                cost = math.inf
-            written = (
-                self._written + rose.get("output", 0.0) + rose.get("reasoning", 0.0)
-            )
-            tokens = int(written) - int(self._written)
-            self._written = written
-            now = time.monotonic()
-            duration = now - self._last
-            self._last = now
-            self._cost += cost
-            self._tokens += tokens
-            self._duration += duration
-            self._turn_cost += cost
-            self._turn_tokens += tokens
-            # A graceful limit lets the turn run to its end, and the engine refuses the next.
-            over: type[BudgetExceeded] | None = None
-            if (
-                not limits.cost_graceful
-                and limits.cost is not None
-                and self._turn_cost >= limits.cost
-            ):
-                over = CostExceeded
-            elif (
-                not limits.output_tokens_graceful
-                and limits.output_tokens is not None
-                and self._turn_tokens >= limits.output_tokens
-            ):
-                over = OutputTokensExceeded
-        sink.add(cost=cost, output_tokens=tokens, duration=duration)
-        if over is not None:
-            self._overrun(over)
+            self._complete = False
+            turn = turn or self._turn
+        if turn is not None:
+            turn.sink.add(cost=0.0, output_tokens=0, duration=0.0, complete=False)
 
-    def _deadline(self) -> None:
+    def _deadline(self, turn: _Turn) -> None:
         """The deadline of a turn, where it is not graceful, on the loop: ends it now."""
-        if self._flying:
-            self._overrun(DurationExceeded)
-
-    def _overrun(self, kind: type[BudgetExceeded]) -> None:
-        """Ends the turn for a limit it reached, from whichever thread noticed."""
+        returned: threading.Event | None = None
         with self._lock:
-            if self._over is not None or not self._flying:
-                return
-            self._over = kind
-        self._cut("its budget is spent")
+            if turn is self._turn and self._reaches(DurationExceeded) and self._running:
+                returned = self._returned
+        if returned is not None:
+            self._cut("its budget is spent", returned)
 
-    def _exceeded(self, kind: type[BudgetExceeded], limits: Limits) -> BudgetExceeded:
+    def _reaches(self, kind: type[BudgetExceeded]) -> bool:
+        """Notes the limit the turn in flight reached, once; held with the lock.
+
+        Returns:
+          Whether this is the first it has reached, which is the one it is cut off for.
+        """
+        if self._over is not None or not self._flying:
+            return False
+        self._over = kind
+        return True
+
+    def _exceeded(self, kind: type[BudgetExceeded], turn: _Turn) -> BudgetExceeded:
         """The error for a limit the turn reached."""
+        limits = turn.limits
         if kind is CostExceeded:
             return CostExceeded(
-                f"the turn spent ${self._turn_cost:.4f} of ${limits.cost or 0.0:.4f}"
+                f"the turn spent ${turn.cost:.4f} of ${limits.cost or 0.0:.4f}"
             )
         if kind is OutputTokensExceeded:
             return OutputTokensExceeded(
-                f"the turn wrote {self._turn_tokens} of {limits.output_tokens or 0} "
+                f"the turn wrote {turn.tokens} of {limits.output_tokens or 0} "
                 "output tokens"
             )
         return DurationExceeded("the turn ran past its deadline")
@@ -2182,10 +2298,6 @@ class HarnessSession:
             self._pre = None
         self._agent, self._session = agent, session
         self._placement = placement
-        # The conversation's own meter, which starts at nothing.
-        with self._lock:
-            self._seen = {}
-            self._rose = {}
         self._hung = frozenset(kind for kind in _STARTING if kind in self._hooks)
         self._listen()
         return True
@@ -2244,23 +2356,31 @@ class HarnessSession:
         with self._lock:
             return self._cutting()
 
-    def _cut(self, why: str) -> None:
-        """Cuts the coganchor call off, and again until it has ended, from a thread."""
-        with self._lock:
-            if not self._running:
-                return
-            returned = self._returned
+    def _cut(self, why: str, returned: threading.Event | None = None) -> None:
+        """Cuts a coganchor call off, and again until it has ended, from a thread.
+
+        Args:
+          why: What it is cut off for.
+          returned: What says the call to cut has ended, as it was when the reason to cut it
+            arose, or None for the call running now.
+        """
+        if returned is None:
+            with self._lock:
+                if not self._running:
+                    return
+                returned = self._returned
         threading.Thread(target=self._cutter, args=(returned, why), daemon=True).start()
 
     def _cutter(self, returned: threading.Event, why: str) -> None:
         """Cuts one coganchor call off until it has ended, which one cut may not do.
 
         Held to the call rather than to the turn: a call a cancelled turn stopped waiting for
-        is cut again for as long as it runs, the turn after it having started behind it.
+        is cut again for as long as it runs, the turn after it having started behind it -- and
+        one that has ended is not cut at all, the call after it being another turn's.
         """
-        while True:
+        while not returned.is_set():
             with contextlib.suppress(Exception):
-                self._session.cut(why=why)
+                self._session.cut(why=why, unless=returned)
             if returned.wait(_RECUT):
                 return
 
@@ -2361,6 +2481,16 @@ def _stopped(agent: AgentBase, session: SessionBase) -> None:
         agent.stop()
 
 
+def _quiet(agent: AgentBase, session: SessionBase | None, event: Event) -> None:
+    """Watches a session's agent for nothing, so that coganchor treats it as watched.
+
+    A watched agent's CLI says nothing on this process's own stdout and stderr, which may be a
+    protocol of their own -- `hmz exec --json` writes its events on stdout. What a run's CLIs
+    say reaches whoever watches the run (:meth:`FlowHarness.watch`), or nobody.
+    """
+    del agent, session, event
+
+
 def _default(kind: HookKind) -> HookResult:
     """What a moment comes to with no hook answering it."""
     from .spi import default_result
@@ -2426,7 +2556,7 @@ def open_outworlder(
         role asking as its `asker`. A turn asked for a schema is one question carrying the
         whole schema, the context, the face and the session, answered with the JSON text of
         a value its `check` passed. Answers None when nobody answered -- they walked away,
-        or the interface closed. None for nobody at all, which is `hmz exec`.
+        or the interface closed. None for nobody at all, which is `hmz run`.
       away: Whether nobody is there now for one `Outworlder` role -- `/afk` -- asked whenever
         it matters. None for away exactly when there is nobody to `ask`.
       show: Pushes context nobody answers to the person, as `(role, session, context)`, on

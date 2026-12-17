@@ -20,7 +20,7 @@ say why where they are set.
 answers rather than two: on, off, and the absence that means nobody has been asked yet. Only
 the interface asks, because only the interface has somebody to ask; a headless run reports if
 the answer is already yes and is silent otherwise. And only a process that started reporting
-reports: the interface, `hmz exec`, a host, or a program that called `Hmz().reports()`. One that
+reports: the interface, `hmz run`, a host, or a program that called `Hmz().reports()`. One that
 only crashes says nothing -- a script that never asked to report is not one
 that reports because somebody once answered yes in a terminal. `enable_sentry` in the settings
 file is the answer, which is what a scripted install and this suite write.
@@ -258,7 +258,7 @@ def start() -> bool:
             # Nothing is timed and nothing is profiled: each would be a report per run, and a
             # quota spent on how long things took is one with no room left for what broke.
             traces_sample_rate=0.0,
-            # Two default integrations taken out. One attaches `sys.argv`, and `hmz exec -f
+            # Two default integrations taken out. One attaches `sys.argv`, and `hmz run -f
             # ralph_loop -a agent=claude/... -p budget.cost=5 "$(cat TASK.md)"` puts the whole
             # task on it -- taken off again in `_before_send`, since a switch this load-bearing
             # is worth being wrong about twice. The other makes a report of every line logged
@@ -495,7 +495,7 @@ def _before_send(event: Any, hint: Any) -> Any:
     """
     del hint
     # `extra` is where the SDK's own integrations leave what they collected -- `sys.argv`
-    # among them, which for `hmz exec` is the task. Nothing here puts anything in it, so the
+    # among them, which for `hmz run` is the task. Nothing here puts anything in it, so the
     # whole of it goes rather than the parts of it anybody has thought of.
     for gone in ("server_name", "user", "request", "modules", "extra"):
         event.pop(gone, None)

@@ -116,7 +116,7 @@ Set `tools` to a tuple of `ReflectiveTool`, in either mode; no mixin is needed. 
 Run the flow:
 
 ```sh
-hmz exec -f @local/triage -a triager=claude/claude-haiku-4-5 \
+hmz run -f @local/triage -a triager=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "The build is red: find out why"
 ```
 

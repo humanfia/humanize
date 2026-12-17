@@ -181,6 +181,9 @@ def _card(held: Sequence[dict[str, Any]], version: str, *, deep: bool) -> str:
     """The `SKILL.md`, with every command in it or only the ones `hmz` is followed by."""
     import yaml
 
+    # The commands that read their own line, which it lists none of.
+    from .help import reading
+
     front = yaml.safe_dump(
         {
             "name": NAME,
@@ -237,23 +240,41 @@ def _card(held: Sequence[dict[str, Any]], version: str, *, deep: bool) -> str:
         "",
         f"## {t('Conventions')}",
         "",
+        t(
+            "These hold for every command listed here but a group named alone, which "
+            "prints its commands; {commands} read their own line, and their `--help` says "
+            "what each takes.",
+            commands=reading("hmz "),
+        ),
+        "",
         "- "
         + t(
             "Pass `--json` to any command to get one JSON document on standard output "
-            "and nothing else there. Prefer it when a program reads the answer."
+            "and nothing else there, or one object a line where its `--help` says so. "
+            "Prefer it when a program reads the answer."
         ),
         "- "
         + t(
-            "Under `--json`, a command that fails prints this document instead and "
-            "exits with a status other than 0:"
+            "Under `--json`, a refusal, a daemon not reached or a line found wrong once "
+            "read prints this document instead, and exits with a status other than 0, "
+            "unless the command's `--help` says otherwise:"
         )
         + ' `{"error": {"code": 404, "message": "..."}}`',
+        "- "
+        + t(
+            "A line the parser refuses is a usage error on standard error, with status "
+            "2, under `--json` too."
+        ),
         "- "
         + t(
             "`--daemon NAME` asks another daemon than this machine's, by the name it "
             "is kept under in the daemon list."
         ),
-        "- " + t("Every command ends with one of these exit statuses:"),
+        "- "
+        + t(
+            "Every command ends with one of these exit statuses, or with one its "
+            "`--help` lists as its own:"
+        ),
         *(f"  - `{one.code}`: {t(one.says)}" for one in tree.EXITS),
         *_locally(held),
         "",

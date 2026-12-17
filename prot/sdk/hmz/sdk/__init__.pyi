@@ -168,13 +168,15 @@ class Hmz:
         Where any role is given as a driver object, a private daemon of this program's
         (see `fakes`), which checks it in this process and is torn down once it has;
         `Run.start` starts another with the same objects. A `git+` flow is checked by
-        neither here: it is fetched and checked as `Run.start` starts the epic. Returns
-        the arguments and, but for a `git+` flow, the check's answer. Parameters are as
-        for `run`.
+        neither here: it is fetched and checked as `Run.start` starts the epic; this
+        machine's daemon is asked which daemon it is all the same, for the start's name
+        (`Run.attempt`). Returns the arguments and, but for a `git+` flow, the check's
+        answer. Parameters are as for `run`.
 
         Raises:
             Refused: As for `run`.
             RuntimeError: As for `run`.
+            OSError: This machine's daemon cannot be reached or started.
         """
 
     def run(
@@ -209,7 +211,7 @@ class Hmz:
         of the flow here that is the newest of its line, passing over one running and one
         that saved no progress), an epic's name (a `str` holding no path separator;
         `Refused` with code 404 for one no epic has), or an epic directory. An epic is
-        picked up once: the run checks it as `Epics.barred` does, for this workspace and
+        picked up once: the run checks it as `Epics.standing` does, for this workspace and
         flow, and claims it as the new epic begins, which a run that lost the claim ends
         `refused` for. Under a finite `budget.cost`, a resumed epic's cost is that less
         what its line spent before it (`Run.budget`); its duration and output tokens are
@@ -228,10 +230,13 @@ class Hmz:
                 declares no entry point of it` for a `Flow` its flow does not declare,
                 and `<ref>: <why>` for an `hmz.toml` that cannot be read or is no
                 flow's; `<repr> is not a flow` for any other object;
-                `<epic> has no saved progress to resume from`, `<flow> has no run to
+                `<epic> has no saved progress to resume from` (with `data`
+                `{"unsaved": True}`, which no other refusal has: a run started afresh is
+                not stood in the way of by it), `<flow> has no run to
                 resume here: none saved any progress` (or `: <epic>, the newest epic
                 of its line, is still going`), `<epic> cannot be resumed[ here]:
-                <why>` as `Epics.barred` says it, and, under a finite `budget.cost`,
+                <why>` as `Epics.standing` says it in `barred`, and, under a finite
+                `budget.cost`,
                 `<epic> cannot be resumed: what its line spent cannot be counted, ...` and
                 `<epic> cannot be resumed: its line has spent <money> of cost=<cost>
                 already; raise budget.cost to go on`.
@@ -286,7 +291,7 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far."""
+        """What the epic has spent so far, `cost_complete` among it (see `hmz.flows.Usage`)."""
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -300,9 +305,11 @@ class Run:
     def attempt(self) -> str:
         """What this start is called: made with the `Run`, before anything is sent.
 
-        `start()` reserves it as it attaches, so that `Epics.attempt` finds the start by it
-        from then on, under way or done; the epic it makes says it, and its flow reads it as
-        `ctx.attempt`.
+        `<daemon>_<rest>`, naming the daemon that checked the run (its machine, store and directory,
+        as `session.hello` says it), where that daemon says one. `start()` reserves it as it
+        attaches, so that `Epics.attempt` finds the start by it from then on, under way or
+        done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
+        other than the one it names refuses to take it, and answers it `unknown`.
         """
 
     @property
@@ -370,7 +377,10 @@ class Run:
         as `refused` (see `raised`).
 
         Raises:
-            Refused: The epic was refused.
+            Refused: The epic was refused before it was carried out.
+            ConnectionError: The answer was lost -- the daemon's session, or its host's link,
+                went before it came -- so the start may have been carried out: ask
+                `Epics.attempt` with `attempt`.
             OSError: The daemon cannot be reached or started.
             RuntimeError: Called a second time.
         """
@@ -942,9 +952,10 @@ class Epics:
     Every `epic` argument is an epic's name. Each call is a session with this machine's
     daemon, started where none runs; the SDK reads no epic's files. Every method but `read`
     raises `Refused` (code 404) for a name no epic has, and every one raises `OSError`
-    where the daemon cannot be reached or started. For an epic whose record is there and
-    cannot be read now, `read` raises `OSError`, `liveness` says `unknown` (and so `going`
-    `True`), and the others raise `Refused` (code 503).
+    where the daemon cannot be reached or started, and `Refused` with data `{lost: true}`
+    where its answer was lost. For an epic whose record is there and
+    cannot be read now, `read`, `standing` and `picks_up` raise `OSError`, `going` says
+    `True`, and the others raise `Refused` (code 503).
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
@@ -996,47 +1007,33 @@ class Epics:
         a starter still attached, or taken by a host whose run has not put its epic in place
         nor ended; `("absent", "")` for one neither under way nor made, as far as every host
         of the workspace and every epic kept for it could say; `("unknown", "")` where one of
-        them could not, or more than one epic says it. Of the epics of this machine's daemon.
+        them could not, or more than one epic says it, or where the attempt names another
+        daemon than this machine's (on another machine, store or directory), which cannot
+        have seen it. Of the epics of this machine's daemon.
+        """
+
+    def standing(self, epic: str) -> Standing:
+        """Whether it can be picked up now, every part of it from one reading (`runs.get`).
+
+        Raises:
+            OSError: Its record cannot be read now.
         """
 
     def picks_up(self, epic: str) -> bool:
-        """Whether a run can pick it up now: `barred` is `""` and its run saved progress."""
+        """Whether a run can pick it up now, as `standing(epic).picks_up` says.
 
-    def barred(self, epic: str) -> str:
-        """What stands in the way of picking it up now, in words, or `""`.
-
-        Copied as history, imported from what is not here (`foreign`), running or not known
-        not to be (`liveness`), saved progress that cannot be read whole, or picked up
-        already, naming the epic that did and the newest of its line, or, where more than
-        one picked it up, each of them -- or whether it was picked up that cannot be told,
-        where its claim, or an epic beside it, cannot be read. `""` also for an epic whose
-        run saved no progress and that nothing else stands in the way of, which a run started
-        afresh is not stood in the way of; an epic of a resumable flow whose journal is not
-        there, or holds no line, has lost what it saved, which stands in the way.
-        """
-
-    def line(self, epic: str) -> list[str]:
-        """The epics of its line, oldest first, each picked up by the next.
-
-        As far as each can be read, and while one alone picked it up: at an epic two picked
-        up -- as an older Humanize let happen, and as an import going on from an epic
-        another claimed does -- it stops. The last is the one to pick up,
-        where `barred` says nothing stands in its way.
-        """
-
-    def liveness(self, epic: str) -> str:
-        """`running`, `stopped` or `unknown`: whether its run is going, as its lock says.
-
-        Running while its lock is held, stopped once it is free; where its lock cannot say,
-        as its record settles it (as the daemon's `runs.get` answers `liveness`), else
-        `unknown`, as for a record that cannot be read now. Never read as ended.
+        Raises:
+            OSError: Its record cannot be read now.
         """
 
     def foreign(self, epic: str) -> str:
         """Why an imported epic cannot be picked up here, or `""`."""
 
     def going(self, epic: str) -> bool:
-        """Whether the epic may still be going, in any process: `liveness` is not `stopped`."""
+        """Whether the epic may still be going, in any process.
+
+        Its `standing`'s `liveness` is not `stopped`, or its record cannot be read now.
+        """
 
     def ending(self, epic: str) -> str:
         """`done`, `failed`, `stopped`, `running` or `unfinished`, as `going` reads it.
@@ -1511,8 +1508,8 @@ class Declared:
 
     `params` is its params as a JSON Schema; `resumes` whether an epic of it in the workspace
     is to be picked up now; `resumed` the epic `resume=True` chooses, by name (`""` for
-    none), which `Epics.barred` may yet say stands in the way; `remembered` what the
-    workspace last set it up with: `agents`,
+    none), which `Epics.standing` may yet say stands in the way (`barred`); `remembered`
+    what the workspace last set it up with: `agents`,
     `envs`, `params`, `budget`, `profile_flow`, `profile_environment` and `backup`. A pool
     role is one of `envs`, its `pool` true.
     """
@@ -1677,6 +1674,38 @@ class Update(NamedTuple):
     version: str
 
 @type_check_only
+class Standing(NamedTuple):
+    """Whether one epic can be picked up now, as one reading of it says (`Epics.standing`).
+
+    `picks_up`: whether a run can pick it up now: nothing stands in its way and its run saved
+    progress.
+
+    `barred`: what stands in the way of picking it up now, in words, or `""`. Copied as
+    history, imported from what is not here (`Epics.foreign`), running or not known not to
+    be (`liveness`), saved progress that cannot be read whole, or picked up already, naming
+    the epic that did and the newest of its line, or, where more than one picked it up, each
+    of them -- or whether it was picked up that cannot be told, where its claim, or an epic
+    beside it, cannot be read. `""` also for an epic whose run saved no progress and that
+    nothing else stands in the way of, which a run started afresh is not stood in the way
+    of, and which `picks_up` tells apart; an epic of a resumable flow whose journal is not
+    there, or holds no line, has lost what it saved, which stands in the way.
+
+    `line`: the epics of its line, oldest first, each picked up by the next, as far as each
+    can be read and while one alone picked it up: at an epic two picked up -- as an older
+    Humanize let happen, and as an import going on from an epic another claimed does -- it
+    stops. The last is the one to pick up, where `barred` says nothing stands in its way.
+
+    `liveness`: `running`, `stopped` or `unknown`, whether its run is going, as its lock
+    says: running while its lock is held, stopped once it is free; where its lock cannot
+    say, as its record settles it, else `unknown`. Never read as ended.
+    """
+
+    picks_up: bool
+    barred: str
+    line: tuple[str, ...]
+    liveness: str
+
+@type_check_only
 class Skipped(NamedTuple):
     """`at` is the entry's directory or archive on the daemon's machine."""
 
@@ -1689,15 +1718,19 @@ class Ran(tuple[Any, ...]):
 
     `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
     or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
-    `Run.raised` reads one, `""` for none; `spent` has `cost`, `output_tokens` and
-    `seconds`, what each time it was opened spent as its last figure says (its `usage` as
-    it ended, else what it had spent as its last turn ended), or is `None`; `spent_before`
-    is what its line spent before it, in US dollars, as its `began` says (`0.0` for an
-    epic that picked none up, `None` for one that picked one up without counting it);
-    `backed` is as `Backups.state` says it; `unread` says why not every session it opened
-    can be read -- a record of it that cannot be read whole, or a line of one opening a
-    session or calling a flow that is not one, or that the daemon says nothing of it -- `""`
-    for none: `sessions` are then those that could be read.
+    `Run.raised` reads one, `""` for none; `spent` is what each time it was opened spent
+    as its last figure says (its `usage` as it ended, else its last `spending`: as it
+    began, or as a turn of it last began or ended), or `None` where none says one: its
+    `output_tokens` and `seconds` summed over those that say them, and its `cost`, in US
+    dollars, only where every time it was opened says one -- a figure says no cost
+    while a turn of it is under way, nor once it has spent what could not be priced --
+    so that one without `cost` spent what is not known; `spent_before` is what its line
+    spent before it, in US dollars, as its `began` says (`0.0` for an epic that picked
+    none up, `None` for one that picked one up without counting it); `backed` is as
+    `Backups.state` says it; `unread` says why not every session it opened can be read --
+    a record of it that cannot be read whole, or a line of one opening a session or
+    calling a flow that is not one, or that the daemon says nothing of it -- `""` for
+    none: `sessions` are then those that could be read.
     """
 
     at: Path

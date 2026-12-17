@@ -35,7 +35,7 @@ from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
 from hmz.runtime.flowing.specs import AgentSpec, EnvSpec, parse_agents, parse_envs
 from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, Ask
-from hmz.runtime.runner import Runner
+from hmz.runtime.runner import Recorder, Runner, spent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
@@ -167,6 +167,13 @@ class Env:
         return f"{self.driver}:{self.workdir}"
 
 
+@dataclass(frozen=True)
+class Listed:
+    """One reading of the price list, as far as a runner reads one."""
+
+    price: Callable[[str], object | None]
+
+
 @dataclass
 class Flowing:
     """Everything a runner asks of the engine and its drivers, answered here."""
@@ -260,7 +267,9 @@ def engine_(declared: Declaration, monkeypatch: pytest.MonkeyPatch) -> Flowing:
     monkeypatch.setattr(environments, "settle", made.settle)
     monkeypatch.setattr(flowing_specs, "fallbacks", _nowhere)
     monkeypatch.setattr(providers, "find", made.find)
-    monkeypatch.setattr(prices, "price", made.priced.get)
+    monkeypatch.setattr(
+        prices, "read", lambda: cast("Any", Listed(price=made.priced.get))
+    )
 
     def ready(*, stopped: object = None) -> bool:
         made.readied += 1
@@ -570,12 +579,17 @@ def test_resuming_with_nothing_to_resume_is_refused(
 ) -> None:
     engine_.impl.resumable = True
 
-    with pytest.raises(Refused, match="has no run to resume here"):
+    with pytest.raises(Refused, match="has no run to resume here") as nothing:
         _runner(resume=True, workspace=tmp_path)
-    with pytest.raises(Refused, match="has no saved progress"):
+    with pytest.raises(Refused, match="has no saved progress") as unsaved:
         _runner(resume=_picked_up(tmp_path, saved=False), workspace=tmp_path)
-    with pytest.raises(Refused, match="no epic is kept at"):
+    with pytest.raises(Refused, match="no epic is kept at") as missing:
         _runner(resume=tmp_path / "empty", workspace=tmp_path)
+    # Refused where it was looked for, leaving nothing behind there.
+    assert not (tmp_path / ".picking").exists()
+    # Only the one that saved no progress says so, apart from every other refusal.
+    assert unsaved.value.data == {"unsaved": True}
+    assert "unsaved" not in nothing.value.data | missing.value.data
     # The newest of a line still going is passed over, and nothing older of it is picked
     # up in its place: said as such, never as nothing saved.
     first = _picked_up(tmp_path)
@@ -593,6 +607,19 @@ def test_resuming_with_nothing_to_resume_is_refused(
         )
 
 
+def test_an_epic_whose_pick_up_lock_cannot_be_held_is_refused_as_such(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    unsaved = _picked_up(tmp_path, saved=False)
+    (unsaved.parent / ".picking").mkdir()
+
+    # Read as `runs.get` reads it: what stands in the way, never as saving nothing.
+    with pytest.raises(Refused, match="cannot be resumed") as refused:
+        _runner(resume=unsaved, workspace=tmp_path)
+    assert "unsaved" not in refused.value.data
+
+
 def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(
     engine_: Flowing, tmp_path: Path
 ) -> None:
@@ -601,7 +628,7 @@ def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(
 
     assert _runner(resume=named, workspace=tmp_path).picked_up == named
     assert _runner(resume=str(named), workspace=tmp_path).picked_up == named
-    # By its name alone, as `hmz runs list` prints one: of the workspace's epics.
+    # By its name alone, as `hmz epic list` prints one: of the workspace's epics.
     assert _runner(resume=named.name, workspace=tmp_path).picked_up == named
 
     newest = _picked_up(tmp_path)
@@ -650,6 +677,47 @@ def test_a_run_imported_from_a_workspace_not_here_is_not_picked_up(
         _runner(resume=named)
 
 
+# ------------------------------------------------------------------ what a run spent
+
+
+@pytest.mark.parametrize(
+    ("usage", "settled", "cost"),
+    [
+        (Usage(cost=1.5, output_tokens=3), True, 1.5),
+        # A turn under way, something spent that could not be priced, no sum of dollars.
+        (Usage(cost=1.5, output_tokens=3), False, None),
+        (Usage(cost=1.5, output_tokens=3, cost_complete=False), True, None),
+        (Usage(cost=-2.0, output_tokens=3), True, None),
+        (Usage(cost=math.inf, output_tokens=3), True, None),
+    ],
+)
+def test_a_figure_says_its_cost_only_where_it_is_all_the_epic_spent(
+    tmp_path: Path, usage: Usage, settled: bool, cost: float | None
+) -> None:
+    with epic.Epic("f", "t", tmp_path) as written:
+        spent(written, usage, event="spending", settled=settled)
+        said = json.loads(epic.journal(written.path).read_text().splitlines()[-1])
+
+    assert said.get("cost") == cost
+    assert said["output_tokens"] == 3
+
+
+def test_a_run_over_writes_nothing_more_of_what_it_spent(tmp_path: Path) -> None:
+    with epic.Epic("f", "t", tmp_path, resumable=True) as written:
+        recorder = Recorder(written)
+        recorder.began(lambda: Usage(cost=1.0))
+        assert recorder.turning()
+        # Over with a turn of it under way: what that goes on to spend is in no figure.
+        assert not recorder.finished().cost_complete
+        record = epic.journal(written.path)
+        before = record.read_text()
+
+        # A turn that outlived its run: its end says nothing, and nothing starts after it.
+        assert recorder.turned()
+        assert not recorder.turning()
+        assert record.read_text() == before
+
+
 # ------------------------------------------------------------------ prices
 
 
@@ -687,10 +755,10 @@ def test_a_run_with_no_cost_cap_fetches_prices_without_waiting(
 def test_a_price_that_is_not_a_number_refuses_the_run_capped_or_not(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch, budget: dict[str, float]
 ) -> None:
-    def price(model: str) -> None:
+    def read() -> None:
         raise prices.PriceError("prices opus's output tokens at nan dollars")
 
-    monkeypatch.setattr(prices, "price", price)
+    monkeypatch.setattr(prices, "read", read)
     runner = _runner(budget=budget)
 
     with pytest.raises(Refused, match="opus's output tokens at nan"):

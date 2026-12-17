@@ -10,8 +10,8 @@ A scene asks for `world`, and has:
 
 - a person `alex` on a machine `studio`, whose home holds a project `shop` -- a small git
   repository, which is the working directory and what the interfaces open on -- and Humanize's
-  own directories where a person's are (`~/.config/humanize`, `~/.local/share/humanize`,
-  `~/.local/state/humanize`, `~/.cache/humanize`), all under a temporary directory with no
+  own directories where a person's are (`~/.config/hmz`, `~/.local/share/hmz`,
+  `~/.local/state/hmz`, `~/.cache/hmz`), all under a temporary directory with no
   name of this machine's in it;
 - this machine's daemon, held in the test's process (the `daemon` fixture);
 - a stand-in `claude` as the only coding agent, serving `claude-haiku-4-5` and
@@ -236,7 +236,7 @@ _SHOP = {
 _SIGN_OFF = '''
 """Sign-off -- an agent does the task, and a person approves what it did.
 
-    hmz exec -f @local/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
+    hmz run -f @local/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
 """
 
 import enum
@@ -631,12 +631,12 @@ class World:
 
     @property
     def data(self) -> Path:
-        """Where Humanize keeps the person's epics and chats: `~/.local/share/humanize`."""
+        """Where Humanize keeps the person's epics and chats: `~/.local/share/hmz`."""
         return hmz.places.data()
 
     @property
     def state(self) -> Path:
-        """Where it keeps what environments derive: `~/.local/state/humanize`."""
+        """Where it keeps what environments derive: `~/.local/state/hmz`."""
         return hmz.places.state()
 
     # -- the interfaces -----------------------------------------------------------------

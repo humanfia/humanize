@@ -161,14 +161,14 @@ In `hmz`, type `/flow @local/review_parts` once to set the flow up, then `/flow 
 
 ### From the command line
 
-Run the flow with `hmz exec`. Output lines from concurrent turns interleave as they arrive, and the status line shows `3 turns working`.
+Run the flow with `hmz run`. Output lines from concurrent turns interleave as they arrive, and the status line shows `3 turns working`.
 
 ```sh
-hmz exec -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
+hmz run -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Review the shop for bugs"
 ```
 
-![hmz exec runs the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
+![hmz run running the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
 
 ## Test that turns overlap
 

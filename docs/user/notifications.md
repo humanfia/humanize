@@ -11,7 +11,7 @@ Humanize notifies you when an epic or chat you are not viewing ends, asks a ques
 
 ## What raises a notice
 
-The daemon creates notices for every epic and chat it holds, regardless of which interface started it (`hmz exec` included). There are five kinds.
+The daemon creates notices for every epic and chat it holds, regardless of which interface started it (`hmz run` included). There are five kinds.
 
 | Kind | When |
 | --- | --- |
@@ -113,6 +113,6 @@ See [hmz notice](/reference/cli#hmz-notice).
 - The app and terminal store settings separately. App settings live in the browser or Humanize Desktop rather than the daemon, so each device has its own, and clearing site data resets them.
 - The app skips system notifications for notices received more than ten minutes late (for example, while the page was closed), but still marks the row unread.
 - Terminal cards and dots last only while `hmz` stays open. Chats have no row in `/epics`, so they show a card but no dot.
-- `hmz exec` and `hmz chat` do not show notifications of their own.
+- `hmz run` and `hmz chat` do not show notifications of their own.
 - If system notifications do not appear, check **System Settings → Notifications → Humanize Desktop** on macOS, or **Settings → System → Notifications** on Windows.
 - Programs can read the same notices. See [Events and records](/reference/events).

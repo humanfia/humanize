@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: a flow `tidy` whose module holds two
 functions, declared as its entry points `main` and `once`. It is put among the project's own
-flows, run with `hmz exec`, picked in the app's New epic and set up in the terminal. Run it by
+flows, run with `hmz run`, picked in the app's New epic and set up in the terminal. Run it by
 naming it: `uv run pytest e2e/docs/test_docs_builder_flow.py`.
 """
 
@@ -130,7 +130,7 @@ def _written(world: World, source: str = _TIDY) -> None:
 def _exec(flow: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         flow,
         "-a",
