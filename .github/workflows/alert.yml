@@ -1,0 +1,50 @@
+# Tells the maintainers that `main` is red. Whenever a `check.yml` run on `main` ends, whichever it
+# was, .github/scripts/alert.sh looks at the newest `check.yml` run on `main`, nightly or by hand,
+# at its newest attempt, and does nothing while that one is still running or waiting its turn. Once
+# it has ended in failure, cancellation (such as by a job's time limit), timeout or startup failure,
+# it opens an issue, or comments on the one that is open, once for that attempt; a pass closes the
+# issue. So an older run never speaks for `main`, and an alert that GitHub drops while another waits
+# loses nothing: the one that runs does the same look, and the newest run's own end triggers one
+# after it. What it posts is fixed text and the run's id, attempt, commit, conclusion and URL, each
+# checked against its form first; which jobs failed, and why, is read on the run.
+# docs/maintainer/ci.md has the rest.
+#
+# `workflow_run` runs this file as it is on `main`, with a token that can write, whatever the run it
+# reports on was: so this makes a sparse checkout of `.github/scripts` from the commit of `main` it
+# runs, runs only alert.sh from it, reads that run's metadata through the API, and never checks out,
+# downloads or runs anything of that run.
+
+name: alert
+
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+# One alert runs, one waits: each reads the issue and then writes it. A waiting one that a newer
+# one replaces loses nothing, as above.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  red-main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # the script
+      actions: read # the runs of check.yml
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/alert.sh
