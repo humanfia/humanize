@@ -297,7 +297,7 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         # `hmz web`: the page's server, and the origins it answers.
         ("hmz.cli.web", "hmz.web"),
         # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
-        # daemon itself.
+        # daemon itself; and `hmz daemon install`, which installs no service it is not here for.
         ("hmz.cli.daemon", "hmz.daemon.serving"),
     }
 )
@@ -319,8 +319,6 @@ EDGES: dict[str, set[str]] = {
         "hmz.reach.local",
         # `hmz migrate`, and the notice before a command: an earlier release's storage.
         "hmz.runtime.migration",
-        # `hmz daemon install` and `uninstall` on Linux: the systemd unit, and where it is.
-        "hmz.runtime.migration.systemd",
     },
     # The p2p carrier a route is dialled over, which ships with the network connectors.
     "hmz.reach.daemons": {"hmz.p2p"},

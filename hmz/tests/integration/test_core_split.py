@@ -102,15 +102,26 @@ print(json.dumps(said))
 """
 )
 
-#: `hmz` with only the client of hmz: each line's status, and what it said on standard error.
+#: `hmz` with only the client of hmz: each line's status, and what it said on standard error;
+#: and what it asked of the service manager, which here is one that cannot be reached.
 COMMAND_LINE = (
     REFUSING
     + """
 import contextlib
 import io
+import subprocess
 
 from hmz.cli import main
 
+ran = []
+
+
+def manager(step, **_):
+    ran.append(step)
+    return subprocess.CompletedProcess(step, 1, "", "no service manager here\\n")
+
+
+subprocess.run = manager
 said = {}
 for line in (
     ["web", "--help"],
@@ -119,6 +130,8 @@ for line in (
     [],
     ["web", "--no-open"],
     ["daemon", "serve"],
+    ["daemon", "install"],
+    ["daemon", "uninstall"],
 ):
     out, err = io.StringIO(), io.StringIO()
     before = len(asked)
@@ -128,6 +141,7 @@ for line in (
     except SystemExit as ended:
         status = ended.code
     said[" ".join(line)] = [status, err.getvalue(), asked[before:]]
+said["ran"] = ran
 print(json.dumps(said))
 """
 )
@@ -232,6 +246,12 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
 
 
 def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
+    if sys.platform == "darwin":
+        service = Path.home() / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
+        asked_the_manager: list[list[str]] = []
+    else:
+        service = Path.home() / ".config/systemd/user/hmz-daemon.service"
+        asked_the_manager = [["systemctl", "--user", "show-environment"]]
     said = _said(COMMAND_LINE, json.dumps(ABSENT))
 
     # Each line's own help asks for nothing missing.
@@ -242,12 +262,22 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
         ("", "hmz.tui", "the terminal interface", "hmz.tui"),
         ("web --no-open", "hmz.web", "the web interface", "hmz.web"),
         ("daemon serve", "hmz.daemon.serving", "the daemon", "hmz.daemon"),
+        ("daemon install", "hmz.daemon.serving", "the daemon", "hmz.daemon"),
     ):
         assert said[line] == [
             1,
             f"hmz: {what} is not installed: install {which} of hmz, which ships it\n",
             [asked],
         ]
+    # No service was written that the daemon is not here to run; removing one asks nothing of
+    # the daemon of hmz, only the service manager where the unit is.
+    assert not service.exists()
+    assert said["daemon uninstall"] == [
+        1,
+        f"hmz: no service is installed at {service}\n",
+        [],
+    ]
+    assert said["ran"] == asked_the_manager
 
 
 def test_a_program_with_every_distribution_has_the_daemons_own_fakes() -> None:
