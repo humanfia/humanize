@@ -33,7 +33,9 @@ run passes. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly i
 topic. A change to `suite.yml` runs a job only where
 it changed that job's own definition (its `if` aside), and every job where it changed the
 `env`, `permissions` or inputs all of them share; its filters run nothing but the `core` topic,
-whose `test_core_ci_filters.py` holds them to the tests.
+whose `test_core_ci_filters.py` holds them to the tests. A pull request that changes 3,000 files
+or more reaches the most the API `plan` reads the changed files from lists, so it may be cut
+short: it runs every fast-path Linux job, and none of the Landlock, desktop or macOS ones.
 
 ## What merges without macOS
 
