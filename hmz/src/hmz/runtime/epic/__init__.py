@@ -64,13 +64,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
-import fcntl
+import errno
 import json
+import logging
 import os
 import re
 import reprlib
 import shutil
-import subprocess
 import threading
 import uuid
 from functools import cache
@@ -90,13 +90,31 @@ from hmz.model.epics import (
 )
 from hmz.places import data
 
+from .lines import (
+    HELD,
+    Taking,
+    Uncarried,
+    alone,
+    foreign,
+    going,
+    hold,
+    liveness,
+    outlay,
+    picks_up,
+    recorded,
+    resumed,
+    synced,
+    taking,
+)
+from .replay import HEADER, framed, replayed
+from .spend import dollars, figures, spending, tallied
+
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
-
-    from .tracing.profile import Profiler, Sampler
+    from hmz.runtime.tracing.profile import Profiler, Sampler
 
 __all__ = [
     "AUTO_TITLE",
@@ -113,8 +131,10 @@ __all__ = [
     "TRACES",
     "Epic",
     "Sub",
+    "Taking",
     "Uncarried",
     "adopted",
+    "appended",
     "began_record",
     "called",
     "carried",
@@ -130,20 +150,27 @@ __all__ = [
     "harnessed",
     "historical",
     "journal",
+    "liveness",
     "logs",
+    "looked_up",
     "note",
     "opened",
+    "outlay",
     "picks_up",
     "read",
     "records",
     "resumed",
     "sessions",
+    "settled",
     "spending",
     "state",
+    "taking",
     "tree",
     "under",
     "where",
 ]
+
+log = logging.getLogger(__name__)
 
 #: What a directory may be called after: everything else in a path is flattened, the way the
 #: agents themselves flatten a workspace into the folder they log it under.
@@ -180,11 +207,6 @@ SESSIONS = "sessions"
 RESUME = "resume.jsonl"
 MIGRATED = "migrated"
 
-#: What a run holds locked for as long as it is going, which is what says it is going: the
-#: journal of a run under way reads exactly as the journal of one somebody stopped, and a
-#: run picked up while the run it is picked up from goes on is two loops on one directory.
-#: Held by the process, so a run killed outright lets go of it with its process.
-_HELD = ".held"
 
 #: Where the traces gathered of one run go, inside that run's own directory. A trace of a run
 #: belongs with the run: the sessions it points at and the state it left are already there.
@@ -333,192 +355,17 @@ def harnessed(machine: MachineConfig | None) -> str:
     return "local"
 
 
-def _journal(epic: Path) -> Iterator[dict[str, Any]]:
-    """Every record of one epic's resume journal, skipping what a killed run left half-written.
-
-    Args:
-      epic: The epic's directory.
-
-    Yields:
-      One record apiece, and nothing at all for an epic that keeps no journal.
-    """
-    try:
-        lines = (epic / RESUME).read_bytes().splitlines()
-    except OSError:
-        return
-    for line in lines:
-        try:
-            said = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(said, dict):
-            yield cast("dict[str, Any]", said)
-
-
-def picks_up(epic: Path) -> bool:
-    """Whether a run can be picked up from one epic: whether its journal holds a flow call.
-
-    Args:
-      epic: The epic's directory.
-
-    Returns:
-      True where the run was of a resumable flow and got as far as writing its first call
-      down; False for any other run, for one killed before it wrote anything, for one
-      still going -- a run picked up from one that goes on is two loops on one directory --
-      and for one imported from a workspace this machine has not got (:func:`foreign`).
-    """
-    return (
-        not going(epic)
-        and any(one.get("t") == "call" for one in _journal(epic))
-        and not foreign(epic)
-    )
-
-
-def foreign(epic: Path) -> str:
-    """Why a recorded run cannot be picked up on this machine.
-
-    A run picked up goes on in the workspace it ran in, from where it got to there. So the
-    workspace it says has to be here, at that very path, and -- where it is a repository and
-    the bundle said which commit it was on -- has to hold that commit.
-
-    Args:
-      epic: The epic's directory.
-
-    Returns:
-      Why not, in words, or "" for a run that was not imported or can be picked up here.
-    """
-    if historical(epic):
-        return "the run was copied as history by hmz migrate"
-    events = _events(epic)
-    # The last: a run imported, exported again and imported here is on the commit it was
-    # exported from the second time.
-    imported = next(
-        (one for one in reversed(events) if one.get("event") == "imported"), None
-    )
-    if imported is None:
-        return ""
-    ran_in = next(
-        (
-            str(one.get("workspace") or "")
-            for one in events
-            if one.get("event") == "began"
-        ),
-        "",
-    )
-    at = Path(ran_in)
-    if not ran_in or not at.is_dir():
-        return f"the workspace it ran in, {ran_in or 'unsaid'}, is not on this machine"
-    if at.resolve() != at:
-        return f"the workspace it ran in, {ran_in}, is {at.resolve()} here"
-    head = str(imported.get("head") or "")
-    if head and not _holds(at, head):
-        return f"the workspace it ran in, {ran_in}, has no commit {head[:12]}"
-    return ""
-
-
-def _holds(at: Path, head: str) -> bool:
-    """Whether a workspace holds one commit, or is no repository to hold one in.
-
-    Args:
-      at: The workspace.
-      head: The commit.
-
-    Returns:
-      False for a repository without it, and True otherwise -- a directory that is not one,
-      or a machine with no git to ask, being a workspace with nothing to check.
-    """
-    return (
-        _git_here(at, "cat-file", "-e", f"{head}^{{commit}}") == 0
-        or _git_here(at, "rev-parse", "--git-dir") != 0
-    )
-
-
-#: What git is run with where it only looks at a repository on this machine: no transport
-#: allowed, an empty list that outranks whatever the repository configures, and no lazy fetch
-#: of what a partial clone left out -- either of which would send git to another machine for
-#: a look.
-_NOWHERE = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1"}
-
-
-def _git_here(at: Path, *said: str) -> int:
-    """How `git -C at said...` ends, reaching no other machine (:data:`_NOWHERE`).
-
-    Args:
-      at: The repository, or a directory that may be one.
-      said: What git is told.
-
-    Returns:
-      Its status, or 0 where git could not be run.
-    """
-    try:
-        return subprocess.run(
-            ["git", "-C", str(at), *said],
-            capture_output=True,
-            timeout=20.0,
-            check=False,
-            stdin=subprocess.DEVNULL,
-            env={**os.environ, **_NOWHERE},
-        ).returncode
-    except (OSError, subprocess.SubprocessError):
-        return 0
-
-
-def _hold(at: Path) -> int | None:
-    """Holds what says a run is going, for as long as the descriptor is open.
-
-    Args:
-      at: The file.
-
-    Returns:
-      The descriptor, not inherited by anything the run starts -- an agent's process left
-      behind would otherwise keep the run going after it ended -- or None where it cannot be
-      held, which is a run that cannot say it is going rather than one that cannot run.
-    """
-    try:
-        held = os.open(at, os.O_RDWR | os.O_CREAT, 0o600)
-    except OSError:
-        return None
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        os.close(held)
-        return None
-    return held
-
-
-def going(epic: Path) -> bool:
-    """Whether the run one epic is of is still going, here or in any other process.
-
-    Args:
-      epic: The epic's directory.
-
-    Returns:
-      True while the process running it holds it, and False for a run that ended, one whose
-      process went, and one written before runs held anything.
-    """
-    try:
-        held = os.open(epic / _HELD, os.O_RDONLY)
-    except OSError:
-        return False
-    try:
-        fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(held)
-    return False
-
-
 def ending(ran: Ran, *, going: bool) -> str:
     """How one epic went, as a list of them is found by: one of :data:`hmz.model.epics.ENDINGS`.
 
+    `running` while it may be going -- one closing, whose end is written already, among them,
+    as whether it goes says it -- else how its record says it ended, or `unfinished`.
+
     Args:
       ran: The epic.
-      going: Whether a process holds it now, which only one with no end written down asks.
+      going: Whether it may be going (:func:`going`).
     """
-    return ran.how or (RUNNING if going else UNFINISHED)
+    return RUNNING if going else ran.how or UNFINISHED
 
 
 def state(epic: Path, flow: str = "") -> dict[str, Any]:
@@ -533,60 +380,21 @@ def state(epic: Path, flow: str = "") -> dict[str, Any]:
       What it kept, key by key, and nothing at all where that flow kept nothing or the run
       kept no journal.
     """
-    calls: dict[int, str] = {}
-    held: dict[int, dict[str, Any]] = {}
-    which: int | None = None
-    for said in _journal(epic):
-        kind = said.get("t")
-        try:
-            ident = int(said["id"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        if kind == "call":
-            calls[ident] = str(said.get("ref") or "")
-            held[ident] = {}
-            if (not flow and said.get("parent") == 0 and which is None) or (
-                flow and calls[ident] == flow
-            ):
-                which = ident
-        elif kind == "set" and ident in held:
-            held[ident][str(said.get("key"))] = said.get("value")
-        elif kind == "del" and ident in held:
-            held[ident].pop(str(said.get("key")), None)
-    return held.get(which, {}) if which is not None else {}
-
-
-def resumed(flow: str, workspace: Path | str | None = None) -> Path | None:
-    """The epic a resumable flow's next run picks up from: the newest one it can be.
-
-    Args:
-      flow: The flow, by its canonical ref or as it was named when it was run.
-      workspace: Where it runs, defaulting to this directory.
-
-    Returns:
-      The newest epic of that flow here whose run was resumable and wrote its journal, or
-      None where there is none -- a flow that never ran here, ran as something that could
-      not be picked up, or was killed before it wrote anything down.
-    """
-    for epic in reversed(epics(workspace)):
-        began = next(
-            (one for one in _events(epic) if one.get("event") == "began"), None
-        )
-        if began is None or not began.get("resumable"):
-            continue
-        if flow not in (began.get("ref"), began.get("flow")):
-            continue
-        if picks_up(epic):
-            return epic
-    return None
-
-
-class Uncarried(Exception):  # noqa: N818 -- named for what happened, as Refused is
-    """The journal of the epic a run picks up could not be copied into the run's own.
-
-    Nothing is left of the run that asked: its directory is gone again, and the epic it
-    would have picked up is as it was, to be picked up again.
-    """
+    try:
+        records, _ = framed((epic / RESUME).read_bytes())
+    except OSError:
+        return {}
+    # Read as the engine reads it, but for what it would refuse: what is there is said.
+    past = replayed(records[1:] if records[:1] == [HEADER] else records)
+    calls = list(past.calls.values())
+    kept = (
+        next((one for one in reversed(calls) if one.ref == flow), None)
+        if flow
+        else past.calls.get(past.root)
+        if past.root is not None
+        else None
+    )
+    return dict(kept.state) if kept is not None else {}
 
 
 class Epic:
@@ -609,11 +417,11 @@ class Epic:
         params: Mapping[str, Any] | None = None,
         budget: Mapping[str, Any] | None = None,
         resumable: bool = False,
-        picked_up: Path | None = None,
+        taken: Taking | None = None,
         profile_flow: bool = False,
         profile_environment: bool = False,
         backup: Sequence[str] = (),
-        reopened: bool = False,
+        reopens: Path | None = None,
         kind: Literal["flow", "chat"] = "flow",
         ai: bool = False,
         prefer: str | None = None,
@@ -622,6 +430,11 @@ class Epic:
         env: str = "",
     ) -> None:
         """Opens an epic, or a chat's record, and writes down what it is a run of.
+
+        A new one is made whole beside the others before it is put among them: in a directory
+        of its own that nothing lists, its lock held and what it began as written and synced,
+        then moved into place. So an epic is never there half made, and one picking another
+        up is either there, saying so, or not at all.
 
         Args:
           flow: The flow being run, as it was named; "" for a chat, which has none.
@@ -637,8 +450,9 @@ class Epic:
           budget: What the run may spend, as JSON, or None.
           resumable: Whether the flow says it can be picked up again, which is what makes
             the journal it keeps something to run it on rather than something to read.
-          picked_up: The epic this run is picked up from, whose journal is copied into this
-            one for the run to go on from, or None for a run starting from nothing.
+          taken: The epic this run picks up, as :func:`taking` found it while it is held --
+            its journal, copied into this one for the run to go on from, and what its line
+            spent -- or None for a run starting from nothing.
           profile_flow: Whether to sample the flow's own Python while the run goes, from the
             thread and the task this is opened on -- which is the flow's -- so that what it
             did between and around the turns is in the run's trace beside them.
@@ -648,9 +462,9 @@ class Epic:
             written down with the rest so that a run picked up again is profiled as the run
             it goes on from was.
           backup: The git repositories it is backed up to, by name.
-          reopened: Whether it goes on in the directory it is picked up from rather than a
-            new one -- a chat carried on, which is one conversation and so one record --
-            saying it was opened again where it said it began.
+          reopens: The chat it goes on in, rather than a new directory -- a chat carried on,
+            which is one conversation and so one record -- saying it was opened again where
+            it said it began; None for a new one.
           kind: `flow`, or `chat` for a chat, whose record says nothing of a flow, its envs,
             params or budget, nor of profiling.
           ai: Whether this epic or chat is an Ai-chan conversation.
@@ -661,95 +475,192 @@ class Epic:
             of this machine `workdir` names, or "".
 
         Raises:
-          Uncarried: Where the journal of the epic picked up is there and cannot be copied.
+          Uncarried: Where the epic picking another up cannot be made, which leaves nothing
+            of it and the other as it was.
+          OSError: Where a new epic cannot be made.
         """
-        reopened = reopened and picked_up is not None
-        self._begin(
-            picked_up
-            if picked_up is not None and reopened
-            else data()
-            / ("chats" if kind == CHAT else "epics")
-            / _PLAIN.sub("-", str((workspace or Path.cwd()).resolve()))
-            # The moment names it and six hex say which, since two processes may start flows
-            # in one millisecond and neither is the other's run. To the millisecond, and never
-            # the same one twice in a process, because these are read back in the order they
-            # sort in: which run a flow is picked up from is the last of them, and two named
-            # alike would otherwise be ordered by the hex, which is to say at random.
-            / f"{_stamp()}-{uuid.uuid4().hex[:6]}",
-            CHATTED if kind == CHAT else JOURNAL,
-            (workspace or Path.cwd()).resolve(),
-            flow,
-        )
-        self._at.mkdir(parents=True, exist_ok=True)
-        self._held = _hold(self._at / _HELD)
-        if picked_up is not None and not reopened:
-            # A copy rather than the file itself: the run it came from is closed, and the
-            # engine compacts what it picks up before it appends to it. Copied before this
-            # epic says it picked that one up: a run with less than that one kept would go
-            # on from less, as the run it says it goes on from.
+        here = (workspace or Path.cwd()).resolve()
+        record = CHATTED if kind == CHAT else JOURNAL
+        if reopens is not None:
+            self._begin(reopens, record, here, flow)
             try:
-                shutil.copyfile(picked_up / RESUME, self._at / RESUME)
-            except FileNotFoundError:
-                pass
-            except OSError as why:
-                if self._held is not None:
-                    os.close(self._held)
-                    self._held = None
-                shutil.rmtree(self._at, ignore_errors=True)
-                raise Uncarried(
-                    f"{picked_up.name} cannot be resumed: its saved progress could not be "
-                    f"copied ({why.strerror or why})"
+                self._held = hold(self._at / HELD)
+            except BlockingIOError as why:
+                from hmz.model import Refused
+
+                raise Refused(
+                    f"{reopens.name} goes on in another process already", code=409
                 ) from why
-        #: The programs this run starts, sampled while it runs, or None for a run nobody
-        #: asked to profile them -- which is every run not started with
-        #: `--profile-environment`.
-        self._profiler = self._profiling() if profile_environment else None
-        #: The flow's own Python, sampled while it runs, or None likewise -- started as
-        #: the epic is entered, so that a run refused before then leaves nothing sampling.
-        self._sampler = self._sampling() if profile_flow else None
-        if reopened:
-            # What it began as is said already; what carries it on is the line it goes on with.
-            self.write("reopened", task=task)
+            if self._held is None:
+                from hmz.model import Refused
+
+                # Carried on only by the one process that holds it: one that cannot be held
+                # could be carried on twice at once, and read as stopped meanwhile.
+                raise Refused(
+                    f"{reopens.name} cannot be carried on: its lock cannot be taken",
+                    code=409,
+                )
+            # What it began as is said already; what carries it on is the line it goes on
+            # with -- after whatever a process that went was writing, which is cut off.
+            try:
+                appended(
+                    self._at / record,
+                    {
+                        "event": "reopened",
+                        "at": _now(),
+                        "task": task,
+                        "pid": os.getpid(),
+                    },
+                    cut=True,
+                )
+            except BaseException:
+                # Not carried on after all: let go of, as nothing goes on in it here.
+                os.close(self._held)
+                self._held = None
+                raise
+            self._starts(profile_flow=profile_flow, profile_env=profile_environment)
             return
-        began = {
-            "task": task,
-            "workspace": str(self._where),
-            "agents": [one._asdict() for one in agents],
-            **({"backup": list(backup)} if backup else {}),
-            **({"ai": True} if ai else {}),
-        }
         if kind == CHAT:
-            self.write(
-                "began",
-                **began,
+            began: dict[str, Any] = {
+                "task": task,
+                "workspace": str(here),
+                "pid": os.getpid(),
+                "agents": [one._asdict() for one in agents],
+                **({"backup": list(backup)} if backup else {}),
+                **({"ai": True} if ai else {}),
                 **({"prefer": prefer} if prefer else {}),
                 **({"permission": permission} if permission else {}),
                 **({"workdir": workdir} if workdir else {}),
                 **({"env": env} if env else {}),
-            )
-            return
-        from hmz.model.machines import SPELLING
+            }
+        else:
+            from hmz.model.machines import SPELLING
 
-        self.write(
-            "began",
-            kind=FLOW,
-            flow=flow,
-            **began,
-            resumable=resumable,
-            **({"ref": ref} if ref else {}),
-            **({"picked_up": picked_up.name} if picked_up is not None else {}),
-            envs=list(envs),
-            **(
-                {"used": list(used)}
-                if used is not None and list(used) != list(envs)
-                else {}
-            ),
-            params=dict(params or {}),
-            **({"budget": dict(budget)} if budget is not None else {}),
-            **({"profile_flow": True} if profile_flow else {}),
-            **({"profile_environment": True} if profile_environment else {}),
-            spelling=SPELLING,
+            began = {
+                "kind": FLOW,
+                "flow": flow,
+                "task": task,
+                "workspace": str(here),
+                "pid": os.getpid(),
+                "resumable": resumable,
+                **({"ref": ref} if ref else {}),
+                **(
+                    {"picked_up": taken.source.name, "spent_before": taken.spent}
+                    if taken is not None
+                    else {}
+                ),
+                "agents": [one._asdict() for one in agents],
+                "envs": list(envs),
+                **(
+                    {"used": list(used)}
+                    if used is not None and list(used) != list(envs)
+                    else {}
+                ),
+                "params": dict(params or {}),
+                **({"budget": dict(budget)} if budget is not None else {}),
+                **({"profile_flow": True} if profile_flow else {}),
+                **({"profile_environment": True} if profile_environment else {}),
+                **({"backup": list(backup)} if backup else {}),
+                **({"ai": True} if ai else {}),
+                "spelling": SPELLING,
+            }
+        kept = (
+            data() / ("chats" if kind == CHAT else "epics") / _PLAIN.sub("-", str(here))
         )
+        # The moment names it and six hex say which, since two processes may start flows in
+        # one millisecond and neither is the other's run. To the millisecond, and never the
+        # same one twice in a process, because these are read back in the order they sort in:
+        # which run a flow is picked up from is the last of them, and two named alike would
+        # otherwise be ordered by the hex, which is to say at random.
+        name = f"{_stamp()}-{uuid.uuid4().hex[:6]}"
+        try:
+            self._made(kept, name, record, here, flow, began, taken)
+        except OSError as why:
+            if taken is None:
+                raise
+            raise Uncarried(
+                f"{taken.source.name} cannot be resumed: the epic going on from it could "
+                f"not be made ({why.strerror or why})"
+            ) from why
+        self._starts(profile_flow=profile_flow, profile_env=profile_environment)
+
+    def _made(
+        self,
+        kept: Path,
+        name: str,
+        record: str,
+        here: Path,
+        flow: str,
+        began: Mapping[str, Any],
+        taken: Taking | None,
+    ) -> None:
+        """Makes a new epic whole where nothing lists it, and puts it in place.
+
+        Its lock held, the journal it goes on from, its `began` and -- for a flow's -- what it
+        has spent so far, which is nothing, written and synced; the epic it picks up claimed;
+        then it is moved in among the others, the directory that holds them synced in turn.
+        An epic in place has said from its first line on what it spent, and one picking
+        another up has claimed it, so that nothing else can.
+
+        Raises:
+          Uncarried: Where it picks one up that another claimed first, or it cannot hold its
+            lock, which an epic going on from another must.
+          OSError: Where it cannot be made, which leaves nothing of it.
+        """
+        from .lines import staged
+
+        staging = staged(kept, name)
+        at = staging / name
+        self._begin(at, record, here, flow)
+        try:
+            at.mkdir()
+            self._held = hold(at / HELD, made=True)
+            if taken is not None:
+                if self._held is None:
+                    _unholdable(taken)
+                # A copy rather than the file itself: the run it came from is closed, and the
+                # engine compacts what it picks up before it appends to it. The bytes read as
+                # it was checked, never read again.
+                with (at / RESUME).open("xb") as writing:
+                    writing.write(taken.journal)
+                    writing.flush()
+                    os.fsync(writing.fileno())
+            self.write("began", **began)
+            if record == JOURNAL:
+                # Nothing spent, said as it begins: a record that says nothing of what it
+                # spent is never read as one that spent nothing.
+                self.write("spending", cost=0.0, output_tokens=0, seconds=0.0)
+            synced(at / record)
+            synced(at)
+            if taken is not None:
+                taken.claim(name)
+            at.rename(kept / name)
+        except BaseException:
+            if self._held is not None:
+                os.close(self._held)
+                self._held = None
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        # In place, and the epic it picks up claimed: made, whatever follows. Its name lasts
+        # a crash once the directory holding it is synced; one a crash took away is a claim
+        # naming an epic that is not there, which says so.
+        self._at = kept / name
+        try:
+            synced(kept)
+        except OSError:
+            log.warning("%s may not last a crash: %s cannot be synced", name, kept)
+        with contextlib.suppress(OSError):
+            staging.rmdir()
+
+    def _starts(self, *, profile_flow: bool, profile_env: bool) -> None:
+        """Readies what samples the run while it goes, where it was asked to."""
+        #: The programs this run starts, sampled while it runs, or None for a run nobody
+        #: asked to profile them -- which is every run not started with
+        #: `--profile-environment`.
+        self._profiler = self._profiling() if profile_env else None
+        #: The flow's own Python, sampled while it runs, or None likewise -- started as
+        #: the epic is entered, so that a run refused before then leaves nothing sampling.
+        self._sampler = self._sampling() if profile_flow else None
 
     def _begin(self, at: Path, journal: str, workspace: Path, flow: str) -> None:
         """Settles what is written down, and where.
@@ -840,7 +751,7 @@ class Epic:
           The profiler, already running.
         """
         try:
-            from .tracing.profile import PROFILE, Profiler
+            from hmz.runtime.tracing.profile import PROFILE, Profiler
         except (
             ImportError
         ):  # pragma: no cover -- an install missing what it was built with
@@ -859,7 +770,7 @@ class Epic:
           The sampler, for :meth:`__enter__` to start.
         """
         try:
-            from .tracing.profile import FLOW_PROFILE, Sampler
+            from hmz.runtime.tracing.profile import FLOW_PROFILE, Sampler
         except (
             ImportError
         ):  # pragma: no cover -- an install missing what it was built with
@@ -914,18 +825,22 @@ class Epic:
         stopped = kind is not None and issubclass(
             kind, KeyboardInterrupt | asyncio.CancelledError
         )
-        self.write(
-            "ended",
-            how=self._how
-            or ("stopped" if stopped else "failed" if kind is not None else "done"),
-            **({"error": self._error} if self._error else {}),
-        )
-        # Let go of once it says how it ended, never before: a run read as over while its
-        # end is still being written is a run picked up from the line before its last.
-        if (held := self._held) is not None:
-            self._held = None
-            with contextlib.suppress(OSError):
-                os.close(held)
+        try:
+            self.write(
+                "ended",
+                how=self._how
+                or ("stopped" if stopped else "failed" if kind is not None else "done"),
+                **({"error": self._error} if self._error else {}),
+            )
+        finally:
+            # Let go of once it says how it ended, never before: a run read as over while
+            # its end is still being written is a run picked up from the line before its
+            # last. And let go of however that went: a process that goes on holds no epic
+            # it is done with.
+            if (held := self._held) is not None:
+                self._held = None
+                with contextlib.suppress(OSError):
+                    os.close(held)
 
     def called(self, flow: str, task: str = "", *, resumable: bool = False) -> Sub:
         """Opens the record of a flow this one called, beside this one's own.
@@ -1028,10 +943,35 @@ class Epic:
           event: What happened.
           said: What is worth saying about it.
         """
+        self._writes({"event": event, "at": _now(), **said}, synced=False)
+
+    def keep(self, event: str, **said: Any) -> None:
+        """Appends one line to the epic, as :meth:`write` does, lasting a crash of the machine.
+
+        What the run spent: nothing it went on to keep can be on disk without it.
+
+        Args:
+          event: What happened.
+          said: What is worth saying about it.
+        """
+        self._writes({"event": event, "at": _now(), **said}, synced=True)
+
+    def _writes(self, line: Mapping[str, Any], *, synced: bool) -> None:
         with self._writing:
             self._at.mkdir(parents=True, exist_ok=True)
-            with (self._at / self._journal).open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({"event": event, "at": _now(), **said}) + "\n")
+            appended(self._at / self._journal, line, synced=synced)
+
+
+def _unholdable(taken: Taking) -> None:
+    """Refuses picking an epic up where the epic going on from it cannot hold its lock.
+
+    Raises:
+      Uncarried: Always: nothing could then tell whether it goes on, nor take it over after.
+    """
+    raise Uncarried(
+        f"{taken.source.name} cannot be resumed: the epic going on from it cannot hold its "
+        "lock, so nothing could tell whether it goes on"
+    )
 
 
 class Sub(Epic):
@@ -1354,96 +1294,51 @@ def every() -> list[Path]:
     return sorted(found, key=lambda one: one.name)
 
 
-def spending(
-    runs: Sequence[Ran], days: int, now: datetime.datetime | None = None
-) -> dict[str, Any]:
-    """What the runs of the last few days spent, by day and by flow, as their epics say.
+def looked_up(name: str, *, chat: bool = False) -> Path | None:
+    """The epic of a name, of whichever workspace it ran in -- or the chat -- or None for none.
 
-    What every frontend reads of what Humanize has cost: one reckoning, said however each
-    says it.
+    Looked for where it would be, rather than among what can be listed: one there whose record
+    cannot be reached now is no epic that is not there.
 
     Args:
-      runs: The runs, of one workspace or of every one.
-      days: How many days back, counting today.
-      now: When today is, in UTC; None for now.
+      name: Its name, a plain one.
+      chat: Whether it is a chat's.
 
-    Returns:
-      `days`, oldest first, each with what its runs spent; `flows`, the costliest first;
-      `ended`, how many runs ended each way; and `whole`, the sum. Each figure is `runs`,
-      `cost`, `output_tokens` and `seconds`. A run that has not said what it spent -- still
-      going, or killed before it could -- is counted as a run and nothing else.
+    Raises:
+      OSError: Where one of that name may be there and cannot be told of: the epics of a
+        workspace that cannot be looked through, or one whose record cannot be reached.
     """
-    now = now or datetime.datetime.now(datetime.UTC)
-    first = (now - datetime.timedelta(days=days - 1)).date()
-    by_day = {
-        (first + datetime.timedelta(days=step)).isoformat(): _spent()
-        for step in range(days)
-    }
-    by_flow: dict[str, dict[str, Any]] = {}
-    ended: dict[str, int] = {}
-    whole = _spent()
-    for ran in runs:
+    root = data() / ("chats" if chat else "epics")
+    try:
+        workspaces = list(root.iterdir())
+    except FileNotFoundError:
+        return None
+    for workspace in workspaces:
+        at = workspace / name
         try:
-            when = datetime.datetime.fromisoformat(ran.began)
-        except ValueError:
+            (at / (CHATTED if chat else JOURNAL)).stat()
+        except (FileNotFoundError, NotADirectoryError):
             continue
-        if when.date() < first:
-            continue
-        for into in (
-            by_day.setdefault(when.date().isoformat(), _spent()),
-            # A chat, which has no flow, as what it is.
-            by_flow.setdefault(ran.flow or ran.kind, _spent()),
-            whole,
-        ):
-            spent = ran.spent or {}
-            into["runs"] += 1
-            into["cost"] += float(spent.get("cost") or 0.0)
-            into["output_tokens"] += int(spent.get("output_tokens") or 0)
-            into["seconds"] += float(spent.get("seconds") or 0.0)
-        how = ending(ran, going=False)
-        ended[how] = ended.get(how, 0) + 1
-    return {
-        "days": [{"day": day} | one for day, one in sorted(by_day.items())],
-        "flows": [
-            {"flow": flow} | one
-            for flow, one in sorted(
-                by_flow.items(), key=lambda item: (-item[1]["cost"], item[0])
-            )
-        ],
-        "ended": ended,
-        "whole": whole,
-    }
-
-
-def _spent() -> dict[str, Any]:
-    """Nothing spent, by nothing."""
-    return {"runs": 0, "cost": 0.0, "output_tokens": 0, "seconds": 0.0}
+        return at
+    return None
 
 
 def _events(epic: Path) -> list[dict[str, Any]]:
-    """Every line one epic holds, in the order they were written.
+    """Every line one epic holds, in the order they were written, as far as each can be read.
 
     Args:
       epic: The epic's directory, or the record inside it.
 
     Returns:
-      One record apiece, less whatever could not be read as one: a run that died mid-line
-      left a line rather than an epic, and the rest of it is still what happened.
+      One record apiece, less whatever could not be read as one; nothing for a record that
+      cannot be read at all.
     """
     at = journal(epic) if epic.is_dir() else epic
     try:
-        lines = at.read_text(encoding="utf-8", errors="replace").splitlines()
+        data = at.read_bytes()
     except OSError:
         return []
-    held: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            said = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(said, dict):
-            held.append(cast("dict[str, Any]", said))
-    return held
+    return framed(data)[0]
 
 
 def records(epic: Path) -> list[Path]:
@@ -1608,17 +1503,31 @@ def sessions(epic: Path) -> list[Session]:
     return sorted(held, key=lambda one: one.at)
 
 
-def read(epic: Path) -> Ran | None:
+def read(epic: Path, *, strict: bool = False) -> Ran | None:
     """What one epic was, read back off its own record.
 
     Args:
       epic: The epic's directory.
+      strict: Whether a record there that cannot be read raises, rather than reading as no
+        epic at all.
 
     Returns:
       The run, or None for a directory holding nothing this wrote -- which is a directory
       somebody put there rather than a run to report.
+
+    Raises:
+      OSError: Where `strict`, for a record there that cannot be read: as every record read
+        whole is (:func:`hmz.runtime.epic.lines.recorded`).
     """
-    events = _events(epic)
+    if strict:
+        try:
+            events = recorded((journal(epic) if epic.is_dir() else epic).read_bytes())
+        except FileNotFoundError:
+            return None
+        except ValueError as why:
+            raise OSError(errno.EIO, str(why)) from why
+    else:
+        events = _events(epic)
     began = next((one for one in events if one.get("event") == "began"), None)
     if began is None:
         return None
@@ -1631,7 +1540,7 @@ def read(epic: Path) -> Ran | None:
         (one for one in reversed(events[last + 1 :]) if one.get("event") == "ended"),
         None,
     )
-    usages = [one for one in events if one.get("event") == "usage"]
+    counted = [one for one in figures(events) if one is not None]
     # A chat's agent, its own preference and its permission are what the last line to say
     # each says, its `began` among them: any is `set` again as the chat goes.
     kind = CHAT if journal(epic).name == CHATTED else _kind(began)
@@ -1701,16 +1610,8 @@ def read(epic: Path) -> Ran | None:
         picked_up=str(began.get("picked_up") or ""),
         profile_flow=bool(began.get("profile_flow")),
         profile_environment=bool(began.get("profile_environment")),
-        # What each time it was opened spent, together.
-        spent=(
-            {
-                key: sum(one[key] for one in usages if key in one)
-                for key in ("cost", "output_tokens", "seconds")
-                if any(key in one for one in usages)
-            }
-            if usages
-            else None
-        ),
+        # What each time it was opened spent, together, as far as each says.
+        spent=tallied(counted) if counted else None,
         reopened=str(events[last].get("at") or "") if last >= 0 else "",
         backup=tuple(
             str(one)
@@ -1748,6 +1649,11 @@ def read(epic: Path) -> Ran | None:
         adopted=str(began.get("adopted") or ""),
         updated=str(events[-1].get("at") or ""),
         ai=began.get("ai") is True,
+        spent_before=dollars(began.get("spent_before"))
+        if "spent_before" in began
+        else None
+        if began.get("picked_up")
+        else 0.0,
     )
 
 
@@ -1779,14 +1685,97 @@ def note(epic: Path, event: str, **said: Any) -> None:
 
     What happens to a run once it has ended, or beside it -- a backup of it -- is still
     written where the run is read, as every line of it is: appended whole and flushed.
+    Under the epic's lock, where nothing holds it, a line a process left half-written as it
+    went is cut off first; a run that holds it writes its lines whole, and this is written
+    after them.
 
     Args:
       epic: The epic's directory.
       event: What happened.
       said: What is worth saying about it.
     """
-    with journal(epic).open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps({"event": event, "at": _now(), **said}) + "\n")
+    with alone(epic) as only:
+        appended(journal(epic), {"event": event, "at": _now(), **said}, cut=only)
+
+
+def settled(epic: Path, how: str, *, pid: int, workspace: str) -> bool:
+    """Writes down how an epic ended whose process went, where nothing holds it.
+
+    Only one that process opened: its last opening says the process's id, and it is of the
+    workspace that process ran. Under its own lock, taken without waiting: an epic held, or
+    whose lock cannot be taken, is left as it is, and so is one whose record cannot be read
+    whole, one that ended or was imported from elsewhere, or one that another process opened
+    -- as one opened before openings said their process is.
+
+    Args:
+      epic: The epic's directory.
+      how: How it ended.
+      pid: The process that went.
+      workspace: The workspace it ran, as an absolute path.
+
+    Returns:
+      Whether it was written.
+    """
+    with alone(epic) as only:
+        if not only:
+            return False
+        record = journal(epic)
+        try:
+            events = recorded(record.read_bytes())
+        except (OSError, ValueError):
+            return False
+        last = max(
+            (at for at, one in enumerate(events) if one.get("event") == "reopened"),
+            default=0,
+        )
+        opening = events[last:]
+        if (
+            not opening
+            or opening[0].get("pid") != pid
+            or events[0].get("workspace") != workspace
+            or any(one.get("event") in ("ended", "imported") for one in opening)
+        ):
+            return False
+        # What its process was writing as it went is no line, and is cut off.
+        with contextlib.suppress(OSError):
+            appended(record, {"event": "ended", "at": _now(), "how": how}, cut=True)
+            return True
+    return False
+
+
+def appended(
+    at: Path, said: Mapping[str, Any], *, cut: bool = False, synced: bool = False
+) -> None:
+    """Appends one line to a record, whole, in one write, after a line of its own.
+
+    How every line of a record is written, by the run and by anything beside it.
+
+    Where the record ends partway through a line -- what a process killed while writing it
+    left -- that is cut off where `cut`, which only one that holds the epic alone may do;
+    else the line written starts a line of its own rather than finishing that one, which
+    would leave neither readable.
+
+    Args:
+      at: The record.
+      said: What the line says.
+      cut: Whether a half-written last line may be cut off.
+      synced: Whether the line is to last a crash of the machine before this returns.
+    """
+    line = (json.dumps(said) + "\n").encode()
+    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+    try:
+        end = os.lseek(held, 0, os.SEEK_END)
+        if end and os.pread(held, 1, end - 1) != b"\n":
+            if cut:
+                os.ftruncate(held, at.read_bytes().rfind(b"\n") + 1)
+            else:
+                line = b"\n" + line
+        while line:
+            line = line[os.write(held, line) :]
+        if synced:
+            os.fsync(held)
+    finally:
+        os.close(held)
 
 
 def _respelled(one: object) -> str:

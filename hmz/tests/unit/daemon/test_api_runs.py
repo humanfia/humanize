@@ -254,6 +254,7 @@ def _ran(flow: str, **said: Any) -> Any:
         backup=(),
         backed={},
         error="",
+        spent_before=0.0,
         **said,
         chat=said.get("kind") == "chat",
     )
@@ -298,7 +299,12 @@ def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_no_epic_before_it_is_moved(
     old, flow = _ran("", kind="chat"), _ran("ralph")
     old.at, old.name = Path("/epics/-w/old"), "old"
     read = {old.at: old, flow.at: flow}
-    monkeypatch.setattr(hmz.runtime.epic, "read", read.get)
+
+    def reads(at: Path, *, strict: bool = False) -> Any:
+        del strict
+        return read.get(at)
+
+    monkeypatch.setattr(hmz.runtime.epic, "read", reads)
 
     def hmz_of(workspace: str) -> Any:
         raise AssertionError(workspace)

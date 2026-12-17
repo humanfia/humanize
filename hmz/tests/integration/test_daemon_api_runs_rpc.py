@@ -179,7 +179,9 @@ def test_an_epic_says_what_its_flow_kept_and_where_each_session_is(
         where="sessions/claude",
     )
     (at / RESUME).write_text(
-        '{"t": "call", "id": 1, "parent": 0, "ref": "@local/ralph"}\n'
+        '{"t": "journal", "v": 1}\n'
+        '{"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0, '
+        '"ref": "@local/ralph"}\n'
         '{"t": "set", "id": 1, "key": "turn", "value": 2}\n'
     )
 

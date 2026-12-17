@@ -41,6 +41,23 @@ pytestmark = [
     pytest.mark.timeout(90),
 ]
 
+#: Counts the times it ran, in its state, and says what it may spend.
+COUNTS = """
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(
+    agents=AgentCollection,
+    envs=EnvCollection,
+    params=FlowParams,
+    name="counts",
+    resumable=True,
+)
+async def counts(task, *, agents, envs, params, ctx):
+    ctx.state["runs"] = ctx.state.get("runs", 0) + 1
+    return {"runs": ctx.state["runs"], "cost": ctx.budget.cost}
+"""
+
 #: Spends its turn's own cost, as a turn cut short does.
 COSTS = """
 from hmz.flows import AgentCollection, CostExceeded, EnvCollection, FlowParams, flow
@@ -212,3 +229,25 @@ def test_an_end_crosses_from_a_runner_of_its_own_as_the_flow_api_class_it_raised
     ran = hmz.epics.read(run.epic)
     assert ran is not None
     assert (ran.how, ran.error) == ("stopped", "CostExceeded")
+
+
+def test_an_epic_is_picked_up_once_by_a_runner_of_its_own_going_on_from_its_state(
+    workspace: Path,
+) -> None:
+    written(workspace, "counts", COUNTS)
+    hmz = Hmz(workspace)
+    first = hmz.run("./counts", "count", budget={"cost": 1})
+    assert first.run() == {"runs": 1, "cost": 1.0}
+    assert first.epic is not None
+
+    second = hmz.run("./counts", "count", budget={"cost": 1}, resume=True)
+    # Its state carried on, and its cost cap less what its line spent, nothing here.
+    assert second.run() == {"runs": 2, "cost": 1.0}
+    assert second.epic is not None
+    ran = hmz.epics.read(second.epic)
+    assert ran is not None
+    assert (ran.picked_up, ran.spent_before) == (first.epic, 0.0)
+    assert hmz.epics.line(first.epic) == [first.epic, second.epic]
+
+    with pytest.raises(Refused, match="picked up already"):
+        hmz.run("./counts", "count", budget={"cost": 1}, resume=first.epic)

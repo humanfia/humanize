@@ -227,25 +227,26 @@ def _recorded(
     started: dict[str, Any],
     ended: Path | None = None,
 ) -> mock.Mock:
-    """Stands a workspace's epics in, `ended` the one that ended; answers `note`."""
+    """Stands a workspace's epics in, `ended` the one that ended; answers `settled`."""
     from hmz.runtime import epic as kept
 
     def journal(one: Path) -> Path:
         return one / "epic.jsonl"
-
-    def read(one: Path) -> mock.Mock:
-        return mock.Mock(how="done" if one == ended else "")
 
     monkeypatch.setattr(where, "at", mock.Mock(return_value=at))
     monkeypatch.setattr(where, "recorded", mock.Mock(return_value=started))
     monkeypatch.setattr(kept, "epics", mock.Mock(return_value=epics))
     monkeypatch.setattr(kept, "chats", mock.Mock(return_value=[]))
     monkeypatch.setattr(kept, "journal", journal)
-    monkeypatch.setattr(kept, "read", read)
-    monkeypatch.setattr(kept, "going", mock.Mock(return_value=False))
-    noted = mock.Mock()
-    monkeypatch.setattr(kept, "note", noted)
-    return noted
+
+    # Written down, under its own lock, for each but the one that ended already.
+    def settled(one: Path, how: str, *, pid: int, workspace: str) -> bool:
+        del how, pid, workspace
+        return one != ended
+
+    said = mock.Mock(side_effect=settled)
+    monkeypatch.setattr(kept, "settled", said)
+    return said
 
 
 def test_settles_fails_what_a_dead_runner_left_and_says_so(
@@ -257,13 +258,22 @@ def test_settles_fails_what_a_dead_runner_left_and_says_so(
         (one / "epic.jsonl").write_text("")
     os.utime(older / "epic.jsonl", (1.0, 1.0))
     noted = _recorded(
-        monkeypatch, tmp_path, [left, ended, older], {"started": 100.0}, ended
+        monkeypatch,
+        tmp_path,
+        [left, ended, older],
+        {"started": 100.0, "pid": 4242},
+        ended,
     )
 
     settles("/w", "")
 
-    noted.assert_called_once_with(left, "ended", how="failed")
+    # Each only where the runner's own process opened it last, in its own workspace.
+    assert noted.call_args_list == [
+        mock.call(left, "failed", pid=4242, workspace="/w"),
+        mock.call(ended, "failed", pid=4242, workspace="/w"),
+    ]
     assert (left / HOST_LOG).read_text() == "the runner running this died\n"
+    assert not (ended / HOST_LOG).exists()
     assert not (older / HOST_LOG).exists()
 
 
@@ -271,7 +281,7 @@ def test_settles_says_the_status_a_runner_ended_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "epic.jsonl").write_text("")
-    _recorded(monkeypatch, tmp_path, [tmp_path], {})
+    _recorded(monkeypatch, tmp_path, [tmp_path], {"pid": 4242})
 
     settles("/w", "", 1)
 

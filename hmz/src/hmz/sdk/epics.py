@@ -39,6 +39,9 @@ _PAGE = 200
 #: The code a name no epic has is refused with.
 _MISSING = 404
 
+#: The code an epic whose record cannot be read now is refused with.
+_UNREADABLE = 503
+
 #: The code `runs.backup` refuses with where there is no target at all.
 _NO_TARGET = 409
 
@@ -148,7 +151,23 @@ def _ran(said: dict[str, Any]) -> Ran:
         backup=tuple(str(one) for one in said.get("backup") or ()),
         backed=_backed(said.get("backed")),
         error=str(said.get("error") or ""),
+        spent_before=_dollars(said.get("spent_before")),
     )
+
+
+def _unreadable(why: Refused) -> bool:
+    """Whether the daemon refused a call for an epic whose record cannot be read now.
+
+    Not every 503: the session itself closing is one too, which says nothing of the epic.
+    """
+    return why.code == _UNREADABLE and why.data.get("unreadable") is True
+
+
+def _dollars(said: object) -> float | None:
+    """A sum of US dollars as the daemon says one, or None where it says none."""
+    if isinstance(said, bool) or not isinstance(said, (int, float)):
+        return None
+    return float(said)
 
 
 def _backed(said: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
@@ -228,12 +247,18 @@ class Epics:
         return self._names(None)
 
     def read(self, epic: str) -> Ran | None:
-        """What one epic was, or None for a name no epic has."""
+        """What one epic was, or None for a name no epic has.
+
+        Raises:
+          OSError: Where its record cannot be read now.
+        """
         try:
             return _ran(self._get(epic))
         except Refused as why:
             if why.code == _MISSING:
                 return None
+            if _unreadable(why):
+                raise OSError(str(why)) from why
             raise
 
     def tree(self, epic: str) -> tuple[Called, ...]:
@@ -252,22 +277,24 @@ class Epics:
         return held
 
     def resumed(self, flow: str) -> str | None:
-        """The newest epic of a flow here that can be picked up, which `resume=True` picks up.
+        """The epic `resume=True` of a flow here picks up, as the daemon chooses it.
+
+        Asked of the flow as it is on offer (`flows.get`), by its canonical ref: the newest
+        epic of it that is the newest of its line, passing over one running and one that
+        saved no progress. What else stands in the way of picking that one up (`barred`)
+        refuses the run then: never an older one in its place.
 
         Args:
-          flow: The flow, by its canonical ref or as it was named when it was run.
+          flow: The flow, as it is offered.
+
+        Raises:
+          Refused: 404, for a flow that is not on offer here or will not load.
         """
         with self._client() as client:
-            for row in self._rows(client, self._here()):
-                if not row.get("resumable"):
-                    continue
-                said = client.runs.get(str(row["name"]))
-                if flow in (said.get("ref"), said.get("flow")) and said.get("picks_up"):
-                    return str(row["name"])
-        return None
+            return client.flows.get(flow, self._here()).resumed or None
 
     def picks_up(self, epic: str) -> bool:
-        """Whether an epic can be picked up: it kept a journal, is not going, and is not foreign."""
+        """Whether a run can pick an epic up now: `barred` is "" and its run saved progress."""
         return bool(self._get(epic).get("picks_up"))
 
     def foreign(self, epic: str) -> str:
@@ -275,8 +302,32 @@ class Epics:
         return str(self._get(epic).get("foreign") or "")
 
     def going(self, epic: str) -> bool:
-        """Whether one epic is still going, in whatever process holds it."""
-        return self.ending(epic) == "running"
+        """Whether one epic may still be going: it is, or nothing can say it is not."""
+        return self.liveness(epic) != "stopped"
+
+    def liveness(self, epic: str) -> str:
+        """Whether one epic's run is `running`, `stopped`, or `unknown`: nothing can say.
+
+        `unknown` too for one whose record cannot be read now.
+        """
+        try:
+            return str(self._get(epic)["liveness"])
+        except Refused as why:
+            if _unreadable(why):
+                return "unknown"
+            raise
+
+    def line(self, epic: str) -> list[str]:
+        """The epics of the line one epic is of, oldest first: the last is the one to pick up."""
+        return [str(one) for one in self._get(epic).get("line") or ()]
+
+    def barred(self, epic: str) -> str:
+        """What stands in the way of picking one epic up now, in words, or "".
+
+        "" also for one that only saved no progress, which a run started afresh is not
+        stood in the way of: `picks_up` tells the two apart.
+        """
+        return str(self._get(epic).get("barred") or "")
 
     def ending(self, epic: str) -> str:
         """How one epic went: `done`, `failed`, `stopped`, `running` or `unfinished`."""

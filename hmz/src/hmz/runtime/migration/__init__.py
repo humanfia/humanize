@@ -532,7 +532,8 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
     if action is Action.SETTINGS:
         atomic.writes(image, _settings(image), mode=0o600)
     elif action in (Action.CHAT, Action.RUN):
-        from hmz.runtime.epic import CHATTED, JOURNAL, MIGRATED, began_record
+        from hmz.runtime.epic import CHATTED, JOURNAL, MIGRATED, appended, began_record
+        from hmz.runtime.epic.lines import synced
 
         main = image / JOURNAL
         if action is Action.CHAT:
@@ -559,12 +560,14 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
             mode = stat.S_IMODE(main.stat().st_mode)
             if not mode & stat.S_IWUSR:
                 main.chmod(mode | stat.S_IWUSR)
-            with main.open("ab") as file:
-                file.write(b"\n" + json.dumps({"event": MIGRATED}).encode() + b"\n")
-                file.flush()
+            try:
+                # As every line of a record is appended: a last line a killed run left
+                # half-written is cut off, as nothing but this writes the copy.
+                appended(main, {"event": MIGRATED}, cut=True)
+            finally:
                 if not mode & stat.S_IWUSR:
-                    os.fchmod(file.fileno(), mode)
-                os.fsync(file.fileno())
+                    main.chmod(mode)
+            synced(main)
         with directory(image) as fd:
             os.fsync(fd)
 

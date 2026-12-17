@@ -109,10 +109,10 @@ class Runs:
         self._every = every
         self._what = what
         self._lock = threading.Lock()
-        self._read: dict[Path, tuple[tuple[int, int], Ran | None]] = {}
-        self._traced: dict[Path, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
+        self._read: dict[Path, tuple[tuple[int, ...], Ran | None]] = {}
+        self._traced: dict[Path, tuple[tuple[int, ...], list[dict[str, Any]]]] = {}
         # Each an Exomyth timeline as `runtime/tracing` lays one out, which this does not import.
-        self._timelines: dict[Path, tuple[tuple[int, int], Any]] = {}
+        self._timelines: dict[Path, tuple[tuple[int, ...], Any]] = {}
 
     def all(self, workspace: str = "") -> list[Ran]:
         """Every run that reads as one, newest first: of every workspace, or of one.
@@ -124,7 +124,7 @@ class Runs:
         held = [
             one
             for at in reversed(self._listed())
-            if (one := self.read(at))
+            if (one := self._read_or_none(at))
             and (not wanted or resolved(one.workspace) == wanted)
         ]
         if not wanted:
@@ -140,7 +140,12 @@ class Runs:
         return (self._every or every)()
 
     def read(self, epic: Path) -> Ran | None:
-        """One run, read again only where its record has changed since it was last read."""
+        """One run, read again only where its record has changed since it was last read.
+
+        Raises:
+          OSError: Where its record is there and cannot be read, which is kept for no
+            reading after: a record made readable again may keep the stamp it had.
+        """
         from hmz.runtime.epic import read
 
         stamp = _stamp(epic)
@@ -148,7 +153,7 @@ class Runs:
             kept = self._read.get(epic)
         if kept is not None and kept[0] == stamp:
             return kept[1]
-        ran = read(epic)
+        ran = read(epic, strict=True)
         if ran is not None and ran.chat != (self._what == "chat"):
             # A chat an earlier hmz kept as an epic, not yet moved among the chats.
             ran = None
@@ -156,27 +161,50 @@ class Runs:
             self._read[epic] = (stamp, ran)
         return ran
 
+    def _read_or_none(self, epic: Path) -> Ran | None:
+        """One run as :meth:`read` reads it, or None for one whose record cannot be read."""
+        try:
+            return self.read(epic)
+        except OSError:
+            return None
+
     def named(self, name: str) -> Ran:
         """One run, by the name of its epic, of whichever workspace it was run in.
 
         Raises:
-          RpcError: 404 if no workspace has a run of that name.
+          RpcError: 404 if no workspace has a run of that name, and 503 where one has, whose
+            record cannot be read now.
         """
+        from hmz.runtime.epic import looked_up
+
         if "/" not in name and not name.startswith(".") and name:
-            for epic in self._listed():
-                if epic.name == name and (ran := self.read(epic)) is not None:
-                    return ran
+            listed = [one for one in self._listed() if one.name == name]
+            try:
+                # And where it would be, beyond what lists: one that cannot be reached now
+                # is not one that is not there.
+                at = listed[0] if listed else looked_up(name, chat=self._what == "chat")
+                ran = self.read(at) if at is not None else None
+            except OSError as why:
+                raise RpcError(
+                    Code.UNAVAILABLE,
+                    f"The record of {self._what} {name} cannot be read: "
+                    f"{why.strerror or why}.",
+                    {"unreadable": True},
+                ) from why
+            if ran is not None:
+                return ran
         raise RpcError(Code.NOT_FOUND, f"There is no {self._what} {name}.")
 
     def going(self, ran: Ran) -> bool:
-        """Whether a run with no end written down is still going, in whatever process holds it.
+        """Whether a run may still be going in whatever process holds it, or cannot be told.
 
         The host says which run it holds; a run another process holds -- `hmz exec`, a
-        terminal interface holding its runs itself -- says so only by holding its epic.
+        terminal interface holding its runs itself -- says so only by holding its epic,
+        whatever its record says, as one closing does, and a chat being opened again.
         """
         from hmz.runtime.epic import going
 
-        return not ran.how and going(ran.at)
+        return going(ran.at)
 
     def hmz(self, ran: Ran | None = None) -> Any:
         """Humanize, for the workspace a run was run in -- there still or not -- or for none."""
@@ -559,6 +587,7 @@ def detail(
         "params": ran.params,
         "budget": ran.budget,
         "picked_up": ran.picked_up,
+        "spent_before": ran.spent_before,
         "profile_flow": ran.profile_flow,
         "profile_environment": ran.profile_environment,
         "picks_up": picks_up,
@@ -649,23 +678,73 @@ def listed(
     }
 
 
-def one(runs: Runs, going: list[dict[str, Any]], name: str) -> dict[str, Any]:
+def one(
+    runs: Runs,
+    going: list[dict[str, Any]],
+    name: str,
+    *,
+    kept: Callable[[str, str], bool] | None = None,
+) -> dict[str, Any]:
     """One run, whole, as `runs.get` answers it.
 
+    Args:
+      runs: The runs.
+      going: What each host runs, as :func:`running` says it.
+      name: The run's epic.
+      kept: Whether the call may be told of an epic, by name and workspace, for the epics of
+        its line: Ai-chan's reach; None for every one.
+
     Raises:
-      RpcError: 404 for a name no epic has.
+      RpcError: 404 for a name no epic has, 503 for one whose record cannot be read now.
     """
+    from hmz.model.epics import Liveness
+    from hmz.runtime.epic.lines import (
+        Uncarried,
+        Unreadable,
+        Unsaved,
+        checked,
+        line,
+        liveness,
+    )
+
     ran = runs.named(name)
     held = held_by(runs.all(ran.workspace), going)
     hmz = runs.hmz(ran)
+
+    def told(epic: str) -> bool:
+        """Whether the call may be told of another epic of this one's workspace."""
+        return kept is None or epic == ran.name or kept(epic, ran.workspace)
+
+    # One look at whether it goes, which everything answered of it is read off.
+    live = liveness(ran.at)
+    # Whether it can be picked up, and what stands in the way, off one reading: naming another
+    # epic only to a session that may be told of every one. A run that saved no progress is
+    # not stood in the way of starting afresh.
+    try:
+        checked(ran.at, named=kept is None, live=live)
+    except Unsaved:
+        picks_up, barred = False, ""
+    except Unreadable as why:
+        # Read whole a moment ago, and not now: not known, as any record that cannot be read.
+        raise RpcError(Code.UNAVAILABLE, str(why), {"unreadable": True}) from why
+    except Uncarried as why:
+        picks_up, barred = False, str(why)
+    else:
+        picks_up, barred = True, ""
     return detail(
-        ran,
+        ran._replace(picked_up=ran.picked_up if told(ran.picked_up) else ""),
         held=ran.at in held,
-        picks_up=hmz.epics.picks_up(ran.at),
+        picks_up=picks_up,
         foreign=hmz.epics.foreign(ran.at),
-        going=runs.going(ran),
+        going=live is not Liveness.STOPPED,
         **held.get(ran.at, {}),
-    ) | {"state": hmz.epics.state(ran.at), "calls": calls(hmz.epics.tree(ran.at))}
+    ) | {
+        "state": hmz.epics.state(ran.at),
+        "calls": calls(hmz.epics.tree(ran.at)),
+        "liveness": str(live),
+        "line": [one.name for one in line(ran.at) if told(one.name)],
+        "barred": barred,
+    }
 
 
 def backup(runs: Runs, name: str, to: list[str] | None) -> dict[str, Any]:
@@ -749,14 +828,17 @@ def _said(one: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _stamp(epic: Path) -> tuple[int, int]:
-    """What says a run's record has changed: its size and when it was last written."""
+def _stamp(epic: Path) -> tuple[int, ...]:
+    """What says a run's record has changed: its file, size, and last write or chmod.
+
+    A change of its permissions is one: what can make a record read before unreadable now.
+    """
     from hmz.runtime.epic import journal
 
     with contextlib.suppress(OSError):
         said = journal(epic).stat()
-        return said.st_mtime_ns, said.st_size
-    return 0, 0
+        return said.st_ino, said.st_mtime_ns, said.st_ctime_ns, said.st_size
+    return ()
 
 
 def _epoch(stamp: str) -> float:
@@ -828,7 +910,7 @@ def _list(call: Call) -> dict[str, Any]:
 
 
 def _get(call: Call) -> dict[str, Any]:
-    return one(RUNS, running(), call.params["name"])
+    return one(RUNS, running(), call.params["name"], kept=reach.epics())
 
 
 def _trace(call: Call) -> dict[str, Any]:

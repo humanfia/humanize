@@ -71,6 +71,7 @@ if TYPE_CHECKING:
         SessionBase,
     )
     from hmz.coganchor.agents.native import NativeCommand
+    from hmz.model import Refused
     from hmz.model.chat import Prefer
     from hmz.runtime.chatting import Role
     from hmz.runtime.doing.core import Hmz, Holding
@@ -609,6 +610,9 @@ class _Run:
     )
     board: Board | None = None
     stopped_by: str = ""
+    #: The refusal that ended it before it began, where one did: what its start is refused
+    #: with, code and data.
+    refused: Refused | None = None
     #: Of a chat, whether an empty next message was said, which its next wait answers.
     ending: bool = False
     #: Of a chat, whether anything has been said to it since it started.
@@ -725,6 +729,8 @@ class Host:
         self._letting_go: float | None = None
         self._ticking: threading.Thread | None = None
         self._spent_at = 0.0
+        #: What the last `usage` snapshot said the run is held to.
+        self._budgeted: Any = None
         from hmz.runtime.doing.desk import Desk
 
         self._desk = Desk(
@@ -1302,12 +1308,17 @@ class Host:
             self._snap_sessions(shown)
         spent: dict[str, Any] | None = None
         now = time.monotonic()
-        if running is not None and now - self._spent_at >= _SPENDING:
-            self._spent_at = now
+        # At most once a second, and at once where what the run is held to changed -- as it
+        # does where the run picks an epic up, whose line's spend is then counted.
+        budget = _json(running.run.budget) if running is not None else None
+        if running is not None and (
+            now - self._spent_at >= _SPENDING or budget != self._budgeted
+        ):
+            self._spent_at, self._budgeted = now, budget
             spent = {
                 "run": running.number,
                 "usage": _json(running.run.usage),
-                "budget": _json(running.run.budget),
+                "budget": budget,
             }
         with self._lock:
             self._snap("calls", calls=calls)
@@ -1470,6 +1481,11 @@ class Host:
         except Exception as why:  # noqa: BLE001 -- a flow that will not start is a line to fix
             with self._lock:
                 self._starting = False
+            from hmz.model import Refused
+
+            if isinstance(why, Refused) and why.data.get("unreadable") is True:
+                # What cannot be read now is unknown, not refused: said as it was.
+                return _no(str(why), why.code, why.data)
             return _no(str(why) or type(why).__name__)
         if not self._begins(_Run(number, run, started)):
             return _no("this host has closed")
@@ -1501,6 +1517,7 @@ class Host:
             self._snap_waiting()
             self._snap("board", items=None)
             self._snap("usage", run=number, usage=None, budget=started["budget"])
+            self._budgeted = started["budget"]
             self._ticks()
         _closed_all(sides)
         self._lists_envs()
@@ -1658,7 +1675,14 @@ class Host:
                 ):
                     if ended.get("how") in ("refused", "failed", "crashed"):
                         why = str(ended.get("why") or "").strip()
-                        return _no(why.splitlines()[-1] if why else "it failed", 400)
+                        # Refused as it was refused: a chat going on elsewhere already is no
+                        # value refused, and one whose record cannot be read is not known.
+                        refused = current.refused
+                        return _no(
+                            why.splitlines()[-1] if why else "it failed",
+                            (refused.code if refused is not None else 0) or 400,
+                            (refused.data or None) if refused is not None else None,
+                        )
                     return _ok(run=current.number, chat="")
                 left = deadline - time.monotonic()
                 if left <= 0:
@@ -1966,6 +1990,7 @@ class Host:
 
         from hmz import telemetry
         from hmz.flows.errors import fields, named
+        from hmz.model import Refused
         from hmz.runtime.chatting import ChatEnd
         from hmz.runtime.runner import ending
 
@@ -1992,6 +2017,8 @@ class Host:
             how, typed, within = ending(ended)
             if typed is not None:
                 error, said = named(typed, within), fields(typed, within)
+            if isinstance(ended, Refused):
+                current.refused = ended
             if how == "crashed":
                 telemetry.crash(ended, doing=f"a {current.run.kind}")
                 why = traceback.format_exc().strip()
@@ -2038,6 +2065,10 @@ class Host:
                 "flow": current.run.flow,
                 "task": current.started.get("task", ""),
             }
+            # What it spent, and was held to, said before it is said to have ended: what
+            # whoever waits for its end reads it by.
+            if self._last is current and spent is not None:
+                self._snap("usage", **spent)
             self._record(
                 {
                     "type": "ended",
@@ -2052,8 +2083,6 @@ class Host:
             )
             self._snap_run()
             self._snap_sessions(self._current or self._stopping or current)
-            if self._last is current and spent is not None:
-                self._snap("usage", **spent)
             self._spoke.notify_all()
         self._lists_envs()
 
@@ -3202,9 +3231,18 @@ def chat_checked(hmz: Hmz, said: Mapping[str, Any]) -> dict[str, Any]:
             return _no(f"{resume} is not a chat of {hmz.workspace}.", 404)
         if said.get("worktree") is True:
             return _no("a chat carried on works where it worked", 400)
+        try:
+            ran = hmz.epics.read(carried, strict=True)
+        except OSError as why:
+            # Unknown now, rather than a chat that is not there.
+            return _no(
+                f"The record of chat {carried.name} cannot be read: "
+                f"{why.strerror or why}.",
+                503,
+                {"unreadable": True},
+            )
         if not agent or permission is None:
             # What the chat had, where it is carried on with none of its own named.
-            ran = hmz.epics.read(carried)
             if not agent:
                 agent = ran.agents[0].spec if ran is not None and ran.agents else ""
             if (

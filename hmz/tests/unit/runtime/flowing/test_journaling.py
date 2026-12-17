@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz import atomic
-from hmz.flows import FlowCancelled, StateNotSerializable
+from hmz.flows import FlowCancelled, FlowRuntimeError, StateNotSerializable
 from hmz.runtime.flowing import journaling
 from hmz.runtime.flowing.journaling import (
     SESSION,
@@ -77,11 +78,41 @@ async def test_a_fresh_journal_is_a_header(tmp_path: Path) -> None:
     assert lines(path) == [{"t": "journal", "v": 1}]
 
 
-async def test_resuming_with_nothing_there_starts_afresh(tmp_path: Path) -> None:
+async def test_resuming_what_is_not_there_is_refused_rather_than_started_afresh(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "run.jsonl"
-    journal, past = Journal.opened(path, asyncio.get_running_loop(), resume=True)
+    with pytest.raises(FileNotFoundError):
+        Journal.opened(path, asyncio.get_running_loop(), resume=True)
+    path.write_text('{"t": "journal", "v": 1}\n')
+    with pytest.raises(ValueError, match="holds no call to go on from"):
+        Journal.opened(path, asyncio.get_running_loop(), resume=True)
+    # And left as it was.
+    assert path.read_text() == '{"t": "journal", "v": 1}\n'
+
+
+async def test_a_journal_that_cannot_be_written_keeps_no_more_and_is_put_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "resume.jsonl"
+    journal, _ = Journal.opened(path, asyncio.get_running_loop(), resume=False)
+    journal.call(1, 0, "d", 0, b'"m:f"')
+    journal.set(1, "round", b"1")
+
+    def full(fd: int, data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(journaling.os, "write", full)
+        with pytest.raises(FlowRuntimeError, match="kept no more"):
+            journal.set(1, "round", b"2")
+    # Nothing more is kept, but the end of a call, which is not in the way of anything.
+    with pytest.raises(FlowRuntimeError, match="kept no more"):
+        journal.set(1, "round", b"3")
+    journal.end(1, ok=True)
     journal.close()
-    assert past is None
+    assert not path.exists()
+    assert (tmp_path / "resume.lost").exists()
 
 
 async def test_records_are_batched_and_state_writes_are_not(tmp_path: Path) -> None:
@@ -127,7 +158,7 @@ async def test_a_batch_is_written_when_its_time_comes(
     journal.close()
 
 
-def earlier(path: Path) -> None:
+def earlier(path: Path, *junk: object) -> None:
     """A journal an earlier run left: two calls, one ended, and a line cut off."""
     records: list[object] = [
         {"t": "journal", "v": 1},
@@ -140,9 +171,7 @@ def earlier(path: Path) -> None:
         {"t": "call", "id": 3, "parent": 1, "digest": "sub", "seq": 1, "ref": "m:g"},
         {"t": "session", "id": 2, "role": "a", "session": "s-1"},
         {"t": "end", "id": 2, "ok": True},
-        {"t": "set", "id": 99, "key": "orphan", "value": 0},
-        {"t": "set", "id": "x", "key": "k"},
-        ["not", "a", "record"],
+        *junk,
     ]
     text = "\n".join(json.dumps(one) for one in records)
     path.write_text(text + '\n{"t": "set", "id": 1, "ke')
@@ -177,14 +206,23 @@ async def test_resuming_picks_up_the_earlier_run_compacted(tmp_path: Path) -> No
     ]
 
 
-async def test_a_journal_with_no_call_at_the_top_is_nothing_to_resume(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "junk",
+    [
+        {"t": "set", "id": 99, "key": "orphan", "value": 0},
+        {"t": "set", "id": "x", "key": "k"},
+        ["not", "a", "record"],
+        {"t": "call", "id": 4, "parent": 1, "digest": "sub", "seq": 1, "ref": "m:g"},
+        {"t": "end", "id": 2, "ok": "false"},
+    ],
+)
+async def test_a_journal_holding_what_no_run_writes_is_not_resumed(
+    tmp_path: Path, junk: object
 ) -> None:
     path = tmp_path / "run.jsonl"
-    path.write_text('{"t": "journal", "v": 1}\n')
-    journal, past = Journal.opened(path, asyncio.get_running_loop(), resume=True)
-    journal.close()
-    assert past is None
+    earlier(path, junk)
+    with pytest.raises(ValueError, match=r"no record replay takes|not a record"):
+        Journal.opened(path, asyncio.get_running_loop(), resume=True)
 
 
 async def test_not_resuming_writes_over_what_was_there(tmp_path: Path) -> None:

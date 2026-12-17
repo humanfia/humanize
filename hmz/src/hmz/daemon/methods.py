@@ -114,6 +114,40 @@ _ENDING = 10.0
 _FOLDED = "this chat has folded away; carry it on with chat.start"
 
 
+#: The protocol whose runners pick an epic up once, exclusively and strictly, and hold its
+#: cost cap to what its line spent: one before it would still copy what it picks up as it was.
+_TAKING = (4, 4)
+
+
+def _takes_over(said: Mapping[str, Any]) -> None:
+    """Refuses a resume to a host whose runner predates picking an epic up exclusively.
+
+    A runner a daemon before this one started outlives it, and goes on with what it holds;
+    only no epic is picked up there that a newer one would refuse.
+
+    Args:
+      said: What the host's runner said of itself; a host of this process says nothing.
+
+    Raises:
+      RpcError: 409 for such a runner.
+    """
+    from semver import Version
+
+    spoken = str(said.get("protocol") or "")
+    if not spoken:
+        return
+    try:
+        version = Version.parse(spoken)
+    except ValueError:
+        version = None
+    if version is None or (version.major, version.minor) < _TAKING:
+        raise _refused(
+            409,
+            f"This host's runner speaks protocol {spoken}, which picks an epic up without "
+            "making sure nothing else did: stop the host, and start the epic again.",
+        )
+
+
 def _refused(code: int, message: str, data: dict[str, Any] | None = None) -> Exception:
     from hmz.rpc import RpcError
 
@@ -427,12 +461,10 @@ class _Methods:
         session = self._router.session(call)
         answer = hosted.chat({**said, "by": session.name or f"somebody@{session.kind}"})
         if not answer.get("ok"):
-            code = answer.get("code")
-            raise _refused(
-                code if isinstance(code, int) else 409,
-                str(answer.get("why") or "refused"),
-            )
-        return {k: v for k, v in answer.items() if k not in ("ok", "why", "code")}
+            raise _host_refused(answer)
+        return {
+            k: v for k, v in answer.items() if k not in ("ok", "why", "code", "data")
+        }
 
     def _chat_held(self, call: Call) -> Hosted:
         """The host of the chat a call names.
@@ -472,7 +504,12 @@ class _Methods:
         slotted = slot(given, new=True)
         checked = chat_checked(Hmz(Path(named)), params)
         if not checked["ok"]:
-            raise _refused(int(checked["code"]), str(checked["why"]))
+            data = checked.get("data")
+            raise _refused(
+                int(checked["code"]),
+                str(checked["why"]),
+                cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+            )
         # An Ai-chan conversation is carried on by attaching to its slot, and is none of a
         # workspace's chats.
         carried = checked["resume"]
@@ -649,6 +686,10 @@ class _Methods:
                 if sub.hosted.slot.startswith("chat:"):
                     # Before the flow is looked for: a chat host starts no flow of any name.
                     raise _refused(409, "a chat is started with chat.start")
+                # A host of an earlier release is refused every start alike, resume or not,
+                # once the start is checked (Hosted.check_start).
+                if said.get("resume") and not sub.hosted.older:
+                    _takes_over(sub.hosted.said)
                 remembers = self._checks(call, sub.hosted.workspace, said)
             answer = sub.hosted.ask(sub.client, {"do": do, **said})
             if not answer.get("ok"):
@@ -699,7 +740,7 @@ class _Methods:
         Raises:
           RpcError: 409, with what `flows.check` or `flows.setup` refused it with.
         """
-        from hmz.rpc import Call, RpcError
+        from hmz.rpc import Call, Code, RpcError
         from hmz.runtime import Hmz
 
         flow = said.get("flow")
@@ -721,6 +762,9 @@ class _Methods:
                 flows = importlib.import_module("hmz.daemon.api.flows")
                 return flows.remembers(Hmz(Path(workspace)), said)
         except RpcError as why:
+            # A record that cannot be read now is said as such: unknown, not refused.
+            if why.code == Code.UNAVAILABLE:
+                raise
             raise _refused(409, why.message) from why
         return None
 

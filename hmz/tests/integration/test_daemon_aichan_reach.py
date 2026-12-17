@@ -22,7 +22,7 @@ from hmz.places import data
 from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
-from hmz.runtime.epic import Epic, every
+from hmz.runtime.epic import Epic, every, read
 from hmz.runtime.flowing.index import kept
 from tests.integration.doubles_core import AGENT, install, write_flow
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
@@ -130,16 +130,18 @@ def test_ai_chans_epic_is_hidden_before_her_host_knows_its_name(
     flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
     monkeypatch.setattr(reach, "FLOW", flow)
     began, release = threading.Event(), threading.Event()
-    write = Epic.write
+    enter = Epic.__enter__
     task = "look around"
 
-    def pause(epic: Epic, event: str, **said: Any) -> None:
-        write(epic, event, **said)
-        if event == "began" and said.get("task") == task:
+    def pause(epic: Epic) -> Epic:
+        entered = enter(epic)
+        ran = read(epic.path)
+        if ran is not None and ran.task == task:
             began.set()
             release.wait()
+        return entered
 
-    monkeypatch.setattr(Epic, "write", pause)
+    monkeypatch.setattr(Epic, "__enter__", pause)
     user = _session(where.at() / where.SOCKET)
     try:
         user.call(

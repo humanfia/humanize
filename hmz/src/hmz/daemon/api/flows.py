@@ -22,6 +22,7 @@ from .workspaces import place
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from pathlib import Path
 
     from hmz.rpc import Call, Handler
 
@@ -185,12 +186,16 @@ def _declared(hmz: Any, name: str) -> dict[str, Any]:
         raise RpcError(Code.NOT_FOUND, f"{name} cannot be set up: {why}") from why
     settings = _settings(hmz)
     installed = sorted(hmz.installed())
+    # Chosen as a run of it with `resume=True` chooses one: by its canonical ref.
+    resumed = _resumed(hmz, flow)
     return {
         "name": name,
         "ref": flow.ref,
         "description": flow.description or "",
         "resumable": flow.resumable,
-        "resumes": flow.resumable and hmz.epics.resumed(name) is not None,
+        # Whether that one can be picked up now: nothing stands in its way.
+        "resumes": resumed is not None and hmz.epics.picks_up(resumed),
+        "resumed": resumed.name if resumed is not None else "",
         "agents": [
             {
                 "name": role.name,
@@ -461,6 +466,8 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
                 # A driver starts nothing as it is made; what it holds goes all the same.
                 asyncio.run(runner.aclose())
     except Refused as why:
+        if why.code == Code.UNAVAILABLE and why.data.get("unreadable") is True:
+            raise RpcError(Code.UNAVAILABLE, str(why), {"unreadable": True}) from why
         raise _refused(str(why)) from why
     return {
         "flow": flow,
@@ -571,6 +578,11 @@ def params_read(
             f"{where}: {first['msg']}" if where else str(first["msg"])
         ) from why
     return {"params": json.loads(taken.model_dump_json())}
+
+
+def _resumed(hmz: Any, flow: Any) -> Path | None:
+    """The epic a run of a flow picks up with `resume=True`, or None for none."""
+    return hmz.epics.resumed(flow.ref) if flow.resumable else None
 
 
 def _refused(why: str) -> RpcError:

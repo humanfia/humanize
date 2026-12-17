@@ -31,6 +31,8 @@ An unset limit is `None`. An unlimited budget has a `cost` of `math.inf`.
 
 `ctx.budget` is the total allowance, not what remains. Subtract `ctx.usage` to find the remaining cost or tokens. Track elapsed wall time yourself, because `Usage.duration` only sums agent turn time.
 
+In an epic that [resumes another](/builder/resumable), a finite `cost` is the one the epic was given less what the epics it goes on from spent: a line of epics is held to its cost as one run. `ctx.usage` counts this epic alone.
+
 ## Limit one turn
 
 Pass a `Budget` to `run` to cap that turn alone on top of any outer budgets. The next turn starts fresh. Set at least one of `duration`, `cost`, or `output_tokens`.
