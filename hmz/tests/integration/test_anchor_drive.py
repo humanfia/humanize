@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import AnchorConfig, launch
-from hmz.coganchor.fence import READ, WRITE, Fence, enforceable
+from hmz.coganchor.fence import NONE, READ, WRITE, Fence, enforceable
 from hmz.coganchor.homes import Virtual
 from tests.homes import setting
 from tests.integration.doubles_anchor import Fakes, fakes
@@ -449,6 +449,127 @@ def test_a_native_home_keeps_a_skills_exec_bit_and_writes_back_a_replaced_sign_i
     assert (real / "auth.json").read_text() == "refreshed\n"
     assert (real / "auth.json").stat().st_mode & 0o777 == 0o600
     assert (real / "config.toml").read_text() == "theirs = true\n"
+
+
+def _readonly(home: Path, *carved: Path) -> Fence:
+    """The read-only permission, `carved` kept out of reach, and the CLI's own state written.
+
+    As an agent's fence adds it: what the CLI keeps under `home`. No workdir is written, nor
+    so any temporary directory.
+    """
+    return Fence.of(
+        rules=[("/", READ), *((str(one), NONE) for one in carved)],
+        online=True,
+        workdir=WORKSPACE,
+        home=str(home),
+    ).granting(write=[str(home / ".codex")])
+
+
+def test_what_a_fenced_native_cli_replaced_is_written_back_only_where_it_may_write(
+    driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its home before anything is started: the controller asked what fences outlives this.
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    real = home / ".codex"
+    (real / "sessions").mkdir(parents=True)
+    (real / "config.toml").write_text("theirs = true\n")
+    (real / "auth.json").write_text("a token\n")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    named, followed = outside / "named", outside / "followed"
+    for one in (named, followed):
+        one.write_text("theirs\n")
+    for one in (real / "auth.json", named, followed):
+        os.utime(one, (1_000_000, 1_000_000))
+    script = (
+        'at="$CODEX_HOME"; '
+        # A sign-in saved by renaming over its link: written back, as the CLI may write it.
+        'printf "refreshed\\n" > "$at/a.tmp"; mv "$at/a.tmp" "$at/auth.json"; '
+        # A file of its choosing named in a list beside its home, and one of its name in it.
+        'printf "%s\\n" "$1" >> "$at.links"; printf "x\\n" > "$at/named"; '
+        # A linked directory replaced, and a link planted where it leads, which it may write.
+        'rm "$at/sessions"; mkdir "$at/sessions"; printf "x\\n" > "$at/sessions/x"; '
+        'ln -s "$2" "$HOME/.codex/sessions/x"; '
+        # Neither of which it may write itself.
+        '{ printf "x\\n" > "$1"; } 2>/dev/null || echo refused'
+    )
+
+    said = driven.run(
+        "/bin/sh",
+        "-c",
+        script,
+        "humanize",
+        str(named),
+        str(followed),
+        home=Virtual(
+            variable="CODEX_HOME",
+            default=".codex",
+            rewrites=("config.toml",),
+            made=("sessions",),
+        ),
+        fence=_readonly(home),
+    )
+
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["refused"]
+    assert (real / "auth.json").read_text() == "refreshed\n"
+    assert named.read_text() == "theirs\n"
+    assert followed.read_text() == "theirs\n"
+
+
+def test_nothing_a_fenced_native_cli_planted_is_read_past_its_fence(
+    driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    (home / ".codex").mkdir(parents=True)
+    (home / ".codex" / "config.toml").write_text("theirs = true\n")
+    kept_out = tmp_path / "kept-out"
+    (kept_out / "sessions").mkdir(parents=True)
+    (kept_out / "sessions" / "one").write_text("not for it to read\n")
+    (kept_out / "auth.json").write_text(
+        '{"tokens": {"refresh_token": "another account"}}\n'
+    )
+    creds = _creds(tmp_path, '{"tokens": {"refresh_token": "its own"}}\n')
+    brought = tmp_path / "brought"
+    fence = _readonly(home, kept_out)
+
+    # One turn plants links to what its fence keeps from it: in its home, for the next turn's
+    # home to copy, and in place of its projected directory, for its sign-in to be read back
+    # and its files to be brought home from.
+    planted = driven.run(
+        "/bin/sh",
+        "-c",
+        'rm "$HOME/.codex/config.toml"; ln -s "$1/sessions/one" "$HOME/.codex/config.toml"; '
+        'mv "$CODEX_HOME" "$CODEX_HOME.was"; ln -s "$1" "$CODEX_HOME"; '
+        '{ cat "$1/sessions/one"; } 2>/dev/null || echo refused',
+        "humanize",
+        str(kept_out),
+        projects=(("CODEX_HOME", str(creds)),),
+        brings=(("CODEX_HOME/sessions", str(brought)),),
+        fence=fence,
+    )
+    read = driven.run(
+        "/bin/sh",
+        "-c",
+        'cat "$CODEX_HOME/config.toml"',
+        home=Virtual(
+            variable="CODEX_HOME", default=".codex", rewrites=("config.toml",)
+        ),
+        fence=fence,
+    )
+
+    assert planted.stdout.splitlines() == ["refused"], planted.stderr
+    assert "its own" in (creds / "auth.json").read_text()
+    assert not (brought / "sessions" / "one").exists()
+    # Not copied into the second turn's home: under bubblewrap the fence hides what the link
+    # leads to, and under Landlock or Seatbelt the copy is refused and so is the turn.
+    assert "not for it to read" not in read.stdout
 
 
 def test_a_native_turn_finds_a_program_on_the_targets_tcsh_login_path(

@@ -144,18 +144,20 @@ pub(super) fn status(result: &Meta) -> i32 {
     result.get("exit_code").and_then(Value::as_i64).unwrap_or(1) as i32
 }
 
-/// Runs one short command on the target and waits, at most `within`, for the whole of what
-/// it wrote to stdout (`_exchanged`). One stuck past that is killed there as well as given up
-/// on here.
+/// Runs one short command on the target, held to `fence` where one is given (the CLI's as the
+/// target is told it, less the ports it may listen on), and waits, at most `within`, for the
+/// whole of what it wrote to stdout (`_exchanged`). One stuck past that is killed there as well
+/// as given up on here.
 pub(super) fn exchanged(
     remote: &dyn Remote,
     argv: &[String],
     cwd: &str,
     feeding: &[u8],
     within: Duration,
+    fence: Option<&Meta>,
 ) -> anyhow::Result<(i32, Vec<u8>)> {
     let seen = remote.interrupts();
-    let running = remote.exec(request(argv, cwd, Meta::new(), None))?;
+    let running = remote.exec(request(argv, cwd, Meta::new(), fence))?;
     // A frame apiece, at the size the protocol carries one in.
     for piece in feeding.chunks(CHUNK_SIZE) {
         running.feed.send(piece)?;
@@ -187,14 +189,15 @@ pub(super) fn exchanged(
     }
 }
 
-/// Runs one short command and answers its status and the line it said, trimmed (`_ran`).
+/// Runs one short command, held to nothing, and answers its status and the line it said,
+/// trimmed (`_ran`).
 pub(super) fn ran(
     remote: &dyn Remote,
     argv: &[String],
     cwd: &str,
     feeding: &[u8],
 ) -> anyhow::Result<(i32, String)> {
-    let (status, said) = exchanged(remote, argv, cwd, feeding, SETTLING)?;
+    let (status, said) = exchanged(remote, argv, cwd, feeding, SETTLING, None)?;
     Ok((status, String::from_utf8_lossy(&said).trim().to_owned()))
 }
 

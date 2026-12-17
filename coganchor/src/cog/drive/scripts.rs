@@ -139,6 +139,6 @@ n=$#
 for p in "$@"; do for f in $p; do [ -e "$f" ] && set -- "$@" "$f"; done; done
 shift "$n"
 [ $# -gt 0 ] || exit 0
-tar cf - "$@" 2>/dev/null
+tar cf - -- "$@" 2>/dev/null
 exit 0
 "##;

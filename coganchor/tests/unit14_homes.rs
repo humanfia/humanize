@@ -1205,6 +1205,23 @@ fn native_script(root: &Path, script: &str) -> Command {
     cmd
 }
 
+/// Runs `cmd` to its end with `fed` on its standard input: what [`BACK`] is told the links
+/// were.
+fn told(mut cmd: Command, fed: &str) -> Output {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("started");
+    let mut input = child.stdin.take().expect("its input");
+    input.write_all(fed.as_bytes()).expect("fed");
+    drop(input);
+    child.wait_with_output().expect("ended")
+}
+
 fn succeeded(output: Output) {
     assert!(
         output.status.success(),
@@ -1279,7 +1296,6 @@ fn native_write_back_preserves_existing_modes_and_restricts_fallback_copies() {
     let tmp = tmp();
     let real = tmp.path.join("-real/state");
     let incoming = tmp.path.join("-virtual/state");
-    write(&tmp.path.join("-virtual.links"), "-real/state\n");
     for (name, mode) in [
         ("private", 0o644),
         ("readonly", 0o644),
@@ -1318,11 +1334,10 @@ exec /bin/cat "$@""#,
     }
 
     // The staging file needs owner write permission even with a restrictive caller umask.
-    succeeded(
-        native_script(&tmp.path, &format!("umask 277\n{BACK}"))
-            .output()
-            .unwrap(),
-    );
+    succeeded(told(
+        native_script(&tmp.path, &format!("umask 277\n{BACK}")),
+        "-real/state\n",
+    ));
     assert_eq!(read(&tmp.path.join("created")).lines().count(), 2);
     for (name, mode) in [("private", 0o600), ("new", 0o600), ("executable", 0o700)] {
         assert_copy(&incoming.join(name), &real.join(name), mode);
@@ -1341,12 +1356,13 @@ exec /bin/cat "$@""#,
 fn native_write_back_discards_failed_new_files() {
     for (command, body) in [("mktemp", "exit 1"), ("cat", "printf partial; exit 1")] {
         let tmp = tmp();
-        write(&tmp.path.join("-virtual.links"), "-real/state\n");
         write(&tmp.path.join("-virtual/state/new"), "new bytes");
         incompatible_cp(&tmp.path);
         shim(&tmp.path, command, &format!("touch attempted\n{body}"));
 
-        succeeded(native_script(&tmp.path, BACK).output().unwrap());
+        let output = told(native_script(&tmp.path, BACK), "-real/state\n");
+        assert_eq!(output.stdout, b"-real/state/new\n", "{command}");
+        succeeded(output);
         assert!(tmp.path.join("attempted").exists(), "{command}");
         assert_eq!(
             fs::read_dir(tmp.path.join("-real/state")).unwrap().count(),

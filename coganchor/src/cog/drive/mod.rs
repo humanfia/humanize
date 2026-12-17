@@ -229,6 +229,13 @@ struct Left {
     /// The file here naming where they landed, for the turn's `--tell`: the directory it was
     /// written in, held since, and its name there.
     told: Option<(Root, OsString)>,
+    /// What the target is told to hold the CLI to ([`fenced`]), or `None` for nothing: what
+    /// each command run there on what the CLI may change is held to as well, less the ports
+    /// the CLI may listen on ([`helping`]), so that none reaches past what the CLI itself may.
+    fence: Option<Meta>,
+    /// What the CLI's virtual home linked to the user's own, as [`SCRIPT`] said it: a target a
+    /// line, its bytes as they were said, which [`BACK`] is told on its standard input.
+    linked: Vec<u8>,
 }
 
 /// The turn, against a connection, then everything it left taken away whatever became of it
@@ -253,12 +260,28 @@ fn driven(
     );
     // Inside the channel rather than beside it: what this takes off the target is taken off
     // through it. And a refreshed sign-in is read back before the copy it is in is taken away.
-    brought_back(remote, &left.lent, &config.workspace);
-    brought_home(remote, &config.brings, &left.projected, &config.workspace);
+    // Each held to the CLI's fence: what it reads and writes is what the CLI could change.
+    let helping = helping(left.fence.as_ref());
+    let fence = helping.as_ref();
+    brought_back(remote, &left.lent, &config.workspace, fence);
+    brought_home(
+        remote,
+        &config.brings,
+        &left.projected,
+        &config.workspace,
+        fence,
+    );
     if !left.session.is_empty()
         && let Some(virtual_home) = &config.home
     {
-        written_back(remote, &left.session, virtual_home, &config.workspace);
+        written_back(
+            remote,
+            &left.session,
+            virtual_home,
+            &config.workspace,
+            &left.linked,
+            fence,
+        );
     }
     if let Some((told, whose)) = &left.told {
         let _ = unlinkat(told.fd(), whose.as_os_str(), UnlinkatFlags::NoRemoveDir);
@@ -313,9 +336,15 @@ fn turn(
         // Agents surface this to the model; being explicit beats it guessing.
         ("HUMANIZE_WORKSPACE".to_owned(), workspace.clone()),
     ]);
-    let mut fence = fenced(remote, config.fence.as_ref(), home)?;
+    left.fence = fenced(remote, config.fence.as_ref(), home)?;
     if !config.projects.is_empty() || config.home.is_some() {
         left.session = session(remote, workspace)?;
+        // The turn's own directory: the CLI may write it, and so may what is held to its fence.
+        if let Some(Value::Array(write)) =
+            left.fence.as_mut().and_then(|told| told.get_mut("write"))
+        {
+            write.push(Value::from(left.session.clone()));
+        }
     }
     if !config.projects.is_empty() {
         // Noted only once every one has landed, as the Python's `projected` is: a turn that
@@ -352,12 +381,9 @@ fn turn(
             &left.session,
             workspace,
             &left.projected,
+            helping(left.fence.as_ref()).as_ref(),
+            &mut left.linked,
         )?);
-    }
-    if !left.session.is_empty()
-        && let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write"))
-    {
-        write.push(Value::from(left.session.clone()));
     }
     let mut paths = config.paths.clone();
     // The turn's callbacks, carried back from its directory there by a relay of its own; in
@@ -384,16 +410,17 @@ fn turn(
         }
         None => None,
     };
-    if let (Some(relay), Some(Value::Array(rules))) = (
-        &relay,
-        fence.as_mut().and_then(|told| told.get_mut("rules")),
-    ) {
-        // The turn's directory there, its socket among what it holds, and what the directory's
-        // `coganchor` links to, which the CLI runs inside its fence: read, and nothing more.
-        rules.push(serde_json::json!([relay.dir, "read"]));
-        rules.push(serde_json::json!([relay.exe, "read"]));
-    }
-    if let Some(Value::Array(rules)) = fence.as_mut().and_then(|told| told.get_mut("rules")) {
+    // The turn's directory there, its socket among what it holds, and what the directory's
+    // `coganchor` links to, which the CLI runs inside its fence: read, and nothing more. The
+    // CLI's alone: what runs on the target once the CLI is done needs none of it, and the relay
+    // takes its directory away as the turn's command ends ([`helping`]).
+    let relaying = relay.as_ref().map_or_else(Vec::new, |relay| {
+        vec![
+            serde_json::json!([relay.dir, "read"]),
+            serde_json::json!([relay.exe, "read"]),
+        ]
+    });
+    if let Some(Value::Array(rules)) = left.fence.as_mut().and_then(|told| told.get_mut("rules")) {
         for dir in &config.target_paths {
             if let Some(expanded) = expand_target_dir(dir, &target_path.home) {
                 rules.push(serde_json::json!([expanded, "read"]));
@@ -405,7 +432,8 @@ fn turn(
         merge_paths(&paths, &config.target_paths, &target_path),
     );
     if !config.paths.is_empty()
-        && let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write"))
+        && let Some(Value::Array(write)) =
+            left.fence.as_mut().and_then(|told| told.get_mut("write"))
     {
         write.extend(config.paths.iter().cloned().map(Value::from));
     }
@@ -417,6 +445,10 @@ fn turn(
     let callback = relay
         .as_ref()
         .map(|relay| format!("{}/{}", relay.dir, crate::cog::callbacks::SOCKET));
+    let mut fence = left.fence.clone();
+    if let Some(Value::Array(rules)) = fence.as_mut().and_then(|told| told.get_mut("rules")) {
+        rules.extend(relaying);
+    }
     drives(
         remote,
         &argv,
@@ -426,6 +458,18 @@ fn turn(
         callback,
         io,
     )
+}
+
+/// The fence what is run on the target on what the CLI may change is held to: the CLI's own,
+/// as far as it is drawn, but for the ports the CLI may listen on, which none of them does and
+/// which, held there by another program, would keep it from starting; and never with its
+/// relay's directory, which only the CLI is given ([`turn`]).
+fn helping(fence: Option<&Meta>) -> Option<Meta> {
+    fence.map(|told| {
+        let mut held = told.clone();
+        held.remove("listen");
+        held
+    })
 }
 
 /// A native turn's relay on the target (`coganchor internal relay`), carrying the callbacks
@@ -608,6 +652,7 @@ pub(super) fn probe_target_path(
         workspace,
         b"",
         PATH_PROBE_TIMEOUT,
+        None,
     ) {
         Ok((0, stdout)) => {
             let parsed = parse_target_path(&String::from_utf8_lossy(&stdout));
@@ -624,7 +669,14 @@ pub(super) fn probe_target_path(
             warn!("login PATH probe on {whence} failed ({err}); falling back to inherited PATH");
         }
     }
-    match exchanged(remote, &sh(SIMPLE_PATH_OF, &[]), workspace, b"", SETTLING) {
+    match exchanged(
+        remote,
+        &sh(SIMPLE_PATH_OF, &[]),
+        workspace,
+        b"",
+        SETTLING,
+        None,
+    ) {
         Ok((0, stdout)) => Ok(parse_target_path(&String::from_utf8_lossy(&stdout))),
         Err(err) if err.is::<Interrupted>() || err.is::<RemoteError>() => Err(err),
         _ => Ok(TargetPath::default()),
@@ -894,13 +946,18 @@ fn unread(what: &str, here: &Path, why: &std::io::Error) -> anyhow::Error {
 }
 
 /// Builds the CLI's virtual home in the turn's directory on the target and writes the flow's
-/// skills into it (`_homed`), answering the variables to start the CLI with.
+/// skills into it (`_homed`), noting in `linked` what the home linked to the user's own
+/// ([`Left::linked`]); answers the variables to start the CLI with. Built held to `fence`, the
+/// CLI's as far as it is drawn ([`helping`]): what is copied into the home from the user's,
+/// which the CLI may have changed in an earlier turn, is only what the CLI may read.
 fn homed(
     remote: &dyn Remote,
     spec: &Spec,
     session: &str,
     workspace: &str,
     projected: &[(String, String)],
+    fence: Option<&Meta>,
+    linked: &mut Vec<u8>,
 ) -> anyhow::Result<Vec<(String, String)>> {
     let landed = join(session, &spec.variable.to_lowercase());
     let words = spec.words();
@@ -911,11 +968,24 @@ fn homed(
         spec.lodges.as_str(),
     ];
     args.extend(words.iter().map(String::as_str));
-    let (status, moved) = ran(remote, &sh(SCRIPT, &args), workspace, b"")?;
+    let (status, said) = exchanged(remote, &sh(SCRIPT, &args), workspace, b"", SETTLING, fence)?;
+    // The user's own value of the variable, then, past a NUL, what the home linked.
+    let (moved, links) = said.split_at(
+        said.iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(said.len()),
+    );
+    *linked = links.get(1..).unwrap_or_default().to_vec();
+    let moved = String::from_utf8_lossy(moved).trim().to_owned();
     if status != 0 {
+        let held = if fence.is_some() {
+            ", held to the CLI's fence"
+        } else {
+            ""
+        };
         return Err(RemoteError::new(
             libc::EACCES,
-            format!("could not build {} on the target: {moved}", spec.variable),
+            format!("could not build {} on the target{held}", spec.variable),
         )
         .into());
     }
@@ -966,8 +1036,9 @@ fn homed(
 }
 
 /// Writes what the CLI refreshed each lent sign-in to back over the original (`_brought_back`),
-/// only over one still holding exactly what was sent. Never fails: it is the way out.
-fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
+/// only over one still holding exactly what was sent, read there held to the CLI's `fence`.
+/// Never fails: it is the way out.
+fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str, fence: Option<&Meta>) {
     for one in lent {
         let here = one.here.display();
         let (status, now) = match exchanged(
@@ -976,6 +1047,7 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
             workspace,
             b"",
             SETTLING,
+            fence,
         ) {
             Ok(said) => said,
             Err(why) => {
@@ -1023,12 +1095,14 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
 }
 
 /// Brings what a turn wrote under a projected directory back here, one `tar` per directory,
-/// in at most [`BRINGING`] all told (`_brought_home`). Never fails.
+/// packed there held to the CLI's `fence`, in at most [`BRINGING`] all told
+/// (`_brought_home`). Never fails.
 fn brought_home(
     remote: &dyn Remote,
     brings: &[(String, String)],
     projected: &[(String, String)],
     workspace: &str,
+    fence: Option<&Meta>,
 ) {
     let mut wanted: Vec<((String, String), Vec<String>)> = Vec::new();
     for (named, into) in brings {
@@ -1051,13 +1125,18 @@ fn brought_home(
         }
         let mut args = vec![landed.as_str()];
         args.extend(paths.iter().map(String::as_str));
-        let unpacked =
-            exchanged(remote, &sh(PACK, &args), workspace, b"", left).and_then(|(_, packed)| {
+        let unpacked = exchanged(remote, &sh(PACK, &args), workspace, b"", left, fence).and_then(
+            |(status, packed)| {
+                // PACK itself ends 0: anything else is the fence it is held to, refusing it.
+                if status != 0 {
+                    warn!("could not bring all of {into} back from the target: exited {status}");
+                }
                 if !packed.is_empty() {
                     untar::extract(&packed, Path::new(&into))?;
                 }
                 Ok(())
-            });
+            },
+        );
         if let Err(why) = unpacked {
             warn!("could not bring {into} back from the target: {why}");
         }
@@ -1065,12 +1144,15 @@ fn brought_home(
 }
 
 /// Writes back what the CLI replaced of the links in its virtual home ([`BACK`],
-/// `_written_back`). Never fails.
+/// `_written_back`), told what was `linked` as the home was built, held to the CLI's `fence`:
+/// what it writes, however the links lead, is only where the CLI may write. Never fails.
 fn written_back(
     remote: &dyn Remote,
     session: &str,
     virtual_home: &crate::cog::homes::Virtual,
     workspace: &str,
+    linked: &[u8],
+    fence: Option<&Meta>,
 ) {
     let spec = match Spec::of(virtual_home) {
         Ok(spec) => spec,
@@ -1083,14 +1165,37 @@ fn written_back(
     let words = spec.words();
     let mut args = vec![landed.as_str()];
     args.extend(words.iter().map(String::as_str));
-    match ran(remote, &sh(BACK, &args), workspace, b"") {
+    match exchanged(remote, &sh(BACK, &args), workspace, linked, SETTLING, fence) {
         Err(why) => warn!("could not write back what {landed} replaced: {why}"),
-        Ok((status, said)) if status != 0 => {
-            warn!("could not write back what {landed} replaced: {said}")
+        Ok((status, said)) if status != 0 => warn!(
+            "could not write back what {landed} replaced: {}",
+            String::from_utf8_lossy(&said).trim()
+        ),
+        // Each it could not write back: where the fence keeps the CLI from writing, or where
+        // writing failed. Named as the CLI named them, so said escaped, and only the first few.
+        Ok((_, missed)) if !missed.is_empty() => {
+            let missed = String::from_utf8_lossy(&missed);
+            let all: Vec<&str> = missed.lines().filter(|one| !one.is_empty()).collect();
+            let named: Vec<String> = all
+                .iter()
+                .take(SAID_MISSED)
+                .map(|one| one.escape_debug().to_string())
+                .collect();
+            let more = match all.len().saturating_sub(SAID_MISSED) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            warn!(
+                "could not write back what the CLI replaced in {landed} to {}{more}",
+                named.join(", ")
+            );
         }
         Ok(_) => {}
     }
 }
+
+/// How many of the files a write-back could not write back [`written_back`] names.
+const SAID_MISSED: usize = 8;
 
 /// Takes away everything this turn put on the target, its directory whole (`_swept`). Never
 /// fails: a turn that failed to tidy up must not turn into a turn that failed.

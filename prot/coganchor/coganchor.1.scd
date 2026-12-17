@@ -471,7 +471,13 @@ against the turn's *cwd* where it has one.
 *--fence* _json_
 	The fence the agent is held to: the *Fence* schema of _openrpc.json_. A
 	fence that is not open needs *drawn* rules and *--harness local*, and
-	*online* true under *--net remote*.
+	*online* true under *--net remote*. Under *--native*, what the turn runs on
+	the target on what the program may change is held to no more than the
+	program's fence, less the ports it may listen on: building its *--home*
+	out of the user's, reading back a *--project* sign-in, packing what
+	*--bring* brings, and writing back what the program replaced of its
+	home's links, which the home's builder names to the write-back and no file
+	holds. What the fence keeps the program from writing is not written back.
 
 *--path* _dir_
 	Repeatable; absolute, without *:*. A directory put first on the agent's
