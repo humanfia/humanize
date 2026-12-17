@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .base import AgentBase
     from .event import Event
 
-__all__ = ["Attempt", "Bill", "Charge", "statement"]
+__all__ = ["Attempt", "Bill", "Charge", "statement", "states_cost"]
 
 #: Where one attempt's charges go: what the attempt has been charged in all, by each model,
 #: kind by kind with the one-hour writes and the long-context tiers beside them, and whether
@@ -69,6 +69,16 @@ def statement(end: Event) -> tuple[dict[str, Usage], Usage]:
     if len(end.tokens) == 1:
         return {next(iter(end.tokens)): end.spent}, Usage()
     return {}, end.spent
+
+
+def states_cost(end: Event) -> bool:
+    """Whether an end says anything of what its answer cost: a kind, a model, a token.
+
+    A `failed` event naming none says only that the answer failed -- no statement of what it
+    spent, which is not that it spent nothing.
+    """
+    spent = end.spent
+    return bool(spent or spent.hour or spent.tiered or end.tokens or end.models)
 
 
 def _flat(usage: Usage) -> dict[str, float]:
@@ -190,10 +200,14 @@ class Attempt:
         self.stated = False
 
     @property
-    def reported(self) -> bool:
-        """Whether anything it spent has been reported, as it went or as an answer ended."""
+    def unsettled(self) -> bool:
+        """Whether some of what was reported of it no end has settled yet.
+
+        What was reported since the last end, and what that end said was still going on: a
+        try left with any of it has spent what nothing will say.
+        """
         with self._lock:
-            return bool(self._charged)
+            return any(n for kinds in self._live.values() for n in kinds.values())
 
     def spends(self, usage: Usage, model: str = "") -> None:
         """Takes what one request of this attempt cost, as its backend reported it landing.

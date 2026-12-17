@@ -65,7 +65,9 @@ attempt spent counts as what a landed one did. A driver reports:
   turn ends on instead: its `spent` by kind, its `tokens` by model, and, from a backend that
   tells the two apart, its `models`, each model's spending by kind. Where `models` is empty and
   `tokens` names one model, all of `spent` is that model's; naming several, it says nothing of
-  which spent which kind. An answer's end is of the reports since the end before it.
+  which spent which kind. An answer's end is of the reports since the end before it. A
+  `failed` event that says none of these says nothing of what its answer cost: it is no end of
+  it, and settles nothing.
 - Nothing about what it does not know. A kind a `Usage` names is reported, at 0 too; a kind it
   leaves out is not, and a `Usage` naming no kind reports nothing: a request known to have
   cost nothing is reported as its kinds at 0, never as an empty `Usage`.
@@ -93,7 +95,9 @@ than its request went on past, totals found and not read, a counter that no long
 where it was settled -- leaves the attempt not exact: the driver charges what it can say and
 calls `Attempt.inexact()`. That attempt's charge is then told as not exact, for good -- a
 `Charge` takes whether it is exact beside what was charged -- which a strict finite cap must not
-take as what was spent.
+take as what was spent. The engine does the same for a try left -- failed, cut off, or its
+reader gone -- while some of what was reported of it is settled by no end, what an end said was
+still going on included.
 
 A conversation takes one turn or goal at a time: one asked for on the thread of a turn or goal
 still being taken -- by a watcher of it, say -- is refused. A driver whose goal is a prompt of

@@ -146,7 +146,7 @@ attempt spent counts too. Report spending in two places:
 | When | How | What it says |
 | --- | --- | --- |
 | A request comes back | `self._spends(usage, model=...)` | Its tokens as a `Usage` by kind, and the model that served it as the CLI names it. Leave `model` out where the CLI does not say; the tokens then count at the agent's own model. |
-| An answer ends | the `result` event, or a `failed` event on a `StreamSessionBase` | Its `spent` by kind and its `tokens` by model: what the answer cost since the answer before it. Where your CLI says each model's spending by kind, put it in `models`. Without `models`, when `tokens` names one model, all of `spent` is that model's. |
+| An answer ends | the `result` event, or a `failed` event on a `StreamSessionBase` | Its `spent` by kind and its `tokens` by model: what the answer cost since the answer before it. Where your CLI says each model's spending by kind, put it in `models`. Without `models`, when `tokens` names one model, all of `spent` is that model's. A `failed` event that says none of these is no end: it settles nothing. |
 
 hmz charges each answer, kind by kind, the larger of the two, so a `result` that repeats what
 was reported as the turn went adds nothing. Report each request once: a report is of new
@@ -163,7 +163,8 @@ and one model whose total rose, and the requests settled at each model add up, k
 what its total rose by. Anywhere else, such as a request whose model or end you cannot tell,
 one the CLI never showed, or one you cannot tell is still being written, charge what you can
 say and call `Attempt.inexact()`. The attempt's charge is then told as not exact, which a strict
-cap does not take as what was spent. If your agent's goal is a prompt of its own, take it with
+cap does not take as what was spent. hmz does the same for a try left while some of what you
+reported of it is settled by no end. If your agent's goal is a prompt of its own, take it with
 `self._goal_turn(prompt)` from `_pursue`, so that the turn holds the conversation as the goal
 did.
 

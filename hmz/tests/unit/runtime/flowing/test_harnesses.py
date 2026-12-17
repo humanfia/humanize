@@ -71,6 +71,7 @@ from hmz.runtime.flowing.spi import (
 from tests.unit.runtime.flowing.doubles_u11 import returning
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Callable, Iterator, Mapping
 
 # ------------------------------------------------------------------------- coganchor, stood in
@@ -1900,6 +1901,87 @@ async def test_a_step_a_stand_in_not_saying_whose_its_tokens_were_takes_is_not_k
     # Whatever its reports were priced at, and the flow above told.
     assert not session.usage.cost_complete
     assert False in sink.whole
+
+
+class Answering(coganchor_agents.StreamSessionBase):
+    """A real conversation of coganchor's whose one try goes as its prompt says, then fails."""
+
+    def _command(self) -> list[str]:
+        raise AssertionError("never started")
+
+    def _write(self, text: str, ticket: str = "") -> str:
+        raise AssertionError("never written to")
+
+    def _read(self, line: str) -> Iterator[coganchor_agents.Event]:
+        raise AssertionError("never read")
+
+    def _stream(
+        self, prompt: str, *, schema: type[pydantic.BaseModel] | None = None
+    ) -> Iterator[coganchor_agents.Event]:
+        del schema
+        if prompt == "answered, then left":
+            # One answer settled whole, and the next request reported as it landed.
+            self._tells_answer(
+                coganchor_agents.Event(
+                    kind="result", text="first", tokens={"m": 7}, spent=Usage(output=7)
+                )
+            )
+        if prompt != "left before a word":
+            self._spends(Usage(output=5), model="m")
+        if prompt.startswith("failed"):
+            said = (
+                Usage(output=5) if prompt == "failed saying what it spent" else Usage()
+            )
+            self._tells_answer(
+                coganchor_agents.Event(kind="failed", text="it could not", spent=said)
+            )
+        yield from ()
+        raise coganchor_agents.Unrecoverable(1, ["stand-in"], "", "gone")
+
+
+class Answered(coganchor_agents.AgentBase):
+    """coganchor's agent for :class:`Answering`, which reports every token at its model."""
+
+    @property
+    def attributes(self) -> bool:
+        return True
+
+    def new(self, cwd: str | os.PathLike[str] | None = None) -> Answering:
+        return Answering(self, cwd)
+
+
+@pytest.mark.parametrize(
+    ("prompt", "known"),
+    [
+        ("answered, then left", False),
+        ("failed saying nothing", False),
+        ("failed saying what it spent", True),
+        ("left before a word", True),
+    ],
+)
+async def test_a_try_left_with_what_it_reported_settled_by_no_end_is_not_known(
+    coganchor: type[CLI],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    prompt: str,
+    known: bool,
+) -> None:
+    def driver(cli: str) -> tuple[type[Answered], type[coganchor_agents.AgentConfig]]:
+        del cli
+        return Answered, coganchor_agents.AgentConfig
+
+    monkeypatch.setattr(coganchor_agents, "driver", driver)
+    _reads(monkeypatch, Rates({"m": 1.0}))
+    spec = AgentSpec("coder", HarnessKind.CLAUDE, "", "m", "", "claude")
+    session = await _session(open_agent(spec), tmp_path)
+
+    with pytest.raises(HarnessUnrecoverable):
+        await session.turn(TurnRequest(prompt), Sink())
+
+    # Settled by no end -- an earlier answer's end settling only that answer, a failure
+    # saying nothing of what it cost settling nothing -- what the try spent is not known; a
+    # try whose failure said it, or that reported nothing, spent exactly what was told.
+    assert session.usage.cost_complete is known
 
 
 async def test_an_attempt_not_charged_exactly_leaves_the_cost_not_known(
