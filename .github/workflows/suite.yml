@@ -169,6 +169,7 @@ jobs:
               # page of prot/cli/.
               - prot/cli/**
               - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
+              - prot/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
               # test_core_protocol_openrpc.py holds hmz.rpc's document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables

@@ -253,6 +253,7 @@ def _ran(flow: str, **said: Any) -> Any:
         spent=None,
         backup=(),
         backed={},
+        error="",
         **said,
         chat=said.get("kind") == "chat",
     )

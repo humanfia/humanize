@@ -139,7 +139,7 @@ def _executes(argv: list[str]) -> int:
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
-    from hmz.model.budget import BudgetExceeded
+    from hmz.model.budget import BudgetExceeded, FlowException
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
         with _before():
@@ -176,9 +176,6 @@ def _executes(argv: list[str]) -> int:
             # needs, which is only known once it has been asked -- still before the flow ran.
             print(f"hmz exec: error: {error}", file=sys.stderr)
             raise SystemExit(2) from error
-        except OSError as error:
-            print(unreached(error), file=sys.stderr)
-            raise SystemExit(1) from error
         except (KeyboardInterrupt, SystemExit):
             # Somebody stopping a run is not a run that went wrong.
             raise
@@ -188,7 +185,9 @@ def _executes(argv: list[str]) -> int:
             # which is what having one is for -- so it is said in a line rather than reported
             # as a crash and printed as a traceback nobody has anything to do about.
             out.aside(f"hmz exec: stopped -- {why}")
-        except (RuntimeError, asyncio.CancelledError) as why:
+        except (RuntimeError, asyncio.CancelledError, FlowException) as why:
+            # Before `OSError`: what the epic ended with is the flow API's class, and a
+            # spent duration or an environment's failing is an `OSError` as well.
             if ended:
                 # Nor is one an interrupt, a terminate or a hangup stopped, once it has let go
                 # of what it made: it exits as the signal would have had it.
@@ -197,6 +196,9 @@ def _executes(argv: list[str]) -> int:
             # which the host has reported where reporting was answered yes -- said as it was.
             out.aside(str(why) or type(why).__name__)
             return 1
+        except OSError as error:
+            print(unreached(error), file=sys.stderr)
+            raise SystemExit(1) from error
         finally:
             # Not after a signal, on which it exits as soon as the epic has ended.
             if not ended:
