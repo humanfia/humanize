@@ -300,10 +300,11 @@ def test_an_operation_is_charged_at_the_model_its_thread_runs_on(
     assert charged == [{}, {}, {"gpt-a": 5.0}, {"gpt-b": 1.0}]
 
 
-def _billed(charged: list[dict[str, float]]) -> Callable[[], Charge]:
+def _billed(charged: list[dict[str, float]]) -> Callable[[object], Charge]:
     """A bill noting, attempt by attempt, the output tokens each model was last charged."""
 
-    def opened() -> Charge:
+    def opened(agent: object) -> Charge:
+        del agent
         mine: dict[str, float] = {}
         charged.append(mine)
 
@@ -408,7 +409,7 @@ def test_what_a_failed_attempt_says_it_spent_is_charged(
     held.install("streamer", STREAMER)
     session = StreamerAgent(AgentConfig(model="model", effort="")).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _exact: told.append(charged))
 
     with pytest.raises(Failed, match="it could not"):
         session("go")
@@ -418,6 +419,70 @@ def test_what_a_failed_attempt_says_it_spent_is_charged(
     assert tries >= 1
     charged = [{model: dict(usage) for model, usage in one.items()} for one in told]
     assert charged == [{"model": {"output": 5}}] * tries
+
+
+#: A CLI held open over a stream that reports a request as it lands and then goes, as its
+#: prompt says: having said nothing more, having said in a failure what the try cost, or
+#: having said nothing at all.
+LEAVING = r"""
+for line in sys.stdin:
+    prompt = json.loads(line)["prompt"]
+    note(prompt)
+    if prompt != "silent":
+        out({"kind": "spends", "text": "", "spent": {"output": 5}})
+    if prompt == "said":
+        out({"kind": "failed", "text": "it could not", "spent": {"output": 5}})
+        continue
+    sys.exit(3)
+"""
+
+
+class _Leaving(_Streamed):
+    """A conversation with the `leaving` stand-in, which reports each request as it lands."""
+
+    def _command(self) -> list[str]:
+        return ["leaving"]
+
+    def _read(self, line: str) -> Iterator[Event]:
+        if json.loads(line)["kind"] == "spends":
+            self._spends(Usage(json.loads(line)["spent"]), model="model")
+            return
+        yield from super()._read(line)
+
+
+class LeavingAgent(AgentBase):
+    """The `leaving` stand-in's agent."""
+
+    def new(self, cwd: str | os.PathLike[str] | None = None) -> _Leaving:
+        return _Leaving(self, cwd)
+
+
+@pytest.mark.parametrize(
+    ("prompt", "exact"), [("gone", False), ("said", True), ("silent", True)]
+)
+def test_a_try_gone_before_it_said_what_it_spent_is_not_charged_exactly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompt: str, exact: bool
+) -> None:
+    held = standins(tmp_path, monkeypatch)
+    held.install("leaving", LEAVING)
+    session = LeavingAgent(AgentConfig(model="model", effort="")).new()
+    attempts: list[list[bool]] = []
+
+    def opened(agent: object) -> Charge:
+        del agent
+        told: list[bool] = []
+        attempts.append(told)
+        return lambda _charged, exactly: told.append(exactly)
+
+    session.bills(opened)
+
+    with pytest.raises(Failed):
+        session(prompt)
+
+    # A try gone once it had said some of what it spent, and before anything said all of it,
+    # is not charged exactly; one that said its totals, or nothing at all, is.
+    assert attempts
+    assert all((told[-1] if told else True) is exact for told in attempts)
 
 
 def test_every_answer_a_turn_is_given_is_charged_at_the_model_it_names(

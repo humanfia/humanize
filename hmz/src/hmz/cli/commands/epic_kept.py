@@ -282,7 +282,7 @@ _ROW: Final = (
         "object|null",
         (
             "what the epic spent (cost, tokens, seconds, and each as text), or null where "
-            "nothing was counted"
+            "nothing was counted; no cost where what it spent is not known"
         ),
     ),
     ("held", "boolean", "whether a host of this daemon is running the epic now"),
@@ -843,7 +843,16 @@ KEPT: Final = (
             ),
             Field("whole", "object", "the totals over everything counted"),
             Field("whole.runs", "integer", "how many chats and epics were counted"),
-            Field("whole.cost", "number", "what they cost, in US dollars"),
+            Field(
+                "whole.cost",
+                "number",
+                "what the ones whose cost is known cost, in US dollars",
+            ),
+            Field(
+                "whole.cost_complete",
+                "boolean",
+                "whether every one's cost is known; false makes `whole.cost` not exact",
+            ),
             Field(
                 "whole.output_tokens",
                 "integer",
@@ -854,7 +863,11 @@ KEPT: Final = (
                 "number",
                 "how many seconds their agents worked",
             ),
-            Field("whole.money", "string", "the cost as text, such as `$1.25`"),
+            Field(
+                "whole.money",
+                "string",
+                "the cost as text, such as `$1.25`, or `$1.25+` where it is not exact",
+            ),
             Field(
                 "whole.tokens",
                 "string",

@@ -85,7 +85,7 @@ When the budget ends the epic, `hmz run` writes a line starting with `hmz run: s
 
 ## Models with no listed price
 
-Add a time or output-token limit when running a model with no listed price. A cost limit only counts models on the price list. A turn by an unpriced model counts as $0, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway.
+Add a time or output-token limit when running a model with no listed price. A cost limit only counts what the price list prices. A turn by an unpriced model is never counted as $0: its cost is not known, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway, and the epic's cost is recorded as not known. See [Costs that are not known](/user/usage#unknown).
 
 ![hmz exec warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
 
@@ -107,7 +107,7 @@ A Claude turn whose response reaches the model's own output-token maximum ends t
 - On the command line, `0` is a limit of zero, not "no limit" as in the terminal sheet. To leave a limit off, omit its param.
 - Once a limit is reached, no new turn starts, whether graceful or not.
 - A graceful limit can be overshot by whatever the last turn spends.
-- Resuming an epic starts its budget from zero, and earlier spending does not count. See [Resume a run](/user/resuming).
+- Resuming an epic counts what the earlier epics of its line spent against a finite cost limit; duration and output tokens start from zero. A line whose cost is not known cannot be resumed under a finite cost limit. See [Resume a run](/user/resuming).
 - To stop an epic before its budget runs out, see [Stop a run](/user/stopping).
 - On `agy`, `grok`, and `qwen`, tokens are reported only when a turn ends. A flow's per-turn output-token limit cannot cut that turn short, though a time limit can.
 - A harness driven over ACP reports no tokens at all, so cost and output-token limits count nothing for it. Give its epics a time limit.

@@ -163,7 +163,8 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
     session = agent.new()
     charged: list[dict[str, float]] = []
 
-    def opened() -> Callable[[Mapping[str, Usage], bool], None]:
+    def opened(agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        del agent
         mine: dict[str, float] = {}
         charged.append(mine)
 

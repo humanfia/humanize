@@ -580,7 +580,12 @@ def row(
 
 
 def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What a run spent, with each figure also said as the terminal interface says it."""
+    """What a run spent, with each figure also said as the terminal interface says it.
+
+    A cost not known is never said as `$0.00`: a run's with no `cost` says no money, and runs'
+    whose `cost_complete` is false say what was known of it as not exact
+    (:func:`hmz.model.figures.money`).
+    """
     if spent is None:
         return None
     from hmz.model.figures import lasting, money, thousands
@@ -589,7 +594,9 @@ def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
     tokens = spent.get("output_tokens")
     seconds = spent.get("seconds")
     return spent | {
-        "money": money(float(cost)) if isinstance(cost, (int, float)) else "",
+        "money": money(float(cost), complete=spent.get("cost_complete") is not False)
+        if isinstance(cost, (int, float))
+        else "",
         "tokens": thousands(float(tokens)) if isinstance(tokens, (int, float)) else "",
         "worked": lasting(float(seconds)) if isinstance(seconds, (int, float)) else "",
     }

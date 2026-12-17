@@ -833,7 +833,7 @@ def test_a_held_reply_carries_what_subagents_are_still_writing(
     agent = driver.ClaudeCodeAgent(CONFIG)
     session = agent.new()
     told: list[bool] = []
-    session.bills(lambda: lambda _charged, exact: told.append(exact))
+    session.bills(lambda _: lambda _charged, exact: told.append(exact))
     for event in session.stream(prompt):
         if event.text == "holding":
             session.interrupt(why="enough")
@@ -852,7 +852,7 @@ def test_a_gateways_name_for_the_routed_model_it_is_bound_to_is_that_model(
     )
     session = agent.new()
     told: list[bool] = []
-    session.bills(lambda: lambda _charged, exact: told.append(exact))
+    session.bills(lambda _: lambda _charged, exact: told.append(exact))
     for event in session.stream("cut-routed"):
         if event.text == "holding":
             session.interrupt(why="enough")
@@ -969,7 +969,7 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
 ) -> None:
     session = driver.ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _exact: told.append(charged))
 
     with pytest.raises(Unrecoverable, match="failed turn"):
         session("failure-child")

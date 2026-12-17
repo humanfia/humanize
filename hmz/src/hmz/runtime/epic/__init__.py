@@ -98,10 +98,12 @@ from hmz.model.epics import (
 from hmz.places import data
 
 from .lines import (
+    ACCOUNTING,
     HELD,
     Taking,
     Uncarried,
     alone,
+    certified,
     foreign,
     going,
     guard,
@@ -146,6 +148,7 @@ __all__ = [
     "began_record",
     "called",
     "carried",
+    "certified",
     "chat_began",
     "chats",
     "chatted",
@@ -593,6 +596,13 @@ class Epic:
                 **(
                     {"picked_up": taken.source.name, "spent_before": taken.spent}
                     if taken is not None
+                    else {}
+                ),
+                # What it spends is written under the rule in force, and so was what its
+                # line spent before it, where that was.
+                **(
+                    {"cost_accounting": ACCOUNTING}
+                    if taken is None or taken.certified
                     else {}
                 ),
                 "agents": [one._asdict() for one in agents],
@@ -1265,12 +1275,28 @@ def forked(chat: Path) -> Path:
             if one.get("event") == "opened"
             and not Path(str(one.get("where") or "")).is_absolute()
         ),
+        _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
     (at / CHATTED).write_text(
         "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
     )
     return at
+
+
+def _unspent() -> dict[str, Any]:
+    """What a chat made from another's conversation spent being made: nothing, said so.
+
+    Said rather than left out, since an opening that says nothing of what it spent is one
+    whose spend is not known (:func:`figures`).
+    """
+    return {
+        "event": "usage",
+        "at": _now(),
+        "cost": 0.0,
+        "output_tokens": 0,
+        "seconds": 0.0,
+    }
 
 
 def adopted(
@@ -1334,6 +1360,7 @@ def adopted(
             "name": called(agent.name, agent.backend, agent.provider, session),
             "where": f"{SESSIONS}/{agent.backend}",
         },
+        _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
     (at / CHATTED).write_text(
@@ -1702,7 +1729,7 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         (one for one in reversed(events[last + 1 :]) if one.get("event") == "ended"),
         None,
     )
-    counted = [one for one in figures(events) if one is not None]
+    said_spent = figures(events)
     # A chat's agent, its own preference and its permission are what the last line to say
     # each says, its `began` among them: any is `set` again as the chat goes.
     kind = CHAT if journal(epic).name == CHATTED else kind_of(began)
@@ -1773,8 +1800,10 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         picked_up=str(began.get("picked_up") or ""),
         profile_flow=bool(began.get("profile_flow")),
         profile_environment=bool(began.get("profile_environment")),
-        # What each time it was opened spent, together, as far as each says.
-        spent=tallied(counted) if counted else None,
+        # What each time it was opened spent, together: its cost only where each says one.
+        spent=tallied(said_spent)
+        if any(one is not None for one in said_spent)
+        else None,
         reopened=str(events[last].get("at") or "") if last >= 0 else "",
         backup=tuple(
             str(one)

@@ -35,7 +35,7 @@ from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
 from hmz.runtime.flowing.specs import AgentSpec, EnvSpec, parse_agents, parse_envs
 from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, Ask
-from hmz.runtime.runner import Runner
+from hmz.runtime.runner import Recorder, Runner, spent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
@@ -167,6 +167,13 @@ class Env:
         return f"{self.driver}:{self.workdir}"
 
 
+@dataclass(frozen=True)
+class Listed:
+    """One reading of the price list, as far as a runner reads one."""
+
+    price: Callable[[str], object | None]
+
+
 @dataclass
 class Flowing:
     """Everything a runner asks of the engine and its drivers, answered here."""
@@ -260,7 +267,9 @@ def engine_(declared: Declaration, monkeypatch: pytest.MonkeyPatch) -> Flowing:
     monkeypatch.setattr(environments, "settle", made.settle)
     monkeypatch.setattr(flowing_specs, "fallbacks", _nowhere)
     monkeypatch.setattr(providers, "find", made.find)
-    monkeypatch.setattr(prices, "price", made.priced.get)
+    monkeypatch.setattr(
+        prices, "read", lambda: cast("Any", Listed(price=made.priced.get))
+    )
 
     def ready(*, stopped: object = None) -> bool:
         made.readied += 1
@@ -650,6 +659,47 @@ def test_a_run_imported_from_a_workspace_not_here_is_not_picked_up(
         _runner(resume=named)
 
 
+# ------------------------------------------------------------------ what a run spent
+
+
+@pytest.mark.parametrize(
+    ("usage", "settled", "cost"),
+    [
+        (Usage(cost=1.5, output_tokens=3), True, 1.5),
+        # A turn under way, something spent that could not be priced, no sum of dollars.
+        (Usage(cost=1.5, output_tokens=3), False, None),
+        (Usage(cost=1.5, output_tokens=3, cost_complete=False), True, None),
+        (Usage(cost=-2.0, output_tokens=3), True, None),
+        (Usage(cost=math.inf, output_tokens=3), True, None),
+    ],
+)
+def test_a_figure_says_its_cost_only_where_it_is_all_the_epic_spent(
+    tmp_path: Path, usage: Usage, settled: bool, cost: float | None
+) -> None:
+    with epic.Epic("f", "t", tmp_path) as written:
+        spent(written, usage, event="spending", settled=settled)
+        said = json.loads(epic.journal(written.path).read_text().splitlines()[-1])
+
+    assert said.get("cost") == cost
+    assert said["output_tokens"] == 3
+
+
+def test_a_run_over_writes_nothing_more_of_what_it_spent(tmp_path: Path) -> None:
+    with epic.Epic("f", "t", tmp_path, resumable=True) as written:
+        recorder = Recorder(written)
+        recorder.began(lambda: Usage(cost=1.0))
+        assert recorder.turning()
+        # Over with a turn of it under way: what that goes on to spend is in no figure.
+        assert not recorder.finished().cost_complete
+        record = epic.journal(written.path)
+        before = record.read_text()
+
+        # A turn that outlived its run: its end says nothing, and nothing starts after it.
+        assert recorder.turned()
+        assert not recorder.turning()
+        assert record.read_text() == before
+
+
 # ------------------------------------------------------------------ prices
 
 
@@ -687,10 +737,10 @@ def test_a_run_with_no_cost_cap_fetches_prices_without_waiting(
 def test_a_price_that_is_not_a_number_refuses_the_run_capped_or_not(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch, budget: dict[str, float]
 ) -> None:
-    def price(model: str) -> None:
+    def read() -> None:
         raise prices.PriceError("prices opus's output tokens at nan dollars")
 
-    monkeypatch.setattr(prices, "price", price)
+    monkeypatch.setattr(prices, "read", read)
     runner = _runner(budget=budget)
 
     with pytest.raises(Refused, match="opus's output tokens at nan"):

@@ -24,6 +24,7 @@ from .event import Usage
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from .base import AgentBase
     from .event import Event
 
 __all__ = ["Attempt", "Bill", "Charge", "statement"]
@@ -41,10 +42,11 @@ __all__ = ["Attempt", "Bill", "Charge", "statement"]
 #: locks of its own, and must wait on nothing that waits on the attempt.
 type Charge = Callable[[Mapping[str, Usage], bool], None]
 
-#: Who answers where an attempt's charges go, asked as the attempt opens: the owner of the
+#: Who answers where an attempt's charges go, asked as the attempt opens and told the agent it
+#: is taken at -- the conversation's own, or a stand-in's it fell back to: the owner of the
 #: conversation, which binds them to whatever it is counting then -- a turn of its own, say,
 #: which a report arriving after that turn ended is still charged to.
-type Bill = Callable[[], Charge]
+type Bill = Callable[[AgentBase], Charge]
 
 #: Where the one-hour cache writes of a reckoning are counted beside its kinds and tiers: under a
 #: name no kind and no tier has, so that what rose of them is reconciled as each kind is.
@@ -186,6 +188,12 @@ class Attempt:
         #: Whether an end has said what an answer of it cost: a backend's own reader may say
         #: it as each answer arrives, and what the try then ends on says nothing more.
         self.stated = False
+
+    @property
+    def reported(self) -> bool:
+        """Whether anything it spent has been reported, as it went or as an answer ended."""
+        with self._lock:
+            return bool(self._charged)
 
     def spends(self, usage: Usage, model: str = "") -> None:
         """Takes what one request of this attempt cost, as its backend reported it landing.

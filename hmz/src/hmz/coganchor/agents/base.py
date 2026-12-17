@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
+    from hmz.coganchor.prices import Listing
     from hmz.coganchor.tailing import Tail
     from hmz.model.nous import Nous
 
@@ -692,6 +693,12 @@ class AgentBase(ABC):
         #: is the next run's. Set by whatever is driving the flow; left unset by an agent
         #: driven by hand, and by a chat's, each of whose turns reads the book as it then is.
         self.nous_rules: Mapping[str, Nous] | None = None
+        #: The price list this agent's turns are priced by -- the cheapest member of a
+        #: balance, the long-context lines its requests are marked past, what they came to --
+        #: as the run it is part of read it when it started, set by whatever drives the flow,
+        #: so that a refresh landing while the run goes changes nothing in it. Left unset by
+        #: an agent driven by hand, which reads the list as it is kept each time.
+        self.prices: Listing | None = None
         #: The skills the flow driving this agent brings, lodged where every session it
         #: opens reads them. Set by whatever started the flow, since a skill is the flow's
         #: rather than the agent's: the same agent under another flow carries that flow's
@@ -1743,6 +1750,8 @@ class AgentBase(ABC):
             if made:
                 made.loads(self._loads)
                 made.epic = self.epic
+                # Priced as this agent is: a turn taken by a stand-in is this run's turn.
+                made.prices = self.prices
                 made._keeps, made._said = self._keeps, self._said
                 # And what the flow hangs on this agent, whenever it hangs it: a turn taken
                 # by a stand-in is this agent's turn, and a hook that fired only where the

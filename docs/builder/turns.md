@@ -185,7 +185,7 @@ Read `session.agent` and `session.usage` to inspect a session.
 | `session.agent` | The agent whose conversation this is. |
 | `session.usage` | A `Usage`: what the session's turns have spent so far. |
 
-`Usage` has three live fields: `duration` (a `timedelta` of time spent in turns), `cost` (USD), and `output_tokens`. Read `ctx.usage` for the whole flow call's spend; see [Budgets in a flow](/builder/budgets).
+`Usage` has four live fields: `duration` (a `timedelta` of time spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything the turns cost). Read `ctx.usage` for the whole flow call's spend; see [Budgets in a flow](/builder/budgets).
 
 Sessions follow these rules:
 

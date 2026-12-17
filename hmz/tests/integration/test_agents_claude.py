@@ -494,7 +494,8 @@ class _Bills:
         self._attempts: list[tuple[Mapping[str, Usage], bool]] = []
         session.bills(self._opened)
 
-    def _opened(self) -> Callable[[Mapping[str, Usage], bool], None]:
+    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        del agent
         self._attempts.append(({}, True))
         at = len(self._attempts) - 1
 
@@ -556,7 +557,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(claude: Standins) -> None:
 def test_every_model_a_turn_ran_is_charged_what_it_spent(claude: Standins) -> None:
     session = ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _exact: told.append(charged))
 
     assert session("fleet") == "found"
 

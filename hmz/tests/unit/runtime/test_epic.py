@@ -250,6 +250,34 @@ def test_a_run_picked_up_goes_on_from_a_copy_of_the_journal_and_what_its_line_sp
     ]
 
 
+def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_did(
+    workspace: Path,
+) -> None:
+    first = _ran(workspace, cost=7.0)
+    second = _picks_up(workspace, first, cost=2.0)
+    assert _lines(second.journal)[0]["cost_accounting"] == 1
+    assert epic.certified(second.path)
+
+    # One written before the rule, which its numbers cannot show was all it spent: so is
+    # every epic going on from it, whatever they write since.
+    third = _ran(workspace, cost=1.0)
+    lines = _lines(third.journal)
+    del lines[0]["cost_accounting"]
+    third.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
+    fourth = _picks_up(workspace, third, cost=2.0)
+
+    assert not epic.certified(third.path)
+    assert "cost_accounting" not in _lines(fourth.journal)[0]
+    assert not epic.certified(fourth.path)
+    # Counted all the same, as its figures say.
+    assert epic.outlay(fourth.path) == 3.0
+    # Nor is one saying something only equal to the rule's number, which is no version.
+    lines = _lines(second.journal)
+    lines[0]["cost_accounting"] = True
+    second.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
+    assert not epic.certified(second.path)
+
+
 def test_an_epic_is_picked_up_once_and_the_newest_of_its_line_is_named(
     workspace: Path,
 ) -> None:
@@ -592,6 +620,8 @@ def test_a_chat_reopened_goes_on_in_the_record_it_picks_up(workspace: Path) -> N
         # Going again: its last end is the one before it was opened again.
         assert (going.task, going.how, going.ended) == ("hi", "", "")
         assert going.reopened
+        # And nothing said yet of what it spends now: what it spent is not known.
+        assert going.spent == {"output_tokens": 7, "seconds": 2.0}
         second.write("usage", cost=0.5, output_tokens=3, seconds=1.0)
         second.stopped()
 
@@ -792,7 +822,7 @@ def test_a_chat_forked_is_a_new_chat_going_on_from_a_copy_of_its_conversation(
     # It goes on from the copy: its sessions are its own, and it has spent nothing.
     assert [session.ident for session in ran.sessions] == ["s1"]
     assert epic.where(at, ran.sessions[-1]) == at / SESSIONS / "claude"
-    assert not ran.spent
+    assert ran.spent == {"cost": 0.0, "output_tokens": 0, "seconds": 0.0}
     assert not epic.going(at)
 
 
@@ -1636,7 +1666,8 @@ def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
                 how="failed",
                 spent={"cost": 2.0, "output_tokens": 100, "seconds": 30},
             ),
-            # Still going: a run, and nothing spent yet.
+            # Still going, its record saying nothing of what it has spent: not known, and
+            # never counted as nothing.
             ran("2026-10-08T11:00:00+00:00"),
             # Before the days asked about.
             ran("2026-10-01T10:00:00+00:00", how="done", spent={"cost": 9.0}),
@@ -1646,9 +1677,12 @@ def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
         now=datetime.datetime(2026, 10, 8, 12, 0, tzinfo=datetime.UTC),
     )
 
-    assert [(one["day"], one["runs"], one["cost"]) for one in said["days"]] == [
-        ("2026-10-07", 1, 2.0),
-        ("2026-10-08", 2, 1.5),
+    assert [
+        (one["day"], one["runs"], one["cost"], one["cost_complete"])
+        for one in said["days"]
+    ] == [
+        ("2026-10-07", 1, 2.0, True),
+        ("2026-10-08", 2, 1.5, False),
     ]
     assert [(one["flow"], one["runs"]) for one in said["flows"]] == [
         ("goal", 1),  # the costliest first
@@ -1658,9 +1692,20 @@ def test_spending_counts_each_day_and_flow_and_how_each_run_ended() -> None:
     assert said["whole"] == {
         "runs": 3,
         "cost": 3.5,
+        "cost_complete": False,
         "output_tokens": 400,
         "seconds": 90.0,
     }
+    # And a sum past counting is no sum: what was counted before it is not exact.
+    past = epic.spending(
+        [
+            ran(how="done", spent={"cost": 1e308}),
+            ran(how="done", spent={"cost": 1e308}),
+        ],
+        days=2,
+        now=datetime.datetime(2026, 10, 8, 12, 0, tzinfo=datetime.UTC),
+    )["whole"]
+    assert (past["cost"], past["cost_complete"]) == (1e308, False)
 
 
 def test_how_a_run_went_is_its_end_or_whether_it_is_still_going(

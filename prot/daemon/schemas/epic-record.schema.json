@@ -36,6 +36,7 @@
         "picked_up": {"type": "string", "description": "The name of the epic this one resumes, for one that resumes another: an epic beside it, of the same workspace, where that one is here. Its `.taken` names this one, save where another had claimed it first -- an import going on from it, which forks the line there -- where the process that put this one in place went before it claimed it, or where an older Humanize picked it up."},
         "spent_before": {"type": ["number", "null"], "minimum": 0, "description": "In an epic that resumes another: what the epics it goes on from spent, in US dollars, as their records counted it when this one began; null where that could not be counted."},
         "held": {"type": "object", "required": ["ino"], "properties": {"ino": {"type": "integer", "minimum": 0}, "handle": {"type": "string"}}, "description": "Which file the epic's `.held` is, as its run held it when the epic began: ino, its inode number, and handle, `<type>:<hex>`, the handle the file system gives it where the platform gives one (Linux's name_to_handle_at). A `.held` that is free and is not that file -- a copy of the epic made while it ran, put where the epic was -- says nothing of whether the run goes, as no `.held` says nothing; nor does one whose handle cannot be told where held names one. A held that says neither is a record that cannot be read for whether its run goes. Absent where the run could not hold its lock, and in the record of a called flow."},
+        "cost_accounting": {"const": 1, "description": "The rule what the epic spent is written under: every cost its usage and spending say is all the epic had spent, every token of it priced (see usage), and so is spent_before, which the epics it goes on from said under the same rule. Absent from an epic that resumes one whose line was not all written under it, and from every epic written before it: what such a line spent is counted as its records say, but a cost there may leave out what could not be priced."},
         "agents": {
           "type": "array",
           "items": {
@@ -95,10 +96,10 @@
       }
     },
     "usage": {
-      "description": "usage: what the budget counted since the record began, written just before each ended. spending: the same so far, written as the epic began and as each of its turns ended, which is what an epic whose process went is counted to.",
+      "description": "usage: what the budget counted since the record began, written just before each ended. spending: the same so far, written as the epic began, as a turn of it began while no other was under way, and as each of its turns ended, which is what an epic whose process went is counted to. cost is there exactly where the figure is all the epic had spent: with no turn of it under way, every token it spent priced at the price list the run read as it started, and a finite number not below 0. Where it is left out, what the epic spent is not known, and is never 0.",
       "required": ["at"],
       "properties": {
-        "cost": {"type": "number", "description": "US dollars; left out where it is not a finite number."},
+        "cost": {"type": "number", "minimum": 0, "description": "US dollars; left out where a turn of the epic was under way, where something it spent could not be priced (a model the price list has no price for, or none named, a kind of token the list gives that model no price of its own for, tokens whose long-context tier the harness leaves unknown), was spent by a harness that does not report every token at the model that served it, was spent in a turn its harness cannot say exactly what it spent of, or was spent in a turn given up on while its harness could still be spending, or where it is not a finite number."},
         "output_tokens": {"type": "integer"},
         "seconds": {"type": "number"}
       }

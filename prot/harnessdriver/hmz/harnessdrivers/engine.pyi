@@ -103,7 +103,8 @@ its own takes it as a turn with `SessionBase._goal_turn(prompt)`.
 model that served it. False, the engine's own answer, for an agent whose CLI can spend on models
 of its own choosing -- its own subagents, a model it hands requests to -- without reporting what
 each spent, and for one nobody has checked; True only where the driver reports every request at
-the model that served it, as it lands or in what the attempt ends on.
+the model that served it, as it lands or in what the attempt ends on. What an agent for which it
+is False spends is never taken for all it cost (`hmz.flows.Usage.cost_complete`).
 """
 
 from typing import Any

@@ -90,7 +90,7 @@ A balance node picks among several nous. Click **Add member** for each nous and 
 | **Least busy** | Fewest active turns right now. |
 | **Fastest** | Fastest recent turn responses. |
 | **Least used** | Fewest tokens spent in the last minute. |
-| **Cheapest** | Lowest model cost per token. |
+| **Cheapest** | Lowest model cost per input and output token, by the price list the epic read when it started. A model the list does not price for both comes last. |
 
 **Then** is a second graph that runs when the nous exhausts its tries. Without **Then**, the nous fails with its last fault.
 

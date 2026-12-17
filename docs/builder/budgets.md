@@ -19,15 +19,18 @@ Read `ctx` at any time to see the current budget and spending.
 | `ctx.usage` | A `Usage`: what this flow call and every flow it called have spent so far. |
 | `session.usage` | A `Usage`: what the turns of one session have spent so far. |
 
-`Budget` and `Usage` have the same three fields.
+`Budget` and `Usage` share three fields, and `Usage` has one more.
 
 | Field | In a `Budget` | In a `Usage` |
 | --- | --- | --- |
 | `duration` | A `datetime.timedelta`: time on the clock from the start of the call to its deadline. | The time agents spent in turns, added up. Two turns at once count twice. |
-| `cost` | US dollars. | US dollars spent. |
+| `cost` | US dollars. | US dollars spent, priced at the price list the epic read when it started. |
 | `output_tokens` | Tokens the agents may write. | Tokens the agents wrote. |
+| `cost_complete` | | Whether `cost` is everything spent. |
 
 An unset limit is `None`. An unlimited budget has a `cost` of `math.inf`.
+
+`cost_complete` turns `False`, and stays `False`, once something was spent that the price list cannot price (a model with no listed price, or none named, a kind of token the list has no price of its own for, tokens whose long-context tier the harness leaves unknown), by a harness that does not report every token at the model that served it, in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, after it reported some of its spending and before any answer or totals), or in a turn given up on while its harness could still be spending. A try that failed having said its totals spent what they say. `cost` then counts only what could be counted, and what was spent is not known. A cost limit cannot stop what it cannot count.
 
 `ctx.budget` is the total allowance, not what remains. Subtract `ctx.usage` to find the remaining cost or tokens. Track elapsed wall time yourself, because `Usage.duration` only sums agent turn time.
 
@@ -265,7 +268,7 @@ See [Test a flow](/builder/testing).
 - The person starting the epic sets its budget, not the flow. See [Budgets](/user/budgets). A flow cannot declare a param named `budget`.
 - A `Budget` with no limits or with a negative limit raises `pydantic.ValidationError`. `Budget(cost=math.inf)` creates an unlimited budget.
 - `budget=` on a flow call must be a `Budget` or `None`. Any other type raises `TypeError`.
-- A model with no listed price costs $0, so a cost limit never stops it. Pair cost with time or tokens.
+- A model with no listed price is never counted as $0: its cost is not known, and a cost limit cannot stop it. Pair cost with time or tokens.
 - The final turn under a graceful limit can spend past the limit before finishing.
 - Concurrent turns spend from the same budgets. See [Concurrent turns](/builder/async).
 - `except Exception` around a turn catches spent budgets too. Catch `HarnessError` for failed turns, and let `BudgetExceeded` pass through.

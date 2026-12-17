@@ -1672,6 +1672,7 @@ class CodexAgent(AgentBase):
                 home.drop()
             raise Failed(1, argv, "", "agent stopped while app server started")
         server.knows = knows
+        server.prices = self.prices
         server._held.append(weakref.ref(self))
         server.initialize(forgets=not self.config.memory)
         with self._serving:

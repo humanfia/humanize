@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.5.0",
+    "version": "4.6.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -5287,7 +5287,7 @@
     {
       "name": "runs.usage",
       "summary": "What epics spent.",
-      "description": "days 1-365 (default 30). Answers days_back, days (per UTC day, oldest first), flows (costliest first), ended, whole; each but ended holds runs, cost, output_tokens, seconds, money, tokens, worked. A chat counts under flow `chat`; an epic or chat whose record cannot be read now counts nowhere.",
+      "description": "days 1-365 (default 30). Answers days_back, days (per UTC day, oldest first), flows (costliest first), ended, whole; each but ended holds runs, cost, cost_complete, output_tokens, seconds, money, tokens, worked. cost is what the epics and chats it counts whose cost is known cost (EpicRow spent.cost), and cost_complete whether every one of them has one: where it is false, cost is not exact -- what was counted of what they spent, neither a floor under it nor a ceiling over it -- and money says it so. A chat counts under flow `chat`; an epic or chat whose record cannot be read now counts nowhere.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -11932,7 +11932,7 @@
             }
           }
         ],
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to or null where unpriced; money, the cost as a line says it, `$?` where the price list is unreadable and `` where unpriced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to, each model's at its own price, at the price list the agent's epic read as it started, or null where it spent none, not every token of them could be priced, the turn names several models without telling apart what each spent, or the agent does not report every token at the model that served it; money, the cost as a line says it, what was priced followed by `+` where not every token could be, `$?` where the price list is unreadable and `` where nothing could be priced), asked, answered, withdrawn (why away|over), shown, said, refused, unheld, dropped (because stopped|ended), shell, printed, notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls, waiting, pending, usage (at most 1/s; run, budget, usage and cost_complete, as Status states the last three), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Ending": {
         "type": "object",
@@ -12212,10 +12212,16 @@
           },
           "budget": {},
           "usage": {},
+          "cost_complete": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "flows": {},
           "calls": {}
         },
-        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); starting what each start of a flow this host took is called, while its run has neither put its epic in place nor ended (absent from a host of a protocol before 4.5, which epic.start gives no start); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
+        "description": "A host's status. state running|stopping|idle; run the epic number (0 for none); starting what each start of a flow this host took is called, while its run has neither put its epic in place nor ended (absent from a host of a protocol before 4.5, which epic.start gives no start); epic_kind flow|chat|``; pending [{question, role, text, mode}]; ended {how, why, error and fields, as Ending states them; epic, chat, at, run, flow, task} or null; budget and usage JSON (infinite limit as `Infinity`) or null, usage {duration, cost, output_tokens}; cost_complete, beside usage and null with it, whether usage.cost is all the run has spent (hmz.flows Usage.cost_complete), usage.cost being otherwise only what could be counted of it -- absent from a host of an earlier Humanize still going, which is read as true; calls [{ref, name, depth, seconds, id, parent}]; turn and env only of a chat or Ai-chan host."
       },
       "EpicRow": {
         "type": "object",
@@ -12269,7 +12275,7 @@
           "backup": {},
           "backed": {}
         },
-        "description": "An epic as written down: how is done|failed|stopped, running while going -- as its lock says, one whose end is written while its lock is still held among them -- or while that cannot be told (runs.get liveness unknown), unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
+        "description": "An epic as written down: how is done|failed|stopped, running while going -- as its lock says, one whose end is written while its lock is still held among them -- or while that cannot be told (runs.get liveness unknown), unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}; spent {cost, output_tokens, seconds, money, tokens, worked} or null where its record says no figure: what each time it was opened spent, as its last figure says, with cost only where every one says one, and money `` where it says none -- a cost not known, never 0."
       },
       "Declared": {
         "type": "object",

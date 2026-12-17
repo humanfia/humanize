@@ -666,6 +666,11 @@
    "text": "what the epic going has spent, or null"
   },
   {
+   "wants": "JSON field `cost_complete` (boolean or null) of `hmz epic status --json`: whether `usage.cost` is all the epic going has spent, or null with `usage` (keep the backticks)",
+   "where": "null) of `hmz epic status --json`|description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether `usage.cost` is all it has spent, or null with `usage`"
+  },
+  {
    "wants": "JSON field `flows` (list) of `hmz epic status --json`: the refs of the flow calls in progress",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the refs of the flow calls in progress"

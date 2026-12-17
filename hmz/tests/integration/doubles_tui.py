@@ -168,6 +168,21 @@ def log(name, said):
 def say(**said):
     print(json.dumps(said), flush=True)
 
+def answering(text):
+    # What a turn's one request came to, as Claude Code streams it where asked to: opened,
+    # written, and closed with what it came to -- each turn's rise of the totals below.
+    request, streams = str(uuid.uuid4()), "--include-partial-messages" in sys.argv
+    if streams:
+        say(type="stream_event", event={"type": "message_start", "message": {
+            "id": request, "model": "MODEL",
+            "usage": {"input_tokens": 1000, "output_tokens": 1}}})
+    say(type="assistant", message={"id": request, "model": "MODEL",
+        "content": [{"type": "text", "text": text}],
+        "usage": {"input_tokens": 1000, "output_tokens": 200}})
+    if streams:
+        say(type="stream_event", event={"type": "message_delta",
+            "usage": {"output_tokens": 200}})
+
 log("started.jsonl", sys.argv[1:])
 flags = dict(zip(sys.argv, sys.argv[1:]))
 said = flags.get("--session-id") or flags.get("--resume") or "stand-in"
@@ -193,7 +208,7 @@ for line in sys.stdin:
     if message.get("type") == "control_response":
         given = message["response"]["response"].get("updatedInput") or {}
         answer = "picked " + " ".join((given.get("answers") or {}).values())
-        say(type="assistant", message={"content": [{"type": "text", "text": answer}]})
+        answering(answer)
         turns += 1
         say(type="result", subtype="success", result=answer, modelUsage={
             "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
@@ -231,7 +246,7 @@ for line in sys.stdin:
              "input": {"command": "foo\\\\ bar"}},
         ]})
     answer = "heard " + " then ".join(held)
-    say(type="assistant", message={"content": [{"type": "text", "text": answer}]})
+    answering(answer)
     turns += 1
     say(type="result", subtype="success", result=answer, modelUsage={
         "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},

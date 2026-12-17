@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
     from hmz.coganchor.backends import Profile
+    from hmz.coganchor.prices import Listing
 
 __all__ = [
     "ANSWERS",
@@ -696,8 +697,8 @@ def finished(
             _SEEN.cooling[names[-1]] = now + _LATELY
 
 
-def _members(among: Sequence[tuple[str, int]]) -> list[Member]:
-    """The members as a strategy is shown them."""
+def _members(among: Sequence[tuple[str, int]], listing: Listing | None) -> list[Member]:
+    """The members as a strategy is shown them, each priced off `listing` (:func:`_price`)."""
     now = time.monotonic()
     found: list[Member] = []
     with _SEEN.lock:
@@ -712,28 +713,34 @@ def _members(among: Sequence[tuple[str, int]]) -> list[Member]:
                     _SEEN.busy.get(name, 0),
                     _SEEN.latency.get(name, 0.0),
                     sum(one for _, one in spent),
-                    _price(name),
+                    _price(name, listing),
                     _SEEN.cooling.get(name, 0.0) > now,
                 )
             )
     return found
 
 
-def _price(name: str) -> float | None:
-    """What a concrete nous's model costs per million tokens in and out, or None."""
+def _price(name: str, listing: Listing | None) -> float | None:
+    """What a concrete nous's model costs per million tokens in and out, or None.
+
+    Off `listing`, the list the turn's run read as it started, or the list as it is kept for
+    None. None for a model it does not price both in and out: what it costs is not known.
+    """
     if "/" not in name:
         return None
     from hmz.coganchor import prices
 
     model, _ = parted(name.partition("/")[2])
     try:
-        found = prices.price(model)
+        found = prices.price(model) if listing is None else listing.price(model)
     except Exception:  # noqa: BLE001 -- a list that cannot be read prices nothing
         return None
     if found is None:
         return None
     per = found.per_million
-    return per.get("input", 0.0) + per.get("output", 0.0)
+    if "input" not in per or "output" not in per:
+        return None
+    return per["input"] + per["output"]
 
 
 def _pick(how: str, key: str, members: list[Member]) -> str:
@@ -780,6 +787,7 @@ class Walk:
         memo: dict[str, str] | None = None,
         clock: Callable[[], float] = time.monotonic,
         rules: Mapping[str, Nous] | None = None,
+        prices: Listing | None = None,
     ) -> None:
         """Begins a walk of one nous.
 
@@ -791,9 +799,12 @@ class Walk:
           rules: The reading of the nous book (:func:`book`) the walk goes by, its graphs and
             the tries of every concrete nous it comes to alike; None to read the book once,
             now.
+          prices: The price list a balance picking the cheapest member reads, as the run the
+            turn is of read it as it started; None for the list as it is kept.
         """
         self._memo = memo if memo is not None else {}
         self._clock = clock
+        self._prices = prices
         self._picks: list[tuple[str, str]] = []
         self._rules = book() if rules is None else rules
         self._steps = self._nous(reads(root) or root, (), None)
@@ -894,7 +905,7 @@ class Walk:
         for _ in range(node.spread or len(left)):
             if not left or (deadline is not None and self._clock() >= deadline):
                 break  # no member is begun past the deadline, so none is picked or cooled
-            members = _members(left)
+            members = _members(left, self._prices)
             # Cooling members only once no other is left: a rate limit a minute ago is the
             # likeliest rate limit now.
             warm = [one for one in members if not one.cooling] or members
@@ -921,9 +932,10 @@ def walk(
     *,
     memo: dict[str, str] | None = None,
     rules: Mapping[str, Nous] | None = None,
+    prices: Listing | None = None,
 ) -> Walk:
     """A walk of one nous, for one turn; see :class:`Walk`."""
-    return Walk(root, memo=memo, rules=rules)
+    return Walk(root, memo=memo, rules=rules, prices=prices)
 
 
 #: Every fault a turn may fail with, as the edges of a node name them: each class there is, and

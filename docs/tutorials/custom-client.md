@@ -91,7 +91,7 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const hello = await call('session.hello', {
-  protocol: '4.5.0',
+  protocol: '4.6.0',
   client: { name: 'shop-client', kind: 'sdk' },
 })
 console.log(`hello: hmz ${hello.version}, protocol ${hello.protocol}, device ${hello.device}`)
@@ -166,7 +166,7 @@ node client.mjs
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.5.0, device local
+hello: hmz 0.0.0, protocol 4.6.0, device local
 discover: 156 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
@@ -218,7 +218,7 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.5.0, device shop-client
+hello: hmz 0.0.0, protocol 4.6.0, device shop-client
 discover: 156 methods
 runs: 0 epics in /home/alex/shop
 event: welcome

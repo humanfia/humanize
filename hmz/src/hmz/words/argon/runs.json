@@ -121,9 +121,9 @@
    "text": "whether the epic's flow can be resumed"
   },
   {
-   "wants": "field `spent` of an epic: what the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted",
+   "wants": "field `spent` of an epic: what the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted; no cost where what it spent is not known",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
-   "text": "what the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted"
+   "text": "what the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted; no cost where what it spent is not known"
   },
   {
    "wants": "field `held` of an epic: whether a host of this daemon is running the epic now",
@@ -722,9 +722,14 @@
    "text": "how many chats and epics were counted"
   },
   {
-   "wants": "field `whole.cost` of `hmz epic usage --json`: what they cost, in US dollars",
+   "wants": "field `whole.cost` of `hmz epic usage --json`: what the chats and epics whose cost is known cost, in US dollars",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
-   "text": "what they cost, in US dollars"
+   "text": "what the ones whose cost is known cost, in US dollars"
+  },
+  {
+   "wants": "field `whole.cost_complete` of `hmz epic usage --json`: whether the cost of every chat and epic counted is known; false makes `whole.cost` not exact, neither a floor nor a ceiling (keep the backticks)",
+   "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
+   "text": "whether every one's cost is known; false makes `whole.cost` not exact"
   },
   {
    "wants": "field `whole.output_tokens` of `hmz epic usage --json`: how many output tokens they wrote",
@@ -737,9 +742,9 @@
    "text": "how many seconds their agents worked"
   },
   {
-   "wants": "field `whole.money` of `hmz epic usage --json`: the cost as text, such as `$1.25` (keep the backticks)",
+   "wants": "field `whole.money` of `hmz epic usage --json`: the cost as text, such as `$1.25`, or `$1.25+` where it is not exact (keep the backticks)",
    "where": "description of one field of the command's --json document, lower case start, no full stop, under 18 words",
-   "text": "the cost as text, such as `$1.25`"
+   "text": "the cost as text, such as `$1.25`, or `$1.25+` where it is not exact"
   },
   {
    "wants": "field `whole.tokens` of `hmz epic usage --json`: the output tokens as text, such as `12.5k` (keep the backticks)",
