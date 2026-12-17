@@ -523,6 +523,15 @@ class Navigator(Vertical):
     def _list(self) -> OptionList:
         return self.query_one("#navigator-list", OptionList)
 
+    @property
+    def _up(self) -> bool:
+        """Whether the list is up to be drawn on: attached, and its messages still running.
+
+        While Textual takes it down, it stays attached until its list and line are gone, and a
+        read answered then has nothing left to draw on.
+        """
+        return self.is_attached and self.is_running
+
     def on_mount(self) -> None:
         """Reads the list, and goes on reading it; closed again on a narrow terminal."""
         if self._starting and self._host.size.width < WIDE:
@@ -544,7 +553,7 @@ class Navigator(Vertical):
 
     def reads(self) -> None:
         """Asks the daemon for the list again, off the screen's thread; once at a time."""
-        if not self._reading and self.is_attached:
+        if not self._reading and self._up:
             self._reading = True
             self._rereads()
 
@@ -627,12 +636,12 @@ class Navigator(Vertical):
 
     def _keyed(self) -> bool:
         """Whether the keys are in the list."""
-        return self.is_attached and self._list.has_focus
+        return self._up and self._list.has_focus
 
     def _says(self, said: str, style: str = "") -> None:
         """Says one thing on the line under the list."""
         self._said = said
-        if self.is_attached:
+        if self._up:
             self.query_one("#navigator-said", Static).update(
                 Content.styled(said, style)
             )
@@ -726,7 +735,7 @@ class Navigator(Vertical):
             follows, and nothing already there moves. For what the daemon said while the
             keys are in the list, which must not reorder under them.
         """
-        if not self.is_attached:
+        if not self._up:
             return
         listing = self._list
         if not listing.size.width and self._unlaid < _LAYS:
@@ -786,7 +795,7 @@ class Navigator(Vertical):
     def _lands_on(self, name: str) -> None:
         """Draws the list as it now stands, and puts the cursor on one row of it."""
         self._draws()
-        if name in self._order:
+        if self._up and name in self._order:
             self._list.highlighted = self._order.index(name)
 
     # -- Keys ----------------------------------------------------------------------------
