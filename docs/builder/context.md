@@ -21,6 +21,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | `ctx.usage` | `Usage` | Total usage for this call and its child calls so far: `duration` (a `timedelta`, the time agents spent in turns), `cost` (USD), and `output_tokens`. |
 | `ctx.flow` | `Flow` | Metadata for the running flow: `description`, `resumable`, `expected_agents`, `expected_envs`, and `expected_params`. |
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
+| `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
 | `ctx.state` | `FlowState` or `None` | State kept across runs for a resumable flow, or `None` if the flow is not resumable. |
 
 `ctx.budget` holds the total limits, not the remaining budget. Subtract `ctx.usage` to find the cost or tokens that remain:

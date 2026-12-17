@@ -157,6 +157,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`). Live during the run. |
 | `agents` | tuple of `Opened` | Open sessions, oldest first. |
 | `names` | `dict` | Agent name filling each role, keyed by role. |
+| `attempt` | `str` | What this start is called, made with the `Run` before anything is sent and reserved as `start()` attaches. The epic says it, the flow reads it as `ctx.attempt`, and `Epics.attempt` finds the start by it. |
 | `epic` | `str` or `None` | The epic's name once the daemon assigns one. |
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
@@ -445,6 +446,7 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `opened(epic)` | `dict` | Session IDs grouped by agent name. |
 | `tree(epic)` | tuple of `Called` | Call tree of flows invoked during the epic. |
 | `resumed(flow)` | `str` or `None` | Name of the epic that `--resume` would select, as the daemon chooses it for a flow on offer. Raises `Refused` (404) for a flow not on offer. |
+| `attempt(attempt)` | `(str, str)` | Where a start of this workspace is, by its `Run.attempt`: `("present", epic)`, `("pending", "")` while its starter is attached or a host's run of it has not put its epic in place, `("absent", "")` where neither is so and no epic of the workspace says it, `("unknown", "")` where a host does not answer, an epic cannot be read, or more than one epic says it. |
 | `picks_up(epic)` | `bool` | Whether the epic can be resumed now. |
 | `barred(epic)` | `str` | Why the epic cannot be resumed now, or `""`, which it also is for an epic that saved no progress. |
 | `line(epic)` | list of `str` | The epics of its line, oldest first, each resumed by the next: the last is the one to resume. |

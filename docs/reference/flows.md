@@ -153,6 +153,7 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 | `budget` | `Budget` | Active budget for this call: the tighter of its own and its caller's. |
 | `flow` | `Flow` | The flow being called. |
 | `resumed` | `bool` | Whether this call resumes an earlier run. |
+| `attempt` | `str` | What the start of the epic this call is part of is called; a resume is a start of its own. |
 | `state` | `FlowState` or `None` | State kept across runs, or `None` if the flow is not resumable. |
 | `usage` | `Usage` | Total usage of this call and its child calls so far. |
 

@@ -206,7 +206,8 @@ class Held:
         if method == "epic.attach":
             if params.get("scratch") is True:
                 scope = "daemon"
-            if params.get("slot") in ("chat:", "exec:"):
+            if params.get("slot") in ("chat:", "exec:") or "attempt" in params:
+                # A host started, or a start of an epic reserved, as `epic.start` would.
                 writes = True
         if method == "epic.aside" and any(
             params.get(one) for one in ("runs", "recall", "kept", "cwd")

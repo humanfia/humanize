@@ -297,6 +297,15 @@ class Run:
         """Each agent role to the name of its agent, as started, or as checked before."""
 
     @property
+    def attempt(self) -> str:
+        """What this start is called: made with the `Run`, before anything is sent.
+
+        `start()` reserves it as it attaches, so that `Epics.attempt` finds the start by it
+        from then on, under way or done; the epic it makes says it, and its flow reads it as
+        `ctx.attempt`.
+        """
+
+    @property
     def epic(self) -> str | None:
         """The epic's name, once there is one."""
 
@@ -978,6 +987,16 @@ class Epics:
 
         Raises:
             Refused: 404, `flow` is not on offer or cannot be loaded.
+        """
+
+    def attempt(self, attempt: str) -> tuple[str, str]:
+        """Where one start of an epic of the workspace is, by what it is called (`Run.attempt`).
+
+        `("present", <epic>)` for the epic it made; `("pending", "")` for one reserved by
+        a starter still attached, or taken by a host whose run has not put its epic in place
+        nor ended; `("absent", "")` for one neither under way nor made, as far as every host
+        of the workspace and every epic kept for it could say; `("unknown", "")` where one of
+        them could not, or more than one epic says it. Of the epics of this machine's daemon.
         """
 
     def picks_up(self, epic: str) -> bool:

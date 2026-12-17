@@ -25,7 +25,7 @@ from hmz import where
 from hmz.daemon.carrying import RELEASE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Callable, Collection, Generator, Mapping
     from pathlib import Path
 
     from hmz.daemon.reach import Links
@@ -90,6 +90,10 @@ class Subscription:
         self.hosted = hosted
         self.tag = f"{id(session):x}/{sub}"
         self.client = ""
+        #: The start its starter attached with and reserved, until its `epic.start` asks it.
+        self.attempt = ""
+        #: What is told as it ends: what it holds at the daemon let go of with it.
+        self.ending: list[Callable[[], None]] = []
         self._lock = threading.RLock()
         self._open = False
         self._held: list[dict[str, Any]] = []
@@ -167,6 +171,20 @@ class Subscription:
         if detaching and self.client:
             self.hosted.detach(self.client)
 
+    def holding(self, then: Callable[[], None], ending: Callable[[], None]) -> None:
+        """Does `then` while it is held open, and has `ending` told once it ends.
+
+        Raises:
+          RpcError: 409 where it has ended already.
+        """
+        from hmz.rpc import Code, RpcError
+
+        with self._lock:
+            if self._gone:
+                raise RpcError(Code.CONFLICT, "This frontend has gone.")
+            then()
+            self.ending.append(ending)
+
     def dropped(self) -> None:
         """Ends it silently, its session gone, and lets the host's frontend go."""
         with self._lock:
@@ -183,6 +201,10 @@ class Subscription:
             if self.session.subs.get(self.sub) is self:
                 del self.session.subs[self.sub]
         self.hosted.forget(self)
+        # Each takes no lock but the registry's, which comes after this one's.
+        for one in self.ending:
+            with contextlib.suppress(Exception):
+                one()
         if self._following is not None:
             with contextlib.suppress(Exception):
                 self._following.close()
@@ -510,6 +532,11 @@ class Hosts:
         self._expected: set[Path] = set()
         #: Whether the daemon is letting go of every host, as it goes.
         self._releasing = False
+        #: Every start reserved here, by workspace and what it is called: the subscription its
+        #: starter attached with it, and whether that subscription's start of it is being
+        #: handed to the host. From the attaching until the host answered that start, or the
+        #: subscription ended before it was asked.
+        self._attempts: dict[tuple[str, str], tuple[Subscription, bool]] = {}
 
     def __len__(self) -> int:
         with self._lock:
@@ -529,6 +556,69 @@ class Hosts:
         """Whether the host of a chat's or an `hmz exec`'s slot has gone, not to come back."""
         with self._lock:
             return (workspace, slot) in self._gone
+
+    def reserve(self, workspace: str, attempt: str, sub: Subscription) -> None:
+        """Reserves a start of an epic of a workspace for the subscription that will ask it.
+
+        Args:
+          workspace: The workspace.
+          attempt: What the start is called.
+          sub: The subscription its starter attached.
+
+        Raises:
+          RpcError: 409 where a start of that name is reserved here already.
+        """
+        from hmz.rpc import Code, RpcError
+
+        key = (workspace, attempt)
+
+        def reserves() -> None:
+            with self._lock:
+                if key in self._attempts:
+                    raise RpcError(Code.CONFLICT, f"{attempt} is starting already.")
+                self._attempts[key] = (sub, False)
+
+        # Its lock first, then this registry's, as its ending takes them: so that it ends
+        # either before the reservation, refusing it, or after, letting it go.
+        sub.holding(reserves, lambda: self._unreserved(key, sub))
+
+    @contextlib.contextmanager
+    def handing(
+        self, workspace: str, attempt: str, sub: Subscription
+    ) -> Generator[None]:
+        """Holds a reserved start as its subscription hands it to the host, and lets it go after.
+
+        Raises:
+          RpcError: 409 where it is not this subscription's, or its subscription has ended:
+            a start asked after its starter went is not started.
+        """
+        from hmz.rpc import Code, RpcError
+
+        key = (workspace, attempt)
+        with self._lock:
+            held = self._attempts.get(key)
+            if held is None or held[0] is not sub:
+                raise RpcError(
+                    Code.CONFLICT, f"{attempt} is no start this frontend reserved."
+                )
+            self._attempts[key] = (sub, True)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._attempts.pop(key, None)
+
+    def attempted(self, workspace: str, attempt: str) -> bool:
+        """Whether a start of that name is reserved here: until asked, or its frontend gone."""
+        with self._lock:
+            return (workspace, attempt) in self._attempts
+
+    def _unreserved(self, key: tuple[str, str], sub: Subscription) -> None:
+        """Lets go of a start its subscription reserved and never asked, as it ends."""
+        with self._lock:
+            held = self._attempts.get(key)
+            if held is not None and held[0] is sub and not held[1]:
+                del self._attempts[key]
 
     def left(self) -> dict[tuple[str, str], dict[str, Any]]:
         """How each host that went since this was last asked stood as it went, asked once.
@@ -1001,8 +1091,11 @@ def _ends(records: Collection[Path]) -> None:
     for record in records:
         try:
             lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CLOEXEC)
-        except OSError:
+        except FileNotFoundError:
             record.unlink(missing_ok=True)
+            continue
+        except OSError:
+            # Whether its runner still runs cannot be told: its record stays.
             continue
         try:
             try:

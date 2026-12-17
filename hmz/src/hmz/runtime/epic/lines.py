@@ -49,6 +49,7 @@ __all__ = [
     "Unreadable",
     "Unsaved",
     "alone",
+    "attempted",
     "checked",
     "claims",
     "foreign",
@@ -919,6 +920,52 @@ def newest(flow: str, workspace: Path | str | None = None) -> Iterator[Path]:
             and epic.name not in taken
         ):
             yield epic
+
+
+def attempted(
+    attempt: str, workspace: Path
+) -> tuple[list[tuple[Path, dict[str, Any]]], list[str]]:
+    """The epics of a workspace a start of one name made, and what could not be read of them.
+
+    Every epic kept for the workspace is read for it, by its first line: so that a start found
+    in none of them is one that made none -- where every one of them could be read.
+
+    Args:
+      attempt: What the start is called, as the `began` of the epic it made says it.
+      workspace: The workspace, resolved.
+
+    Returns:
+      Each epic its `began` says that start made, with that `began`, oldest first; and why
+      any one kept there, or the directory they are kept in, could not be read, in words.
+    """
+    from . import JOURNAL, under
+
+    kept = under(workspace)
+    try:
+        listed = sorted(kept.iterdir())
+    except FileNotFoundError:
+        return [], []
+    except OSError as why:
+        return [], [f"{kept} cannot be listed ({why.strerror or why})"]
+    made: list[tuple[Path, dict[str, Any]]] = []
+    unread: list[str] = []
+    for one in listed:
+        # A name with a dot is none: the directory an epic is made in, before it is put in place.
+        if one.name.startswith("."):
+            continue
+        try:
+            began = _first(one)
+        except (OSError, ValueError) as why:
+            unread.append(f"{one.name} cannot be read ({why})")
+            continue
+        if began is None:
+            # Every epic is put in place with its `began` written: one without is damaged.
+            if one.is_dir():
+                unread.append(f"{one.name} says nothing of an epic in {JOURNAL}")
+            continue
+        if began.get("attempt") == attempt and began.get("workspace") == str(workspace):
+            made.append((one, began))
+    return made, unread
 
 
 def resumed(flow: str, workspace: Path | str | None = None) -> Path | None:

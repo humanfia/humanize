@@ -509,6 +509,8 @@ class _Frontend:
     queued: int = 0
     open: bool = True
     thread: threading.Thread | None = None
+    #: Whether the link it was attached through is still there, or None for one in-process.
+    linked: Callable[[], bool] | None = None
 
 
 @dataclasses.dataclass(slots=True, eq=False)
@@ -711,6 +713,9 @@ class Host:
         self._ended: dict[str, Any] | None = None
         self._runs = 0
         self._starting = False
+        #: Every start taken here whose run has neither put its epic in place nor ended, by
+        #: what it is called: its run, or None while its flow loads.
+        self._unsettled: dict[str, _Run | None] = {}
         self._questions: list[_Question] = []
         self._asking = itertools.count(1)
         self._answered: dict[str, str] = {}
@@ -790,6 +795,7 @@ class Host:
         *,
         replay: bool = True,
         since: tuple[str, int] | None = None,
+        linked: Callable[[], bool] | None = None,
     ) -> str:
         """Takes a frontend on, and tells it everything it needs to read the runs from here.
 
@@ -807,6 +813,8 @@ class Host:
           since: The `epoch` and `seq` of the last record a frontend attaching again was told:
             it is told only those after it where this is the host it was told them by and
             every one after it is still kept, and every record kept otherwise.
+          linked: Whether the link it is attached through is still there, or None for a
+            frontend of this process: one whose link has gone starts nothing more.
 
         Returns:
           Its client id, which every request of its names it by.
@@ -824,7 +832,7 @@ class Host:
                 if named not in taken:
                     break
                 named = f"{wanted}#{count}"
-            frontend = _Frontend(client, named, kind, heard)
+            frontend = _Frontend(client, named, kind, heard, linked=linked)
             # A finished run kept for one frontend to come and read: this is that one.
             self._keeps = False
             from hmz.rpc import PROTOCOL
@@ -1020,6 +1028,11 @@ class Host:
             ]
             ended = dict(self._ended) if self._ended is not None else None
             turn = self._turn(shown)
+            starting = [
+                attempt
+                for attempt, run in self._unsettled.items()
+                if run is None or run.run.epic is None
+            ]
         calls = self._calls(now=time.monotonic())
         return {
             "attached": len(clients),
@@ -1031,6 +1044,7 @@ class Host:
             "flow": shown.run.flow if shown is not None else "",
             "epic": _epic_of(shown),
             "chat": _epic_of(shown, "chat"),
+            "starting": starting,
             "task": shown.started.get("task", "") if shown is not None else "",
             "pending": pending,
             "ended": ended,
@@ -1178,6 +1192,11 @@ class Host:
         self._desk.let_go(frontend.client)
         self._snap_clients()
         self._snap_claims()
+
+    def clients(self) -> list[str]:
+        """The client id of every frontend attached now."""
+        with self._lock:
+            return list(self._frontends)
 
     def _clients_of(self) -> list[dict[str, str]]:
         return [
@@ -1412,6 +1431,7 @@ class Host:
         params = said.get("params")
         resume = said.get("resume") or False
         backup = said.get("backup")
+        attempt = str(said.get("attempt") or "")
         if backup is not None and not (
             isinstance(backup, list) and all(isinstance(one, str) for one in backup)  # pyright: ignore[reportUnknownVariableType]
         ):
@@ -1427,7 +1447,14 @@ class Host:
                 return _no("a flow is already starting")
             if self._slot.startswith("exec:") and self._runs:
                 return _no("an exec host runs one epic")
+            if self._frontends.get(frontend.client) is not frontend or not (
+                frontend.linked is None or frontend.linked()
+            ):
+                # Let go of since it asked, or its link gone: what it asked is not done.
+                return _no("this frontend is not attached")
             self._starting = True
+            if attempt:
+                self._unsettled[attempt] = None
             number = self._runs + 1
         try:
             from hmz.runtime.flowing import open_outworlder
@@ -1444,6 +1471,7 @@ class Host:
                 profile_environment=bool(said.get("profile_environment")),
                 resume=resume,
                 backup=cast("list[str] | None", backup),
+                attempt=attempt,
                 # Whoever is outside the run is every frontend here: asked on a thread of
                 # the run's own, and away while `/afk` says so.
                 outworlder=open_outworlder(
@@ -1459,6 +1487,7 @@ class Host:
                 "kind": run.kind,
                 "flow": flow,
                 "ref": run.ref,
+                "attempt": run.attempt,
                 "task": task,
                 "by": frontend.name,
                 "client": frontend.client,
@@ -1481,6 +1510,7 @@ class Host:
         except Exception as why:  # noqa: BLE001 -- a flow that will not start is a line to fix
             with self._lock:
                 self._starting = False
+                self._unsettled.pop(attempt, None)
             from hmz.model import Refused
 
             if isinstance(why, Refused) and why.data.get("unreadable") is True:
@@ -1489,48 +1519,70 @@ class Host:
             return _no(str(why) or type(why).__name__)
         if not self._begins(_Run(number, run, started)):
             return _no("this host has closed")
-        return _ok(run=number)
+        return _ok(run=number, attempt=run.attempt)
 
     def _begins(self, current: _Run) -> bool:
-        """Takes on an epic made to start, and starts it. Whether it was, the host still open."""
+        """Takes on an epic made to start, and starts it. Whether it was, the host still open.
+
+        Its driver is started, and kept for `close` to wait on, under the lock that makes it
+        the run here and says it started: so that nothing says a run started that no driver
+        runs, and no driver runs that closing does not wait for.
+        """
         number, run, started = current.number, current.run, current.started
-        with self._lock:
-            self._starting = False
-            if self._closed:
-                # Closed while the flow was loading: nothing of it is started.
-                return False
-            self._runs = number
-            self._current = self._last = current
-            self._keeps = False
-            # One run's history: a frontend arriving now reads this run, not the last.
-            self._history.clear()
-            self._kept = self._elided = 0
-            self._queue.clear()
-            self._given.clear()
-            self._handed = False
-            # A side conversation is about the run it was opened on, and that run has gone.
-            sides = [one.session for one in self._asides.values()]
-            self._asides.clear()
-            self._record({"type": "started", **started})
-            self._snap_run()
-            self._snap_sessions(current)
-            self._snap_waiting()
-            self._snap("board", items=None)
-            self._snap("usage", run=number, usage=None, budget=started["budget"])
-            self._budgeted = started["budget"]
-            self._ticks()
-        _closed_all(sides)
-        self._lists_envs()
-        run.watch(functools.partial(self._heard, current))
-        run.opened(functools.partial(self._opened, current))
-        run.noticed(functools.partial(self._noticed, current))
+        attempt = str(started.get("attempt") or "")
         driving = threading.Thread(
             target=self._drives, args=(current,), daemon=True, name="humanize-run"
         )
-        with self._lock:
-            self._driving = [one for one in self._driving if one.is_alive()]
-            self._driving.append(driving)
-        driving.start()
+        launched = False
+        try:
+            run.watch(functools.partial(self._heard, current))
+            run.opened(functools.partial(self._opened, current))
+            run.noticed(functools.partial(self._noticed, current))
+            with self._lock:
+                self._starting = False
+                if self._closed:
+                    # Closed while the flow was loading: nothing of it is started.
+                    self._unsettled.pop(attempt, None)
+                    return False
+                if attempt:
+                    # One the runner named too: what `epic.start` answers is found as it
+                    # starts, until its driver settles it.
+                    self._unsettled[attempt] = current
+                # Its first word waits for this lock, and so for its `started`.
+                driving.start()
+                launched = True
+                self._driving = [one for one in self._driving if one.is_alive()]
+                self._driving.append(driving)
+                self._runs = number
+                self._current = self._last = current
+                self._keeps = False
+                # One run's history: a frontend arriving now reads this run, not the last.
+                self._history.clear()
+                self._kept = self._elided = 0
+                self._queue.clear()
+                self._given.clear()
+                self._handed = False
+                # A side conversation is about the run it was opened on, and that run has
+                # gone.
+                sides = [one.session for one in self._asides.values()]
+                self._asides.clear()
+                self._record({"type": "started", **started})
+                self._snap_run()
+                self._snap_sessions(current)
+                self._snap_waiting()
+                self._snap("board", items=None)
+                self._snap("usage", run=number, usage=None, budget=started["budget"])
+                self._budgeted = started["budget"]
+                self._ticks()
+        except BaseException:
+            if not launched:
+                # Not started after all: nothing of it goes on, nor is said to be under way.
+                with self._lock:
+                    self._starting = False
+                    self._unsettled.pop(attempt, None)
+            raise
+        _closed_all(sides)
+        self._lists_envs()
         return True
 
     # --------------------------------------------------------------------- chats
@@ -2035,6 +2087,10 @@ class Host:
                 "budget": _json(current.run.budget),
             }
         with self._lock:
+            # Its run over: its epic is in place by now, or none will be.
+            attempt = str(current.started.get("attempt") or "")
+            if self._unsettled.get(attempt) is current:
+                del self._unsettled[attempt]
             if self._stopping is current:
                 self._stopping = None
             if self._current is current:

@@ -87,6 +87,7 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "runs.backup",
         "runs.import",
         "runs.usage",
+        "runs.attempt",
     )
     assert Backups.METHODS == ("backups.epics", "backups.pull")
     assert Files.METHODS == (

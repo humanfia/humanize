@@ -85,6 +85,10 @@ UNTYPED = {
         "`Epics.traced` of the SDK does; a person reads what each session did with "
         "`hmz runs trace` and `hmz runs timeline`"
     ),
+    "runs.attempt": (
+        "finds a start by the name its starter gave it, which only that program holds: "
+        "`Epics.attempt` of the SDK asks it; a person finds an epic with `hmz runs list`"
+    ),
 }
 
 

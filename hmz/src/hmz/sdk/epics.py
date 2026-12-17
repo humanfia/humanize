@@ -342,6 +342,19 @@ class Epics:
         with self._client() as client:
             return client.flows.get(flow, self._here()).resumed or None
 
+    def attempt(self, attempt: str) -> tuple[str, str]:
+        """Where one start of an epic of this workspace is, by what it is called (`Run.attempt`).
+
+        Returns:
+          `present` and the name of the epic it made; `pending` and "" for one under way that
+          has made no epic yet; `absent` and "" for one neither under way nor made, as far as
+          every host of the workspace and every epic of it could say; `unknown` and "" where
+          one of them could not.
+        """
+        with self._client() as client:
+            said = client.runs.attempt(self._here(), attempt)
+        return str(said.get("state") or "unknown"), str(said.get("epic") or "")
+
     def picks_up(self, epic: str) -> bool:
         """Whether a run can pick an epic up now: `barred` is "" and its run saved progress."""
         return bool(self._get(epic).get("picks_up"))

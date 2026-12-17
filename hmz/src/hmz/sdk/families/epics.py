@@ -39,6 +39,8 @@ class Started:
     """The slot of the host that holds it."""
     workspace: str
     """The workspace it runs in, as the daemon knows it."""
+    attempt: str
+    """What the start is called: as its subscription attached with it, or the runner's own."""
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,7 @@ class Frontend:
             int(said.get("run") or 0),
             str(said.get("slot") or ""),
             str(said.get("workspace") or ""),
+            str(said.get("attempt") or ""),
         )
 
     def say(

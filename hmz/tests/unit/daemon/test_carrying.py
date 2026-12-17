@@ -122,6 +122,7 @@ def host() -> mock.Mock:
     held = mock.Mock(closed=False)
     held.attach.return_value = "c1"
     held.status.return_value = {"clients": [{"client": "c1"}, {"client": "c2"}]}
+    held.clients.return_value = ["c1", "c2"]
     held.asked.return_value = {"ok": True, "run": 1}
     return held
 
@@ -147,7 +148,13 @@ def test_attach_takes_a_frontend_on_and_tells_its_messages_up_the_link(
     assert carrier.ever
     name, kind, heard = host.attach.call_args.args
     assert (name, kind) == ("ana", "tui")
+    linked = host.attach.call_args.kwargs.pop("linked")
     assert host.attach.call_args.kwargs == {"replay": False, "since": ("e", 4)}
+    # Bound to the link it came by: one that has closed starts nothing more.
+    link.closed = False
+    assert linked()
+    link.closed = True
+    assert not linked()
     heard({"type": "live"})
     link.notify.assert_called_once_with(
         "told", {"tag": "t1", "message": {"type": "live"}}
