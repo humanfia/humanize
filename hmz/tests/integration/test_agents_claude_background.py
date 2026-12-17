@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,7 +10,6 @@ from pydantic import BaseModel
 
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
-from hmz.coganchor.providers import redirect
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -496,13 +494,6 @@ for line in sys.stdin:
 """
 
 
-#: A turn under a named account is supervised, which needs Linux.
-SUPERVISED = pytest.mark.skipif(
-    sys.platform != "linux" or not redirect.supervises(),
-    reason="a turn under a named account is supervised, on linux alone",
-)
-
-
 @pytest.fixture
 def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     cli = standins(tmp_path, monkeypatch, SWITCH)
@@ -520,8 +511,8 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
         ("1", None, "1"),
         ("", None, "1"),
         ("unknown", None, "1"),
-        pytest.param("off", "1", "1", marks=SUPERVISED),
-        pytest.param("1", "nO", "nO", marks=SUPERVISED),
+        ("off", "1", "1"),
+        ("1", "nO", "nO"),
         ("0", None, "0"),
         ("FaLsE", None, "FaLsE"),
         ("OFF", None, "OFF"),
@@ -530,10 +521,15 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
 def test_only_an_explicit_false_opts_in(
     claude: Standins,
     monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
     daemon: str | None,
     account: str | None,
     expected: str,
 ) -> None:
+    if account is not None:
+        # A turn under a named account is supervised, on linux alone: asked here, in the
+        # test's own places, and not as the module is imported.
+        request.getfixturevalue("supervised")
     if daemon is None:
         monkeypatch.delenv(SWITCH)
     else:
