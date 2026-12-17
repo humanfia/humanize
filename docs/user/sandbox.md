@@ -146,6 +146,7 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 
 - The remote machine chooses its own backend and ignores your local `sandbox.backend` setting.
 - With the network cut and the CLI on this machine, the commands on the other machine reach no host at all. With the CLI installed on the other machine, they share the CLI's fence and its allowed hosts.
+- With the CLI installed on the other machine, the sign-in files and the configuration home a turn carries there are kept in that machine's machine directory. That turn's fence may write them, and other fences on that machine are kept out of them as they are kept out of the rest of the machine directory.
 - A container that blocks Landlock must allow bubblewrap to create the required namespaces and mount `/proc`.
 
 ### Project settings on a different machine

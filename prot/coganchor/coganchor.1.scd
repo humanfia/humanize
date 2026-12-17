@@ -414,7 +414,8 @@ against the turn's *cwd* where it has one.
 	*/usr/local/bin*, */usr/bin*, */bin*) appended when the probe fails or
 	omits them; that resolved PATH is used both to locate the program and to
 	run it. Credential files carried to the target live in a mode 0700
-	directory of the turn removed when it exits. On an edge whose server side
+	directory of the turn in *native* of the target's machine directory (see
+	FILES), removed when it exits. On an edge whose server side
 	the cog is, S3 serves each *--project* directory in the order given, then
 	*--tell*, as bucket *e*_index_.
 
@@ -654,6 +655,21 @@ _machine_*/staged/hmz.*_pid_*-*_XXXXXXXXXXXXXXXX_*-*_XXXXXXXX_*/*
 	The copies *--map* answers reads with for a program walled in by nothing
 	and given no *--stage*, each _X_ a hexadecimal digit: mode 0700, removed as
 	it ends, or as a later run finds the process _pid_ gone.
+
+_machine_*/native/hmz.*_XXXXXXXX_*/*
+	The directory of a turn under *--native*, made on its target by
+	*coganchor internal session*, run there with the program the target's
+	anchor serves from (*node.proto*, *HelloReply.exe*), which writes its
+	path: eight random characters of a to z, 0 to 9 and \_, as a virtual
+	home's are, mode 0700, in *native* of the target's
+	machine directory, which is made mode 0700 where it is missing and
+	refused where it is not a directory of the user's alone. It holds what
+	the turn carries there for its program: each *--project* directory's
+	files and the program's virtual home (*--home*). A fence put up on the
+	target is kept out of it, as out of the rest of the machine directory,
+	but for the turn's own, which may write it and, on a Mac, make hard links
+	in it as in a virtual home. Removed as the turn ends; one a turn cut off
+	before its end left behind is not.
 
 _machine_*/tmp/*_XXXXXX_*/*
 	The directory of a turn with *--callbacks*, six random characters in

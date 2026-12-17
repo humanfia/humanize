@@ -10,16 +10,19 @@ workspace the CLI is given is the target's own copy.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
 
 from hmz.coganchor import AnchorConfig, launch
+from hmz.coganchor.fence import READ, WRITE, Fence, enforceable
 from hmz.coganchor.homes import Virtual
 from tests.homes import setting
 from tests.integration.doubles_anchor import Fakes, fakes
@@ -161,6 +164,55 @@ def test_a_projected_credential_is_private_to_the_turn_and_gone_after_it(
     assert listing.startswith("drwx------")
     # Taken away even though the turn failed.
     assert not Path(landed).exists()
+
+
+def test_what_a_turn_carries_to_its_target_is_out_of_reach_of_another_fenced_turn(
+    driven: Driven, tmp_path: Path
+) -> None:
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    creds = _creds(tmp_path, "the first turn's token\n")
+    landed, ended = tmp_path / "landed", tmp_path / "ended"
+    # The first turn says where its credentials landed, then waits there until told to end.
+    waits = (
+        f'echo "$CLAUDE_CONFIG_DIR" > {shlex.quote(f"{landed}.new")}; '
+        f"mv {shlex.quote(f'{landed}.new')} {shlex.quote(str(landed))}; "
+        f"while [ ! -e {shlex.quote(str(ended))} ]; do sleep 0.1; done"
+    )
+    first = launch.popen(
+        replace(driven.settings, projects=(("CLAUDE_CONFIG_DIR", str(creds)),)).command(
+            ["/bin/sh", "-c", waits]
+        ),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + PATIENCE
+        while not landed.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        there = Path(landed.read_text().strip())
+        assert (there / "auth.json").read_text() == "the first turn's token\n"
+        # The second, on the same target, held to the default permission: it reads all the
+        # machine and writes its workdir and the temporary directories.
+        said = driven.run(
+            "/bin/sh",
+            "-c",
+            'echo second; cat "$1/auth.json"; echo planted > "$1/planted"',
+            "humanize",
+            str(there),
+            fence=Fence.of(
+                rules=[("/", READ), (".", WRITE)],
+                online=True,
+                workdir=WORKSPACE,
+                home=str(Path.home()),
+            ),
+        )
+        assert said.stdout.startswith("second\n"), said.stderr
+        assert "the first turn's token" not in said.stdout
+        assert not (there / "planted").exists()
+    finally:
+        ended.touch()
+        first.communicate(timeout=PATIENCE)
 
 
 def test_a_credential_crosses_by_path_and_never_by_value(tmp_path: Path) -> None:
