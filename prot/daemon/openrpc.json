@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.3.0",
-    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
+    "version": "4.4.0",
+    "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -1000,7 +1000,7 @@
     {
       "name": "epic.start",
       "summary": "Start an epic on the host.",
-      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start.",
+      "description": "Checks as flows.check does, then starts the epic; answers run (epic number), slot, workspace. Refused 409 while an epic is going or starting (a stopping one does not prevent it), on a chat, exec (after its one epic) or Ai-chan host, on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, and with flows.check's refusal. remember true writes the set-up only once the host took the start. A resume is checked again as the epic begins, and claimed: an epic is picked up once, by the one epic that claimed it first. The claim is the picked-up epic's `.taken`, the new epic's name and a newline, made once and whole before the new epic is put in place; where that cannot then be done, it stays, and the epic is refused as picked up by an epic that is not there until, nothing making that one any more, the claim is taken away. An epic imported beside one of its workspace it goes on from claims it too, where none has; else the line forks there, and that epic is refused as picked up twice. A check failing then -- another took it up meanwhile, its run went on, its line spent the cost -- ends the epic refused (ended how refused, after the answer), the epic it names left as it was. An epic whose record cannot be read now is refused 503 with data {unreadable: true}. resume is refused 409 on a host whose runner speaks a protocol before 4.4: as above where it reported an earlier release or omitted `version`, else `This host's runner speaks protocol <version>, which picks an epic up without making sure nothing else did: stop the host, and start the epic again.`",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1147,6 +1147,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4537,7 +4540,7 @@
     {
       "name": "runs.list",
       "summary": "The epics written down.",
-      "description": "status is an ending (done|failed|stopped|running|unfinished); q matches task, flow or epic name; limit default 50, max 200. Answers runs (EpicRow, newest first), total, offset, limit, counts {ending: n}, flows (sorted). Leaves out chats and Ai-chan epics.",
+      "description": "status is an ending (done|failed|stopped|running|unfinished); q matches task, flow or epic name; limit default 50, max 200. Answers runs (EpicRow, newest first), total, offset, limit, counts {ending: n}, flows (sorted). Leaves out chats and Ai-chan epics, and an epic whose record cannot be read now, which nothing here counts either.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4633,7 +4636,7 @@
     {
       "name": "runs.get",
       "summary": "One epic.",
-      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up, profile_flow, profile_environment, picks_up (false for an epic copied as history by hmz migrate), foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`",
+      "description": "The EpicRow plus at, whole task, ref, agents (name, role, runs, backend, model, effort, provider), sessions (agent, backend, provider, ident, name, at, flow, parent, record, where, harness), envs, used, params, budget, picked_up (`` to an Ai-chan session where that epic is out of its reach), spent_before (US dollars the epics of its line before it spent, as its began says: 0 for an epic that picked none up, null for one that picked one up without counting it), profile_flow, profile_environment, liveness (whether its run is going, as its lock says: running while it is held, stopped once it is free; where it cannot be asked, stopped for a record that ended and unknown for any other; where there is none, stopped for a record that ended or was imported, and unknown for any other; never read as ended), line (the names of the epics of its line, oldest first, each picked up by the next, as far as each can be read and while one alone picked it up -- at an epic two picked up -- as an older Humanize let happen, and as an import going on from an epic another claimed does -- it stops; the last is the one to pick up, where barred is ``; to an Ai-chan session only those in its reach), picks_up (whether a run can pick it up now: barred is `` and its run saved progress), barred (what stands in the way of picking it up now, in words, `` for nothing or for a run that saved no progress, which a run started afresh is not stood in the way of: copied as history by hmz migrate, imported from what is not here, a line that is not one (going back to itself, out of its workspace, or to no epic named plainly), going or not known not to be, its saved progress that cannot be read whole or could not all be written down, picked up already -- claimed, or named by an epic beside it of its workspace as the one it goes on from -- by name only to a session of no Ai-chan reach, or whether it was picked up that cannot be told: its claim, or an epic beside it, cannot be read, or those beside it cannot be listed), foreign, state (what the epic's own flow kept as ctx.state, {} for nothing), calls (tree: flow, task, record, began, ended, how, calls). A backup counts as finished once backed holds the target with at >= ended. Unknown name 404 `There is no epic <name>.`; a record there that cannot be read now 503 with data {unreadable: true}.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4647,7 +4650,48 @@
       "result": {
         "name": "get",
         "schema": {
-          "$ref": "#/components/schemas/EpicRow"
+          "allOf": [
+            {
+              "$ref": "#/components/schemas/EpicRow"
+            },
+            {
+              "type": "object",
+              "required": [
+                "spent_before",
+                "liveness",
+                "line",
+                "picks_up",
+                "barred"
+              ],
+              "properties": {
+                "spent_before": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "liveness": {
+                  "enum": [
+                    "running",
+                    "stopped",
+                    "unknown"
+                  ]
+                },
+                "line": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "picks_up": {
+                  "type": "boolean"
+                },
+                "barred": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
         }
       },
       "errors": [
@@ -4668,6 +4712,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4720,6 +4767,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4807,6 +4857,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4877,6 +4930,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -4946,6 +5002,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -5016,6 +5075,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -5097,6 +5159,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -5108,7 +5173,7 @@
     {
       "name": "runs.import",
       "summary": "Import an archive from a write handle or a path.",
-      "description": "Exactly one of handle (a complete write handle, taken once answered) or path (absolute .hmzepic on the daemon's machine; a Windows path under WSL is translated). Answers name, workspace, resumable, why. An epic already present is 409 with data {name}; an incomplete handle 409; a bad archive 400.",
+      "description": "Exactly one of handle (a complete write handle, taken once answered) or path (absolute .hmzepic on the daemon's machine; a Windows path under WSL is translated). Answers name, workspace, resumable, why. An epic that says it goes on from one here, of its workspace, claims that one before it is put in place, as epic.start's resume does (where one claimed it already, the line forks there); a claim that cannot be made refuses the import. An epic already present is 409 with data {name}; an incomplete handle 409; a bad archive, or a claim that cannot be made, 400.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5190,7 +5255,7 @@
     {
       "name": "runs.usage",
       "summary": "What epics spent.",
-      "description": "days 1-365 (default 30). Answers days_back, days (per UTC day, oldest first), flows (costliest first), ended, whole; each but ended holds runs, cost, output_tokens, seconds, money, tokens, worked. A chat counts under flow `chat`.",
+      "description": "days 1-365 (default 30). Answers days_back, days (per UTC day, oldest first), flows (costliest first), ended, whole; each but ended holds runs, cost, output_tokens, seconds, money, tokens, worked. A chat counts under flow `chat`; an epic or chat whose record cannot be read now counts nowhere.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5693,7 +5758,7 @@
     {
       "name": "flows.get",
       "summary": "What a flow declares.",
-      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes, agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name searches user flows first, then flows installed from `official`, then flows installed from other flowverses. Among these other flowverses, those named by a ref come before those without a ref. Each group is sorted by flowverse name. Workspace flows require `@local/<id>`. A name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
+      "description": "What the flow declares: name, ref (id:key), description (the entry point's name and description in hmz.toml over the flow function's), resumable, resumes and resumed (the epic a start of it with resume true picks up, by name, chosen by its canonical ref as epic.start chooses it, `` for none), agents, envs (environment roles, then pool roles; each with gpu_memory, the least memory of each GPU in bytes, 0 for none, and capabilities, the environment mixins it asks for by class name, sorted), params (JSON Schema) and remembered. A bare name searches user flows first, then flows installed from `official`, then flows installed from other flowverses. Among these other flowverses, those named by a ref come before those without a ref. Each group is sorted by flowverse name. Workspace flows require `@local/<id>`. A name not on offer, or without :key for a flow of several entry points, is 404; never loads a flow by path or repository.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5943,7 +6008,7 @@
     {
       "name": "flows.check",
       "summary": "Check the epic a flow and its set-up make, without starting it.",
-      "description": "Checks everything a start checks but env reachability, starting nothing and reaching no other machine. Answers flow, ref, declared, names {role: agent}, budget, backup, unreadable (budget limits nothing can enforce, ``). Refused 400 with the one sentence a start would be refused with.",
+      "description": "Checks everything a start checks but env reachability, starting nothing and reaching no other machine. Answers flow, ref, declared, names {role: agent}, budget, backup, unreadable (budget limits nothing can enforce, ``). resume picks an epic up: true the newest epic of the flow in the workspace that is the newest of its line, passing over one running and one that saved no progress; a name, that epic of the workspace; a path, that epic. It is checked as runs.get barred says, for the workspace and the flow being run (an epic of another refused), and refused for a run that saved no progress; 503 with data {unreadable: true} for one whose record cannot be read now. budget answers what the epic may spend: under a finite cost, a resumed epic's cost is the one asked less what its line spent before it, refused where that cannot be counted or is spent already; duration and output_tokens are the epic's own. Refused 400 with the one sentence a start would be refused with.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6098,6 +6163,9 @@
         },
         {
           "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -10219,7 +10287,7 @@
     {
       "name": "chat.start",
       "summary": "Start a chat on a chat host, or carry one on.",
-      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting; where a host already holds it, that host's slot is answered and nothing is started. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 if the slot already holds a chat or the chat would start on a host whose runner reported an earlier release or omitted `version` in `runners.hello`.",
+      "description": "Starts the host of slot (`chat:` alone = new) without attaching and starts a chat with agent and task as its first message; answers slot and chat (its name). permission defaults to workspace-write (or the recorded one with resume). With resume (a chat name): carries that chat on, task its next turn, or with task `` holds it open waiting. Where a host here holds it already, no host is started: the chat is moved to env where that names another, as chat.move moves it, and that host's slot is answered, task (where not ``) said there as the chat's first message -- refused 400 where anything has been said in it already, and as chat.say refuses a line -- except where the chat stands by for another agent: that host then ends, and a new one carries the chat on. Concurrent calls with one resume are serialised. 400 for empty task without resume, no agent, bad permission, worktree with resume, or continuing a copied chat whose working directory hmz migrate left in earlier storage; 404 unknown resume; 409 if the slot already holds a chat, the chat would start on a host whose runner reported an earlier release or omitted `version` in `runners.hello`, or a chat is carried on where another process holds it or its lock cannot be taken (a chat is carried on only by the one process holding it); 503 with data {unreadable: true} where its record cannot be read now.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10352,6 +10420,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -10807,7 +10878,7 @@
     {
       "name": "chat.list",
       "summary": "The chats written down.",
-      "description": "archived false lists unarchived only, true archived only; limit default 50, max 200. Answers chats (newest begun first: id, title, workspace, folderless, workdir, env, agent, model, began, updated, state asking|turn|going|failed|resting, slot, asking, permission, archived, spent), total, offset, limit. Ai-chan conversations are left out.",
+      "description": "archived false lists unarchived only, true archived only; limit default 50, max 200. Answers chats (newest begun first: id, title, workspace, folderless, workdir, env, agent, model, began, updated, state asking|turn|going|failed|resting, slot, asking, permission, archived, spent), total, offset, limit. Ai-chan conversations are left out, and so is a chat whose record cannot be read now.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10955,6 +11026,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11021,6 +11095,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11087,6 +11164,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11152,6 +11232,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11209,6 +11292,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11266,6 +11352,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11338,6 +11427,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -11395,6 +11487,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
         }
       ],
       "x-hmz-reach": {
@@ -12058,7 +12153,7 @@
           "backup": {},
           "backed": {}
         },
-        "description": "An epic as written down: how is done|failed|stopped, running while going, unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
+        "description": "An epic as written down: how is done|failed|stopped, running while going -- as its lock says, one whose end is written while its lock is still held among them -- or while that cannot be told (runs.get liveness unknown), unfinished where its process went before it ended; error the exception class of hmz.flows it ended with, as its own record names it (an epic refused once it began says failed with the class its refusal was raised from), `` for none; task is its first line cut at 240; held and slot name the host going with it; asking `<run>:<question>`; backed {target: {at, ok, error, why}}."
       },
       "Declared": {
         "type": "object",
@@ -12068,6 +12163,7 @@
           "description",
           "resumable",
           "resumes",
+          "resumed",
           "agents",
           "envs",
           "params",
@@ -12079,6 +12175,9 @@
           "description": {},
           "resumable": {},
           "resumes": {},
+          "resumed": {
+            "type": "string"
+          },
           "agents": {},
           "envs": {},
           "params": {},

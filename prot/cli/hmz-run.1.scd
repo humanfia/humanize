@@ -130,9 +130,13 @@ process within 5 seconds.
 	Profile the programs the epic's agents start.
 
 *--resume*
-	Pick up the newest epic of this flow in this workspace that saved progress
-	and is not running, with this line's agents, envs, params and budget.
-	Without it every epic starts from the beginning.
+	Pick up the newest epic of this flow in this workspace that no epic picked
+	up, passing over one that is going and one that saved no progress, with the
+	agents, envs, params and budget this command gives. Where anything else
+	stands in that epic's way, the run is refused with status 2, never started
+	from an older epic. Under a finite *budget.cost*, what the epics it goes on
+	from spent counts against that cost. Without it every epic starts from the
+	beginning.
 
 *--json*
 	Write the epic's events as NDJSON to standard output.

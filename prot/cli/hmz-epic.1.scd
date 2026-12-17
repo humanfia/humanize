@@ -152,10 +152,15 @@ A file of this machine that cannot be read or written is refused with status 1.
 	*start*: a flow param or *budget.* limit. Repeatable.
 
 *--resume*
-	*start*: resume the flow's last epic in the workspace.
+	*start*: resume the epic *hmz run*(1) *--resume* picks up: the newest of the
+	flow in the workspace that no epic picked up, passing over one that is going
+	and one that saved no progress; refused where anything else stands in its
+	way, never an older epic in its place.
 
 *--resume-from* _EPIC_
-	*start*: resume _EPIC_; wins over *--resume*.
+	*start*: resume _EPIC_, refused where it cannot be picked up now; wins over
+	*--resume*. Under a finite *budget.cost*, with either, what the epics it goes
+	on from spent counts against that cost.
 
 *--backup* _NAME_
 	*start*: a backup target in place of the defaults. Repeatable.

@@ -206,8 +206,14 @@ class Hmz:
         `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
         validated as one, and is required. `resume` is `False`, `True` (the newest epic
-        of the flow here that can be picked up), an epic's name (a `str` holding no path
-        separator; `Refused` with code 404 for one no epic has), or an epic directory.
+        of the flow here that is the newest of its line, passing over one running and one
+        that saved no progress), an epic's name (a `str` holding no path separator;
+        `Refused` with code 404 for one no epic has), or an epic directory. An epic is
+        picked up once: the run checks it as `Epics.barred` does, for this workspace and
+        flow, and claims it as the new epic begins, which a run that lost the claim ends
+        `refused` for. Under a finite `budget.cost`, a resumed epic's cost is that less
+        what its line spent before it (`Run.budget`); its duration and output tokens are
+        its own.
         `outworlder=None` sets every `Outworlder` role away. `backup=None` means the
         default targets. Where each harness runs is not a parameter: each turn of the
         flow decides it.
@@ -221,8 +227,14 @@ class Hmz:
                 and a `Flow` made inside a function; `<ref>: <where>'s hmz.toml
                 declares no entry point of it` for a `Flow` its flow does not declare,
                 and `<ref>: <why>` for an `hmz.toml` that cannot be read or is no
-                flow's; `<repr> is not a flow` for any other object; and
-                `<epic> has no saved progress to resume from`.
+                flow's; `<repr> is not a flow` for any other object;
+                `<epic> has no saved progress to resume from`, `<flow> has no run to
+                resume here: none saved any progress` (or `: <epic>, the newest epic
+                of its line, is still going`), `<epic> cannot be resumed[ here]:
+                <why>` as `Epics.barred` says it, and, under a finite `budget.cost`,
+                `<epic> cannot be resumed: what its line spent cannot be counted, ...` and
+                `<epic> cannot be resumed: its line has spent <money> of cost=<cost>
+                already; raise budget.cost to go on`.
             RuntimeError: Where a role is given a driver object and the daemon of hmz,
                 which ships the private daemon, is not installed.
         """
@@ -257,7 +269,13 @@ class Run:
         """What the flow declares, as checked."""
 
     @property
-    def budget(self) -> Budget: ...
+    def budget(self) -> Budget:
+        """What the epic may spend, as checked, and once it runs as its `usage` snapshots say.
+
+        For a resumed epic under a finite cost, that cost less what its line spent before
+        it, as counted when the epic picked it up.
+        """
+
     @property
     def profile_flow(self) -> bool: ...
     @property
@@ -915,7 +933,9 @@ class Epics:
     Every `epic` argument is an epic's name. Each call is a session with this machine's
     daemon, started where none runs; the SDK reads no epic's files. Every method but `read`
     raises `Refused` (code 404) for a name no epic has, and every one raises `OSError`
-    where the daemon cannot be reached or started.
+    where the daemon cannot be reached or started. For an epic whose record is there and
+    cannot be read now, `read` raises `OSError`, `liveness` says `unknown` (and so `going`
+    `True`), and the others raise `Refused` (code 503).
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
@@ -940,19 +960,58 @@ class Epics:
         """Each agent's name to the ids of the sessions it opened."""
 
     def resumed(self, flow: str) -> str | None:
-        """The epic `resume=True` of `flow` would pick up, or `None`."""
+        """The epic `resume=True` of `flow` would pick up, or `None`.
+
+        Asked of the flow as it is on offer, and chosen by its canonical ref as `Hmz.run`
+        chooses one: what else stands in the way of picking that one up (`barred`)
+        refuses the run, never an older epic in its place.
+
+        Raises:
+            Refused: 404, `flow` is not on offer or cannot be loaded.
+        """
 
     def picks_up(self, epic: str) -> bool:
-        """Whether it holds a journal entry, is not going, and `foreign` is `""`."""
+        """Whether a run can pick it up now: `barred` is `""` and its run saved progress."""
+
+    def barred(self, epic: str) -> str:
+        """What stands in the way of picking it up now, in words, or `""`.
+
+        Copied as history, imported from what is not here (`foreign`), running or not known
+        not to be (`liveness`), saved progress that cannot be read whole, or picked up
+        already, naming the epic that did and the newest of its line, or, where more than
+        one picked it up, each of them -- or whether it was picked up that cannot be told,
+        where its claim, or an epic beside it, cannot be read. `""` also for an epic whose
+        run saved no progress, which a run started afresh is not stood in the way of.
+        """
+
+    def line(self, epic: str) -> list[str]:
+        """The epics of its line, oldest first, each picked up by the next.
+
+        As far as each can be read, and while one alone picked it up: at an epic two picked
+        up -- as an older Humanize let happen, and as an import going on from an epic
+        another claimed does -- it stops. The last is the one to pick up,
+        where `barred` says nothing stands in its way.
+        """
+
+    def liveness(self, epic: str) -> str:
+        """`running`, `stopped` or `unknown`: whether its run is going, as its lock says.
+
+        Running while its lock is held, stopped once it is free; where its lock cannot say,
+        as its record settles it (as the daemon's `runs.get` answers `liveness`), else
+        `unknown`, as for a record that cannot be read now. Never read as ended.
+        """
 
     def foreign(self, epic: str) -> str:
         """Why an imported epic cannot be picked up here, or `""`."""
 
     def going(self, epic: str) -> bool:
-        """Whether the epic is still going, in any process."""
+        """Whether the epic may still be going, in any process: `liveness` is not `stopped`."""
 
     def ending(self, epic: str) -> str:
-        """`done`, `failed` or `stopped`; `running` while going, `unfinished` if abandoned."""
+        """`done`, `failed`, `stopped`, `running` or `unfinished`, as `going` reads it.
+
+        `running` while it may be going, as one closing may be; `unfinished` if abandoned.
+        """
 
     def state(self, epic: str) -> dict[str, Any]:
         """The `ctx.state` the epic's own flow kept, `{}` for none."""
@@ -1416,7 +1475,9 @@ class Declared:
     """A flow as `flows.get` answers it: what it declares, and what the workspace last set.
 
     `params` is its params as a JSON Schema; `resumes` whether an epic of it in the workspace
-    is to be picked up now; `remembered` what the workspace last set it up with: `agents`,
+    is to be picked up now; `resumed` the epic `resume=True` chooses, by name (`""` for
+    none), which `Epics.barred` may yet say stands in the way; `remembered` what the
+    workspace last set it up with: `agents`,
     `envs`, `params`, `budget`, `profile_flow`, `profile_environment` and `backup`. A pool
     role is one of `envs`, its `pool` true.
     """
@@ -1426,6 +1487,7 @@ class Declared:
     description: str
     resumable: bool
     resumes: bool
+    resumed: str
     agents: tuple[DeclaredAgent, ...]
     envs: tuple[DeclaredEnv, ...]
     params: dict[str, Any]
@@ -1593,7 +1655,11 @@ class Ran(tuple[Any, ...]):
     `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
     or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
     `Run.raised` reads one, `""` for none; `spent` has `cost`, `output_tokens` and
-    `seconds`, or is `None`; `backed` is as `Backups.state` says it.
+    `seconds`, what each time it was opened spent as its last figure says (its `usage` as
+    it ended, else what it had spent as its last turn ended), or is `None`; `spent_before`
+    is what its line spent before it, in US dollars, as its `began` says (`0.0` for an
+    epic that picked none up, `None` for one that picked one up without counting it);
+    `backed` is as `Backups.state` says it.
     """
 
     at: Path
@@ -1618,6 +1684,7 @@ class Ran(tuple[Any, ...]):
     backup: tuple[str, ...]
     backed: dict[str, dict[str, Any]]
     error: str
+    spent_before: float | None
     @property
     def name(self) -> str: ...
 
