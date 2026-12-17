@@ -1795,6 +1795,7 @@ mod tests {
             &["x".into()],
             Path::new("bwrap"),
             &[],
+            &[],
         ));
 
         let made: Vec<_> = held.iter().filter(|one| one[0] == "--symlink").collect();
@@ -1818,6 +1819,7 @@ mod tests {
             6,
             &["x".into()],
             Path::new("bwrap"),
+            &[],
             &[],
         ));
 
