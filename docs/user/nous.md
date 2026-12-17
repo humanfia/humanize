@@ -178,6 +178,7 @@ A failure that matches no fault is retried as the nous says and follows the `* (
 - For each conversation, a balance node remembers the last member that answered and tries it first on the next turn.
 - Saving fails if a graph contains a cycle of nodes or virtual nous, or a node that no edge reaches from the start.
 - Settings saved for a concrete nous without an effort, such as `claude/claude-opus-4-1`, apply to every effort of it that has none of its own.
+- An epic keeps the nous it started with: a nous you save while it runs applies to the next epic, and to a resumed one. A chat picks up a saved nous at its next turn.
 - A concrete nous with `0` tries and no **Then** is not saved: it says nothing.
 - A balance node tries members that were `throttled` or `spent` in the last minute only after the others.
 - **Batch apply** on the Nous page copies your configured nous to other daemons without deleting any already there. See [Settings](/user/settings).

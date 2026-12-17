@@ -8,14 +8,14 @@ import contextlib
 import datetime
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import pydantic
 import pytest
 
-from hmz.coganchor import prices, providers
+from hmz.coganchor import nous, prices, providers
 from hmz.flows import (
     Budget,
     BudgetExceeded,
@@ -877,11 +877,19 @@ def test_a_run_is_written_down_and_returns_what_the_flow_did(
 
 
 def test_a_role_named_by_a_virtual_nous_is_written_down_at_its_concrete_one(
-    engine_: Flowing, tmp_path: Path
+    engine_: Flowing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = AgentSpec(
-        "builder", HarnessKind.CLAUDE, "work", "opus", "high", "claude", "smart"
-    )
+    def virtual(name: str) -> bool:
+        return name == "smart"
+
+    def entry(name: str, _rules: object = None) -> str:
+        assert name == "smart"
+        return "claude@work/opus:high"
+
+    monkeypatch.setattr(nous, "virtual", virtual)
+    monkeypatch.setattr(nous, "entry", entry)
+    # Read where `smart` started before it was written again: the run reads it in its own.
+    spec = AgentSpec("builder", HarnessKind.CODEX, "", "old", "low", "codex", "smart")
     engine_.found["claude", "work"] = object()
     runner = Runner("ralph", agents=[spec], budget=BUDGET, workspace=tmp_path)
 
@@ -891,6 +899,34 @@ def test_a_role_named_by_a_virtual_nous_is_written_down_at_its_concrete_one(
     assert drove == Drove("builder", "claude", "opus", "high", "work", drove.name)
     # Which `-a` reads back, as a spec has to.
     assert drove.spec == "claude@work/opus:high"
+
+
+def test_a_driver_given_made_starts_where_the_runs_book_does_for_any_run(
+    engine_: Flowing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def virtual(name: str) -> bool:
+        return name == "smart"
+
+    def entry(name: str, _rules: object = None) -> str:
+        assert name == "smart"
+        return "claude@work/opus:high"
+
+    def made(model: str, effort: str, provider: str) -> harnesses.FlowHarness:
+        at = AgentSpec("builder", HarnessKind.CLAUDE, provider, model, effort, "claude")
+        return harnesses.FlowHarness(
+            replace(at, nous="smart"), cast("Any", object), cast("Any", object()), None
+        )
+
+    monkeypatch.setattr(nous, "virtual", virtual)
+    monkeypatch.setattr(nous, "entry", entry)
+    # Made where `smart` started before it was written again.
+    with pytest.raises(Refused, match="starts at claude@work/opus:high now"):
+        Runner("ralph", agents={"builder": made("old", "low", "")}, budget=BUDGET)
+    held = made("opus", "high", "work")
+    # Given to one runner and then to another: nothing of a run is kept on the driver.
+    for _ in range(2):
+        runner = Runner("ralph", agents={"builder": held}, budget=BUDGET)
+        assert runner.agents["builder"] is held
 
 
 def test_an_environment_given_as_a_driver_is_probed_where_it_stands(

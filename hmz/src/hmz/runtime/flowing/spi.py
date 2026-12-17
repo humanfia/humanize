@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import logging
 import threading
 import time
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
         ReflectiveTool,
         Usage,
     )
+    from hmz.model.nous import Nous
 
 __all__ = [
     "AGENT_CAPABILITIES",
@@ -89,6 +91,7 @@ __all__ = [
     "ENV_CAPABILITIES",
     "ENV_TOOLS",
     "HARNESS_CAPABILITIES",
+    "READING",
     "AgentDriver",
     "Ask",
     "BoundHook",
@@ -115,6 +118,14 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
+
+#: The reading of the nous book (`hmz.coganchor.nous.book`) the session being opened or moved
+#: here walks its turns through: the run's, set by the engine around each driver's `open` and
+#: `move`, whichever thread asked for the session; None outside them, and for a run given no
+#: reading, for the book as it stands as each turn begins.
+READING: contextvars.ContextVar[Mapping[str, Nous] | None] = contextvars.ContextVar(
+    "hmz_nous_reading", default=None
+)
 
 # --------------------------------------------------------------------------- capabilities
 

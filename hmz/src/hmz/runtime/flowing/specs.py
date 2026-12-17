@@ -23,6 +23,7 @@ from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from hmz.model.nous import Nous
     from hmz.runtime.envdriving.known import Kind
 
 __all__ = [
@@ -66,11 +67,15 @@ def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind
     )
 
 
-def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
+def parse_agents(
+    values: Sequence[str], *, rules: Mapping[str, Nous] | None = None
+) -> list[AgentSpec]:
     """Reads every `-a`.
 
     Args:
       values: What each `-a` was given.
+      rules: The reading of the nous book (`hmz.coganchor.nous.book`) a virtual nous is read
+        in, which is the one its run walks it through; or None for the book as it now stands.
 
     Returns:
       One spec per agent, in the order they were written.
@@ -95,7 +100,7 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
         virtual = "/" not in named and nous.virtual(named)
         try:
             _, profile, model, effort, provider = backends.read(
-                f"{role}={nous.entry(named)}" if virtual else said
+                f"{role}={nous.entry(named, rules)}" if virtual else said
             )
         except ValueError as error:
             raise AgentSpecError(f"-a {said!r}: {error}") from error

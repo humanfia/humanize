@@ -335,7 +335,7 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
     named = {"smart"}
     monkeypatch.setattr(nous, "virtual", virtual)
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         if name != "smart":
             raise ValueError(f"{name!r} is no nous written down")
         return "codex@work/gpt:high"
