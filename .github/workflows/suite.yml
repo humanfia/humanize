@@ -272,7 +272,9 @@ jobs:
       # filters, a job's `if` and the job that only decides what runs change no job's result. A
       # base this cannot read runs everything. A merge queue entry's base is the commit the filter
       # compared it with, where it leaves `main` as the filter fetched it: `main` itself may have
-      # moved on since, as the queue merges.
+      # moved on since, as the queue merges. A pull request of 3,000 files or more reaches
+      # the most the API the filter reads lists, so it may be cut short: it runs every fast-path
+      # Linux job, and not what only `full` runs.
       #
       # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
       # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
@@ -286,13 +288,14 @@ jobs:
           FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           set -euo pipefail
           here=.github/workflows/suite.yml
           shards_file=.github/test-shards.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
           changed=()
-          if [[ $FULL == true ]]; then
+          if [[ $FULL == true ]] || (( ${PR_FILES:-0} >= 3000 )); then
             changed+=('*')
           elif [[ $WORKFLOW == true ]]; then
             if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
