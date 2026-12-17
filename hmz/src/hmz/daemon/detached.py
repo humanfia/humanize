@@ -22,15 +22,6 @@ import time
 BACKING = 15.0
 
 
-class _Terminated(BaseException):
-    """A detached process told to end, on its way out."""
-
-
-def _terminated(_signal: int, _frame: object) -> None:
-    """Ends a detached process by unwinding it."""
-    raise _Terminated
-
-
 def _hosts_in(workspace: str, slot: str) -> None:
     """The runs of a workspace, or of one slot of it, hosted in the process that holds them.
 
@@ -192,15 +183,22 @@ def _main(argv: list[str]) -> None:
     # The daemon's log, kept to put back where a host's failure is written down.
     log = os.dup(2)
     status = 0
+    terminated: list[int] = []
+
+    def terminates(signum: int, _frame: object) -> None:
+        # Written down, for the daemon to stop at its next tick and let go of what it holds;
+        # never raised, which would land wherever this thread stood.
+        if not terminated:
+            terminated.append(signum)
+
     try:
         # A hangup cannot reach a process with no controlling terminal, and this one has
         # none; refusing it as well costs nothing and says what is meant.
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
             # A terminate is this process's own to take, whatever the one that started it
-            # made of one -- ignored, or its own way out: unwound, so that what it holds is
-            # let go.
-            signal.signal(signal.SIGTERM, _terminated)
+            # made of one -- ignored, or its own way out.
+            signal.signal(signal.SIGTERM, terminates)
         from hmz.daemon import routing
 
         _reaches_coganchor_as("daemon")
@@ -211,9 +209,8 @@ def _main(argv: list[str]) -> None:
             with contextlib.suppress(OSError):
                 os.chdir(there)
                 break
-        routing.serves(telling)
-    except _Terminated:
-        pass
+        if not terminated:
+            routing.serves(telling, stopped=terminated)
     except BaseException as why:  # noqa: BLE001 -- the last frame of a process nobody reads
         status = 1
         # Said back down the pipe as well as written down: whoever asked is still waiting,
