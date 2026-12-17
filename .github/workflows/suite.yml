@@ -181,6 +181,8 @@ jobs:
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
               - .github/test-shards.yml
+              # test_core_release_gate.py runs publish.yml's gate against made-up runs.
+              - .github/scripts/release-gate.sh
             integration-anchor:
               - *shared
               - hmz/src/hmz/**
