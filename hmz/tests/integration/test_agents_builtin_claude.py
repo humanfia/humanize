@@ -597,8 +597,9 @@ def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def tiered(
-        request: Mapping[str, float], model: str, *, hour: float = 0.0
+        request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
     ) -> dict[str, float]:
+        del tier  # every request here is served at the standard tier
         prompt = request.get("input", 0.0) + request.get("cache_read", 0.0)
         if model != "claude-long" or prompt <= 1000:
             return {}

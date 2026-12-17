@@ -121,6 +121,8 @@ The setting `prices` in [settings.toml](/reference/settings) chooses the source:
 
 An unpriced model shows tokens and no money, never `$0.00`. A cost limit cannot stop it; see [Budgets](/user/budgets) for how Humanize reports this.
 
+The list prices each model at its provider's standard service tier only. A request served at a faster tier costs more: Claude's fast mode costs twice each standard rate on Claude Opus 5.5, Fable 5.2, Mythos 5.2 and Opus 5, as Anthropic publishes. Humanize keeps those published multiples itself and prices a fast request at them. A request at a tier Humanize has no price for counts no money and leaves the cost not known.
+
 Each epic is priced at the list as it stood when the epic started: a refresh of the list while the epic runs changes nothing in it.
 
 ### Costs that are not known {#unknown}
@@ -130,6 +132,8 @@ Each try of a turn counts at the model that served it: a try that failed, a retr
 - a model has no listed price,
 - the list has no price of its own for a kind of token the model spent, such as a cache read, or a write to a one-hour cache,
 - the coding agent reports tokens it cannot tie to a request, on a model the list prices higher past a long-context line, so that the tier they are priced at cannot be told,
+- a request was served at a service tier Humanize has no price for at that model, such as fast mode on a model with no published fast price, or fast mode past a long-context line,
+- the coding agent searched the web, which the list does not price,
 - the coding agent's spending is not reported model by model. Of the built-in coding agents, Humanize reads only Claude Code's that way: Codex runs agents of its own whose spending it does not report, and every other one is counted at the agent's own model,
 - the coding agent's reports cannot say exactly what a turn spent, as where a try of it ended, failed or cut off, after the coding agent reported some of what it spent and before it said its totals (a try that failed having said them is counted as they say),
 - a turn was stopped and its coding agent could still be spending when Humanize stopped waiting for it, or
@@ -141,7 +145,7 @@ The epic's cost is then not known, never $0: its row shows no money. A total ove
 
 - Cost is a list-price estimate per token, even on subscription plans, not your provider's bill.
 - Reasoning tokens are priced as output. A cache write with no price of its own counts as input in what is shown, and leaves the cost not known.
-- Cost follows the list's dearer rates where they apply. A write to a one-hour cache is priced at the list's one-hour price, and a request whose prompt (input, cached or not) is past a model's long-context line, such as more than 272k tokens, is priced at that tier's rates.
+- Cost follows the list's dearer rates where they apply. A write to a one-hour cache is priced at the list's one-hour price, and a request whose prompt (input, cached or not) is past a model's long-context line, such as more than 272k tokens, is priced at that tier's rates. A request served in fast mode is priced at the published multiple of every rate, its cache reads and writes included.
 - Unpriced cache reads are excluded, and leave the cost not known.
 - A model is matched to the price list by name, ignoring a release date, `-latest`, and a cloud prefix such as `bedrock-`.
 - Money formats as `$0.0042` under a cent, `$1.56` from a cent, and `$1,234` from $100. Tokens format as `999`, `12.3k`, and `1.25M`. Durations format as `42s`, `3m07s`, and `2h05m`.

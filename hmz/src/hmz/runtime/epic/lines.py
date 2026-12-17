@@ -76,10 +76,12 @@ __all__ = [
 
 #: The rule what an epic spent is written under, as its `began` says it (`cost_accounting`): a
 #: figure says its cost exactly where that is all the epic had spent -- with no turn of it
-#: under way, every token of it priced, a sum of dollars -- and what its line spent before it
-#: was counted under the same rule. A record that does not say it was written before that
-#: rule, and a cost it says may leave out what could not be priced.
-ACCOUNTING = 1
+#: under way, every token of it priced as itself at the service tier that served it, no web
+#: search among it, a sum of dollars -- and what its line spent before it was counted under
+#: the same rule. Raised whenever the rule comes to count more than it did: 2 since service
+#: tiers and web searches were, 1 before. A record that does not say this rule was written
+#: before it, and a cost it says may leave out what it could not price, or price it short.
+ACCOUNTING = 2
 
 #: What claims an epic for the one that picked it up, in its own directory, naming that one:
 #: made once that one is in place, so that it outlives it -- an epic is picked up once, whatever

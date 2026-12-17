@@ -6,6 +6,14 @@ down in here would be wrong the week after it was written -- so they are fetched
 OpenLLMPrices, which is one JSON file of them, and kept in Humanize's directory for this
 machine.
 
+Save one thing that list does not say: what a request costs at a service tier dearer than the
+standard one -- Claude's fast mode, twice every standard rate on the models it is sold for.
+OpenLLMPrices prices every model at its standard tier alone, and a token served faster is priced
+as itself or not at all, never at the standard rate and called the whole of it. So what the
+providers publish of their tiers is written down here (:data:`_SERVED`), with where it was read
+and when; a tier or a model it does not name leaves a request served there counted at no
+money, and not known.
+
 Two rules hold this whole module up. **Nothing here may cost a prompt its responsiveness**:
 `price` and `cost` read what was already kept and never reach for the network, and fetching
 is asked for by whoever has time for it: on a thread of its own, or -- by a run that a cost
@@ -131,6 +139,36 @@ _HOUR = "cache_write_1h"
 #: Every kind a price is put against: the ones the list prices, and the ones billed as them.
 _PRICED = frozenset({*_CATEGORIES.values(), *_BILLED})
 
+#: What a request served at a service tier dearer than the standard one costs, as a multiple of
+#: each rate the list gives it at the standard tier -- by the tier, as the provider names what
+#: it served, and by the model, as the list names it. Under every long-context line alone: what
+#: a tier costs past one, nothing here says (:meth:`Listing.tiered`). Each figure is the
+#: provider's own, as published where and when its comment says. A tier or a model not here
+#: has no price at all: a request served there counts for no money -- its standard price is
+#: no floor under what it cost, a Batch request costing half -- and is not known.
+_SERVED: Mapping[str, Mapping[str, float]] = MappingProxyType(
+    {
+        "fast": MappingProxyType(
+            {
+                # Anthropic, "Fast mode", platform.claude.com/docs/en/build-with-claude/
+                # fast-mode, read 2026-12-17: "priced at a multiplier on standard rates across
+                # the full context window", prompt caching's own multipliers applying on top
+                # of it -- $8 and $40 a million input and output tokens on Claude Opus 5.5,
+                # $16 and $80 on Claude Fable 5.2 and Claude Mythos 5.2, $10 and $50 on Claude
+                # Opus 5: each twice that model's standard price.
+                "claude-opus-5-5": 2.0,
+                "claude-fable-5-2": 2.0,
+                "claude-mythos-5-2": 2.0,
+                "claude-opus-5": 2.0,
+            }
+        ),
+    }
+)
+
+#: What a service tier is marked as whose name could be read as something else -- a number, as a
+#: long-context line is, or one with a mark's own `>` in it: a tier nothing here prices.
+_OTHER = "other"
+
 #: Where a `contextRange` sets a floor under the prompt, which makes its item a dearer tier
 #: rather than the standard one: `input > 272k tokens`, `input >= 32k tokens`, `32k < input
 #: <= 128k tokens`, `256k < prompt <= 1M tokens`. A range with only a ceiling, `all`, or one
@@ -253,9 +291,10 @@ class Quote:
         the list prices only as input is at least an input token, and how much more is not
         known.
       missing: What was not priced as itself, by the name it was counted under: a kind of
-        token, `cache_write_1h` for the one-hour part of the cache writes, or a kind past a
-        long-context line the list has no tier at (`input>200000`). Every kind that spent
-        anything, for a model nobody lists.
+        token, `cache_write_1h` for the one-hour part of the cache writes, a kind past a
+        long-context line the list has no tier at (`input>200000`), or a kind served at a
+        service tier nothing here prices that model at (`output>fast`, `output>fast>200000`
+        past a line). Every kind that spent anything, for a model nobody lists.
     """
 
     dollars: float
@@ -291,8 +330,8 @@ class Listing:
 
         Nothing here guesses. A near miss is a miss: `gpt-5` is not `gpt-5.6-sol`, and a model
         the list has never heard of answers nothing rather than the price of its neighbour.
-        Nor does it pick a tier: what a request past a model's long-context line costs is
-        worked out from its `tiers` by :meth:`tiered` and :meth:`quote`.
+        Nor does it pick a tier: what a request past a model's long-context line, or served at
+        a dearer service tier, costs is worked out by :meth:`tiered` and :meth:`quote`.
 
         Args:
           model: The model as whatever counted the tokens spelled it.
@@ -308,27 +347,40 @@ class Listing:
         return None
 
     def tiered(
-        self, request: Mapping[str, float], model: str, *, hour: float = 0.0
+        self,
+        request: Mapping[str, float],
+        model: str,
+        *,
+        hour: float = 0.0,
+        tier: str = "",
     ) -> dict[str, float]:
-        """Which of one request's tokens the list prices at a long-context tier.
+        """Which of one request's tokens the list prices at a tier other than the standard one.
 
-        A tier is a price for the whole of a request whose prompt -- its input, cached or
-        not -- is longer than the tier's line, so it is only ever read off one request at a
-        time: a turn's tokens added up say nothing of how long any one prompt was.
+        A long-context tier is a price for the whole of a request whose prompt -- its input,
+        cached or not -- is longer than the tier's line, and a service tier one for the whole
+        of a request served at it, so each is only ever read off one request at a time: a
+        turn's tokens added up say nothing of how long any one prompt was, or how fast any one
+        answer came.
 
         Args:
           request: One request's tokens, by kind.
           model: What it was spent on.
           hour: How many of its cache writes went to a one-hour cache, which a tier prices
             too.
+          tier: The service tier it was served at, as its provider names it -- `fast` -- or ""
+            for the standard one.
 
         Returns:
           Its tokens by kind, each under `<kind>><line>` for every line its prompt is past,
           to be handed to :meth:`quote` beside the kinds they are counted in: what is past
           one line and not the next is priced at that line, so a request told of again, past
-          a higher line than before, is told by what each of its marks rises by. Empty for a
-          request under every line, and for a model nobody lists -- which :meth:`quote` is
-          the one to say.
+          a higher line than before, is told by what each of its marks rises by. A request
+          served at a service tier has them under `<kind>><tier>` instead, priced at that
+          tier's multiple of the standard rates -- and, past a line, under
+          `<kind>><tier>><line>` for every line it is past, which nothing here prices: what a
+          tier costs past a line, beside what the line costs, no provider here has said.
+          Empty for a request at the standard tier under every line, and for a model nobody
+          lists -- which :meth:`quote` is the one to say.
         """
         listed = self.price(model)
         if listed is None:
@@ -336,15 +388,24 @@ class Listing:
         prompt = sum(
             request.get(kind, 0.0) for kind in ("input", "cache_read", "cache_write")
         )
+        lines = [str(line) for line in sorted(listed.tiers) if prompt > line]
+        if tier and (not _serving(tier) or ">" in tier):
+            tier = _OTHER  # never to be read as a line, or as a tier past one
+        # Served at a dearer tier, a request is marked at the tier, and past a line at the tier
+        # and that line, and never at a line alone: the providers price a tier past a line
+        # two ways -- Anthropic at its multiple of the standard rate across the whole window,
+        # OpenAI at its multiple of the line's -- and a surcharge read off the line alone
+        # could say more than the request cost.
+        marks = ([f"{tier}>{line}" for line in lines] or [tier]) if tier else lines
         marked: dict[str, float] = {}
-        for line in sorted(line for line in listed.tiers if prompt > line):
+        for mark in marks:
             marked |= {
-                f"{kind}>{line}": tokens
+                f"{kind}>{mark}": tokens
                 for kind, tokens in request.items()
                 if kind in _PRICED and tokens > 0
             }
             if hour > 0:
-                marked[f"{_HOUR}>{line}"] = hour
+                marked[f"{_HOUR}>{mark}"] = hour
         return marked
 
     def quote(
@@ -366,13 +427,16 @@ class Listing:
             does not. Those writes themselves are counted in `cache_write`, of this reckoning
             or of an earlier one: a turn may say which cache its writes went to only after
             they were counted.
-          tiered: Which of those tokens were spent by requests past a long-context line, as
-            :meth:`tiered` names them, under every line each was past. They are counted in
-            `usage` too; what is past a line and not the next is priced at that line, and what
-            its rates charge beyond the standard ones is added -- nothing for a kind no tier up
-            to it prices, which costs there what it costs below. One-hour writes past a line
-            are counted in `hour` too, and what the line's one-hour surcharge is beyond the
-            standard one is added the same way.
+          tiered: Which of those tokens were spent by requests past a long-context line, or
+            served at a dearer service tier, as :meth:`tiered` names them, under every line
+            each was past. They are counted in `usage` too; what is past a line and not the
+            next is priced at that line, and what its rates charge beyond the standard ones is
+            added -- nothing for a kind no tier up to it prices, which costs there what it
+            costs below. What was served at a service tier this model has a price at is
+            priced at it, its multiple of the rate each kind was counted at; at any other, or
+            past a line, it counts for no money and is not known. One-hour writes past a line
+            or at a tier are counted in `hour` too, and what the line or the tier charges for
+            them beyond the standard one-hour surcharge is added the same way.
 
         Returns:
           The quote: complete, at nought dollars, for no tokens at all.
@@ -401,6 +465,23 @@ def _reckoned(
     total = 0.0
     priced = False
     missing: list[str] = []
+    # What was served at a service tier nothing here prices this model at, or at one past a
+    # long-context line, by kind: priced at nothing, since its standard price is no floor
+    # under it -- a Batch request costs half.
+    unserved: dict[str, float] = {}
+    # A request served at a tier past a line is marked at every line it is past, so the most
+    # marked at any of them is all of those requests, which no line counts twice.
+    lined: dict[tuple[str, str], float] = {}
+    for marked, tokens in (tiered or {}).items():
+        kind, _, mark = marked.partition(">")
+        if tokens > 0 and _serving(mark) and _multiple(listed, mark) is None:
+            tier, _, line = mark.partition(">")
+            if line:
+                lined[kind, tier] = max(lined.get((kind, tier), 0.0), tokens)
+            else:
+                unserved[kind] = unserved.get(kind, 0.0) + tokens
+    for (kind, _), tokens in lined.items():
+        unserved[kind] = unserved.get(kind, 0.0) + tokens
     for kind, tokens in usage.items():
         if tokens <= 0:
             continue
@@ -410,12 +491,13 @@ def _reckoned(
             # at all.
             missing.append(kind)
         rate = per.get(_named(per, kind))
-        if rate is not None:
+        counted = tokens - unserved.get(kind, 0.0)
+        if rate is not None and counted > 0:
             # Priced only where something was actually priced. A reckoning whose priced
             # kinds are all empty has nothing to say about a bill, and `$0.00` of it would
             # say the run was free.
             priced = True
-            total += _dollars(tokens, rate)
+            total += _dollars(counted, rate)
     # What each kind costs at each line: what it costs below it, where the tier there does not
     # price it.
     lines = sorted(listed.tiers)
@@ -425,14 +507,20 @@ def _reckoned(
         held = at[line] = {**held, **listed.tiers[line]}
     if hour > 0:
         if (surcharge := _surcharge(per)) is not None:
-            # What a one-hour write costs beyond the five-minute price it was counted at.
-            priced = True
-            total += _dollars(hour, surcharge)
+            # What a one-hour write costs beyond the five-minute price it was counted at: none
+            # of the writes served at a tier nothing prices, which may be one-hour writes
+            # whether or not anything marked them so, so as many as those could hold are not
+            # priced.
+            unpriced = max(unserved.get("cache_write", 0.0), unserved.get(_HOUR, 0.0))
+            if (counted := hour - unpriced) > 0:
+                priced = True
+                total += _dollars(counted, surcharge)
         elif hour > max(
             (
                 tokens
                 for marked, tokens in (tiered or {}).items()
                 if marked.partition(">")[0] == _HOUR
+                and marked.partition(">")[2].isdigit()
             ),
             default=0.0,
         ):
@@ -442,13 +530,25 @@ def _reckoned(
             missing.append(_HOUR)
     past: dict[str, dict[int, float]] = {}
     for marked, tokens in (tiered or {}).items():
-        kind, _, line = marked.partition(">")
-        if not line.isdigit() or int(line) not in at:
+        kind, _, mark = marked.partition(">")
+        if mark.isdigit() and int(mark) in at:
+            past.setdefault(kind, {})[int(mark)] = tokens
+            continue
+        multiple = _multiple(listed, mark)
+        if multiple is None:
             if tokens > 0:
-                # A line this list has no tier at, which nothing here can price past.
+                # A line this list has no tier at, or a service tier nothing here prices
+                # this model at there: nothing here can price either, and what was served at
+                # such a tier is priced at nothing above.
                 missing.append(marked)
             continue
-        past.setdefault(kind, {})[int(line)] = tokens
+        # Served at a dearer tier: its multiple of the rate each kind was counted at, beyond
+        # that rate -- and of the standard one-hour surcharge, for the one-hour writes. A kind
+        # with no rate of its own is named above, and nothing is added for it here.
+        rate = _surcharge(per) if kind == _HOUR else per.get(_named(per, kind))
+        if rate is not None and tokens > 0:
+            priced = True
+            total += _dollars(tokens, (multiple - 1.0) * rate)
     for kind, marked in past.items():
         named = _named(per, kind)
         for nth, line in enumerate(lines):
@@ -519,9 +619,9 @@ def price(model: str) -> Price | None:
 
 
 def tiered(
-    request: Mapping[str, float], model: str, *, hour: float = 0.0
+    request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
 ) -> dict[str, float]:
-    """Which of one request's tokens the list kept now prices at a long-context tier.
+    """Which of one request's tokens the list kept now prices at a tier not the standard one.
 
     As :meth:`Listing.tiered` says, and empty for a list that cannot be read -- which
     :func:`cost` is the one to say.
@@ -530,7 +630,7 @@ def tiered(
         listing = read()
     except PriceError:
         return {}
-    return listing.tiered(request, model, hour=hour)
+    return listing.tiered(request, model, hour=hour, tier=tier)
 
 
 def cost(
@@ -562,6 +662,32 @@ def _surcharge(per: Mapping[str, float]) -> float | None:
     """What a one-hour cache write costs per million beyond a five-minute one, if priced."""
     dearer, cheaper = per.get(_HOUR), per.get("cache_write")
     return None if dearer is None or cheaper is None else dearer - cheaper
+
+
+def _serving(mark: str) -> bool:
+    """Whether what a mark is past is a service tier, which a word names, and not a line.
+
+    `fast` and `fast>200000` are; `200000` is a long-context line, and `?` one nobody knows.
+    """
+    return mark[:1].isalpha()
+
+
+def _multiple(listed: Price, tier: str) -> float | None:
+    """What a request of one model served at one service tier costs, by its standard rates.
+
+    The multiple :data:`_SERVED` gives that model at that tier, the model matched as the list
+    names it, its punctuation aside; None for a tier or a model it does not give, and for a
+    tier past a long-context line (`fast>200000`).
+    """
+    served = _SERVED.get(tier, {})
+    return next(
+        (
+            multiple
+            for model, multiple in served.items()
+            if _squash(model) == _squash(listed.model)
+        ),
+        None,
+    )
 
 
 def _named(per: Mapping[str, float], kind: str) -> str:

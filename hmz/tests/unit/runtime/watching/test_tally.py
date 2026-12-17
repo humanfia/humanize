@@ -223,12 +223,14 @@ def test_claude_one_hour_cache_writes_are_counted_beside_the_kinds_once(
     assert told.hours["opus"] == 100_000
 
 
-def test_requests_past_a_long_context_line_are_counted_beside_the_kinds_once(
+def test_requests_past_a_long_context_line_or_at_a_tier_are_counted_beside_the_kinds_once(
     home: Path, told: _Told, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def tiered(
-        request: Mapping[str, float], model: str, *, hour: float = 0.0
+        request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
     ) -> dict[str, float]:
+        if tier:
+            return {f"{kind}>{tier}": tokens for kind, tokens in request.items()}
         prompt = request.get("input", 0.0) + request.get("cache_read", 0.0)
         if model != "opus" or prompt <= 1000:
             return {}
@@ -246,22 +248,29 @@ def test_requests_past_a_long_context_line_are_counted_beside_the_kinds_once(
         home / "s1.jsonl",
         _claude("m1", {**long, "output_tokens": 1}),
         _claude("m1", {**long, "output_tokens": 500}),
-        _claude("m2", {"input_tokens": 10, "output_tokens": 5}),
+        _claude("m2", {"input_tokens": 10, "output_tokens": 5, "speed": "fast"}),
+        _claude(
+            "m2", {"input_tokens": 10, "output_tokens": 9}
+        ),  # said again, more of it
     )
     tally = _tally(told, Seen("a", "claude", "opus", idents=frozenset({"s1"})))
 
     tally.read()
 
     assert told.totals["opus"] == (
-        2561,
-        {"input": 16.0, "output": 505.0, "cache_read": 2000.0, "cache_write": 40.0},
+        2565,
+        {"input": 16.0, "output": 509.0, "cache_read": 2000.0, "cache_write": 40.0},
     )
+    # The fast request at its tier, as the turn that spent it is charged: the monitor's
+    # figure is the run's.
     assert told.tiered["opus"] == {
         "input>1000": 6.0,
         "cache_read>1000": 2000.0,
         "cache_write>1000": 40.0,
         "cache_write_1h>1000": 40.0,
         "output>1000": 500.0,
+        "input>fast": 10.0,
+        "output>fast": 9.0,
     }
 
 
