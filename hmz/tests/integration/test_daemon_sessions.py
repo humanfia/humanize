@@ -499,6 +499,22 @@ def test_serve_stops_its_daemon_once_its_network_connector_ends(
         }
 
 
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
+def test_serve_stops_on_a_terminate_or_an_interrupt_and_lets_go_of_its_daemon(
+    workspace: Path, signum: signal.Signals
+) -> None:
+    with served(workspace.parent) as serving:
+        # Serving, its network connector started: what is stopped is the loop that waits.
+        connector(serving)
+        serving.send_signal(signum)
+        _, err = serving.communicate(timeout=30)
+        assert serving.returncode == 0
+        assert "Traceback" not in err
+        assert not {where.SOCKET, where.INGRESS, where.RECORD} & {
+            one.name for one in where.at().iterdir()
+        }
+
+
 def test_the_network_connector_lets_its_port_go_once_serve_is_killed(
     workspace: Path,
 ) -> None:
