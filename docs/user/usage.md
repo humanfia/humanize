@@ -11,7 +11,7 @@ Humanize counts the tokens every agent uses and prices them in US dollars. Watch
 
 ## What is counted
 
-Humanize reads spending from the coding agent's log during each turn and updates the figures at least every five seconds.
+Humanize reads spending from the coding agent's log during each turn and updates the figures at least every five seconds. For Codex, Humanize counts the responses its log records with their usage: each one a turn got back, a remote compaction the turn waited for and each Guardian review it asked for included. A review counts at the reviewer's own model, which the price list may not price.
 
 | Figure | What it is |
 | --- | --- |
