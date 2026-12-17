@@ -9,7 +9,7 @@ import pytest
 from hmz.reach.link import Link
 from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
-from hmz.tui.monitoring import Entry
+from hmz.tui.monitoring.sheets import Entry
 from hmz.tui.shell import Zone
 from hmz.tui.views import newepic
 from hmz.tui.views.newepic import NewEpic

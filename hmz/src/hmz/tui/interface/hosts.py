@@ -26,7 +26,7 @@ from hmz.tui.asking import Asks, blocks, fields, summary
 from hmz.tui.envs.model import used
 from hmz.tui.envs.pages import opens_env
 from hmz.tui.followed import Followed
-from hmz.tui.monitoring import BoardSeen
+from hmz.tui.monitoring.model import BoardSeen
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript

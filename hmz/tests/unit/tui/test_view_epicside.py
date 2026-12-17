@@ -11,7 +11,8 @@ from textual.app import App, ComposeResult
 from textual.widgets import OptionList, Static
 
 from hmz.tui import humanfia
-from hmz.tui.monitoring import BoardSeen, Entry
+from hmz.tui.monitoring.model import BoardSeen
+from hmz.tui.monitoring.sheets import Entry
 from hmz.tui.shell import Hints, Shell, Zone
 from hmz.tui.views.epicside import TABS, VIEWS, Epic, Kept, People, Side
 

@@ -27,7 +27,7 @@ from textual.widgets.option_list import Option
 
 from hmz.words import t
 
-from .monitoring import _across, _boxed, _joins, _Said
+from .monitoring.model import _across, _boxed, _joins, _Said
 from .pick.calls import _READING, LOCAL_DAEMON, _rpc
 from .pick.marks import _DOT, _INDENT, _LABEL, _shade, bad
 from .pick.runs import _figures, _when, chatting

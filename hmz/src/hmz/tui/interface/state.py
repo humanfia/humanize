@@ -37,7 +37,7 @@ from hmz.tui import humanfia, own
 from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Held, opens_on, settled
 from hmz.tui.pick.calls import LOCAL_DAEMON, agents_here, kept_here
 from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params_of
@@ -61,7 +61,7 @@ if TYPE_CHECKING:
     from hmz.reach.link import Link
     from hmz.tui.asking import Asks
     from hmz.tui.followed import Opened
-    from hmz.tui.monitoring import BoardSeen
+    from hmz.tui.monitoring.model import BoardSeen
     from hmz.tui.noticing import Noticed
     from hmz.tui.pick.aichan import AiAsked
     from hmz.tui.pick.flowsetup import Declared

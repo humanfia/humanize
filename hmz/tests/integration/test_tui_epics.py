@@ -20,7 +20,7 @@ from hmz.runtime.epic import Epic, chats, epics
 from hmz.tui import Humanize
 from hmz.tui.epic import Graph, SessionRead
 from hmz.tui.exomyth import Exomyth
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.pick.runs import Exporting, ImportingEpic
 from tests.integration.doubles_core import hmz_exec, write_flow

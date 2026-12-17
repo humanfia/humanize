@@ -27,7 +27,7 @@ from hmz.model.btw import Btw, Left
 from hmz.model.figures import short
 from hmz.model.watching import tallied
 from hmz.tui.complete import Command, flow_names, hinted, offered, tagged
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import reads
 from hmz.tui.pick.aichan import ai_scope
 from hmz.tui.pick.flowsetup import named_as

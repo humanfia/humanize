@@ -45,7 +45,7 @@ from textual.widgets.option_list import Option
 from hmz.model.board import FLOW
 from hmz.tui import humanfia
 from hmz.tui.dropdown import Value
-from hmz.tui.monitoring import BoardSeen, Entry, details
+from hmz.tui.monitoring.sheets import Entry, details
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 from hmz.tui.pick.form import _STEPS, Form, Question
 from hmz.tui.pick.marks import _APART_MARK, Drop
@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from textual.app import App, ComposeResult
 
     from hmz.tui.app import Humanize
+    from hmz.tui.monitoring.model import BoardSeen
 
 __all__ = ["TABS", "VIEWS", "Epic", "Kept", "People", "Side"]
 
