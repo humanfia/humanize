@@ -286,7 +286,7 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far."""
+        """What the epic has spent so far, `cost_complete` among it (see `hmz.flows.Usage`)."""
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -1689,15 +1689,19 @@ class Ran(tuple[Any, ...]):
 
     `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
     or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
-    `Run.raised` reads one, `""` for none; `spent` has `cost`, `output_tokens` and
-    `seconds`, what each time it was opened spent as its last figure says (its `usage` as
-    it ended, else what it had spent as its last turn ended), or is `None`; `spent_before`
-    is what its line spent before it, in US dollars, as its `began` says (`0.0` for an
-    epic that picked none up, `None` for one that picked one up without counting it);
-    `backed` is as `Backups.state` says it; `unread` says why not every session it opened
-    can be read -- a record of it that cannot be read whole, or a line of one opening a
-    session or calling a flow that is not one, or that the daemon says nothing of it -- `""`
-    for none: `sessions` are then those that could be read.
+    `Run.raised` reads one, `""` for none; `spent` is what each time it was opened spent
+    as its last figure says (its `usage` as it ended, else its last `spending`: as it
+    began, or as a turn of it last began or ended), or `None` where none says one: its
+    `output_tokens` and `seconds` summed over those that say them, and its `cost`, in US
+    dollars, only where every time it was opened says one -- a figure says no cost
+    while a turn of it is under way, nor once it has spent what could not be priced --
+    so that one without `cost` spent what is not known; `spent_before` is what its line
+    spent before it, in US dollars, as its `began` says (`0.0` for an epic that picked
+    none up, `None` for one that picked one up without counting it); `backed` is as
+    `Backups.state` says it; `unread` says why not every session it opened can be read --
+    a record of it that cannot be read whole, or a line of one opening a session or
+    calling a flow that is not one, or that the daemon says nothing of it -- `""` for
+    none: `sessions` are then those that could be read.
     """
 
     at: Path

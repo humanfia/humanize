@@ -800,6 +800,9 @@ class Run:
         self._names: dict[str, str] = dict(runner.checked.get("names") or {})
         self._epic = ""
         self._usage: Any = None
+        # Whether its cost is all the run spent, as the same snapshot says beside it: an
+        # older daemon, which says nothing of it, counted nothing it could not price apart.
+        self._complete = True
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
@@ -872,12 +875,17 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, as the latest `usage` snapshot says."""
+        """What the epic has spent so far, as the latest `usage` snapshot says.
+
+        Its `cost_complete` as the snapshot says beside it.
+        """
         from hmz.flows import Usage
 
         with self._lock:
-            usage = self._usage
-        return Usage() if usage is None else Usage.model_validate(usage)
+            usage, complete = self._usage, self._complete
+        if usage is None:
+            return Usage()
+        return Usage.model_validate({**usage, "cost_complete": complete})
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -1214,6 +1222,7 @@ class Run:
                 self._open = [str(one) for one in message.get("open") or ()]
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
+                self._complete = message.get("cost_complete") is not False
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])

@@ -12,7 +12,12 @@ is asked for by whoever has time for it: on a thread of its own, or -- by a run 
 cap is to hold, before its first turn -- held to the fetch's own timeout. And **a model
 nobody lists reads as tokens alone**: the list covers a few dozen models and Humanize drives
 whatever CLI you have, so answering nothing is the ordinary case rather than the broken one.
-A `$0.00` against a model nobody priced would be a lie about a bill.
+A `$0.00` against a model nobody priced would be a lie about a bill -- and so would a total
+that left out what it could not price without saying so: a :class:`Quote` says whether every
+token it counts was priced as itself, and what was not.
+
+A run reads the list once, as it starts (:func:`read`), and prices everything of its own off
+that one reading for its whole life: a refresh landing while it goes changes nothing in it.
 
 And one rule turns the other way: **a price that is not a number stops everything**. A list
 with a `NaN` or an infinity in it -- a malformed snapshot, a file the setting `prices`
@@ -37,6 +42,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import atomic
@@ -47,10 +53,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "SOURCE",
+    "Listing",
     "Price",
     "PriceError",
+    "Quote",
     "cost",
     "price",
+    "read",
     "ready",
     "refresh",
     "tiered",
@@ -138,6 +147,10 @@ _DATED = re.compile(r"[-@_](?:19|20)\d{2}-?\d{2}-?\d{2}$")
 _VERSIONED = re.compile(r"[-@]v\d+$")
 _LATEST = re.compile(r"[-@](?:latest|stable)$")
 
+#: What a CLI writes behind a model it runs in a window of a million tokens, which is the
+#: same model at the same price, its tiers saying what a long prompt costs.
+_WINDOW = re.compile(r"\[1m\]$")
+
 #: Where a hosted deployment name ends and the model begins: `us.anthropic.claude-sonnet-5`
 #: is Bedrock's spelling of a model this file lists as `claude-sonnet-5`.
 _QUALIFIED = re.compile(r"^[a-z]+\.")
@@ -148,10 +161,15 @@ _QUALIFIED = re.compile(r"^[a-z]+\.")
 #: Tried only after the id as written, so a model listed under one of these words still wins.
 _ROUTED = re.compile(r"^(?:bedrock|vertex|azure|aws|gcp)-")
 
+#: A list with nothing on it, which is what nothing kept reads as.
+_NOTHING: Mapping[str, Price] = MappingProxyType({})
+
 _lock = threading.Lock()
 #: What was last read off the disk, and the modification time it was read at -- so that a
-#: refresh landing is picked up without the file being parsed again on every draw.
-_listing: dict[str, Price] | PriceError | None = None
+#: refresh landing is picked up without the file being parsed again on every draw. Never
+#: changed once read: a refresh puts another in its place, and a reading taken before it
+#: (:class:`Listing`) goes on holding this one.
+_listing: Mapping[str, Price] | PriceError | None = None
 _read_from: tuple[str, float] | None = None
 #: Why the list last fetched was refused, by where it would have been kept and where it was
 #: fetched from: a list that is not kept is still one that was wrong, and serving what was
@@ -181,17 +199,21 @@ class PriceError(ValueError):
 class Price:
     """What one model costs, per million tokens, as the list spells it.
 
+    Read off the list as one that cannot be changed: what a run read when it started is
+    what it prices by until it ends.
+
     Attributes:
       model: The id the list gives it, which is not necessarily the id the backend runs it
         under -- see :func:`price` for what the matching does and does not promise.
       provider: Who sells it.
       per_million: US dollars per million tokens, by the kind of token. A kind that is not
-        here is one this model is not priced for, which is not the same as a free one. A
-        `cache_write_1h` beside them is what a write to a one-hour cache costs, where the
-        list sells one, `cache_write` being then a write to a five-minute one.
+        here is one this model is not priced for, which is not the same as a free one -- a
+        rate of nought is a free one. A `cache_write_1h` beside them is what a write to a
+        one-hour cache costs, where the list sells one, `cache_write` being then a write to
+        a five-minute one.
       tiers: What a request whose prompt is longer than a line costs instead, by the line in
-        tokens, each priced the way `per_million` is. A kind a tier does not price is at the
-        standard price there.
+        tokens, each priced the way `per_million` is. A kind a tier does not price costs there
+        what it costs at the line below it, which is the standard price under the lowest.
     """
 
     model: str
@@ -214,78 +236,298 @@ def where() -> pathlib.Path:
     return machine() / "prices.json"
 
 
-def price(model: str) -> Price | None:
-    """What one model costs, if anybody lists it.
+@dataclass(frozen=True, slots=True)
+class Quote:
+    """What some tokens came to, and whether that is all they came to.
 
-    The match is exact once both names are stripped to what they have in common: the account
-    or provider a backend writes in front of a model, the release date it writes behind one,
-    and the punctuation two spellings of one model disagree about. `anthropic/claude-sonnet-5`,
-    `claude-sonnet-5` and `us.anthropic.claude-sonnet-5-v1:0` are all `claude-sonnet-5`, and
-    `claude-haiku-4-5-20251001` is `claude-haiku-4.5`.
+    Attributes:
+      dollars: What the tokens the list prices came to, in US dollars: all they came to
+        where `complete`, and otherwise a floor under it, never more than the truth.
+      complete: Whether every token was priced as itself, at the model's own rate for its
+        kind -- a rate of nought among them. A token billed as another kind by rule is
+        priced as itself: reasoning is output, wherever a backend counts it. One the list
+        gives no rate of its own is not, even where a floor was put under it: a cache write
+        the list prices only as input is at least an input token, and how much more is not
+        known.
+      missing: What was not priced as itself, by the name it was counted under: a kind of
+        token, `cache_write_1h` for the one-hour part of the cache writes, or a kind past a
+        long-context line the list has no tier at (`input>200000`). Every kind that spent
+        anything, for a model nobody lists.
+    """
 
-    Nothing here guesses. A near miss is a miss: `gpt-5` is not `gpt-5.6-sol`, and a model
-    the list has never heard of answers nothing rather than the price of its neighbour. Nor
-    does it pick a tier: what a request past a model's long-context line costs is worked out
-    from its `tiers` by :func:`tiered` and :func:`cost`.
+    dollars: float
+    complete: bool
+    missing: tuple[str, ...] = ()
 
-    Args:
-      model: The model as whatever counted the tokens spelled it.
+
+class Listing:
+    """The price list, as it was kept when it was read: one reading of it, never read again.
+
+    What a run prices everything of its own by for its whole life -- what its turns are
+    counted to have cost, the dearness a balance of models picks the cheapest by, the
+    long-context lines its drivers mark requests past, and the money its frontends say -- so
+    that a refresh landing while it goes changes nothing in it. Nothing in it can be changed.
+    """
+
+    __slots__ = ("_index",)
+
+    def __init__(self, index: Mapping[str, Price]) -> None:
+        """Holds one reading: every listed model under every spelling of it (:func:`read`)."""
+        self._index = index
+
+    def price(self, model: str) -> Price | None:
+        """What one model costs, if the list lists it.
+
+        The match is exact once both names are stripped to what they have in common: the
+        account or provider a backend writes in front of a model, the release date or the
+        long window (`[1m]`) it writes behind one, and the punctuation two spellings of one
+        model disagree about. `anthropic/claude-sonnet-5`, `claude-sonnet-5[1m]` and
+        `us.anthropic.claude-sonnet-5-v1:0` are all `claude-sonnet-5`, and
+        `claude-haiku-4-5-20251001` is `claude-haiku-4.5` -- unless the list gives the
+        spelling itself, which then wins.
+
+        Nothing here guesses. A near miss is a miss: `gpt-5` is not `gpt-5.6-sol`, and a model
+        the list has never heard of answers nothing rather than the price of its neighbour.
+        Nor does it pick a tier: what a request past a model's long-context line costs is
+        worked out from its `tiers` by :meth:`tiered` and :meth:`quote`.
+
+        Args:
+          model: The model as whatever counted the tokens spelled it.
+
+        Returns:
+          Its price, or None where the list does not have it -- which is the ordinary answer,
+          the list being a few dozen models and Humanize driving whatever CLI you have.
+        """
+        for key in _keys(model):
+            found = self._index.get(key)
+            if found is not None:
+                return found
+        return None
+
+    def tiered(
+        self, request: Mapping[str, float], model: str, *, hour: float = 0.0
+    ) -> dict[str, float]:
+        """Which of one request's tokens the list prices at a long-context tier.
+
+        A tier is a price for the whole of a request whose prompt -- its input, cached or
+        not -- is longer than the tier's line, so it is only ever read off one request at a
+        time: a turn's tokens added up say nothing of how long any one prompt was.
+
+        Args:
+          request: One request's tokens, by kind.
+          model: What it was spent on.
+          hour: How many of its cache writes went to a one-hour cache, which a tier prices
+            too.
+
+        Returns:
+          Its tokens by kind, each under `<kind>><line>` for every line its prompt is past,
+          to be handed to :meth:`quote` beside the kinds they are counted in: what is past
+          one line and not the next is priced at that line, so a request told of again, past
+          a higher line than before, is told by what each of its marks rises by. Empty for a
+          request under every line, and for a model nobody lists -- which :meth:`quote` is
+          the one to say.
+        """
+        listed = self.price(model)
+        if listed is None:
+            return {}
+        prompt = sum(
+            request.get(kind, 0.0) for kind in ("input", "cache_read", "cache_write")
+        )
+        marked: dict[str, float] = {}
+        for line in sorted(line for line in listed.tiers if prompt > line):
+            marked |= {
+                f"{kind}>{line}": tokens
+                for kind, tokens in request.items()
+                if kind in _PRICED and tokens > 0
+            }
+            if hour > 0:
+                marked[f"{_HOUR}>{line}"] = hour
+        return marked
+
+    def quote(
+        self,
+        usage: Mapping[str, float],
+        model: str,
+        *,
+        hour: float = 0.0,
+        tiered: Mapping[str, float] | None = None,
+    ) -> Quote:
+        """What some tokens came to, in US dollars, and whether that is all of it.
+
+        Args:
+          usage: Tokens by kind, as `hmz.coganchor.agents.Usage` counts them.
+          model: What they were spent on.
+          hour: How many cache writes went to a cache kept for an hour, which the list prices
+            above a write to one kept for five minutes. What they cost beyond a five-minute
+            write is added where the list gives a one-hour price, and is missing where it
+            does not. Those writes themselves are counted in `cache_write`, of this reckoning
+            or of an earlier one: a turn may say which cache its writes went to only after
+            they were counted.
+          tiered: Which of those tokens were spent by requests past a long-context line, as
+            :meth:`tiered` names them, under every line each was past. They are counted in
+            `usage` too; what is past a line and not the next is priced at that line, and what
+            its rates charge beyond the standard ones is added -- nothing for a kind no tier up
+            to it prices, which costs there what it costs below. One-hour writes past a line
+            are counted in `hour` too, and what the line's one-hour surcharge is beyond the
+            standard one is added the same way.
+
+        Returns:
+          The quote: complete, at nought dollars, for no tokens at all.
+        """
+        return _reckoned(self.price(model), usage, hour, tiered)[0]
+
+
+def _reckoned(
+    listed: Price | None,
+    usage: Mapping[str, float],
+    hour: float,
+    tiered: Mapping[str, float] | None,
+) -> tuple[Quote, bool]:
+    """What some tokens came to at one model's price, and whether anything in it was priced.
+
+    See :meth:`Listing.quote`, of which this is the reckoning; `listed` is None for a model
+    nobody lists.
+    """
+    spent = [kind for kind, tokens in usage.items() if tokens > 0]
+    if hour > 0:
+        spent.append(_HOUR)
+    spent += [kind for kind, tokens in (tiered or {}).items() if tokens > 0]
+    if listed is None:
+        return Quote(0.0, not spent, tuple(spent)), False
+    per = listed.per_million
+    total = 0.0
+    priced = False
+    missing: list[str] = []
+    for kind, tokens in usage.items():
+        if tokens <= 0:
+            continue
+        billed = _BILLED.get(kind, kind)
+        if billed not in per:
+            # Not priced as itself: under a floor where one cannot overstate it, else not
+            # at all.
+            missing.append(kind)
+        rate = per.get(_named(per, kind))
+        if rate is not None:
+            # Priced only where something was actually priced. A reckoning whose priced
+            # kinds are all empty has nothing to say about a bill, and `$0.00` of it would
+            # say the run was free.
+            priced = True
+            total += _dollars(tokens, rate)
+    # What each kind costs at each line: what it costs below it, where the tier there does not
+    # price it.
+    lines = sorted(listed.tiers)
+    at: dict[int, Mapping[str, float]] = {}
+    held: Mapping[str, float] = per
+    for line in lines:
+        held = at[line] = {**held, **listed.tiers[line]}
+    if hour > 0:
+        if (surcharge := _surcharge(per)) is not None:
+            # What a one-hour write costs beyond the five-minute price it was counted at.
+            priced = True
+            total += _dollars(hour, surcharge)
+        elif hour > max(
+            (
+                tokens
+                for marked, tokens in (tiered or {}).items()
+                if marked.partition(">")[0] == _HOUR
+            ),
+            default=0.0,
+        ):
+            # Some of them under every line, where the list sells no one-hour write: past
+            # one, the tier's own price is what they cost (below). Every write past a line is
+            # marked past the lowest, so the most marked past any line is all of them.
+            missing.append(_HOUR)
+    past: dict[str, dict[int, float]] = {}
+    for marked, tokens in (tiered or {}).items():
+        kind, _, line = marked.partition(">")
+        if not line.isdigit() or int(line) not in at:
+            if tokens > 0:
+                # A line this list has no tier at, which nothing here can price past.
+                missing.append(marked)
+            continue
+        past.setdefault(kind, {})[int(line)] = tokens
+    for kind, marked in past.items():
+        named = _named(per, kind)
+        for nth, line in enumerate(lines):
+            # What ended past this line and short of the next: a request is marked past
+            # every line its prompt is past, so this is what was past the one and not the
+            # other. Each band is priced at its own line over the standard price, as a
+            # request past that line alone would be.
+            above = marked.get(lines[nth + 1], 0.0) if nth + 1 < len(lines) else 0.0
+            band = marked.get(line, 0.0) - above
+            if not band:
+                continue
+            if kind == _HOUR:
+                # The one-hour surcharge, counted above at the standard price's.
+                dearer, cheaper = _surcharge(at[line]), _surcharge(per) or 0.0
+                if dearer is None:
+                    # Sold for an hour neither past the line nor under it.
+                    missing.append(f"{kind}>{line}")
+                    continue
+            else:
+                # At the line's price for what the standard price was read off: nothing
+                # where neither prices it.
+                dearer, cheaper = at[line].get(named), per.get(named)
+            if dearer is not None and cheaper is not None:
+                # What the line charges for these beyond the standard price they were
+                # counted at.
+                priced = True
+                total += _dollars(band, dearer - cheaper)
+    # A sum past what a float holds is no sum of dollars, however each part of it was priced.
+    return Quote(total, not missing and math.isfinite(total), tuple(missing)), priced
+
+
+def _dollars(tokens: float, rate: float) -> float:
+    """What some tokens come to at a rate per million.
+
+    Rounded as it always was, so that a budget spent to the cent is spent; the rate scaled
+    first only where the product itself is past what a float holds, which the dollars it
+    comes to need not be.
+    """
+    product = tokens * rate
+    if math.isfinite(product):
+        return product / _MILLION
+    return tokens * (rate / _MILLION)
+
+
+def read() -> Listing:
+    """The price list as it is kept now, read once: what a run prices by for its whole life.
+
+    Reads what was already kept and never reaches for the network: a run that a cost cap is
+    to hold asks for a stale or missing list first (:func:`ready`).
 
     Returns:
-      Its price, or None where the list does not have it -- which is the ordinary answer,
-      the list being a few dozen models and Humanize driving whatever CLI you have.
+      The reading, which a refresh landing later changes nothing in. Empty where nothing is
+      kept, or nothing of this user's alone can be.
 
     Raises:
       PriceError: If the list gives any model a price that is not a finite number.
     """
-    listed = _index()
-    for key in _keys(model):
-        found = listed.get(key)
-        if found is not None:
-            return found
-    return None
+    return Listing(_index())
+
+
+def price(model: str) -> Price | None:
+    """What one model costs, if anybody lists it, as the list is kept now (:meth:`Listing.price`).
+
+    Raises:
+      PriceError: If the list gives any model a price that is not a finite number.
+    """
+    return read().price(model)
 
 
 def tiered(
     request: Mapping[str, float], model: str, *, hour: float = 0.0
 ) -> dict[str, float]:
-    """Which of one request's tokens the list prices at a long-context tier.
+    """Which of one request's tokens the list kept now prices at a long-context tier.
 
-    A tier is a price for the whole of a request whose prompt -- its input, cached or not --
-    is longer than the tier's line, so it is only ever read off one request at a time: a
-    turn's tokens added up say nothing of how long any one prompt was.
-
-    Args:
-      request: One request's tokens, by kind.
-      model: What it was spent on.
-      hour: How many of its cache writes went to a one-hour cache, which a tier prices too.
-
-    Returns:
-      Its tokens by kind, each under `<kind>><line>` for the highest line its prompt is past,
-      to be handed to :func:`cost` beside the kinds they are counted in. Empty for a request
-      under every line, and for a model nobody lists or a list that cannot be read -- which
-      :func:`cost` is the one to say.
+    As :meth:`Listing.tiered` says, and empty for a list that cannot be read -- which
+    :func:`cost` is the one to say.
     """
     try:
-        listed = price(model)
+        listing = read()
     except PriceError:
         return {}
-    if listed is None:
-        return {}
-    prompt = sum(
-        request.get(kind, 0.0) for kind in ("input", "cache_read", "cache_write")
-    )
-    line = max((line for line in listed.tiers if prompt > line), default=0)
-    if not line:
-        return {}
-    marked = {
-        f"{kind}>{line}": tokens
-        for kind, tokens in request.items()
-        if kind in _PRICED and tokens > 0
-    }
-    if hour > 0:
-        marked[f"{_HOUR}>{line}"] = hour
-    return marked
+    return listing.tiered(request, model, hour=hour)
 
 
 def cost(
@@ -295,21 +537,10 @@ def cost(
     hour: float = 0.0,
     tiered: Mapping[str, float] | None = None,
 ) -> float | None:
-    """What some tokens came to, in US dollars.
+    """What some tokens came to, in US dollars, as the list is kept now: a floor.
 
-    Args:
-      usage: Tokens by kind, as `hmz.coganchor.agents.Usage` counts them.
-      model: What they were spent on.
-      hour: How many cache writes went to a cache kept for an hour, which the list prices
-        above a write to one kept for five minutes. What they cost beyond a five-minute write
-        is added where the list gives a one-hour price, and nothing where it does not. Those
-        writes themselves are counted in `cache_write`, of this reckoning or of an earlier one:
-        a turn may say which cache its writes went to only after they were counted.
-      tiered: Which of those tokens were spent by requests past a long-context line, as
-        :func:`tiered` names them. They are counted in `usage` too; what the tier charges
-        beyond the standard price is added, and nothing for a kind the tier does not price.
-        One-hour writes past a line are counted in `hour` too, and what the tier's one-hour
-        surcharge is beyond the standard one is added the same way.
+    As :meth:`Listing.quote` reckons it, for a figure that is only ever shown as one -- what
+    a run is held to is quoted whole, its completeness with it.
 
     Returns:
       The money, or None both for a model nobody lists and for a reckoning none of whose
@@ -320,45 +551,8 @@ def cost(
     Raises:
       PriceError: If the list gives any model a price that is not a finite number.
     """
-    listed = price(model)
-    if listed is None:
-        return None
-    per = listed.per_million
-    total = 0.0
-    priced = False
-    for kind, tokens in usage.items():
-        rate = per.get(_named(per, kind))
-        if rate is None:
-            continue  # a kind nobody prices, including the one that has no name at all
-        if tokens > 0:
-            # Priced only where something was actually priced. A reckoning whose priced kinds
-            # are all empty has nothing to say about a bill, and `$0.00` of it would say the
-            # run was free.
-            priced = True
-            total += tokens * rate / _MILLION
-    if hour > 0 and (surcharge := _surcharge(per)) is not None:
-        # What a one-hour write costs beyond the five-minute price it was counted at.
-        priced = True
-        total += hour * surcharge / _MILLION
-    for marked, tokens in (tiered or {}).items():
-        kind, _, line = marked.partition(">")
-        tier = listed.tiers.get(int(line)) if line.isdigit() else None
-        if tier is None:
-            continue
-        if kind == _HOUR:
-            # The one-hour surcharge, counted above at the standard price's.
-            dearer = _surcharge(tier)
-            cheaper = _surcharge(per) or 0.0
-        else:
-            # At the tier's price for what the standard price was read off, and nothing
-            # where the tier has none: its own fallback could come to less than that.
-            named = _named(per, kind)
-            dearer, cheaper = tier.get(named), per.get(named)
-        if tokens > 0 and dearer is not None and cheaper is not None:
-            # What the tier charges for these beyond the standard price they were counted at.
-            priced = True
-            total += tokens * (dearer - cheaper) / _MILLION
-    return total if priced else None
+    quote, priced = _reckoned(read().price(model), usage, hour, tiered)
+    return quote.dollars if priced else None
 
 
 def _surcharge(per: Mapping[str, float]) -> float | None:
@@ -844,14 +1038,15 @@ def _held(kept: pathlib.Path) -> dict[str, Any]:
     return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
 
 
-def _index() -> dict[str, Price]:
+def _index() -> Mapping[str, Price]:
     """The prices as they were last kept, read once and then held.
 
     Re-read when the file under it has moved, which is how a refresh landing on a thread of
     its own reaches a screen that is already drawing figures.
 
     Returns:
-      One entry per way of spelling a model that is listed, which is what `price` looks in.
+      One entry per way of spelling a model that is listed, which is what `price` looks in:
+      never changed once read, so that a reading of it is one for good.
 
     Raises:
       PriceError: If the list last fetched, or the one kept, gives a price that is not a
@@ -862,7 +1057,7 @@ def _index() -> dict[str, Price]:
         kept = where()
     except OSError:
         # The machine's directory is not this user's alone, so nothing in it is read as theirs.
-        return {}
+        return _NOTHING
     try:
         stamp = kept.stat().st_mtime
     except OSError:
@@ -884,8 +1079,8 @@ def _index() -> dict[str, Price]:
         return _listing
 
 
-def _read(kept: pathlib.Path) -> dict[str, Price]:
-    """Builds the lookup out of what was kept.
+def _read(kept: pathlib.Path) -> Mapping[str, Price]:
+    """Builds the lookup out of what was kept, as nothing can change it.
 
     Args:
       kept: The file.
@@ -901,7 +1096,7 @@ def _read(kept: pathlib.Path) -> dict[str, Price]:
     held = _held(kept)
     models: object = held.get("models")
     if not isinstance(models, dict):
-        return {}
+        return _NOTHING
     found: dict[str, Price] = {}
     for named, one in cast("dict[str, Any]", models).items():
         if not isinstance(one, dict):
@@ -924,13 +1119,15 @@ def _read(kept: pathlib.Path) -> dict[str, Price]:
         priced = Price(
             model=str(named),
             provider=str(model.get("provider") or ""),
-            per_million=rates,
-            tiers=tiers,
+            per_million=MappingProxyType(rates),
+            tiers=MappingProxyType(
+                {line: MappingProxyType(tier) for line, tier in tiers.items()}
+            ),
         )
         found[_squash(named)] = priced
         found.setdefault(_squash(str(model.get("name") or "")), priced)
     found.pop("", None)
-    return found
+    return MappingProxyType(found)
 
 
 def _rates_of(named: str, per: object) -> dict[str, float]:
@@ -958,7 +1155,16 @@ def _keys(model: str) -> list[str]:
     """
     said = re.sub(r":\d+$", "", model.strip().lower())
     tries: list[str] = []
-    for whole in (said, said.rpartition("/")[2]):
+    # As written first, so that a model the list gives in its long window is that one, and
+    # then as the model itself.
+    for whole in dict.fromkeys(
+        (
+            said,
+            said.rpartition("/")[2],
+            _WINDOW.sub("", said),
+            _WINDOW.sub("", said).rpartition("/")[2],
+        )
+    ):
         bare = _QUALIFIED.sub("", _QUALIFIED.sub("", whole))
         for one in (whole, bare, _ROUTED.sub("", bare)):
             for cut in (

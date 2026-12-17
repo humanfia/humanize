@@ -55,6 +55,7 @@ from hmz.flows import (
     flow,
     load,
 )
+from hmz.runtime.epic import Epic, outlay, read
 from hmz.runtime.flowing import engine, fakes, journaling, loading
 from hmz.runtime.flowing.engine import (
     DEPTH,
@@ -75,6 +76,7 @@ from hmz.runtime.flowing.fakes import (
     FakeSession,
     run_fake,
 )
+from hmz.runtime.runner import Recorder
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -811,6 +813,105 @@ async def test_a_run_that_cannot_write_down_what_a_turn_spent_keeps_no_more(
     # Neither what it would keep after that turn, nor another turn.
     assert len(coder.prompts) == 1
     assert '"turns"' not in journal.read_text()
+
+
+async def test_a_run_gone_while_a_turn_was_under_way_spent_what_is_not_known(
+    tmp_path: Path,
+) -> None:
+    counted: list[float | None] = []
+    with Epic("f", "t", tmp_path, resumable=True) as written:
+
+        def reply(prompt: str, **_: object) -> str:
+            # Gone now, while the turn goes: what the run spent is not known.
+            counted.append(outlay(written.path))
+            return prompt
+
+        await run_fake(
+            twice,
+            "go",
+            agents={"coder": FakeAgentDriver(reply=reply, cost=2.0)},
+            recorder=Recorder(written),
+        )
+        # Each turn over, and none under way: what it spent, in dollars.
+        counted.append(outlay(written.path))
+
+    assert counted == [None, None, 4.0]
+
+
+class Both(AgentCollection):
+    person: Outworlder
+    coder: Agent
+
+
+async def test_a_question_waited_on_hides_no_turn_from_what_a_run_spent(
+    tmp_path: Path,
+) -> None:
+    counted: list[float | None] = []
+    asked, answered = asyncio.Event(), asyncio.Event()
+
+    async def answers(prompt: str, **_: object) -> str:
+        asked.set()
+        await answered.wait()
+        return prompt
+
+    with Epic("f", "t", tmp_path, resumable=True) as written:
+
+        def reply(prompt: str, **_: object) -> str:
+            # Gone now, while the turn goes and the question waits: not known.
+            counted.append(outlay(written.path))
+            return prompt
+
+        @flow(agents=Both, envs=NoEnvs, params=Nothing, resumable=True)
+        async def asks_while_working(
+            task: str, *, agents: Both, envs: NoEnvs, params: Nothing, ctx: FlowContext
+        ) -> tuple[str, str]:
+            del envs, params, ctx
+            asking = asyncio.ensure_future(ask(agents["person"], "ok?"))
+            await asked.wait()
+            said = await ask(agents["coder"], task)
+            # The turn over, the question still waited on: what was spent is all of it.
+            counted.append(outlay(written.path))
+            answered.set()
+            return said, await asking
+
+        await run_fake(
+            asks_while_working,
+            "go",
+            agents={"coder": FakeAgentDriver(reply=reply, cost=2.0)},
+            outworlder=FakeOutworlder(reply=answers),
+            recorder=Recorder(written),
+        )
+
+    assert counted == [None, 2.0]
+
+
+async def test_what_could_not_all_be_priced_leaves_what_a_run_spent_not_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    priced = iter([False, True])
+
+    class Unpriced(FakeSession):
+        """A session whose turn spends what its price list could not all price, then not."""
+
+        async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
+            del request
+            sink.add(cost=1.0, output_tokens=5, duration=1.0, complete=next(priced))
+            return "done"
+
+    monkeypatch.setattr(fakes, "FakeSession", Unpriced)
+    with Epic("f", "t", tmp_path, resumable=True) as written:
+        recorder = Recorder(written)
+        await run_fake(
+            twice, "go", agents={"coder": FakeAgentDriver()}, recorder=recorder
+        )
+
+    spent = recorder.usage()
+    # Counted as far as it was priced, and made no more known by a turn priced whole after.
+    assert (spent.cost, spent.cost_complete) == (2.0, False)
+    assert outlay(written.path) is None
+    ran = read(written.path)
+    assert ran is not None
+    assert ran.spent == {"output_tokens": 10, "seconds": 2.0}
 
 
 class _Retried(FakeSession):

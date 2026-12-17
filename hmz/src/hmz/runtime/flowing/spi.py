@@ -473,7 +473,14 @@ class UsageSink(Protocol):
     later turn's sink is told of.
     """
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
         """Adds what was spent since the last call.
 
         Args:
@@ -482,6 +489,9 @@ class UsageSink(Protocol):
             falls by as much, and a budget it spent stays spent.
           output_tokens: Tokens the agent wrote.
           duration: Seconds of the turn's wall time.
+          complete: Whether `cost` is all of what was spent came to; False where some of it
+            could not be priced, or may go on being spent where nothing counts it, which
+            leaves what every flow above the turn spent not known from then on.
         """
         ...
 

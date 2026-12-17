@@ -19,7 +19,7 @@ from hmz.runtime import Hmz as Workspace
 from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
 from hmz.sdk import Hmz, Refused
 from tests.homes import rehome
-from tests.integration.doubles_core import AGENT, hmz_run, install, started
+from tests.integration.doubles_core import AGENT, hmz_run, install, priced, started
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,6 +54,8 @@ def _loop(*more: str) -> None:
 
 def test_resume_carries_on_from_what_the_newest_run_kept(project: Path) -> None:
     epics = Hmz(project).epics
+    # What the line spent known, for the epic picking it up to carry.
+    priced()
     _loop()
     (first,) = epics.all()
     assert epics.picks_up(first)

@@ -264,7 +264,7 @@ Events in `chat.jsonl`:
 | `set` | The preference, agent, permission, environment or title changes, a title is generated, or the chat is archived or put back. | Any of `prefer`, `agents`, `permission`, `env`, `title`, `auto_title` (the title its agent wrote from the first message), `archived`. |
 | `opened` | A session's CLI gave it an id. | As in an epic record. |
 | `reopened` | You send a message to a chat that had ended. | `task`, that message. |
-| `usage` | The chat ends. | As in an epic record. What a chat spent is the sum of its `usage` events. |
+| `usage` | The chat ends, or is made from another's conversation, which spent nothing. | As in an epic record. What a chat spent is the sum of its `usage` events: not known where one lacks `cost`, or a time it was opened has none. |
 | `backed` | A backup of the chat finished or failed. | As in an epic record. |
 | `ended` | The chat ends. | `how`: `stopped` or `failed`. |
 | `imported` | The chat was downloaded from a backup target. | `from`, `head`. |

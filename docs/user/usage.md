@@ -89,7 +89,7 @@ Type `/settings usage`.
 | `Range` | `7d`, `30d`, `90d` or `365d`. Opens on `30d`. |
 | `Folder` | `This folder` or `Every folder`. Opens on `This folder`. |
 
-Below the options, you see the total (cost, epics, output tokens, time worked, and how they ended), each UTC day with an epic (newest first), and each flow with its share (costliest first). This page counts epics only, not chats, and has no save button because it stores no settings.
+Below the options, you see the total (cost, epics, output tokens, time worked, and how they ended), each UTC day with an epic (newest first), and each flow with its share (costliest first). Chats count under the flow `chat`. The page has no save button because it stores no settings.
 
 ## From the command line
 
@@ -119,15 +119,31 @@ The setting `prices` in [settings.toml](/reference/settings) chooses the source:
 | a URL or a file path | Read that list instead. |
 | `false` or `""` | Fetch nothing. |
 
-An unpriced model shows tokens and no money, never `$0.00`. It counts as zero against a cost limit; see [Budgets](/user/budgets) for how Humanize reports this.
+An unpriced model shows tokens and no money, never `$0.00`. A cost limit cannot stop it; see [Budgets](/user/budgets) for how Humanize reports this.
+
+Each epic is priced at the list as it stood when the epic started: a refresh of the list while the epic runs changes nothing in it.
+
+### Costs that are not known {#unknown}
+
+Each try of a turn counts at the model that served it: a try that failed, a retry, and a turn carried to a fallback are priced at their own models. Humanize records an epic's cost only when it can price everything the epic spent. It cannot when:
+
+- a model has no listed price,
+- the list has no price of its own for a kind of token the model spent, such as a cache read, or a write to a one-hour cache,
+- the coding agent reports tokens it cannot tie to a request, on a model the list prices higher past a long-context line, so that the tier they are priced at cannot be told,
+- the coding agent's spending is not reported model by model. Of the built-in coding agents, Humanize reads only Claude Code's that way: Codex runs agents of its own whose spending it does not report, and every other one is counted at the agent's own model,
+- the coding agent's reports cannot say exactly what a turn spent, as where a try of it ended, failed or cut off, after the coding agent reported some of what it spent and before it said its totals (a try that failed having said them is counted as they say),
+- a turn was stopped and its coding agent could still be spending when Humanize stopped waiting for it, or
+- the epic was stopped while a turn was running.
+
+The epic's cost is then not known, never $0: its row shows no money. A total over epics, such as a day's on the usage page or `hmz epic usage`, counts the epics whose cost is known and is marked as not exact, neither a minimum nor a maximum: `$1.25+`, or `$?` when nothing in it could be counted. Under `--json`, `cost_complete` is `false` for such a total.
 
 ## Good to know
 
 - Cost is a list-price estimate per token, even on subscription plans, not your provider's bill.
-- Reasoning tokens are priced as output. A cache write with no price of its own is priced as input.
+- Reasoning tokens are priced as output. A cache write with no price of its own counts as input in what is shown, and leaves the cost not known.
 - Cost follows the list's dearer rates where they apply. A write to a one-hour cache is priced at the list's one-hour price, and a request whose prompt (input, cached or not) is past a model's long-context line, such as more than 272k tokens, is priced at that tier's rates.
-- Unpriced cache reads are excluded, making the total cost a minimum.
+- Unpriced cache reads are excluded, and leave the cost not known.
 - A model is matched to the price list by name, ignoring a release date, `-latest`, and a cloud prefix such as `bedrock-`.
 - Money formats as `$0.0042` under a cent, `$1.56` from a cent, and `$1,234` from $100. Tokens format as `999`, `12.3k`, and `1.25M`. Durations format as `42s`, `3m07s`, and `2h05m`.
 - Every day is a UTC day.
-- A run killed before it records its spending counts as a run with nothing spent.
+- An epic killed while a turn was running counts as one whose cost is not known.

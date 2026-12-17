@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     import pydantic
 
     from hmz.coganchor.agents import AgentBase, SessionBase
+    from hmz.coganchor.prices import Listing
     from hmz.flows import Budget, EnvError, FlowException, FlowParams, Usage
     from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
@@ -210,6 +211,9 @@ class Runner:
         #: Held while the price list is brought up to date for this run, which is done once.
         self._pricing = threading.Lock()
         self._priced = False
+        #: The price list as it was last read for the run: as the run starts, what it prices
+        #: everything of its own by until it ends (:meth:`arun`).
+        self._listing: Listing | None = None
 
     # ------------------------------------------------------------------ what is checked
 
@@ -634,7 +638,8 @@ class Runner:
 
         Asked once, and read every time it is asked: a list that gives a price that is not a
         finite number refuses the run whatever its budget, since one such figure makes its
-        spend one no cost cap over it -- a flow's own among them -- can hold.
+        spend one no cost cap over it -- a flow's own among them -- can hold. What it reads is
+        kept: the last reading, as the run starts, is the one the run is priced by.
 
         Args:
           stopped: Asked while the list is waited for.
@@ -656,15 +661,16 @@ class Runner:
                         prices.ready(stopped=stopped)
                     else:
                         prices.refresh()
-            return sorted(
-                {
-                    one.model
-                    for one in self._agents.values()
-                    if prices.price(one.model) is None
-                }
-            )
+                listing = self._listing = prices.read()
         except prices.PriceError as error:
             raise Refused(str(error)) from error
+        return sorted(
+            {
+                one.model
+                for one in self._agents.values()
+                if listing.price(one.model) is None
+            }
+        )
 
     def watch(self, listener: Listener) -> None:
         """Has everything every session of the run says reach `listener`.
@@ -728,6 +734,7 @@ class Runner:
         )
         from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
+        from hmz.runtime.flowing.harnesses import FlowHarness
 
         from .backing import Keeping
         from .epic import Uncarried
@@ -744,6 +751,11 @@ class Runner:
             await self._settled(noticed)
             # Off the loop: opening the workspace waits on its driver.
             local = self._local or await asyncio.to_thread(local_env, self._workspace)
+            # Priced, for its whole life, by the list as it read it as it started: a refresh
+            # landing while it goes changes nothing in it.
+            for driver in self._agents.values():
+                if isinstance(driver, FlowHarness):
+                    driver.prices = self._listing
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.
             await asyncio.shield(self._closed(local))
@@ -819,7 +831,7 @@ class Runner:
                         raise Refused(str(why)) from why
                     raise
                 finally:
-                    spent(epic, recorder.finished())
+                    spent(epic, recorder.finished(), settled=recorder.settled)
         finally:
             self._still = None
             _GOING.discard(self)
@@ -1069,23 +1081,59 @@ class Recorder:
         self._live: dict[int, SessionHandle] = {}
         self._spent: Callable[[], Usage] | None = None
         self._final: Usage | None = None
+        #: How many turns of the run's agents are under way, as the engine said them begin
+        #: and end: what the run spent is all it has spent only while none is.
+        self._outstanding = 0
         self.started = False
+
+    @property
+    def settled(self) -> bool:
+        """Whether no turn of the run's agents is under way: what it spent is then all of it.
+
+        Which a figure says in dollars only then.
+        """
+        return self._outstanding == 0
 
     def began(self, spent: Callable[[], Usage]) -> None:
         """The run began, and `spent()` is what it has spent so far."""
         self._spent = spent
 
+    def turning(self) -> bool:
+        """A turn of the run is about to be sent: where it is the only one, written down.
+
+        As spending what is not known, before the turn spends anything: a run killed while
+        it goes is never counted to what it had spent before the turn.
+
+        Returns:
+          Whether it was, as :meth:`turned` says; never once the run is over
+          (:meth:`finished`), whose last figure nothing it went on to spend would be in.
+        """
+        self._outstanding += 1
+        if self._final is not None:
+            return False
+        # Into work under way only with the first: after it, the record says so already.
+        return self._checked() if self._outstanding == 1 else True
+
     def turned(self) -> bool:
         """A turn of the run is over: what it has spent so far is written down.
 
-        What a run killed later is counted to.
+        What a run killed later is counted to: in dollars where no turn of it is still under
+        way, else as what is not known. Nothing once the run is over: its last figure is
+        written (:meth:`finished`), and nothing comes after it.
 
         Returns:
           Whether it was: a record that cannot be written to is said in the log, never in
           place of what the turn raised, and the engine takes no further turn of the run.
         """
+        self._outstanding -= 1
+        if self._final is not None:
+            return True
+        return self._checked()
+
+    def _checked(self) -> bool:
+        """Writes down what the run has spent so far, its cost only where it is settled."""
         try:
-            spent(self._epic, self.usage(), event="spending")
+            spent(self._epic, self.usage(), event="spending", settled=self.settled)
         except OSError:
             log.exception("what the run has spent could not be written down")
             return False
@@ -1178,8 +1226,15 @@ class Recorder:
         return Usage() if spent is None else spent()
 
     def finished(self) -> Usage:
-        """The run is over: what it spent, kept as it stands, and the run let go of."""
-        final = self._final = self.usage()
+        """The run is over: what it spent, kept as it stands, and the run let go of.
+
+        Not all of it, where a turn of it was still under way: what that turn goes on to
+        spend is in no figure, so its cost is not known, as its last figure says.
+        """
+        final = self.usage()
+        if not self.settled:
+            final = final.model_copy(update={"cost_complete": False})
+        self._final = final
         self._spent = None
         return final
 
@@ -1367,22 +1422,34 @@ def ending(
     return "crashed", None, Flow
 
 
-def spent(epic: Epic, usage: Usage, *, event: str = "usage") -> None:
+def spent(
+    epic: Epic, usage: Usage, *, event: str = "usage", settled: bool = True
+) -> None:
     """Writes what an epic spent since it began or was opened again, as it is about to end.
 
     Args:
       epic: The epic.
       usage: What it spent.
       event: `usage` as it is about to end; `spending` for what it had spent so far, as it
-        began and each time a turn of it ended.
+        began, as a turn of it began with no other under way, and each time a turn of it
+        ended.
+      settled: Whether no turn of it was under way: what one spends is in no figure until it
+        ends, so a figure written while one is says no cost, which is what is not known.
     """
+    cost = usage.cost
     # Lasting a crash of the machine: what the run goes on to keep is never on disk without
-    # what it spent getting there.
+    # what it spent getting there, nor a turn spending without its record saying so.
     epic.keep(
         event,
-        # Left out where it is not a number, which a price list gone bad under the epic
-        # leaves: nothing reading it back could add it up.
-        **({"cost": usage.cost} if math.isfinite(usage.cost) else {}),
+        # Said only where it is all the epic spent, as a sum of dollars: settled, complete,
+        # finite and not below nought. Left out otherwise -- a turn under way, something
+        # spent that could not be priced, a price list gone bad under the epic -- and what
+        # the epic spent is then not known, which is what nothing reading it back counts.
+        **(
+            {"cost": cost}
+            if settled and usage.cost_complete and math.isfinite(cost) and cost >= 0
+            else {}
+        ),
         output_tokens=usage.output_tokens,
         seconds=usage.duration.total_seconds(),
     )

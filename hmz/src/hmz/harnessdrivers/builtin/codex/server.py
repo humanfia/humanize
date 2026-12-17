@@ -307,6 +307,9 @@ class _AppServer:
         #: The thread and model of each goal's start not yet answered, by its call: bound as
         #: the stream reads the answer (:meth:`_route`).
         self._accepting: dict[int, tuple[str, str]] = {}
+        #: The price list the long-context lines of its requests are read off: its agent's
+        #: (`AgentBase.prices`), set by whoever started it, or None for the list as it is kept.
+        self.prices: prices.Listing | None = None
         #: What each thread this server has open was opened or picked back up under, so that
         #: a turn asking for exactly that does not ask the server to read the thread again.
         self._holding: dict[str, dict[str, Any]] = {}
@@ -1092,14 +1095,17 @@ class _AppServer:
         Returns:
           The rise by kind, and None for a notification that states nothing. The tokens of a
           request past the model's long-context line are beside the kinds as well, read off
-          `last`, which is the one request whose prompt says which tier it was.
+          `last`, which is the one request whose prompt says which tier it was; what the
+          thread rose by beyond that request, on a model priced past a line, is past a line
+          nobody can say (`<kind>>?`).
         """
         counted: dict[str, Any] = told.get("tokenUsage") or {}
         last = {
             kind: float(tokens)
             for kind, tokens in _kinds(counted.get("last") or {}).items()
         }
-        tiered = prices.tiered(last, model)
+        listing = self.prices
+        tiered = (prices.tiered if listing is None else listing.tiered)(last, model)
         usage: dict[str, Any] = counted.get("total") or {}
         held = Counter(_kinds(usage))
         if not sum(held.values()):
@@ -1121,13 +1127,22 @@ class _AppServer:
             if (tokens := held[kind] - before[kind]) > 0
         }
         # No more of a kind than the thread rose by: a total said late rose by less.
-        risen = Usage(
-            rose,
-            tiered={
-                marked: min(tokens, rose.get(marked.partition(">")[0], 0.0))
-                for marked, tokens in tiered.items()
-            },
-        )
+        tiered = {
+            marked: min(tokens, rose.get(marked.partition(">")[0], 0.0))
+            for marked, tokens in tiered.items()
+        }
+        try:
+            listed = (prices.price if listing is None else listing.price)(model)
+        except prices.PriceError:
+            listed = None
+        if listed is not None and listed.tiers:
+            # Requests no `last` said, whose prompts nothing here shows.
+            tiered |= {
+                f"{kind}>?": tokens - last.get(kind, 0.0)
+                for kind, tokens in rose.items()
+                if tokens > last.get(kind, 0.0)
+            }
+        risen = Usage(rose, tiered=tiered)
         return risen if risen.total else None  # a total said again, or said late
 
     def steer(self, thread: str, turn: str, text: str, ticket: str) -> None:

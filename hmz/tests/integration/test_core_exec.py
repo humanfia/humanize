@@ -27,9 +27,11 @@ from tests.homes import setting
 from tests.integration.doubles_core import (
     AGENT,
     MODEL,
+    RATES,
     TOKENS,
     hmz_run,
     install,
+    priced,
     started,
     write_flow,
 )
@@ -92,6 +94,33 @@ class Agents(AgentCollection):
 async def scribed(task, *, agents, envs, params, ctx):
     scribe = agents["scribe"]
     return await scribe.run(task, session=await scribe.spawn())
+"""
+
+
+#: A flow taking two turns, the price list kept on this machine replaced between them as a
+#: refresh landing while the epic runs would replace it: every price a hundred times over.
+REPRICED = """
+import json
+
+from hmz.coganchor import prices
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
+async def repriced(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    session = await worker.spawn()
+    first = await worker.run(task, session=session)
+    kept = prices.where()
+    listed = json.loads(kept.read_text())
+    for one in listed["models"].values():
+        one["per_million"] = {kind: 100 * rate for kind, rate in one["per_million"].items()}
+    kept.write_text(json.dumps(listed))
+    return [first, await worker.run(task, session=session)]
 """
 
 
@@ -204,6 +233,51 @@ def test_a_cost_limit_no_price_can_enforce_is_said_once() -> None:
     assert len(said) == 1, ran.stderr
     assert said[0].startswith("hmz run: nobody lists a price for ")
     assert said[0].endswith(", so cost=1 cannot stop what it spends")
+
+
+def test_what_a_model_nobody_prices_spent_is_recorded_as_not_known(
+    project: Path,
+) -> None:
+    ran = hmz_run(
+        "-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.output_tokens=1000", "win"
+    )
+
+    assert ran.returncode == 0, ran.stderr
+    epics = Hmz(project).epics
+    (epic,) = epics.all()
+    ran_as = epics.read(epic)
+    assert ran_as is not None
+    assert ran_as.spent is not None
+    # Its tokens counted, and its money not known: never $0.
+    assert ran_as.spent.get("output_tokens") == TOKENS
+    assert "cost" not in ran_as.spent
+
+
+def test_a_price_list_replaced_while_an_epic_runs_changes_nothing_it_is_charged(
+    project: Path,
+) -> None:
+    priced()
+    write_flow(project / ".hmz" / "flows", "repriced", REPRICED)
+
+    ran = hmz_run(
+        "-f",
+        "@local/repriced",
+        "-a",
+        f"worker={AGENT}",
+        "-p",
+        "budget.output_tokens=1000",
+        "work",
+    )
+
+    assert ran.returncode == 0, ran.stderr
+    epics = Hmz(project).epics
+    (epic,) = epics.all()
+    ran_as = epics.read(epic)
+    assert ran_as is not None
+    assert ran_as.spent is not None
+    # Both turns at the list as the epic read it when it started: 10 in, TOKENS out apiece.
+    turn = 10 * RATES["input"] + TOKENS * RATES["output"]
+    assert ran_as.spent["cost"] == pytest.approx(2 * turn / 1e6)
 
 
 def test_a_run_that_ended_leaves_no_agents_temporary_directory_behind() -> None:

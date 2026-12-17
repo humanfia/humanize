@@ -22,7 +22,14 @@ from hmz.coganchor.machines import store
 from hmz.coganchor.providers import redirect
 from hmz.model import machines
 from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import AGENT, hmz_run, install, started, write_flow
+from tests.integration.doubles_core import (
+    AGENT,
+    hmz_run,
+    install,
+    priced,
+    started,
+    write_flow,
+)
 
 if TYPE_CHECKING:
     import subprocess
@@ -100,6 +107,8 @@ def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install(tmp_path, monkeypatch)
+    # What the first run spent known, for the run picking it up to hold to the flow's dollar.
+    priced()
     store.write(machines.new(machines.DOCKER, "here"))
     far = fakes(tmp_path, monkeypatch)
     far.answer(

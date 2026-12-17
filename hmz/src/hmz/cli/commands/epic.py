@@ -77,6 +77,7 @@ _STATUS: Final = (
     "clients",
     "budget",
     "usage",
+    "cost_complete",
     "flows",
     "calls",
 )
@@ -511,8 +512,12 @@ def _afk(call: Call) -> None:
 def _status(call: Call) -> None:
     status = call.client.hosts.status(workspace(call), call.slot)
     pending: list[dict[str, Any]] = status.get("pending") or []
+    said = {key: status.get(key) for key in _STATUS}
+    if said["usage"] is not None and "cost_complete" not in status:
+        # A host of an earlier Humanize, which says nothing of it: true, as the SDK reads it.
+        said["cost_complete"] = True
     call.answers(
-        {key: status.get(key) for key in _STATUS},
+        said,
         [
             *table(
                 [
@@ -1128,6 +1133,11 @@ COMMANDS = (
                         "usage",
                         "object|null",
                         "what the epic going has spent, or null",
+                    ),
+                    Field(
+                        "cost_complete",
+                        "boolean|null",
+                        "whether `usage.cost` is all it has spent, or null with `usage`",
                     ),
                     Field("flows", "list", "the refs of the flow calls in progress"),
                     Field(

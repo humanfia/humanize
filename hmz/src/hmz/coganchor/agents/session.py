@@ -919,9 +919,10 @@ class SessionBase(ABC):
         Every attempt: each try of a turn here and each try again, each goal, and each try a
         turn of this conversation falls back to, taken in a stand-in's conversation
         (:meth:`_instead`) and charged here, at the model that served it. `to` is asked as
-        each attempt opens, and answers where that attempt's charges go for as long as its
-        backend reports any: what owns this conversation binds them to what it was counting
-        then. Told directly rather than as something a watcher hears: a watcher's failure is
+        each attempt opens, told the agent it is taken at -- this conversation's own, or a
+        stand-in's -- and answers where that attempt's charges go for as long as its backend
+        reports any: what owns this conversation binds them to what it was counting then.
+        Told directly rather than as something a watcher hears: a watcher's failure is
         the watcher's own, and is swallowed (:meth:`AgentBase._heard`), where what a turn
         spends is what a cap is held to.
 
@@ -941,7 +942,7 @@ class SessionBase(ABC):
         """
         bill = (self._standing_for or self)._bill
         self._charging = Attempt(
-            self._agent.config.model, bill() if bill is not None else None
+            self._agent.config.model, bill(self._agent) if bill is not None else None
         )
         return self._charging
 
@@ -1835,7 +1836,10 @@ class SessionBase(ABC):
         # nous starts, and is what a cut of it lands in (:meth:`_landed`).
         self._took = None
         walk = nous.walk(
-            self._agent.nous, memo=self._picked, rules=self._agent.nous_rules
+            self._agent.nous,
+            memo=self._picked,
+            rules=self._agent.nous_rules,
+            prices=self._agent.prices,
         )
         last: subprocess.CalledProcessError | None = None
         skipped = self._agent.nous
@@ -2035,6 +2039,11 @@ class SessionBase(ABC):
                 # of where the try is, not whenever the collector gets to it.
                 if isinstance(streaming, Generator):
                     streaming.close()
+                if trying.reported and not trying.stated:
+                    # Left -- failed, cut off, or its reader gone -- once it had said some of
+                    # what it spent and before anything said the whole of it: what its last
+                    # requests spent, nothing will say.
+                    trying.inexact()
             self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure

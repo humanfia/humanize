@@ -3210,6 +3210,7 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `clients` | `list` | The frontends attached, each with `client`, `name` and `kind`. |
 | `budget` | `object\|null` | The budget of the epic going, or null. |
 | `usage` | `object\|null` | What the epic going has spent, or null. |
+| `cost_complete` | `boolean\|null` | Whether `usage.cost` is all it has spent, or null with `usage`. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
 
@@ -3253,7 +3254,7 @@ One line per epic, newest first: name, status, flow, when it began, first line o
 | `runs[].agents` | `list` | The epic's agents, each with `name`, `role` and `runs` (what it was started as). |
 | `runs[].sessions` | `integer` | How many sessions the epic opened. |
 | `runs[].resumable` | `boolean` | Whether the epic's flow can be resumed. |
-| `runs[].spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
+| `runs[].spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted; no cost where what it spent is not known. |
 | `runs[].held` | `boolean` | Whether a host of this daemon is running the epic now. |
 | `runs[].slot` | `string` | The slot of the host running the epic, or an empty string. |
 | `runs[].asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
@@ -3299,7 +3300,7 @@ Prints one line per field, the field's name and then its value, with the whole t
 | `agents` | `list` | The epic's agents, each with `name`, `role`, `runs`, `backend`, `model`, `effort` and `provider`. |
 | `sessions` | `list` | The sessions the epic opened, each with `agent`, `backend`, `provider`, `ident`, `name`, `at`, `flow`, `parent` and `harness`. |
 | `resumable` | `boolean` | Whether the epic's flow can be resumed. |
-| `spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted. |
+| `spent` | `object\|null` | What the epic spent (cost, tokens, seconds, and each as text), or null where nothing was counted; no cost where what it spent is not known. |
 | `held` | `boolean` | Whether a host of this daemon is running the epic now. |
 | `slot` | `string` | The slot of the host running the epic, or an empty string. |
 | `asking` | `list` | The questions the running epic waits on, each as `&lt;run>:&lt;question>`. |
@@ -3506,10 +3507,11 @@ A table of flows, costliest first, a table of the days something ran, then the t
 | `ended` | `object` | How many chats and epics ended each way, by status. |
 | `whole` | `object` | The totals over everything counted. |
 | `whole.runs` | `integer` | How many chats and epics were counted. |
-| `whole.cost` | `number` | What they cost, in US dollars. |
+| `whole.cost` | `number` | What the ones whose cost is known cost, in US dollars. |
+| `whole.cost_complete` | `boolean` | Whether every one's cost is known; false makes `whole.cost` not exact. |
 | `whole.output_tokens` | `integer` | How many output tokens they wrote. |
 | `whole.seconds` | `number` | How many seconds their agents worked. |
-| `whole.money` | `string` | The cost as text, such as `$1.25`. |
+| `whole.money` | `string` | The cost as text, such as `$1.25`, or `$1.25+` where it is not exact. |
 | `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
 | `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
 

@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import types
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pydantic import BaseModel
@@ -618,9 +619,11 @@ def test_a_request_past_a_long_context_line_is_counted_beside_the_kinds(
         asked.append((dict(request), model))
         return {f"{kind}>500": tokens for kind, tokens in request.items()}
 
-    monkeypatch.setattr(prices, "tiered", tiered)
+    # Marked off the list the agent's run read as it started, as a run hands its agents one.
+    agent = _agent()
+    agent.prices = cast("Any", types.SimpleNamespace(tiered=tiered, price=_lined))
     server.turns = [_says(_message("done"), total=(1000, 30), cached=900)]
-    session = _agent().new(tmp_path)
+    session = agent.new(tmp_path)
     result = list(session.stream("hi"))[-1]
     # Read off the one request the server says came back, for the model the turn ran on.
     assert asked == [({"input": 100.0, "cache_read": 900.0, "output": 30.0}, "gpt-x")]
@@ -628,6 +631,65 @@ def test_a_request_past_a_long_context_line_is_counted_beside_the_kinds(
     assert dict(result.spent) == {"input": 100, "cache_read": 900, "output": 30}
     assert result.spent.tiered == marked
     assert session.spent().tiered == marked
+
+
+def _lined(model: str) -> prices.Price:
+    """What a list pricing every model dearer past a line of 500 tokens prices one at."""
+    return prices.Price(model, "", {"input": 1.0}, tiers={500: {"input": 2.0}})
+
+
+def test_what_a_thread_rose_by_beyond_its_last_request_is_past_no_line_known(
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+) -> None:
+    def turn(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            {
+                "method": "turn/started",
+                "params": {"threadId": thread, "turn": {"id": turn}},
+            }
+        )
+        proc.say(_item("completed", thread, turn, **_message("done")))
+        usage = {
+            "total": {
+                "inputTokens": 300_010,
+                "cachedInputTokens": 0,
+                "outputTokens": 7,
+            },
+            "last": {"inputTokens": 10, "cachedInputTokens": 0, "outputTokens": 2},
+        }
+        proc.say(
+            {
+                "method": "thread/tokenUsage/updated",
+                "params": {"threadId": thread, "tokenUsage": usage},
+            },
+            {
+                "method": "turn/completed",
+                "params": {
+                    "threadId": thread,
+                    "turn": {"id": turn, "status": "completed"},
+                },
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    def short(request: Mapping[str, float], model: str) -> dict[str, float]:
+        del request, model
+        return {}  # the last request, under every line
+
+    agent = _agent()
+    agent.prices = cast("Any", types.SimpleNamespace(tiered=short, price=_lined))
+    server.turns = [turn]
+    session = agent.new(tmp_path)
+
+    result = list(session.stream("hi"))[-1]
+
+    # The last request was short; how long the others the thread rose by were, nothing says.
+    assert result.spent.tiered == {"input>?": 300_000, "output>?": 5}
 
 
 @pytest.mark.parametrize(
@@ -1323,7 +1385,8 @@ def test_what_a_goal_spends_is_charged_to_the_goal(
     charged: list[tuple[int, dict[str, float]]] = []
     opened = itertools.count()
 
-    def bill() -> Callable[[Mapping[str, Usage], bool], None]:
+    def bill(agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        del agent
         attempt = next(opened)
         return lambda told, _exact: charged.append(
             (attempt, {model: usage.output for model, usage in told.items()})
@@ -1368,7 +1431,7 @@ def test_a_goal_on_another_model_is_charged_at_it_from_its_first_request(
     agent = _agent()
     session = agent.new(tmp_path)
     charged: list[Mapping[str, Usage]] = []
-    session.bills(lambda: lambda told, _exact: charged.append(told))
+    session.bills(lambda _: lambda told, _exact: charged.append(told))
     try:
         assert session("one") == "first"
         _native(session, "/model gpt-z")
@@ -1424,7 +1487,8 @@ def test_what_is_said_late_of_a_long_goals_turns_is_still_the_goals(
     charged: list[tuple[int, dict[str, float]]] = []
     opened = itertools.count()
 
-    def bill() -> Callable[[Mapping[str, Usage], bool], None]:
+    def bill(agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        del agent
         attempt = next(opened)
         return lambda told, _exact: charged.append(
             (attempt, {model: usage.output for model, usage in told.items()})

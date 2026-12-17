@@ -10,6 +10,7 @@ import json
 import os
 import time
 import types
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -665,10 +666,11 @@ def test_a_request_is_tiered_by_how_long_its_prompt_was(
     assert prices.tiered(request, "long-1") == (expected if line else {})
 
 
-def test_the_highest_line_a_prompt_is_past_is_its_tier(tiered: Path) -> None:
+def test_a_request_is_marked_past_every_line_its_prompt_is_past(tiered: Path) -> None:
     assert prices.tiered({"input": 200_000.0, "output": 1.0}, "stepped-1") == {
-        "input>128000": 200_000.0,
-        "output>128000": 1.0,
+        f"{kind}>{line}": tokens
+        for line in (31_999, 32_000, 128_000)
+        for kind, tokens in (("input", 200_000.0), ("output", 1.0))
     }
     assert prices.tiered({"input": 1e9}, "unlisted") == {}
     assert prices.tiered({"input": 1e9}, "claude-opus-5") == {}
@@ -710,13 +712,221 @@ def test_one_hour_writes_past_the_line_are_priced_at_the_tiers_one_hour_rate(
     assert prices.cost(one, "hours-1", hour=100_000) == pytest.approx(10 / 1e6 + 0.2)
 
 
-def test_a_tier_without_a_cache_write_price_leaves_writes_at_the_standard_price(
+def test_a_tier_pricing_a_one_hour_write_alone_keeps_the_standard_five_minute_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hour = {"cacheDuration": "1h"}
+    _source(
+        tmp_path,
+        monkeypatch,
+        _with_tiers(
+            {
+                "id": "sparse-1",
+                "pricingItems": [
+                    _ranged("input", 1, "all"),
+                    _written(3, "5m"),
+                    _written(4, "1h"),
+                    {
+                        **_ranged("cache_write", 8, "input > 200k tokens"),
+                        "conditions": {"contextRange": "input > 200k tokens", **hour},
+                    },
+                ],
+            }
+        ),
+    )
+    assert prices.refresh(wait=True)
+    one = {"cache_write": 1_000_000.0}
+    listing = prices.read()
+    marked = listing.tiered(one, "sparse-1", hour=1_000_000)
+
+    # Its own one-hour price past the line, over the five-minute one it inherits.
+    assert listing.quote(
+        one, "sparse-1", hour=1_000_000, tiered=marked
+    ) == prices.Quote(8.0, complete=True)
+
+
+def test_one_hour_writes_all_past_a_line_whose_tier_sells_them_are_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _source(
+        tmp_path,
+        monkeypatch,
+        _with_tiers(
+            {
+                "id": "hourless-1",
+                "pricingItems": [
+                    _ranged("input", 1, "all"),
+                    _written(3, "5m"),
+                    {
+                        **_ranged("cache_write", 8, "input > 200k tokens"),
+                        "conditions": {
+                            "contextRange": "input > 200k tokens",
+                            "cacheDuration": "1h",
+                        },
+                    },
+                ],
+            }
+        ),
+    )
+    assert prices.refresh(wait=True)
+    one = {"cache_write": 1_000_000.0}
+    listing = prices.read()
+
+    # None under the line, where the list sells no one-hour write.
+    marked = listing.tiered(one, "hourless-1", hour=1_000_000)
+    assert listing.quote(
+        one, "hourless-1", hour=1_000_000, tiered=marked
+    ) == prices.Quote(8.0, complete=True)
+    # And one under it.
+    assert not listing.quote(one, "hourless-1", hour=1_000_000).complete
+
+
+def test_a_quote_rounds_as_a_budget_counts_it(listed: Path) -> None:
+    usage = {"input": 99_000, "output": 500}
+
+    # To the last bit as a budget always counted it, so that one spent to the cent is spent.
+    assert prices.read().quote(usage, "gpt-5.6-sol").dollars == (
+        99_000 * 2.0 / 1e6 + 500 * 8.0 / 1e6
+    )
+
+
+def test_a_quote_past_what_a_float_holds_is_not_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listing = _listing()
+    listing["versions"][1]["models"].append(
+        _model("dear-1", "Dear 1", "x", input=1e308)
+    )
+    _source(tmp_path, monkeypatch, listing)
+    assert prices.refresh(wait=True)
+    priced = prices.read()
+
+    # Scaled before it is summed: ten tokens at that rate are a number of dollars.
+    assert priced.quote({"input": 10}, "dear-1") == prices.Quote(1e303, complete=True)
+    assert not priced.quote({"input": 1e12}, "dear-1").complete
+
+
+def test_a_kind_a_tier_does_not_price_costs_what_it_costs_at_the_line_below(
     tiered: Path,
 ) -> None:
-    # Past 400k `hours-1` prices input alone, which is cheaper than a standard write.
+    # Past 400k `hours-1` prices input alone: its writes there are at the price past 200k,
+    # and its input at the price past 400k.
     one = {"input": 500_000.0, "cache_write": 1_000_000.0}
     marked = prices.tiered(one, "hours-1")
-    assert prices.cost(one, "hours-1", tiered=marked) == pytest.approx(1.5 + 1.25)
+    assert prices.cost(one, "hours-1", tiered=marked) == pytest.approx(1.5 + 2.5)
+    # And `stepped-1` prices input past 31,999 and output past 128k at what those lines say.
+    two = {"input": 200_000.0, "output": 1_000_000.0}
+    marked = prices.tiered(two, "stepped-1")
+    assert prices.cost(two, "stepped-1", tiered=marked) == pytest.approx(0.08 + 6)
+
+
+def test_a_line_between_adds_nothing_to_what_a_request_past_the_highest_costs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = [
+        _ranged("input", 8, "input <= 64k tokens"),
+        _ranged("input", 10, "input > 64k tokens"),
+    ]
+    three = [*two, _ranged("input", 9, "input > 32k tokens")]
+    _source(
+        tmp_path,
+        monkeypatch,
+        _with_tiers(
+            {"id": "two-1", "pricingItems": two},
+            {"id": "three-1", "pricingItems": three},
+        ),
+    )
+    assert prices.refresh(wait=True)
+    listing = prices.read()
+    one = {"input": 150_000.0}
+
+    # To the last bit, so that a budget it spends to the cent is spent by either.
+    quoted = [
+        listing.quote(one, model, tiered=listing.tiered(one, model)).dollars
+        for model in ("two-1", "three-1")
+    ]
+    assert quoted == [1.5, 1.5]
+
+
+def test_one_hour_writes_sold_first_past_a_higher_line_are_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def written(rate: float, within: str, duration: str) -> dict[str, Any]:
+        conditions = {"contextRange": within, "cacheDuration": duration}
+        return {
+            "category": "cache_write_tokens",
+            "price": rate,
+            "conditions": conditions,
+        }
+
+    _source(
+        tmp_path,
+        monkeypatch,
+        _with_tiers(
+            {
+                "id": "late-1",
+                "pricingItems": [
+                    _ranged("input", 1, "all"),
+                    written(3, "input <= 200k tokens", "5m"),
+                    written(6, "input > 200k tokens", "5m"),
+                    written(8, "input > 400k tokens", "1h"),
+                ],
+            }
+        ),
+    )
+    assert prices.refresh(wait=True)
+    listing = prices.read()
+    one = {"cache_write": 1_000_000.0}
+
+    # All of them past the line that sells them, none ending where nothing does.
+    quote = listing.quote(
+        one, "late-1", hour=1e6, tiered=listing.tiered(one, "late-1", hour=1e6)
+    )
+    assert quote == prices.Quote(8.0, complete=True)
+
+
+def test_a_model_run_in_a_long_window_is_the_model(tiered: Path) -> None:
+    assert prices.price("long-1[1m]") == prices.price("long-1")
+    assert prices.tiered({"input": 300_000.0}, "long-1[1m]") == {
+        "input>272000": 300_000.0
+    }
+
+
+def test_a_model_the_list_gives_in_its_long_window_is_that_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _source(
+        tmp_path,
+        monkeypatch,
+        _with_tiers(
+            {"id": "wide-1[1m]", "pricingItems": [_ranged("input", 9, "all")]},
+            {"id": "wide-1", "pricingItems": [_ranged("input", 1, "all")]},
+            {"id": "only-1[1m]", "pricingItems": [_ranged("input", 9, "all")]},
+        ),
+    )
+    assert prices.refresh(wait=True)
+    listing = prices.read()
+
+    # The spelling the list gives wins over the model it is a window of.
+    quoted = [
+        listing.quote({"input": 1_000_000.0}, model).dollars
+        for model in ("wide-1[1m]", "wide-1", "only-1[1m]")
+    ]
+    assert quoted == [9.0, 1.0, 9.0]
+
+
+def test_a_request_said_again_past_a_higher_line_costs_what_it_costs_said_once(
+    tiered: Path,
+) -> None:
+    # What a backend said of one request and then said again of it, at more prompt: marked
+    # each time, and counted for the most either time marked it past each line.
+    first, then = {"input": 250_000.0}, {"input": 450_000.0}
+    told = Counter(prices.tiered(first, "hours-1")) | Counter(
+        prices.tiered(then, "hours-1")
+    )
+    whole = prices.read().quote(then, "hours-1", tiered=prices.tiered(then, "hours-1"))
+    assert prices.read().quote(then, "hours-1", tiered=told) == whole
+    assert whole.dollars == pytest.approx(0.45 * 3)
 
 
 def test_a_tier_price_that_is_not_a_number_refuses_every_price(
@@ -745,3 +955,110 @@ def test_a_kept_tier_that_is_not_a_number_refuses_every_price(tiered: Path) -> N
     os.utime(tiered, (time.time() + 5, time.time() + 5))
     with pytest.raises(prices.PriceError, match=r"long-1"):
         prices.price("long-1")
+
+
+# ------------------------------------------------------------------------------- a quote
+
+
+def test_a_quote_of_every_token_priced_as_itself_is_complete(listed: Path) -> None:
+    quote = prices.read().quote(
+        {"input": 1_000_000, "output": 1_000_000, "reasoning": 1_000_000},
+        "claude-sonnet-5",
+    )
+
+    # Reasoning is output, as a rule rather than a guess.
+    assert quote == prices.Quote(33.0, complete=True)
+
+
+def test_a_quote_counts_what_it_priced_and_names_what_it_could_not(
+    listed: Path,
+) -> None:
+    quote = prices.read().quote(
+        {"input": 1_000_000, "cache_read": 1_000_000, "cache_write": 1_000_000},
+        "claude-haiku-4.5",
+    )
+
+    # A cache write at the input price is a floor under it, which never makes it known.
+    assert quote.dollars == pytest.approx(2.0)
+    assert not quote.complete
+    assert quote.missing == ("cache_read", "cache_write")
+
+
+def test_a_model_nobody_lists_quotes_no_money_and_never_a_known_nought(
+    listed: Path,
+) -> None:
+    listing = prices.read()
+
+    assert listing.quote({"input": 5, "output": 7}, "nobody-lists-me") == prices.Quote(
+        0.0, complete=False, missing=("input", "output")
+    )
+    # What spent nothing cost nothing, priced or not.
+    assert listing.quote({"input": 0}, "nobody-lists-me") == prices.Quote(
+        0.0, complete=True
+    )
+
+
+def test_a_rate_of_nought_is_a_price(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listing = _listing()
+    listing["versions"][1]["models"].append(
+        _model("free-1", "Free 1", "x", input=0, output=0)
+    )
+    _source(tmp_path, monkeypatch, listing)
+    assert prices.refresh(wait=True)
+
+    assert prices.read().quote({"input": 9, "output": 9}, "free-1") == prices.Quote(
+        0.0, complete=True
+    )
+
+
+def test_one_hour_writes_are_known_only_where_the_list_sells_one_hour_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _source(tmp_path, monkeypatch, _with_hours(_written(5, "5m"), _written(8, "1h")))
+    assert prices.refresh(wait=True)
+    listing = prices.read()
+    usage = {"cache_write": 1_000_000.0}
+
+    assert listing.quote(usage, "claude-opus-5-5", hour=1_000_000) == prices.Quote(
+        8.0, complete=True
+    )
+    # At the five-minute price, a floor under what they cost.
+    without = listing.quote(usage, "claude-sonnet-5", hour=1_000_000)
+    assert without.dollars == pytest.approx(3.75)
+    assert not without.complete
+    assert without.missing == ("cache_write_1h",)
+
+
+def test_a_request_marked_past_a_line_the_list_has_no_tier_at_is_not_known(
+    listed: Path,
+) -> None:
+    quote = prices.read().quote(
+        {"input": 300_000}, "claude-sonnet-5", tiered={"input>272000": 300_000}
+    )
+
+    assert quote.dollars == pytest.approx(0.9)
+    assert not quote.complete
+    assert quote.missing == ("input>272000",)
+
+
+def test_a_reading_of_the_list_stays_as_it_was_read_whatever_lands_after_it(
+    listed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    then = prices.read()
+    dearer = _listing()
+    dearer["versions"][1]["models"] = [
+        _model("claude-sonnet-5", "Claude Sonnet 5", input=30, output=150)
+    ]
+    _source(tmp_path, monkeypatch, dearer)
+    _later(monkeypatch)
+    assert prices.refresh(wait=True)
+
+    usage = {"input": 1_000_000, "output": 1_000_000}
+    assert prices.read().quote(usage, "claude-sonnet-5").dollars == pytest.approx(180)
+    assert then.quote(usage, "claude-sonnet-5").dollars == pytest.approx(18)
+    priced = then.price("claude-sonnet-5")
+    assert priced is not None
+    with pytest.raises(TypeError):
+        priced.per_million["input"] = 0.0  # pyright: ignore[reportIndexIssue]

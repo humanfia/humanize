@@ -173,7 +173,7 @@ Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, g
 
 ![What hmz exec prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
 
-The summary line after each answer shows tokens by kind, model, agent, and cost (if the model has a price). For streams, `--json`, and exit statuses, see [The command line](/user/command-line).
+The summary line after each answer shows tokens by kind, model, agent, and cost (if every model the turn ran on has a price; `+` marks a figure that is not exact where some of it could not be priced, or the coding agent does not report its spending model by model). For streams, `--json`, and exit statuses, see [The command line](/user/command-line).
 
 ## How spending is counted
 
@@ -181,8 +181,9 @@ Humanize reads spend from each coding agent's log while the turn runs, updating 
 
 - Tokens are counted separately by kind: input, output, cache read, cache write, and reasoning. They are never summed into one total.
 - Rate is output tokens per second over the last five minutes.
-- Cost appears only for priced models. Unpriced models show no cost, rather than `$0.00`.
+- Cost appears only for priced models. Unpriced models show no cost, rather than `$0.00`. A cost only part of which could be priced shows what was priced, marked with `+` as not exact.
 - When a coding agent omits a token kind, the figure is marked as a minimum: `+` in the terminal, `≥` in the app.
+- These live figures are read from the agents' logs at the price list as it stands, and estimate what a turn is spending. What an epic is held to and records is counted apart, at the prices it started with: see [Cost and usage](/user/usage#unknown).
 
 See [Budgets](/user/budgets) for limits and [Cost and usage](/user/usage) for totals by day and flow.
 

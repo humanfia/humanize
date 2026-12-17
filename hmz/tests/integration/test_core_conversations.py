@@ -34,6 +34,7 @@ from tests.integration.doubles_core import (
     MODEL,
     hmz_run,
     install,
+    priced,
     started,
     write_flow,
 )
@@ -82,6 +83,8 @@ async def remembers(task, *, agents, envs, params, ctx):
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = install(tmp_path, monkeypatch)
+    # What each run spends known, so that one picking it up holds its line to cost=1.
+    priced()
     write_flow(tmp_path / "flows", "remembers", REMEMBERS)
     (tmp_path / "there").mkdir()
     return path

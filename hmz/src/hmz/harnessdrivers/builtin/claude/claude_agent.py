@@ -1009,6 +1009,7 @@ class ClaudeCodeSession(StreamSessionBase):
         #: Anthropic's this session has been told answered in the agent's place.
         self._aliasing: dict[str, str] | None = None
         self._aliases_told: dict[str, str] = {}
+        self._asked_of: frozenset[str] = frozenset()
         self._strayed: set[str] = set()
         #: The agents this turn has started of its own, by the id of the call that started
         #: each: Claude ends one by answering that call, and what comes back names no tool,
@@ -1703,6 +1704,24 @@ class ClaudeCodeSession(StreamSessionBase):
         self._at = self.effort
         self._modeled = self._agent.config.model
         self._aliasing = self._aliases_told
+        # The models its requests are asked of, where its choices of model were pointed: the
+        # one it runs on and every one a choice points at (:meth:`_asked`).
+        self._asked_of = (
+            frozenset(
+                _bare(one)
+                for one in (
+                    self._runs_on(self._surroundings()),
+                    *(
+                        model
+                        for name, model in self._aliasing.items()
+                        if name != "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+                    ),
+                )
+                if one
+            )
+            if self._aliasing
+            else frozenset[str]()
+        )
         self._offering = self._telling
         self._gated = self._gating
         self._built = self._configured()
@@ -1941,7 +1960,7 @@ class ClaudeCodeSession(StreamSessionBase):
             counted naming none until a report of it names one (:meth:`_identified`).
           under: The call an agent it started is running under, "" for the agent itself.
         """
-        model = self._identified(named, self._canonical(_bare(model)))
+        model = self._identified(named, self._asked(self._canonical(_bare(model))))
         counted: Counter[str] = Counter(
             {
                 kind: int(usage.get(spelled) or 0)
@@ -1962,7 +1981,7 @@ class ClaudeCodeSession(StreamSessionBase):
         before = self._seen.get(named) or Counter()
         whole = before | counted  # the request, as the most any copy of it has said
         counted.update(
-            prices.tiered(
+            self._tiered(
                 {kind: whole[kind] for kind in _AS_IT_GOES}, model, hour=whole[_HOUR]
             )
         )
@@ -1990,6 +2009,41 @@ class ClaudeCodeSession(StreamSessionBase):
                 self._attempting().inexact()  # charged at a model nobody named
             self._reported.setdefault((named, model), Counter()).update(rises)
             self._spends(risen, turn=asked, model=model)
+
+    def _tiered(
+        self, request: Mapping[str, float], model: str, *, hour: float = 0.0
+    ) -> dict[str, float]:
+        """Which of one request's tokens are past a long-context line, and which lines.
+
+        Off the list the agent's run prices by, whose lines are the ones it counts
+        (`hmz.coganchor.prices.Listing.tiered`) -- or, for an agent no run drives, the list as
+        it is kept.
+        """
+        listing = self._agent.prices
+        return (prices.tiered if listing is None else listing.tiered)(
+            request, model, hour=hour
+        )
+
+    def _asked(self, model: str) -> str:
+        """The model a request was asked of, where a report of its message names `model`.
+
+        Behind an endpoint serving another vendor's model, where the process's choices of
+        model were pointed at the agent's (:meth:`_aliased`), what a message says wrote it is
+        whatever the endpoint calls the model that answered, which is no evidence of which
+        was asked (:meth:`_strays`): where every choice points at one model, the request was
+        asked of that one, as Claude's totals name it -- counted there as it comes; where
+        they point at several, of none a message can tell, until the totals say. Anywhere
+        else the message's name is the model's.
+
+        Args:
+          model: The model the report names, without the long-context mark, or "".
+
+        Returns:
+          The model to count it at, or "" for none.
+        """
+        if model and self._asked_of:
+            return next(iter(self._asked_of)) if len(self._asked_of) == 1 else ""
+        return model
 
     def _identified(self, named: str, model: str) -> str:
         """The model one message is counted at: the first its reports name, once and for all.
@@ -2141,7 +2195,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 )
                 heard.update(whole)
                 tiers.update(
-                    prices.tiered(
+                    self._tiered(
                         {kind: whole[kind] for kind in _AS_IT_GOES},
                         model,
                         hour=whole[_HOUR],

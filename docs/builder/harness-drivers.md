@@ -170,7 +170,8 @@ did.
 An agent's `attributes` property says whether every token its turns spend is reported at the
 model that served it. It is `False` unless your agent overrides it. Answer `True` only where
 your driver names the serving model of every request, and the CLI spends on no model of its
-own choosing, such as its own subagents, that it does not report.
+own choosing, such as its own subagents, that it does not report. Where it is `False`, what
+the agent's turns cost is never known: their `Usage.cost_complete` is `false`.
 
 ## The capabilities
 

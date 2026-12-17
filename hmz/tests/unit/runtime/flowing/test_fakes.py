@@ -78,7 +78,10 @@ class Sink:
     def __init__(self) -> None:
         self.added: list[tuple[float, int, float]] = []
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self, *, cost: float, output_tokens: int, duration: float, complete: bool = True
+    ) -> None:
+        del complete
         self.added.append((cost, output_tokens, duration))
 
 
