@@ -171,7 +171,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
         "id": 1,
         "title": "hello there",
         "scope": "workspace",
-        "workspace": str(app.hmz.workspace),
+        "workspace": str(workspace),
         "epic": "",
         "nous": RUNS,
         "preset": "read-only",

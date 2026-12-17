@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
@@ -166,7 +167,7 @@ class _Chats(_Hosts):
         asked = await self.push_screen_wait(
             AiChanNew(
                 nouses,
-                workspace=str(self.hmz.workspace),
+                workspace=str(Path.cwd()),
                 # The epic going or last on this directory's host, where it follows one of
                 # this machine's: a scope names an epic of this daemon.
                 epic=self._epic_now if self._ai is None and self._afar is None else "",
@@ -355,7 +356,7 @@ class _Chats(_Hosts):
         if method in _CHAT_NAMED:
             return _chats(None, method, said)
         afar = None if method in ("chat.list", *_HARNESSED) else self._afar
-        workspace = afar[1] if afar is not None else str(self.hmz.workspace)
+        workspace = afar[1] if afar is not None else str(Path.cwd())
         return _chats(afar, method, {"workspace": workspace, **said})
 
     def opens_chat(self, chat: str, slot: str | None = None) -> None:

@@ -341,7 +341,8 @@ EDGES: dict[str, set[str]] = {
         "hmz.coganchor.backends",
         "hmz.coganchor.harnessed",
         "hmz.coganchor.providers",
-        # `Hmz`, the one object every sheet reaches a store through, in this process.
+        # `Hmz`, for how a flow named by its path is set up here, which no daemon loads, and
+        # the backup targets a resumed epic's flow was set up with.
         "hmz.daemon",
         # An `-e` read as the runtime reads it: `parse_envs`.
         "hmz.runtime.flowing",
