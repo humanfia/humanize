@@ -23,6 +23,7 @@ from hmz.coganchor.agents import (
     Failed,
     Moment,
     Question,
+    Unrecoverable,
     Verdict,
 )
 from hmz.coganchor.agents.base import KEEPING
@@ -30,11 +31,11 @@ from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.harnessdrivers.builtin.codex.agent import (
     CodexAgent,
-    CodexAgentConfig,
     CodexSession,
     sandboxing,
     turning,
 )
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
@@ -139,18 +140,42 @@ def _configured(
     *,
     on: tuple[str, ...] = (),
     drawn: bool = False,
+    agents: bool | None = None,
     **name: str,
 ) -> dict[str, Any]:
-    """What `config/read` says of Codex's memory, as codex-cli 0.177.4 shapes it.
+    """What `config/read` says of Codex's memory and its own agents, as 0.177.4 shapes it.
 
-    The features `on` and `memories.generate_memories` at `drawn`, each said by `layer`.
+    The features `on` -- of its memory's two names and `multi_agent_v2` --,
+    the features compacting in the background, `memories.generate_memories` at `drawn` and
+    `agents.enabled` at `agents` (None unsaid), each said by `layer`.
     """
     origin = {"name": {"type": layer, **name}, "version": "sha256:0"}
-    features = {one: one in on for one in ("memories", "memory_tool")}
+    features = {
+        one: one in on
+        for one in (
+            "memories",
+            "memory_tool",
+            "multi_agent_v2",
+            "async_compaction",
+            "async_compaction_root_only",
+        )
+    }
     return {
-        "config": {"features": features, "memories": {"generate_memories": drawn}},
+        "config": {
+            "features": features,
+            "memories": {"generate_memories": drawn},
+            "agents": {"enabled": agents},
+        },
         "origins": dict.fromkeys(
-            ("features.memories", "features.memory_tool", "memories.generate_memories"),
+            (
+                "features.memories",
+                "features.memory_tool",
+                "memories.generate_memories",
+                "features.multi_agent_v2.enabled",
+                "features.async_compaction",
+                "features.async_compaction_root_only",
+                "agents.enabled",
+            ),
             origin,
         ),
     }
@@ -163,6 +188,8 @@ class _Server:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.turns: list[_Turn] = []
         self.refusing: dict[str, dict[str, Any]] = {}
+        #: The calls this Codex has not got, refused every time they are made.
+        self.lacking: set[str] = set()
         self.replies: list[dict[str, Any]] = []
         #: What to do once the driver has answered something the server asked, by its id.
         self.after: dict[int, Callable[[], None]] = {}
@@ -194,6 +221,11 @@ class _Server:
             return
         if (refused := self.refusing.pop(method, None)) is not None:
             proc.say({"id": ident, "error": refused})
+            return
+        if method in self.lacking:
+            proc.say(
+                {"id": ident, "error": {"code": -32601, "message": "unknown method"}}
+            )
             return
         if method in ("thread/start", "thread/fork"):
             self._threads += 1
@@ -350,6 +382,10 @@ def test_sandboxing_is_read_off_the_fence_beside_the_tier(
             {"features": (("memory_tool", True),), "memory": False},
             r"memory=False keeps out",
         ),
+        (
+            {"features": (("multi_agent_v2", True),), "own_agents": False},
+            r"own_agents=False keeps off",
+        ),
         ({"features": (("web_search_request", True),)}, "web_search"),
         ({"features": (("x", True), ("x", False))}, "given twice"),
         ({"approvals": "sometimes"}, "approvals must be one of"),
@@ -491,6 +527,500 @@ def test_what_codex_settled_of_its_memory_decides_whether_a_turn_is_refused(
     with pytest.raises(Failed, match=said):
         _agent(memory=False).new(tmp_path)("hi")
     assert not server.called("thread/start")
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_codex_s_own_agents_are_started_off_where_they_are_kept_out_alone(
+    spawner: Spawner, server: _Server, tmp_path: Path, own: bool
+) -> None:
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=own)
+    agent.new(tmp_path)("hi")
+    args = _servers(spawner)[0].args
+    off = ["-c", "agents.enabled=false", "--disable", "multi_agent_v2"]
+    assert any(args[at : at + 4] == off for at in range(len(args))) is not own
+    aside = {args[at + 1] for at, one in enumerate(args) if one == "--disable"}
+    assert aside.issuperset({"async_compaction", "guardianv2", "guardianv3"}) is not own
+    assert own or server.called("config/read")
+
+
+@pytest.mark.parametrize(
+    ("requirements", "configured", "said"),
+    [
+        (
+            {"featureRequirements": {"multi_agent_v2": True}},
+            _configured(agents=False),
+            r"requirements pin \[features\] multi_agent_v2 on",
+        ),
+        (
+            None,
+            _configured("system", on=("multi_agent_v2",), agents=False, file=_MANAGED),
+            rf"{_MANAGED} turns \[features\] multi_agent_v2 on",
+        ),
+        (
+            None,
+            _configured("system", agents=True, file=_MANAGED),
+            rf"{_MANAGED} sets agents\.enabled",
+        ),
+        (
+            None,
+            _configured(on=("async_compaction",), agents=False),
+            r"turns \[features\] async_compaction on",
+        ),
+        (
+            None,
+            _configured(agents=False)
+            | {
+                "config": _configured(agents=False)["config"]
+                | {"guardian_model_provider": "reviewer"}
+            },
+            r"sets guardian_model_provider",
+        ),
+        # A Codex that took the setting without a word and says nothing of it, and one that
+        # says nothing at all.
+        (None, _configured(), "unsaid"),
+        (None, {}, "did not say"),
+    ],
+)
+def test_what_codex_settled_of_its_own_agents_decides_whether_a_turn_is_refused(
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+    requirements: dict[str, Any] | None,
+    configured: dict[str, Any],
+    said: str,
+) -> None:
+    server.requirements = requirements
+    if configured:
+        server.configured = configured
+    else:
+        server.refusing["config/read"] = {"code": -32601, "message": "unknown method"}
+    with pytest.raises(Unrecoverable, match=said):
+        _agent(own_agents=False).new(tmp_path)("hi")
+    assert not server.called("thread/start")
+
+
+#: What lets a thread open where it might look as though it should not: a requirement pinning
+#: the compaction in the background off over a config that turns it on, the root-only
+#: feature alone, which turns nothing on, and Guardian's provider named where a requirement
+#: pins Guardian v2 off.
+_ALLOWED: dict[str, tuple[dict[str, Any] | None, dict[str, Any]]] = {
+    "pinned off": (
+        {"featureRequirements": {"async_compaction": False}},
+        _configured("system", on=("async_compaction",), agents=False, file=_MANAGED),
+    ),
+    "root only": (None, _configured(on=("async_compaction_root_only",), agents=False)),
+    "guardian pinned off": (
+        {"featureRequirements": {"guardianv2": False}},
+        _configured(agents=False)
+        | {
+            "config": _configured(agents=False)["config"]
+            | {"guardian_model_provider": "reviewer"}
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_ALLOWED))
+def test_what_keeps_a_model_aside_off_after_all_lets_a_thread_open(
+    spawner: Spawner, server: _Server, tmp_path: Path, case: str
+) -> None:
+    server.requirements, server.configured = _ALLOWED[case]
+    agent = _agent(own_agents=False, memory=False)
+    agent.new(tmp_path)("hi")
+    assert server.called("turn/start")
+
+
+def test_each_thread_is_asked_again_whether_codex_s_memory_is_off(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=False, memory=False)
+    agent.new(tmp_path)("one")
+    server.configured = _configured(
+        "system", on=("memories",), agents=False, file=_MANAGED
+    )
+    with pytest.raises(Unrecoverable, match=r"turns \[features\] memories on"):
+        agent.new(tmp_path)("two")
+    assert len(server.called("turn/start")) == 1
+
+
+def test_a_codex_that_will_not_say_what_its_requirements_pin_is_refused(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    server.configured = _configured(agents=False)
+    server.lacking.add("configRequirements/read")
+    with pytest.raises(
+        Unrecoverable, match="did not say whether its own agents are off"
+    ):
+        _agent(own_agents=False).new(tmp_path)("hi")
+    assert not server.called("thread/start")
+
+
+def test_each_thread_is_asked_again_whether_codex_s_own_agents_are_off(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=False)
+    agent.new(tmp_path)("one")
+    # Turned back on by a managed config Codex reads for the next thread it opens.
+    server.configured = _configured("system", agents=True, file=_MANAGED)
+    with pytest.raises(Unrecoverable, match=r"sets agents\.enabled"):
+        agent.new(tmp_path)("two")
+    assert len(_servers(spawner)) == 1
+    assert len(server.called("thread/start")) == 1
+    assert all("cwd" in one for one in server.called("config/read"))
+
+
+def test_a_thread_picked_back_up_is_asked_again_whether_codex_s_own_agents_are_off(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=False)
+    session = agent.new(tmp_path)
+    session("one")
+    agent.reconfigure(replace(agent.config, web_search=False))
+    server.configured = _configured("system", agents=True, file=_MANAGED)
+    with pytest.raises(Unrecoverable, match=r"sets agents\.enabled"):
+        session("two")
+    assert not server.called("thread/resume")
+
+
+def test_a_feature_codex_settled_as_a_table_is_read_off_its_enabled(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    # As 0.177.4 says it for a config naming the feature as a table, `--disable` and all.
+    server.configured = _configured(agents=False)
+    server.configured["config"]["features"]["multi_agent_v2"] = {"enabled": False}
+    _agent(own_agents=False).new(tmp_path)("hi")
+    assert server.called("turn/start")
+
+
+def test_a_codex_that_does_not_know_what_keeps_its_agents_out_says_so(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    def refusing(proc: Process) -> None:
+        # As codex-cli answers a feature it has never heard of, before anything else.
+        proc.complain("Error: Unknown feature flag: multi_agent_v2")
+        proc.exit(1)
+
+    spawner.script = refusing
+    with pytest.raises(Failed, match="Unknown feature flag: multi_agent_v2"):
+        _agent(own_agents=False).new(tmp_path)("hi")
+    assert not server.called("thread/start")
+
+
+def _exactness(session: CodexSession) -> list[bool]:
+    """Whether each attempt `session` opens was last charged as exact, in the order opened."""
+    told: list[bool] = []
+
+    def opened(_agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        at = len(told)
+        told.append(True)
+
+        def bill(_charged: Mapping[str, Usage], exact: bool) -> None:
+            told[at] = exact
+
+        return bill
+
+    session.bills(opened)
+    return told
+
+
+def _said(method: str, thread: str, turn: str, **more: Any) -> dict[str, Any]:
+    return {"method": method, "params": {"threadId": thread, "turnId": turn, **more}}
+
+
+#: What a turn says of what Codex spends that is not reported at the model that served it: an
+#: agent of Codex's own called up or at work, a model of its own reviewing an approval, a
+#: compaction of the context and a turn moved to another model.
+_UNREPORTED: dict[str, Callable[[str, str], dict[str, Any]]] = {
+    "agent called up": lambda thread, turn: _item(
+        "completed", thread, turn, type="collabAgentToolCall", id="a1"
+    ),
+    "agent at work": lambda thread, turn: _item(
+        "completed", thread, turn, type="subAgentActivity", id="a1"
+    ),
+    "approval reviewed": lambda thread, turn: _said(
+        "item/autoApprovalReview/started", thread, turn
+    ),
+    "context compacted": lambda thread, turn: _item(
+        "started", thread, turn, type="contextCompaction", id="cc"
+    ),
+    "turn rerouted": lambda thread, turn: _said(
+        "model/rerouted", thread, turn, fromModel="gpt-x", toModel="gpt-y"
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_UNREPORTED))
+def test_what_codex_spends_unreported_leaves_its_turn_unknown(
+    spawner: Spawner, server: _Server, tmp_path: Path, case: str
+) -> None:
+    said = _UNREPORTED[case]
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=False, memory=False)
+    session = agent.new(tmp_path)
+    exact = _exactness(session)
+
+    def turn(proc: Process, thread: str, turn: str) -> None:
+        proc.say(said(thread, turn))
+        _says(_message("done"), total=(10, 2))(proc, thread, turn)
+
+    server.turns = [turn]
+
+    session("hi")
+
+    assert exact == [False]
+
+
+def test_an_agent_of_codex_s_own_said_late_leaves_its_turn_and_the_one_under_way_unknown(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    server.configured = _configured(agents=False)
+    agent = _agent(own_agents=False, memory=False)
+    session = agent.new(tmp_path)
+    exact = _exactness(session)
+    server.turns = [
+        _says(_message("done"), total=(10, 2)),
+        _says(_message("again"), total=(12, 3)),
+    ]
+    session("hi")
+    assert exact == [True]
+    # Said of the first turn, long over, as the next one starts.
+    server.early = [
+        _item("completed", "th-1", "tu-1", type="subAgentActivity", id="a1")
+    ]
+
+    session("again")
+
+    assert exact == [False, False]
+
+
+def test_a_request_made_again_leaves_its_turn_unknown(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    told = _exactness(session)
+
+    def turn(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _said(
+                "error",
+                thread,
+                turn,
+                willRetry=True,
+                error={"message": "stream disconnected"},
+            )
+        )
+        _says(_message("done"), total=(10, 2))(proc, thread, turn)
+
+    server.turns = [turn]
+    session("hi")
+    assert told == [False]
+
+
+def test_an_agent_of_codex_s_own_said_late_during_a_goal_leaves_the_goal_unknown(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _item("completed", thread, "tu-1", type="subAgentActivity", id="a1"),
+            _item("completed", thread, turn, **_message("met it")),
+            _total(thread, turn, 9, 7),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    server.turns = [_says(_message("first"), total=(0, 2)), pursued]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    exact = _exactness(session)
+    try:
+        session("one")
+        assert session.pursue("ship it") == "met it"
+    finally:
+        agent.stop()
+    assert exact == [False, False]
+
+
+# Saying nothing of what it spent, as 0.177.4 keeps the reviewer's counts to itself, or
+# saying some of it.
+@pytest.mark.parametrize("total", [(0, 0), (10, 5)])
+def test_a_review_codex_runs_by_an_agent_of_its_own_is_never_attributed(
+    spawner: Spawner, server: _Server, tmp_path: Path, total: tuple[int, int]
+) -> None:
+    server.configured = _configured(agents=False)
+    reviewed = {"type": "exitedReviewMode", "id": "x", "review": "one"}
+    server.turns = [_says(reviewed, total=total)]
+    agent = _agent(own_agents=False, memory=False)
+    session = agent.new(tmp_path)
+    exact = _exactness(session)
+    *_, result = session.stream("/review", native=True)
+    assert result.text == "one"
+    assert exact == [False]
+
+
+def test_a_turn_that_failed_after_the_model_answered_is_not_exact(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    def failing(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _item("completed", thread, turn, **_message("halfway")),
+            {
+                "method": "turn/completed",
+                "params": {
+                    "threadId": thread,
+                    "turn": {"id": turn, "status": "failed", "error": {"m": "x"}},
+                },
+            },
+        )
+
+    session = _agent().new(tmp_path)
+    told = _exactness(session)
+    server.turns = [failing]
+    with pytest.raises(Failed):
+        session("hi")
+    assert told == [False]
+
+
+def test_a_goal_turn_that_said_nothing_of_what_it_spent_is_not_exact(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _item("completed", thread, turn, **_message("met it")),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    server.turns = [pursued]
+    agent = _agent()
+    session = agent.new(tmp_path)
+    told = _exactness(session)
+    try:
+        assert session.pursue("ship it") == "met it"
+    finally:
+        agent.stop()
+    assert told == [False]
+
+
+def test_what_a_goal_spends_on_a_thread_picked_back_up_is_not_taken_for_a_replay(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    def pursued(proc: Process, thread: str, turn: str) -> None:
+        proc.say(
+            _item("completed", thread, turn, **_message("met it")),
+            _total(thread, turn, 9, 7),
+            {
+                "method": "thread/goal/updated",
+                "params": {"threadId": thread, "goal": {"status": "complete"}},
+            },
+            {
+                "method": "thread/status/changed",
+                "params": {"threadId": thread, "status": {"type": "idle"}},
+            },
+        )
+
+    agent = _agent()
+    session = agent.new(tmp_path)
+    charged: list[float] = []
+
+    def opened(_agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        at = len(charged)
+        charged.append(0.0)
+
+        def bill(told: Mapping[str, Usage], _exact: bool) -> None:
+            charged[at] = sum(usage.output for usage in told.values())
+
+        return bill
+
+    session.bills(opened)
+    server.turns = [_says(_message("one"), total=(0, 2)), pursued]
+    try:
+        session("one")
+        agent.reconfigure(replace(agent.config, web_search=False))
+        # Picked up on a new server that says nothing again of it: the goal's first word of
+        # what it spent is its own request.
+        assert session.pursue("ship it") == "met it"
+    finally:
+        agent.stop()
+    assert charged == [2.0, 7.0]
+
+
+def test_a_turn_said_to_have_spent_nothing_is_never_exact(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    exact = _exactness(session)
+    server.turns = [_says(_message("one"), total=(10, 2)), _says(_message("two"))]
+    session("one")
+    session("two")
+    assert exact == [True, False]
+
+
+def test_what_the_server_says_again_of_a_thread_picked_back_up_is_not_charged_again(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    agent = _agent()
+    session = agent.new(tmp_path)
+    charged: list[float] = []
+
+    def opened(_agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        at = len(charged)
+        charged.append(0.0)
+
+        def bill(told: Mapping[str, Usage], _exact: bool) -> None:
+            charged[at] = sum(usage.output for usage in told.values())
+
+        return bill
+
+    session.bills(opened)
+    server.turns = [
+        _says(_message("one"), total=(0, 2)),
+        _says(_message("two"), total=(0, 5)),
+    ]
+    session("one")
+    agent.reconfigure(replace(agent.config, web_search=False))
+    # What the new server says of the thread it picked up, before the next turn begins.
+    server.early = [_total("th-1", "tu-1", 2, 2)]
+    session("two")
+    assert server.called("thread/resume")
+    assert charged == [2.0, 3.0]
+
+
+@pytest.mark.timeout(30)
+def test_a_charge_that_raises_where_the_stream_is_read_ends_the_turn_rather_than_hangs_it(
+    spawner: Spawner, server: _Server, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+
+    def opened(_agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        def bill(_told: Mapping[str, Usage], exact: bool) -> None:
+            if not exact:
+                raise RuntimeError("no more")
+
+        return bill
+
+    session.bills(opened)
+    server.turns = [
+        _says({"type": "collabAgentToolCall", "id": "a1"}, _message("done"))
+    ]
+    with pytest.raises(Unrecoverable, match="reading its app server failed"):
+        session("hi")
+    assert _servers(spawner)[0].returncode is not None
 
 
 def test_no_web_search_is_said_as_disabled(
@@ -1502,7 +2032,10 @@ def test_what_is_said_late_of_a_long_goals_turns_is_still_the_goals(
         agent.stop()
     # The goal ran seventeen turns, and the oldest of the sixteen its thread remembers is
     # still the goal's when the server says late what it spent.
-    assert charged == [(0, {"gpt-x": 4.0}), (1, {"gpt-x": 1.0})]
+    assert [one for one in charged if one[1]] == [
+        (0, {"gpt-x": 4.0}),
+        (1, {"gpt-x": 1.0}),
+    ]
 
 
 def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(

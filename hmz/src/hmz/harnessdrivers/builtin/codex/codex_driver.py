@@ -33,7 +33,8 @@ from hmz.harnessdrivers.engine import loaded, rungs
 from hmz.model.accounts import Model
 
 from . import runtime, traces
-from .agent import CodexAgent, CodexAgentConfig
+from .agent import CodexAgent
+from .config import CodexAgentConfig
 from .profile import PROFILE
 
 if TYPE_CHECKING:
