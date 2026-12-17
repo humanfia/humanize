@@ -34,7 +34,7 @@ class Far:
         self.asked.append(list(argv))
         if self.failing:
             return subprocess.CompletedProcess(argv, 255, b"", b"no route")
-        args = list(argv[8:])
+        args = list(argv[9:])
         if "find" in argv[2]:
             said = b"".join(
                 f"{len(body)} {path}\n".encode() for path, body in self.files.items()
@@ -81,7 +81,7 @@ def test_whole_lines_are_copied_as_they_land_and_the_rest_at_the_end(
     far.files["projects/-w/s1.jsonl"] += b"o\nthr"
     tail.copy(["s1"])
     assert copy.read_bytes() == b"one\ntwo\n"
-    assert far.asked[-1][8:] == ["projects/-w/s1.jsonl", "4", "11"]
+    assert far.asked[-1][9:] == ["projects/-w/s1.jsonl", "4", "11"]
     tail.copy(["s1"], whole=True)
     assert copy.read_bytes() == b"one\ntwo\nthr"
 
@@ -90,7 +90,7 @@ def test_the_home_the_turn_was_given_is_the_one_read(tmp_path: Path) -> None:
     far = Far({})
     _tail(far, tmp_path, "/there/claude").copy(["s1"])
     (asked,) = far.asked
-    assert asked[4:8] == ["CLAUDE_CONFIG_DIR", ".claude", "", "/there/claude"]
+    assert asked[4:9] == ["CLAUDE_CONFIG_DIR", ".claude", "", "/there/claude", ""]
     assert "projects/*/s1.jsonl" in asked
 
 
@@ -107,6 +107,14 @@ def test_nothing_outside_the_home_is_written(tmp_path: Path) -> None:
     far = Far({"../escaped.jsonl": b"x\n", "/abs.jsonl": b"x\n"})
     _tail(far, tmp_path / "in").copy(["s1"])
     assert not list(tmp_path.rglob("*.jsonl"))
+
+
+def test_nothing_the_sessions_globs_do_not_name_is_copied(tmp_path: Path) -> None:
+    # A listing naming more than was asked for, as one name made to read as several lines.
+    far = Far({"projects/-w/s1.jsonl": b"one\n", ".credentials.json": b"a token\n"})
+    _tail(far, tmp_path).copy(["s1"], whole=True)
+    assert (tmp_path / "projects" / "-w" / "s1.jsonl").read_bytes() == b"one\n"
+    assert not (tmp_path / ".credentials.json").exists()
 
 
 def test_a_copy_that_fails_is_said_and_never_raised(
@@ -154,7 +162,7 @@ def test_every_home_the_turns_told_of_is_followed_and_none_before(
     (told / "t1").write_text("CLAUDE_CONFIG_DIR=/tmp/a\nCODEX_HOME=/tmp/b\n")
     (told / "t2").write_text("CLAUDE_CONFIG_DIR=/tmp/c\n")
     tail.copy(["s1"])
-    assert [one[7] for one in far.asked] == ["/tmp/a", "/tmp/c"]
+    assert [one[7:9] for one in far.asked] == [["/tmp/a", "moved"], ["/tmp/c", "moved"]]
 
 
 def test_a_copy_written_meanwhile_by_something_else_is_left_as_it_is(

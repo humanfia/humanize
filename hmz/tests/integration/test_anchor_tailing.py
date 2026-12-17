@@ -7,6 +7,8 @@ its home where that machine's own home says.
 
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -112,6 +114,94 @@ def test_what_a_cli_elsewhere_logs_is_copied_from_its_own_home_in_whole_lines(
     assert not list(copied.glob("projects/*/s2.jsonl"))
 
 
+def test_a_log_or_a_directory_on_its_way_swapped_for_a_link_once_listed_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    far = fakes(tmp_path, monkeypatch)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    anchor = AnchorConfig(
+        target=f"ssh://work-{tmp_path.name}", harness=f"ssh://gpu-{tmp_path.name}"
+    )
+    way = road(anchor)
+    profile = named("claude")
+    assert way is not None
+    assert profile is not None
+    project = far.home / ".claude" / "projects" / "-w"
+    logged = project / "s1.jsonl"
+    on_its_way = project / "s1" / "subagents" / "a"
+    on_its_way.mkdir(parents=True)
+    logged.write_bytes(b'{"one": 1}\n')
+    (on_its_way / "agent.jsonl").write_bytes(b'{"two": 2}\n')
+    kept_from_it = tmp_path / "kept-from-it"
+    kept_from_it.mkdir()
+    for name in ("log", "agent.jsonl"):
+        (kept_from_it / name).write_bytes(b'{"what its fence keeps from it": 1}\n' * 4)
+    # The CLI racing the copy: as soon as they have been listed, its log a link to a file of
+    # those, and a directory on the way to another log a link to the directory they are in.
+    shims = tmp_path / "far-shims"
+    shims.mkdir()
+    (shims / "find").write_text(
+        f'#!/bin/sh\nlisted=$("{shutil.which("find")}" "$@")\n'
+        f'ln -sfn "{kept_from_it}/log" "{logged}"\n'
+        f'[ -h "{on_its_way}" ] || {{ mv "{on_its_way}" "{on_its_way}.was" && '
+        f'ln -s "{kept_from_it}" "{on_its_way}"; }}\n'
+        'printf "%s\\n" "$listed"\n'
+    )
+    (shims / "find").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{shims}{os.pathsep}{os.environ['PATH']}")
+    copied = tmp_path / "epic" / "sessions" / "claude"
+
+    Tail(way, profile, copied).copy(["s1"], whole=True)
+
+    assert logged.is_symlink()
+    assert on_its_way.is_symlink()
+    assert not any(
+        b"keeps from it" in one.read_bytes()
+        for one in copied.rglob("*")
+        if one.is_file()
+    )
+
+
+def test_a_link_in_place_of_a_copy_here_is_not_written_through(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    far = fakes(tmp_path, monkeypatch)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    anchor = AnchorConfig(
+        target=f"ssh://work-{tmp_path.name}", harness=f"ssh://gpu-{tmp_path.name}"
+    )
+    way = road(anchor)
+    profile = named("claude")
+    assert way is not None
+    assert profile is not None
+    logged = far.home / ".claude" / "projects" / "-w" / "s1.jsonl"
+    logged.parent.mkdir(parents=True)
+    logged.write_bytes(b'{"one": 1}\n')
+    copied = tmp_path / "epic" / "sessions" / "claude"
+    tail = Tail(way, profile, copied)
+    tail.copy(["s1"])
+    copy = copied / "projects" / "-w" / "s1.jsonl"
+    assert copy.read_bytes() == b'{"one": 1}\n'
+    # What an agent whose fence writes the run's sessions could put there: a link in place of
+    # the copy, and one in place of a directory on the way to another.
+    theirs = tmp_path / "theirs"
+    theirs.write_bytes(b"theirs\n")
+    copy.unlink()
+    copy.symlink_to(theirs)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (copied / "projects" / "-x").symlink_to(elsewhere)
+    (far.home / ".claude" / "projects" / "-x").mkdir()
+    (far.home / ".claude" / "projects" / "-x" / "s1.jsonl").write_bytes(b"echo x\n")
+    with logged.open("ab") as more:
+        more.write(b"echo more\n")
+
+    tail.copy(["s1"], whole=True)
+
+    assert theirs.read_bytes() == b"theirs\n"
+    assert not list(elsewhere.iterdir())
+
+
 #: A turn keeping a session under its home, which a provider moved into its private directory.
 _KEEPS_UNDER_ITS_HOME = (
     'mkdir -p "$CLAUDE_CONFIG_DIR/projects/-w" && '
@@ -206,3 +296,61 @@ def test_a_session_under_a_projected_home_is_copied_as_it_goes(
     assert copy.read_bytes() == b"one\ntwo\n"
     assert not list(told.iterdir()), "told only while the turn runs"
     assert not (copied / ".credentials.json").exists()
+
+
+#: A turn putting a link in place of the home its account moved into the turn's directory.
+_LINKS_ITS_MOVED_HOME = (
+    'mv "$CLAUDE_CONFIG_DIR" "$CLAUDE_CONFIG_DIR.was" && ln -s "$1" "$CLAUDE_CONFIG_DIR" && '
+    ': > "$2" && while [ ! -e "$3" ]; do sleep 0.1; done'
+)
+
+
+def test_a_link_in_place_of_a_moved_home_is_not_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fakes(tmp_path, monkeypatch)
+    project = tmp_path / "project"
+    project.mkdir()
+    creds = tmp_path / "creds"
+    creds.mkdir()
+    (creds / ".credentials.json").write_text("a token\n")
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "projects" / "-w").mkdir(parents=True)
+    (elsewhere / "projects" / "-w" / "s1.jsonl").write_bytes(b'{"elsewhere": 1}\n')
+    copied = tmp_path / "epic" / "sessions" / "claude"
+    told = tmp_path / "homes"
+    told.mkdir()
+    linked, go = tmp_path / "linked", tmp_path / "go"
+    settings = AnchorConfig(
+        target=f"ssh://box-{tmp_path.name}",
+        workspace=str(project),
+        native=True,
+        projects=(("CLAUDE_CONFIG_DIR", str(creds)),),
+        tells=str(told),
+    )
+    way = road(settings)
+    profile = named("claude")
+    assert way is not None
+    assert profile is not None
+    tail = Tail(way, profile, copied, told=told)
+
+    turn = launch.popen(
+        settings.command(
+            [
+                "/bin/sh",
+                "-c",
+                _LINKS_ITS_MOVED_HOME,
+                "turn",
+                *map(str, (elsewhere, linked, go)),
+            ]
+        ),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        _soon(lambda: linked.exists() and any(told.iterdir()))
+        tail.copy(["s1"], whole=True)
+    finally:
+        go.touch()
+        turn.communicate(timeout=60)
+    assert not list(copied.rglob("*.jsonl"))
