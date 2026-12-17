@@ -252,7 +252,7 @@ class Graph(Sheet[None]):
 
     def _exomyth(self) -> None:
         """Opens the epic in Exomyth."""
-        from .exomyth import Exomyth
+        from .exomyth.screen import Exomyth
 
         self._interface().push_screen(Exomyth(self._ran, daemon=self._daemon))
 
