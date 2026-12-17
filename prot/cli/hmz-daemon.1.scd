@@ -130,7 +130,11 @@ as the service *install* writes.
 	daemon and its children, including its PATH. Csh and tcsh run as login
 	shells with their interactive startup sections. If the shell fails or takes
 	longer than five seconds, *serve* reports the failure on standard error
-	and uses the inherited environment.
+	and uses the inherited environment. The daemon, however it is started, and
+	each flow runner drop the empty and relative entries of their PATH as they
+	start, and *serve* again once it has the login shell's; a PATH that is unset
+	or left with none becomes the system's standard search path, as *confstr*(3)
+	gives it. Their children inherit it.
 
 *HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	The daemon and its children keep the caller's values for these locations.

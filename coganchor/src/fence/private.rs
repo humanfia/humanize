@@ -342,13 +342,16 @@ impl Fence {
                     .is_err_and(|why| super::policy::errno_of(why) != Some(libc::ENOTDIR)))
         {
             let reason = if !bubblewrap::available(!self.online) {
-                "Auto checked bubblewrap, but it is unavailable for this permission."
+                let here = bubblewrap::refused(!self.online)
+                    .map(|why| format!("; here, {why}"))
+                    .unwrap_or_default();
+                format!("Auto checked bubblewrap, but it is unavailable for this permission{here}.")
             } else if let Ok(masked) = self.protected(Backend::Bwrap)
                 && bubblewrap::fits(&masked)
             {
                 return Ok((Prepared::Bwrap, masked, Withdrawn::new()));
             } else {
-                "Auto tried bubblewrap, but it could not put up this fence."
+                "Auto tried bubblewrap, but it could not put up this fence.".to_owned()
             };
             if let Err(why) = &expanded {
                 return Err(format!("{}. {reason}", spelled(why)));

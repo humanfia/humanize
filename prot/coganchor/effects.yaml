@@ -4,6 +4,7 @@
 # {client:...} what a client asks over the control socket, {target:...} a target it names,
 # {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
 # {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
+# {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -34,6 +35,7 @@ filesystem:
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
     - "{self}"  # metadata: whether a path names this very program, told by device and inode
+    - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
@@ -292,7 +294,7 @@ env:
     - "{client:preload}"  # the same: the variable it was loaded through
   write:
     - TMPDIR
-    - PATH  # `--path`, ahead of the PATH the agent would otherwise have
+    - PATH  # `--path`, ahead of the PATH the agent would otherwise have; and this program's own as it starts, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
     - TMP
     - TEMP
     - XDG_CACHE_HOME
@@ -331,7 +333,7 @@ subprocess:
     - "{arg:program}"  # `internal fence` and `cog --plain`
     - coganchor
     - /usr/bin/sandbox-exec
-    - bwrap
+    - bwrap  # the first `{bwrap}` that neither as named nor where its links lead, nor any directory above either, is this user's or writable by them, run by where its links lead; for root, one of the fixed places is also taken without that check
     - ssh
     - env
     - docker
