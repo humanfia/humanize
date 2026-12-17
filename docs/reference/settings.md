@@ -140,7 +140,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
 | `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
-| `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
+| `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
 
@@ -300,7 +300,7 @@ A value is either a command (list of strings) or a mapping:
 
 Editing a CLI in the interfaces preserves `hosts` and `state`.
 
-When the file is read, Humanize fixes two kinds of mistakes in it and logs each fix: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
+Humanize fixes two kinds of mistakes in it: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Reading the file never changes it: an entry is read fixed, and the next write of the file, of any setting, writes it fixed and logs each fix. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
 
 ## `runtimes`
 

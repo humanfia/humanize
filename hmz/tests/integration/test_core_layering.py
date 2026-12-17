@@ -61,8 +61,9 @@ ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
     # The machine directory the daemon's is in, and the state directory beside it.
     "hmz.where": {"hmz.places"},
-    # Written whole, in the config directory.
-    "hmz.settings": {"hmz.atomic", "hmz.places"},
+    # Written whole, in the config directory; read and written with its own fixes, an `-e`
+    # kept the old way respelled as the runtimes' model says.
+    "hmz.settings": {"hmz.atomic", "hmz.model.machines", "hmz.places"},
     # Whether to report, as the settings file says.
     "hmz.telemetry": {"hmz.settings"},
     # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing, at a
@@ -94,7 +95,7 @@ ALLOWED: dict[str, set[str]] = {
     # errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
-    "hmz.runtime.settings": {"hmz.runtime.kept", "hmz.coganchor.machines.store"},
+    "hmz.runtime.settings": {"hmz.runtime.kept"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
     "hmz.runtime.migration": {"hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},

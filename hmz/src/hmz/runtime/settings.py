@@ -28,7 +28,6 @@ set up, and remembered here against that flow's own name for it.
 
 from __future__ import annotations
 
-import copy
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
@@ -47,10 +46,6 @@ POLICIES = ("session", "interval", "end")
 
 #: What a backup target may be called: one short word, since it is a directory and a flag.
 TARGET_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
-
-#: Where the file says how it spells an environment, which every write writes: see
-#: :data:`hmz.coganchor.machines.store.SPELLING`.
-_SPELLING = "spelling"
 
 
 class Target(NamedTuple):
@@ -85,11 +80,8 @@ class Settings:
         from hmz import settings
 
         self._where = str(Path(workspace or Path.cwd()).resolve())
+        # Read as the file's own fixes leave it: an environment kept the old way, respelled.
         self._held = settings.read()
-        if _SPELLING not in self._held and _respelled(copy.deepcopy(self._held)):
-            # Once, for every workspace, and marked so as every write is: `ssh@gpu/x` kept
-            # from here on is the runtime `gpu`, never read again as a host nobody saved.
-            self._write(_respell)
 
     @property
     def flow(self) -> str:
@@ -355,8 +347,8 @@ class Settings:
         Returns:
           One `<driver>[@<provider>][/<workdir>]` per role, and nothing at all for a flow
           that was given none here -- one whose environments are the workspace it runs in.
-          One kept the way `-e` spelled it before an `@` was a provider's alone was written
-          again as it is spelled now when the file was first read.
+          One kept the way `-e` spelled it before an `@` was a provider's alone is read as it
+          is spelled now, and written so by the next write of the file.
         """
         held = self._kept(flow, "envs")
         if not all(isinstance(one, str) for one in held.values()):
@@ -619,64 +611,11 @@ class Settings:
         """
         from hmz import settings
 
-        def marked(held: dict[str, Any]) -> None:
-            change(held)
-            held[_SPELLING] = _spelling()
-
         try:
-            self._held = settings.changes(marked)
+            self._held = settings.changes(change)
         except (OSError, ValueError):
             # Remembered for as long as this is, which is all it can be.
             change(self._held)
-
-
-def _spelling() -> int:
-    """How an environment written now is spelled."""
-    from hmz.coganchor.machines.store import SPELLING
-
-    return SPELLING
-
-
-def _respelled(held: dict[str, Any]) -> bool:
-    """Spells every environment in one reading of the file as `-e` spells one now.
-
-    What was kept before an `@` was a provider's alone -- `local@/x`, `docker@local/x`,
-    `swarm@local/x`, `apple-container@local/x`, an ssh host nobody saved out of brackets -- in
-    every workspace, and nothing else.
-
-    Args:
-      held: The reading, which is changed in place.
-
-    Returns:
-      Whether anything was.
-    """
-    kept = [
-        envs
-        for entry in _mapping(held.get("workspaces")).values()
-        for flow in _mapping(_mapping(entry).get("flows")).values()
-        if (envs := _mapping(_mapping(flow).get("envs")))
-    ]
-    if not kept:
-        return False  # nothing to read, and nothing of `-e` to load to read it
-    from hmz.coganchor.machines.store import respelled
-
-    changed = False
-    for envs in kept:
-        for role, spec in envs.items():
-            if isinstance(spec, str) and (now := respelled(spec)) != spec:
-                envs[role] = now
-                changed = True
-    return changed
-
-
-def _respell(held: dict[str, Any]) -> None:
-    """:func:`_respelled`, as a change :meth:`Settings._write` makes.
-
-    Of a reading not marked yet, and only that: another writer since may have respelled and
-    marked it, after which what it holds is spelled as it is meant.
-    """
-    if _SPELLING not in held:
-        _respelled(held)
 
 
 def _target(raw: object) -> Target:

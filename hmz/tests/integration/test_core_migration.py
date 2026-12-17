@@ -16,6 +16,7 @@ import pytest
 
 from hmz import atomic
 from hmz.cli import main
+from hmz.model.machines import SPELLING
 from hmz.places import config, data, state
 from hmz.runtime import epic
 
@@ -100,7 +101,11 @@ def test_copy_consent_and_later_cleanup_are_separate(
     assert "every machine sharing these paths" in told
     assert "later to clean up" in told
     assert receipt() == "copied"
-    assert tomllib.loads((config() / "settings.toml").read_text()) == {"a": 1}
+    # Written as a write writes it: in the spelling of now.
+    assert tomllib.loads((config() / "settings.toml").read_text()) == {
+        "a": 1,
+        "spelling": SPELLING,
+    }
     assert copied.read_text() == account.read_text()
     assert copied.stat().st_mode & 0o777 == 0o600
     assert not copied.with_name("outside").is_symlink()
