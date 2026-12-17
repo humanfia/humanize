@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import signal
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, NoReturn, Self, cast
 from unittest import mock
 
 import pytest
@@ -270,24 +271,89 @@ def test_a_chat_that_ended_under_the_turn_is_not_ended_again(chats: mock.Mock) -
     chats.rest.assert_not_called()
 
 
+class _Ended(BaseException):
+    """The process ended, by `os._exit`, with a status."""
+
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+@pytest.fixture
+def ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`os._exit`, raising where it would end the process, so that the test sees how."""
+
+    def exits(code: int) -> NoReturn:
+        raise _Ended(code)
+
+    monkeypatch.setattr(os, "_exit", exits)
+
+
+@pytest.mark.usefixtures("ends")
 @pytest.mark.parametrize(
-    ("signum", "status"),
-    [(signal.SIGINT, 130), (signal.SIGTERM, 143), (signal.SIGHUP, 129)],
+    ("signum", "status", "opening"),
+    [
+        (signal.SIGINT, 130, False),
+        (signal.SIGTERM, 143, False),
+        (signal.SIGHUP, 129, False),
+        # While the session opens, before anything is asked of it.
+        (signal.SIGTERM, 143, True),
+    ],
 )
-def test_a_signal_leaves_the_chat_to_its_host_and_exits_as_the_signal_says(
-    chats: mock.Mock, signum: int, status: int
+def test_a_signal_leaves_the_chat_to_its_host_and_ends_the_process_as_it_says(
+    chats: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    signum: int,
+    status: int,
+    opening: bool,
 ) -> None:
-    turn = Turn(signals=signum)
-    chats.follow.return_value = turn
-    before = signal.getsignal(signum)
+    chats.follow.return_value = Turn(answer="it parses", signals=signum)
+    if opening:
+        client = cast("mock.Mock", tree.reach).return_value
 
-    assert main(["chat", "start", "--json", "-a", "claude/m", "go"]) == status
+        def reaches(_daemon: str) -> mock.Mock:
+            signal.raise_signal(signum)
+            return client
 
-    # Left, not stopped: the host is let go of and the chat is said nothing.
-    assert turn.closed
+        monkeypatch.setattr(tree, "reach", reaches)
+
+    def kept(_signum: int, _frame: object) -> None:
+        raise AssertionError
+
+    # Whatever the suite was started with, handled here, and handled so again afterwards.
+    before = signal.signal(signum, kept)
+    try:
+        with pytest.raises(_Ended) as ended:
+            main(["chat", "start", "--json", "-a", "claude/m", "go"])
+        assert signal.getsignal(signum) is kept
+    finally:
+        signal.signal(signum, signal.SIG_DFL if before is None else before)
+
+    # There and then: nothing more is said, and the chat is neither ended nor stopped.
+    assert ended.value.status == status
+    assert capsys.readouterr() == ("", "")
     chats.rest.assert_not_called()
     chats.stop.assert_not_called()
-    assert signal.getsignal(signum) == before
+
+
+@pytest.mark.usefixtures("ends")
+@pytest.mark.parametrize("reading", ["", "--json", "--events"])
+def test_a_clock_that_may_be_drawn_is_taken_down_before_the_process_ends(
+    chats: mock.Mock, monkeypatch: pytest.MonkeyPatch, reading: str
+) -> None:
+    unclocking = mock.Mock()
+    monkeypatch.setattr("hmz.cli.output.unclocking", unclocking)
+    chats.follow.return_value = Turn(answer="it parses", signals=signal.SIGINT)
+
+    with pytest.raises(_Ended):
+        main(["chat", "start", *filter(None, [reading]), "-a", "claude/m", "go"])
+
+    # Only where a person is reading, who is drawn a clock.
+    if reading:
+        unclocking.assert_not_called()
+    else:
+        unclocking.return_value.assert_called_once_with()
 
 
 def test_saying_asks_the_chat_and_ends_a_host_only_this_started(

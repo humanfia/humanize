@@ -72,28 +72,39 @@ _SESSION = (
 )  # fmt: skip
 
 
-class _Left(BaseException):
-    """A signal, taken while a chat is followed: leave it to its host, and exit as it says."""
-
-    def __init__(self, signum: int) -> None:
-        super().__init__(signum)
-        self.signum = signum
-
-
 @contextlib.contextmanager
-def _leaving() -> Generator[list[int]]:
-    """Leaves the chat to its host on an interrupt, a terminate or a hangup.
+def _leaving(call: Call) -> Generator[None]:
+    """Leaves the chat to its host on an interrupt, a terminate or a hangup, by ending there.
 
-    Raised from the signal's own frame, which is this thread waiting on the turn or a call:
-    there is nothing to unwind but this process's session, which closing lets go of, and the
-    chat goes on without it.
+    The chat is held by its host, and what this process holds of it is its session, which a
+    daemon lets go of, and all it held, once it has closed: at once for one reached over a
+    socket or ssh, whose carrier ends with its input, and over p2p once the far daemon finds
+    the connection gone. So the handler ends the process there and then -- whatever else runs
+    in it -- with 128 plus the signal's number, and nothing more is written. A clock that may
+    be drawn at the foot of the turn is taken off the terminal first, since nothing after
+    would; what was started to reach another machine's daemon, a probe or a replacement of
+    hmz there, is left to end on its own. An exception raised from the signal's frame instead
+    lands wherever this thread stood -- inside `threading`, say, between taking a lock and
+    letting it go -- and can leave the lock let go of twice, ending the command with that
+    error, or held for good, so that closing the session waits on it for ever.
 
-    Yields:
-      Where the signal that ended it is written, once one has.
+    In place before the session is opened, so a signal while it is opened leaves as well.
+
+    Args:
+      call: The command, which draws a clock unless a program is reading.
     """
+    import os
+
+    from hmz.cli.output import unclocking
+
+    unclocks = None if call.json else unclocking()
 
     def leaves(signum: int, _frame: object) -> None:
-        raise _Left(signum)
+        try:
+            if unclocks is not None:
+                unclocks()
+        finally:
+            os._exit(128 + signum)
 
     was: dict[int, Any] = {}
     for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -101,11 +112,8 @@ def _leaving() -> Generator[list[int]]:
             # A signal somebody chose to have ignored stays so, as it does for `hmz run`.
             if signal.getsignal(one) != signal.SIG_IGN:
                 was[one] = signal.signal(one, leaves)
-    left: list[int] = []
     try:
-        yield left
-    except _Left as signalled:
-        left.append(signalled.signum)
+        yield
     finally:
         for one, before in was.items():
             signal.signal(one, signal.SIG_DFL if before is None else before)
@@ -221,28 +229,42 @@ def _hears(call: Call, turn: Turn) -> None:
 
 
 def _answers(call: Call, started: Started, turn: Turn | None) -> int | None:
-    """Says how a turn went, or that none was waited for, and answers the exit status."""
+    """Says how a turn went, or that none was waited for, and answers the exit status.
+
+    Out at once: a signal after this ends the process there and then, and what still sat in a
+    buffer would go with it.
+    """
     said = {"chat": started.chat, "workspace": started.workspace, "slot": started.slot}
-    if turn is None:
+    try:
+        if turn is None:
+            call.answers(
+                {**said, "answer": "", "notes": [], "detached": True}, [started.chat]
+            )
+            return None
+        how, why = turn.ended or ("", "")
+        if turn.failed or how in ("failed", "crashed", "gone"):
+            # A turn that failed is said in the conversation and the chat goes on, but it is
+            # still the one turn this was asked for.
+            message = turn.failed or why or t("The turn failed.")
+            if call.json:
+                error = {"code": 0, "message": message}
+                print(json.dumps({"error": error, **said}, ensure_ascii=False))
+            else:
+                print(f"hmz {' '.join(call.path)}: {message}", file=sys.stderr)
+            return REFUSED
         call.answers(
-            {**said, "answer": "", "notes": [], "detached": True}, [started.chat]
+            {
+                **said,
+                "answer": turn.answer or "",
+                "notes": turn.notes,
+                "detached": False,
+            }
         )
         return None
-    how, why = turn.ended or ("", "")
-    if turn.failed or how in ("failed", "crashed", "gone"):
-        # A turn that failed is said in the conversation and the chat goes on, but it is still the
-        # one turn this was asked for.
-        message = turn.failed or why or t("The turn failed.")
-        if call.json:
-            error = {"code": 0, "message": message}
-            print(json.dumps({"error": error, **said}, ensure_ascii=False))
-        else:
-            print(f"hmz {' '.join(call.path)}: {message}", file=sys.stderr)
-        return REFUSED
-    call.answers(
-        {**said, "answer": turn.answer or "", "notes": turn.notes, "detached": False}
-    )
-    return None
+    finally:
+        if sys.stdout is not None:  # None where it was closed as the command began
+            with contextlib.suppress(OSError, ValueError):
+                sys.stdout.flush()
 
 
 def _ends(call: Call, started: Started, turn: Turn) -> None:
@@ -268,7 +290,7 @@ def _start(call: Call) -> int | None:
     if call.no_folder and call.worktree:
         raise Refused(t("A worktree needs a folder"))
     code = None
-    with _leaving() as left:
+    with _leaving(call):
         chats = call.client.chats
         at = None if call.no_folder else workspace(call)
         agent = call.agent or (chats.remembered(at) if at else "")
@@ -296,7 +318,7 @@ def _start(call: Call) -> int | None:
         # Said before the host is ended, which what the turn came to does not wait on.
         code = _answers(call, started, turn)
         _ends(call, started, turn)
-    return 128 + left[0] if left else code
+    return code
 
 
 def _say(call: Call) -> int | None:
@@ -307,7 +329,7 @@ def _say(call: Call) -> int | None:
     if not call.message.strip():
         raise Refused(t("The message is empty; a turn starts with something said."))
     code = None
-    with _leaving() as left:
+    with _leaving(call):
         chats = call.client.chats
         if call.detach:
             held = chats.hold(call.chat)
@@ -322,7 +344,7 @@ def _say(call: Call) -> int | None:
         code = _answers(call, started, turn)
         if ours:
             _ends(call, started, turn)
-    return 128 + left[0] if left else code
+    return code
 
 
 def _list(call: Call) -> None:
