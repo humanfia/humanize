@@ -4,3 +4,10 @@ rules:
     # Each `./` here is read after the checkout of the commit being run, which is what `$/`
     # would name anyway.
     disable: true
+  dangerous-triggers:
+    # alert.yml reports on a run of check.yml through the API: it runs only its own script, from a
+    # sparse checkout of main, and checks out nothing of the run it reports on. It posts only fixed
+    # text with the run's id, attempt, commit, conclusion and URL, each checked against its form
+    # first.
+    ignore:
+      - alert.yml
