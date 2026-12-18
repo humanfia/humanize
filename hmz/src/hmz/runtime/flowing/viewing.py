@@ -111,6 +111,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookParams,
 )
+from hmz.model.budget import Counting, Strictness
 
 from .declaring import Grant
 from .journaling import SESSION
@@ -260,8 +261,9 @@ class _Sink:
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
+        worst = counting
         with self._lock:
             node: Call | None = self._node
             while node is not None:
@@ -269,9 +271,13 @@ class _Sink:
                 node.peak = max(node.peak, node.cost)
                 node.tokens += output_tokens
                 node.secs += duration
-                node.complete = node.complete and complete
+                # A sum past what a float holds is no sum of dollars, however each part of
+                # it was priced: what this call has spent is not known from here on.
+                held = counting if math.isfinite(node.cost) else Counting.UNKNOWN
+                node.counting = min(node.counting, held)
+                worst = min(worst, held)
                 node = node.parent
-        if not complete and self._uncounted is not None:
+        if self._uncounted is not None and not self._node.run.strict.holds(worst):
             self._uncounted.fire()
 
 
@@ -299,10 +305,10 @@ class _Naming(_Sink):
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
         super().add(
-            cost=cost, output_tokens=output_tokens, duration=duration, complete=complete
+            cost=cost, output_tokens=output_tokens, duration=duration, counting=counting
         )
         session = self._session
         handle = session._handle
@@ -323,9 +329,11 @@ class Uncounted:
     """Under strict cost caps, a turn some finite cost limit is over, while it is under way.
 
     A limit that cannot count what is spent against it cannot hold, whatever its grace: once
-    the turn spends what cannot be counted, it is stopped at once -- and so is every other
-    turn under way under one of the same limits -- and raises `CostUnknown` in place of
-    whatever stopping it made of it (:meth:`raised`). Every later turn under those limits is
+    the turn spends what cannot be counted as the run's strictness takes
+    (:meth:`~hmz.model.budget.Strictness.holds`) -- not known, or accounted where only what is
+    exact counts -- it is stopped at once, and so is every other turn under way under one of
+    the same limits, and raises `CostUnknown` in place of whatever stopping it made of it
+    (:meth:`raised`). Every later turn under those limits is
     refused before it starts (:meth:`hmz.runtime.flowing.engine.Call.limits`), and so is this
     one where such a spend landed after that check, before it was held here.
 
@@ -366,7 +374,7 @@ class Uncounted:
         with self._run.lock:
             # Looked at and held at once, under the lock every spend is counted under: a spend
             # landing between the two would stop no turn (:meth:`fire`).
-            if any(not one.complete for one in capped):
+            if any(not self._run.strict.holds(one.counting) for one in capped):
                 self.fired = True
             else:
                 self._run.capped[id(handle)] = self
@@ -898,7 +906,7 @@ class AgentView:
         # spends what cannot be counted.
         uncounted = (
             Uncounted(node, handle, budget, self._role)
-            if node.run.strict and limits.cost is not None
+            if node.run.strict is not Strictness.OFF and limits.cost is not None
             else None
         )
         try:

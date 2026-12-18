@@ -404,16 +404,20 @@ def _json(model: Any) -> Any:
 
 
 def _spending(usage: Usage | None) -> dict[str, Any]:
-    """What a run has spent, as a snapshot says it: `usage`, and `cost_complete` beside it.
+    """What a run has spent, as a snapshot says it: `usage`, how well that is known beside it.
 
-    Beside rather than in it: `usage` is said as it always was, which a client written before
-    a cost could be not known reads as a `Usage` that refuses a key it does not know.
+    `cost_complete` and `cost_accounted` beside rather than in it: `usage` is said as it
+    always was, which a client written before a cost could be not known, or accounted, reads
+    as a `Usage` that refuses a key it does not know.
     """
     if usage is None:
-        return {"usage": None, "cost_complete": None}
+        return {"usage": None, "cost_complete": None, "cost_accounted": None}
     return {
-        "usage": json.loads(usage.model_dump_json(exclude={"cost_complete"})),
+        "usage": json.loads(
+            usage.model_dump_json(exclude={"cost_complete", "cost_accounted"})
+        ),
         "cost_complete": usage.cost_complete,
+        "cost_accounted": usage.cost_accounted,
     }
 
 

@@ -714,13 +714,19 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
 
     held = checked().strict_cost_caps
     assert held is not None
-    assert (held.on, held.by) == (False, "default")
+    assert (held.on, held.by, held.accounted) == (False, "default", False)
+    # Accounted; and a strict setting misspelt, which must not read as off: held exactly.
+    for value, accounted in (("accounted", True), ("acounted", False)):
+        setting("strict_cost_caps", value=value)
+        held = checked().strict_cost_caps
+        assert held is not None
+        assert (held.on, held.by, held.accounted) == (True, "settings", accounted)
 
     setting("strict_cost_caps", value=True)
     run = checked()
     held = run.strict_cost_caps
     assert held is not None
-    assert (held.on, held.by) == (True, "settings")
+    assert (held.on, held.by, held.accounted) == (True, "settings", False)
     # Checked of the list kept, which is none yet: the start fetches it, then decides.
     assert (
         run.unreadable()
@@ -881,6 +887,43 @@ def test_strict_cost_caps_refuse_to_resume_a_line_written_before_the_rule(
         "budget.cost=inf"
     ) in refused.stderr
     setting("strict_cost_caps", value=False)
+    assert _chase("-p", "budget.cost=1", "--resume").returncode == 0
+
+
+def test_strict_cost_caps_resume_an_accounted_line_only_where_they_take_it(
+    project: Path,
+) -> None:
+    priced()
+    assert _chase().returncode == 0
+    epics = Hmz(project).epics
+    (first,) = epics.all()
+    ran_as = epics.read(first)
+    assert ran_as is not None
+    # As a run whose spend was counted from its backend's own records writes it: its
+    # figures' costs said apart, as accounted.
+    record = ran_as.at / "epic.jsonl"
+    lines = [json.loads(one) for one in record.read_text().splitlines()]
+    marked = [
+        {key: value for key, value in one.items() if key != "cost"}
+        | {"accounted_cost": one["cost"]}
+        if one.get("event") in ("usage", "spending") and "cost" in one
+        else one
+        for one in lines
+    ]
+    assert marked != lines
+    record.write_text("".join(json.dumps(one) + "\n" for one in marked))
+    setting("strict_cost_caps", value=True)
+
+    refused = _chase("-p", "budget.cost=1", "--resume")
+
+    assert refused.returncode == 2, refused.stderr
+    assert (
+        f"hmz run: error: {first} cannot be resumed: some of what its line spent is "
+        "accounted rather than exact, which strict cost caps that take only what is "
+        "exact cannot hold under cost=1; resume it with budget.cost=inf, or with "
+        'strict_cost_caps = "accounted"'
+    ) in refused.stderr
+    setting("strict_cost_caps", value="accounted")
     assert _chase("-p", "budget.cost=1", "--resume").returncode == 0
 
 

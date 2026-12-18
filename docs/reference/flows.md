@@ -382,6 +382,7 @@ class Usage(BaseModel):
     cost: float = 0.0
     output_tokens: int = 0
     cost_complete: bool = True
+    cost_accounted: bool = True
 ```
 
 | Name | Meaning |
@@ -396,6 +397,7 @@ class Usage(BaseModel):
 | `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. In `Usage`, priced at the price list the epic read when it started. |
 | `output_tokens` | Output tokens allowed or spent. |
 | `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
+| `cost_accounted` | In `Usage`, whether `cost` is everything the turns cost where what is *accounted* counts as well as what is exact: `True` wherever `cost_complete` is, and also where some of it was counted from the backend's own record of each response under controls Humanize checked, each response priced at the model its record names. An accounted cost is a count, not a bound. `False`, and it stays `False`, for spending neither exact nor accounted. Given no value, it is what `cost_complete` is. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 
@@ -755,7 +757,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `DurationExceeded` | `BudgetExceeded`, `TimeoutError` | Budget `duration` elapsed. |
 | `CostExceeded` | `BudgetExceeded` | Budget `cost` was spent. |
 | `OutputTokensExceeded` | `BudgetExceeded` | Budget `output_tokens` were spent. |
-| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](../user/budgets.md#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
+| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](../user/budgets.md#strict), a turn under a finite `cost` limit spent what cannot be counted: not known, or, unless `strict_cost_caps` is `"accounted"`, accounted rather than exact. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
 | `FlowCancelled` | `FlowRuntimeError` | The run was cancelled externally. |
 | `StateNotSerializable` | `FlowRuntimeError`, `TypeError` | A value assigned to `FlowState` is not JSON-serializable. |
 | `OutworlderAway` | `FlowRuntimeError` | The outworlder is away and the prompt has no default answer. |

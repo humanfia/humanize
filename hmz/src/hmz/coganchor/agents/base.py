@@ -24,6 +24,7 @@ from typing import (
 )
 
 from hmz.model.accounts import AUTO, Provider
+from hmz.model.budget import Counting
 
 from .callbacks import Callbacks
 from .clis import Shelf
@@ -1601,6 +1602,20 @@ class AgentBase(ABC):
         return False
 
     @property
+    def counting(self) -> Counting:
+        """How well what this agent's turns spend can be known, before any turn is taken.
+
+        :attr:`~hmz.model.budget.Counting.EXACT` where the agent :attr:`attributes` every
+        token, and :attr:`~hmz.model.budget.Counting.UNKNOWN` otherwise -- the engine's own
+        answer. A driver that counts its turns from its backend's own per-response records,
+        under controls it verifies as each session opens, answers
+        :attr:`~hmz.model.budget.Counting.ACCOUNTED` for a configuration that can be: the
+        session then says each attempt is (:meth:`Attempt.accounted`), or refuses where the
+        verification fails. Asked of the agent, as :attr:`attributes` is.
+        """
+        return Counting.EXACT if self.attributes else Counting.UNKNOWN
+
+    @property
     def effort(self) -> str:
         """How hard this agent's turns are to think, from the next one on.
 
@@ -1775,11 +1790,11 @@ class AgentBase(ABC):
                 self._also_allowed(made)
             return made or None
 
-    def attributes_at(self, nous: str) -> bool | None:
-        """Whether the agent taking this one's turns at a concrete nous says what each model spends.
+    def counting_at(self, nous: str) -> Counting | None:
+        """How well the agent taking this one's turns at a concrete nous can know what it spends.
 
-        This agent's own :attr:`attributes` at its own nous, and at that nous without its
-        effort; elsewhere those of the agent :meth:`stand_in` would make there, made as it
+        This agent's own :attr:`counting` at its own nous, and at that nous without its
+        effort; elsewhere that of the agent :meth:`stand_in` would make there, made as it
         would be but kept nowhere, and with nothing installed for its harness: what a check
         that starts nothing asks before a run.
 
@@ -1787,7 +1802,7 @@ class AgentBase(ABC):
           nous: The concrete nous.
 
         Returns:
-          What that agent's :attr:`attributes` says, or None for a nous that names no agent
+          What that agent's :attr:`counting` says, or None for a nous that names no agent
           that could take a turn of this one's, where no turn is taken.
 
         Raises:
@@ -1796,9 +1811,9 @@ class AgentBase(ABC):
         """
         said = self._elsewhere(nous)
         if said is None:
-            return self.attributes
+            return self.counting
         made = _built(said, self, prepare=False, name=self._id)
-        return made.attributes if made else None
+        return made.counting if made else None
 
     def _elsewhere(self, nous: str) -> str | None:
         """A concrete nous a turn of this agent goes to, or None where it is this agent's own.

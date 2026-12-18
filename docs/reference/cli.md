@@ -3226,6 +3226,7 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `budget` | `object\|null` | The budget of the epic going, or null. |
 | `usage` | `object\|null` | What the epic going has spent, or null. |
 | `cost_complete` | `boolean\|null` | Whether `usage.cost` is all it has spent, or null with `usage`. |
+| `cost_accounted` | `boolean\|null` | Whether `usage.cost` is all it has spent where what is accounted counts too, or null with `usage`. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
 
@@ -3704,6 +3705,7 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `strict_cost_caps` | `object` | Whether strict cost caps hold the epic, and which layer of the settings decided it. |
 | `strict_cost_caps.on` | `boolean` | Whether a cost limit the epic cannot hold refuses it, rather than being warned of. |
 | `strict_cost_caps.by` | `string` | The layer that decided it: `settings`, `default`, or one a distribution of hmz names. |
+| `strict_cost_caps.accounted` | `boolean` | Whether a cost limit also holds what is accounted rather than exact. |
 
 ### hmz flow setup
 

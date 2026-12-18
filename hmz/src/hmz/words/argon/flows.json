@@ -501,6 +501,11 @@
    "text": "the layer that decided it: `settings`, `default`, or one a distribution of hmz names"
   },
   {
+   "wants": "JSON field strict_cost_caps.accounted: whether a cost limit also holds what is accounted rather than exact",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether a cost limit also holds what is accounted rather than exact"
+  },
+  {
    "wants": "summary of `hmz flow setup FLOW`: save what a workspace starts a flow with",
    "where": "command summary in a --help listing",
    "text": "save what a workspace starts a flow with"

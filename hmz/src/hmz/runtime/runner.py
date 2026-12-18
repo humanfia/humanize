@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz import telemetry
 from hmz.model import Refused
+from hmz.model.budget import Counting, Strictness
 
 log = logging.getLogger(__name__)
 
@@ -66,26 +67,64 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
-    from hmz.settings import Switched
 
     from .epic import Epic
+    from .epic.spend import Spent
 
-__all__ = ["STRICT", "Runner", "strict"]
+__all__ = ["STRICT", "Runner", "StrictCostCaps", "strictness"]
 
 #: The setting that holds every finite cost limit strictly: a run whose cost cap could not
 #: hold what it spends is refused rather than warned of (:meth:`Runner.unreadable`).
 STRICT = "strict_cost_caps"
 
+#: What :data:`STRICT` says for the strictness that also holds accounted spending.
+_ACCOUNTED = "accounted"
 
-def strict() -> Switched:
-    """Whether this machine holds finite cost limits strictly, and which layer said so.
 
+class StrictCostCaps(NamedTuple):
+    """How strictly a run holds its finite cost limits, and which layer of the settings said so.
+
+    Attributes:
+      level: How strictly (:class:`hmz.model.budget.Strictness`).
+      by: :data:`hmz.settings.SETTINGS` where the file says anything, and
+        :data:`hmz.settings.DEFAULT` where it says nothing. Text rather than a closed set: a
+        distribution of Humanize may lay a layer of its own over the file and name it here.
+    """
+
+    level: Strictness
+    by: str
+
+    @property
+    def on(self) -> bool:
+        """Whether a cost limit the run cannot hold refuses it, rather than being warned of."""
+        return self.level is not Strictness.OFF
+
+
+def strictness() -> StrictCostCaps:
+    """How strictly this machine holds finite cost limits, and which layer said so.
+
+    `false`, or nothing, is off; `true` exact; `"accounted"` accounted. Anything else is held
+    as exact and warned of, naming the value: a strict setting misspelt must not read as off.
     Read afresh every time it is asked: a run reads it once, as it is made, and keeps what it
     read (:attr:`Runner.strict_cost_caps`).
     """
     from hmz import settings
 
-    return settings.switched(STRICT, otherwise=False)
+    said = settings.at(STRICT)
+    if said is None:
+        return StrictCostCaps(Strictness.OFF, settings.DEFAULT)
+    if said is False:
+        return StrictCostCaps(Strictness.OFF, settings.SETTINGS)
+    if said == _ACCOUNTED:
+        return StrictCostCaps(Strictness.ACCOUNTED, settings.SETTINGS)
+    if said is not True:
+        log.warning(
+            "%s = %r is none of true, false or %r: finite cost limits are held exactly",
+            STRICT,
+            said,
+            _ACCOUNTED,
+        )
+    return StrictCostCaps(Strictness.EXACT, settings.SETTINGS)
 
 
 #: What is told of each session a run opens, as it is opened: the role it was opened for, the
@@ -108,14 +147,14 @@ class _Route(NamedTuple):
         takes it, with what the role was given where that is not the route itself -- a
         virtual nous it starts at, or the nous whose `then` leads there.
       model: The model it runs, which the price list is asked of.
-      attributes: Whether the agent taking a turn there says what each model it runs spends
-        (:meth:`hmz.coganchor.agents.AgentBase.attributes`), or True for a driver that says
+      counting: How well the agent taking a turn there can know what it spends
+        (:meth:`hmz.coganchor.agents.AgentBase.counting`), or exact for a driver that says
         what it spends in dollars itself.
     """
 
     said: str
     model: str
-    attributes: bool
+    counting: Counting
 
 
 def _said(routes: Iterable[_Route]) -> list[str]:
@@ -228,7 +267,7 @@ class Runner:
         self._profile_environment = profile_environment
         #: Whether this run's cost caps are held strictly, read once and kept for its whole
         #: life: before the epic it would pick up is checked, which it decides too.
-        self._strict = strict()
+        self._strict = strictness()
         self._picked_up = self._picks_up(resume)
         from .backing import chosen
 
@@ -558,15 +597,15 @@ class Runner:
         )
         return found
 
-    def _held_to(self, spent: float | None, found: Path, *, certified: bool) -> Budget:
+    def _held_to(self, spent: Spent | None, found: Path, *, certified: bool) -> Budget:
         """What this epic may spend, picking up one whose line spent `spent` before it.
 
         Its cost cap is the line's: what the line spent before it counts against it, once.
         Its duration and output tokens are its own.
 
         Args:
-          spent: What the line spent before it, in US dollars, or None where that cannot be
-            counted.
+          spent: What the line spent before it, in US dollars, and how well that is known;
+            or None where that cannot be counted.
           found: The epic it picks up.
           certified: Whether that is counted under the rule in force
             (:func:`hmz.runtime.epic.certified`): a line written before it may have counted
@@ -575,7 +614,8 @@ class Runner:
         Raises:
           Refused: Under a finite cost cap, for a line whose spend cannot be counted, or one
             that has spent all of it already; and under strict cost caps, for one not
-            counted under the rule in force.
+            counted under the rule in force, or one some of whose spend is accounted where
+            their strictness takes only what is exact.
         """
         from hmz.model.figures import money
 
@@ -597,12 +637,19 @@ class Runner:
                 f"than Humanize counts spend by now, so cost={cost:g} cannot hold it; "
                 "resume it with budget.cost=inf"
             )
-        if spent >= cost:
+        if not self._strict.level.holds(spent.counting):
             raise Refused(
-                f"{found.name} cannot be resumed: its line has spent {money(spent)} of "
-                f"cost={cost:g} already; raise budget.cost to go on"
+                f"{found.name} cannot be resumed: some of what its line spent is accounted "
+                f"rather than exact, which strict cost caps that take only what is exact "
+                f"cannot hold under cost={cost:g}; resume it with budget.cost=inf, or with "
+                'strict_cost_caps = "accounted"'
             )
-        return self._budget.model_copy(update={"cost": cost - spent})
+        if spent.cost >= cost:
+            raise Refused(
+                f"{found.name} cannot be resumed: its line has spent {money(spent.cost)} "
+                f"of cost={cost:g} already; raise budget.cost to go on"
+            )
+        return self._budget.model_copy(update={"cost": cost - spent.cost})
 
     # ----------------------------------------------------------------------- what it is
 
@@ -690,8 +737,8 @@ class Runner:
         return self._recorder
 
     @property
-    def strict_cost_caps(self) -> Switched:
-        """Whether this run's finite cost limits are held strictly, and which layer said so.
+    def strict_cost_caps(self) -> StrictCostCaps:
+        """How strictly this run's finite cost limits are held, and which layer said so.
 
         Read once, as the run was made, and kept for its whole life (:data:`STRICT`).
         """
@@ -715,10 +762,11 @@ class Runner:
         for.
 
         Under strict cost caps (:attr:`strict_cost_caps`) such a cap is not said but refused,
-        and so is one over a route whose harness cannot say what each model it runs spends:
-        what it spends on a model it does not name could be counted against none. Save by a
-        check that fetches nothing, of a kept list a start would fetch first, which says that
-        instead and leaves the start to decide once it has.
+        and so is one over a route whose harness cannot say what each model it runs spends as
+        well as their strictness takes (:meth:`~hmz.model.budget.Strictness.holds`): what it
+        spends on a model it does not name could be counted against none. Save by a check that
+        fetches nothing, of a kept list a start would fetch first, which says that instead and
+        leaves the start to decide once it has.
 
         Args:
           stopped: Asked while the list is waited for, so that a run stopped meanwhile is not
@@ -741,8 +789,9 @@ class Runner:
             for one in self._routes()
             if not listing.quote(_TURN, one.model).complete
         )
+        level = self._strict.level
         unattributed = (
-            _said(one for one in self._routes() if not one.attributes)
+            _said(one for one in self._routes() if not level.holds(one.counting))
             if self._strict.on
             else []
         )
@@ -862,17 +911,17 @@ class Runner:
                 # Asked of the agent a turn there is taken by, made as a walk makes it and kept
                 # nowhere, with nothing installed. One whose driver will not load without what
                 # it depends on being installed cannot be shown to say it, and is taken not to.
-                attributes: bool | None = True
+                counting: Counting | None = Counting.EXACT
                 if isinstance(driver, FlowHarness):
                     try:
-                        attributes = driver.attributes(one)
+                        counting = driver.counting(one)
                     except ValueError:
-                        attributes = False
-                    if attributes is None:
+                        counting = Counting.UNKNOWN
+                    if counting is None:
                         continue  # no agent of the role's can take a turn there
                 via = role if one == given else f"{role}={given}"
                 model = parted(one.partition("/")[2])[0]
-                routes.append(_Route(f"{one} (via {via})", model, attributes))
+                routes.append(_Route(f"{one} (via {via})", model, counting))
         self._reached = routes
         return routes
 
@@ -1019,7 +1068,7 @@ class Runner:
                         pools=self._pool_sources(noticed),
                         attempt=self._attempt,
                         reading=self._rules,
-                        strict=self._strict.on,
+                        strict=self._strict.level,
                     )
                 except BaseException as why:
                     # Written down as its end is said: stopped for one stopped or spent,
@@ -1445,7 +1494,9 @@ class Recorder:
         """
         final = self.usage()
         if not self.settled:
-            final = final.model_copy(update={"cost_complete": False})
+            final = final.model_copy(
+                update={"cost_complete": False, "cost_accounted": False}
+            )
         self._final = final
         self._spent = None
         return final
@@ -1648,18 +1699,22 @@ def spent(
       settled: Whether no turn of it was under way: what one spends is in no figure until it
         ends, so a figure written while one is says no cost, which is what is not known.
     """
+    from .epic.spend import ACCOUNTED_COST
+
     cost = usage.cost
     # Lasting a crash of the machine: what the run goes on to keep is never on disk without
     # what it spent getting there, nor a turn spending without its record saying so.
     epic.keep(
         event,
-        # Said only where it is all the epic spent, as a sum of dollars: settled, complete,
-        # finite and not below nought. Left out otherwise -- a turn under way, something
-        # spent that could not be priced, a price list gone bad under the epic -- and what
-        # the epic spent is then not known, which is what nothing reading it back counts.
+        # Said only where it is all the epic spent, as a sum of dollars: settled, accounted
+        # at least, finite and not below nought -- as `cost` where it is exact, and apart where
+        # it is accounted, which a reader knowing nothing of that takes for no cost. Left out
+        # otherwise -- a turn under way, something spent that could not be priced, a price
+        # list gone bad under the epic -- and what the epic spent is then not known, which is
+        # what nothing reading it back counts.
         **(
-            {"cost": cost}
-            if settled and usage.cost_complete and math.isfinite(cost) and cost >= 0
+            {"cost" if usage.cost_complete else ACCOUNTED_COST: cost}
+            if settled and usage.cost_accounted and math.isfinite(cost) and cost >= 0
             else {}
         ),
         output_tokens=usage.output_tokens,

@@ -5,23 +5,53 @@ under way, and as each turn of it ends (`spending`), and once more as its run cl
 one opened again -- a chat carried on -- says it for each opening. A figure says its cost only
 where it is all the epic had spent, every token of it priced: none while a turn of it is under
 way, which a run that goes then leaves not known, and none once it has spent anything the
-price list could not price. A cost not known is never counted as nought, here or in anything
-summed over it. What a line of epics spent is counted along the line
-(:func:`hmz.runtime.epic.lines.outlay`), off these figures.
+price list could not price. A cost some of which is accounted rather than exact
+(:class:`~hmz.model.budget.Counting`) is said apart (`accounted_cost`) and never as `cost`, so
+that a reader that knows nothing of it -- an earlier Humanize among them -- takes it for no
+cost: it is counted along a line for a run whose strict cost caps take it, and shown as no
+cost. A cost not known is never counted as nought, here or in anything summed over it. What a
+line of epics spent is counted along the line (:func:`hmz.runtime.epic.lines.outlay`), off
+these figures.
 """
 
 from __future__ import annotations
 
 import datetime
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from hmz.model.budget import Counting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from hmz.model.epics import Ran
 
-__all__ = ["dollars", "figures", "owed", "spending", "tallied"]
+__all__ = [
+    "ACCOUNTED_COST",
+    "Spent",
+    "charged",
+    "dollars",
+    "figures",
+    "owed",
+    "spending",
+    "tallied",
+]
+
+#: Where a figure says a cost that is accounted rather than exact, in place of `cost`.
+ACCOUNTED_COST = "accounted_cost"
+
+
+class Spent(NamedTuple):
+    """What epics spent, in US dollars, and how well that is known: exact, or accounted.
+
+    Attributes:
+      cost: The sum.
+      counting: Exact where every figure of it is; accounted where one is accounted.
+    """
+
+    cost: float
+    counting: Counting
 
 
 def figures(events: Sequence[dict[str, Any]]) -> list[dict[str, Any] | None]:
@@ -48,23 +78,47 @@ def figures(events: Sequence[dict[str, Any]]) -> list[dict[str, Any] | None]:
     return openings
 
 
-def owed(events: Sequence[dict[str, Any]]) -> float | None:
-    """What a record's openings spent, in US dollars, as their own figures say.
+def charged(figure: Mapping[str, Any] | None) -> Spent | None:
+    """What one figure says its opening cost, and how well: the one rule every reader reads.
+
+    Exact where it says `cost` and not :data:`ACCOUNTED_COST`, accounted where it says that and
+    not `cost`, each a sum of dollars (:func:`dollars`); not known otherwise -- neither, both,
+    or one that is no sum -- which is never a cost of nought.
+
+    Args:
+      figure: The figure, or None for an opening that said none.
+    """
+    if figure is None:
+        return None
+    exact, accounted = "cost" in figure, ACCOUNTED_COST in figure
+    if exact == accounted:
+        return None
+    cost = dollars(figure["cost" if exact else ACCOUNTED_COST])
+    if cost is None:
+        return None
+    return Spent(cost, Counting.EXACT if exact else Counting.ACCOUNTED)
+
+
+def owed(events: Sequence[dict[str, Any]]) -> Spent | None:
+    """What a record's openings spent, in US dollars, as their own figures say, and how well.
 
     Args:
       events: The record's lines.
 
     Returns:
-      The sum, or None where an opening says no figure of what it spent, or one that is not
-      a sum of dollars -- a cost no price could count, which a figure leaves out.
+      The sum, accounted where a figure of it is (:func:`charged`); or None where an opening
+      says no figure of what it spent, or one that is not a sum of dollars -- a cost no price
+      could count, which a figure leaves out.
     """
     whole = 0.0
+    counting = Counting.EXACT
     for one in figures(events):
-        cost = None if one is None else dollars(one.get("cost"))
-        if cost is None:
+        spent = charged(one)
+        if spent is None:
             return None
-        whole += cost
-    return whole if math.isfinite(whole) else None
+        whole += spent.cost
+        counting = min(counting, spent.counting)
+    return Spent(whole, counting) if math.isfinite(whole) else None
 
 
 def dollars(said: object) -> float | None:
@@ -83,12 +137,18 @@ def tallied(figures: Sequence[Mapping[str, Any] | None]) -> dict[str, Any]:
 
     Output tokens and seconds, each summed over the figures that say it: a count of tokens,
     and a sum of seconds as a sum of dollars is (:func:`dollars`). A cost only where every
-    figure says one: one that does not -- a figure written while a turn was under way, or
-    after something was spent that could not be priced, or an opening that said no figure at
-    all (None) -- leaves what they came to not known, which no sum of the rest is.
+    figure says one exactly: one that does not -- a figure written while a turn was under way,
+    or after something was spent that could not be priced, or an accounted cost, or an
+    opening that said no figure at all (None) -- leaves what they came to not known, which no
+    sum of the rest is (:func:`charged`).
     """
     held: dict[str, Any] = {}
-    costs = [None if one is None else dollars(one.get("cost")) for one in figures]
+    costs = [
+        spent.cost
+        if (spent := charged(one)) is not None and spent.counting is Counting.EXACT
+        else None
+        for one in figures
+    ]
     if costs and None not in costs:
         whole = sum(cost for cost in costs if cost is not None)
         if math.isfinite(whole):

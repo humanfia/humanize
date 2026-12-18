@@ -30,6 +30,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.model import Refused
+from hmz.model.budget import Strictness
 from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
 from hmz.runtime import runner as runner_
@@ -751,7 +752,9 @@ def test_a_run_is_priced_by_the_list_its_start_was_admitted_by(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        runner_, "strict", lambda: SimpleNamespace(on=True, by="settings")
+        runner_,
+        "strictness",
+        lambda: runner_.StrictCostCaps(Strictness.EXACT, "settings"),
     )
     listed: dict[str, object] = {"opus": "listed"}
     monkeypatch.setattr(prices, "read", lambda: Listed(price=dict(listed).get))

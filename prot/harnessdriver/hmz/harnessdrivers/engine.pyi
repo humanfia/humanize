@@ -84,8 +84,9 @@ A report after an end is a later answer's, charged as it came until an end says 
 turn has spent is so what its attempts did; a limit it reached stays reached, and a budget
 spent stays spent.
 
-Exact or unknown: a driver charges an attempt only what it can say exactly, and never apportions
-what it cannot. A driver that reads both its backend's reports of each request and the backend's
+Exact, accounted or unknown (`Counting`, worst first `UNKNOWN`, `ACCOUNTED`, `EXACT`): a driver
+charges an attempt only what it can say, and never apportions what it cannot. A driver that reads
+both its backend's reports of each request and the backend's
 own totals is exact only where the two reconcile: every request it settles is told apart by an
 id, has the final usage its backend said, and was spent on one model whose total rose; and the
 requests settled at each model add up, kind by kind, to exactly what its total rose by. Anything
@@ -93,12 +94,17 @@ else -- a request whose model, end or long-context line it cannot tell, or wheth
 being written, one its backend never showed, a report charged at no model or at a nearer line
 than its request went on past, totals found and not read, a counter that no longer counts from
 where it was settled, totals saying a model bought what no token counts, such as a web search
--- leaves the attempt not exact: the driver charges what it can say and calls
-`Attempt.inexact()`. That attempt's charge is then told as not exact, for good -- a `Charge`
-takes whether it is exact beside what was charged -- which a strict finite cap must not take as
-what was spent. The engine does the same for a try left -- failed, cut off, or its
-reader gone -- while some of what was reported of it is settled by no end, what an end said was
-still going on included.
+-- leaves the attempt not known: the driver charges what it can say and calls
+`Attempt.inexact()`. A driver that counts an attempt from its backend's own per-response records,
+each response priced at the model its record names, under controls it verified for the session,
+rather than from every token reported at the model that served it, calls `Attempt.accounted()`:
+what the records cannot see is a residual it states, never a bound. Either is for good, and an
+attempt's counting only ever falls (`Attempt.counting`); its charge is told it -- a `Charge`
+takes the `Counting` beside what was charged -- and a strict finite cap takes an accounted
+charge only under strict cost caps that take what is accounted, and one not known never. The
+engine leaves an attempt not known for a try left -- failed, cut off, or its reader gone --
+while some of what was reported of it is settled by no end, what an end said was still going on
+included.
 
 A conversation takes one turn or goal at a time: one asked for on the thread of a turn or goal
 still being taken -- by a watcher of it, say -- is refused. A driver whose goal is a prompt of
@@ -108,8 +114,14 @@ its own takes it as a turn with `SessionBase._goal_turn(prompt)`.
 model that served it. False, the engine's own answer, for an agent whose CLI can spend on models
 of its own choosing -- its own subagents, a model it hands requests to -- without reporting what
 each spent, and for one nobody has checked; True only where the driver reports every request at
-the model that served it, as it lands or in what the attempt ends on. What an agent for which it
-is False spends is never taken for all it cost (`hmz.flows.Usage.cost_complete`).
+the model that served it, as it lands or in what the attempt ends on. `AgentBase.counting` says
+how well what an agent's turns spend can be known before any turn: `EXACT` where it attributes,
+`UNKNOWN` otherwise, unless its driver counts its turns from its backend's own records for a
+configuration that can be, which answers `ACCOUNTED`; `AgentBase.counting_at(nous)` asks it of
+the agent a turn at a concrete nous is taken by, starting nothing. What an agent spends is taken
+for all it cost (`hmz.flows.Usage.cost_complete`) only where it is exact, and for all it cost
+where what is accounted counts too (`hmz.flows.Usage.cost_accounted`) only where it is exact or
+accounted.
 """
 
 from typing import Any
@@ -144,6 +156,7 @@ __all__ = [
     "Attempt",
     "Budget",
     "CommandSessionBase",
+    "Counting",
     "Event",
     "Failed",
     "Fence",

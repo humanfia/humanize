@@ -141,6 +141,8 @@ Each try of a turn counts at the model that served it: a try that failed, a retr
 
 The epic's cost is then not known, never $0: its row shows no money. A total over epics, such as a day's on the usage page or `hmz epic usage`, counts the epics whose cost is known and is marked as not exact, neither a minimum nor a maximum: `$1.25+`, or `$?` when nothing in it could be counted. Under `--json`, `cost_complete` is `false` for such a total.
 
+A cost that is *accounted*, counted from the backend's own record of each response rather than from every token reported at the model that served it, is not exact either: a running epic shows it marked not exact, with `cost_accounted` true beside `cost_complete` false in `hmz epic status --json` and the SDK's `Run.usage`. The epic keeps it apart, as accounted, which [strict cost caps](budgets.md#strict) set to `"accounted"` count when the epic is resumed; its row in the epic list shows no money, as for a cost not known.
+
 ## Good to know
 
 - Cost is a list-price estimate per token, even on subscription plans, not your provider's bill.

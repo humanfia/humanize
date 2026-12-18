@@ -903,6 +903,12 @@ COMMANDS = (
                         "the layer that decided it: `settings`, `default`, or one "
                         "a distribution of hmz names",
                     ),
+                    Field(
+                        "strict_cost_caps.accounted",
+                        "boolean",
+                        "whether a cost limit also holds what is accounted rather "
+                        "than exact",
+                    ),
                 ),
                 methods=("flows.check",),
                 see=("flow show", "flow backends", "flow setup"),

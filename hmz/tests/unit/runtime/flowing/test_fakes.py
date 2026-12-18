@@ -49,6 +49,7 @@ from hmz.flows import (
     WorktreeError,
     flow,
 )
+from hmz.model.budget import Counting
 from hmz.runtime.flowing.fakes import (
     FakeAgentDriver,
     FakeEnvDriver,
@@ -79,9 +80,14 @@ class Sink:
         self.added: list[tuple[float, int, float]] = []
 
     def add(
-        self, *, cost: float, output_tokens: int, duration: float, complete: bool = True
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        counting: Counting = Counting.EXACT,
     ) -> None:
-        del complete
+        del counting
         self.added.append((cost, output_tokens, duration))
 
 

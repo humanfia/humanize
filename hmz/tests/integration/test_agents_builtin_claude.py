@@ -37,6 +37,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
+from hmz.model.budget import Counting
 from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
@@ -2113,8 +2114,11 @@ def _charging(session: ClaudeCodeSession) -> list[tuple[dict[str, float], bool]]
     told: list[tuple[dict[str, float], bool]] = []
     session.bills(
         lambda _: (
-            lambda charged, exact: told.append(
-                ({model: usage.output for model, usage in charged.items()}, exact)
+            lambda charged, counting: told.append(
+                (
+                    {model: usage.output for model, usage in charged.items()},
+                    counting is Counting.EXACT,
+                )
             )
         )
     )

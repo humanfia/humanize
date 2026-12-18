@@ -35,6 +35,7 @@ from hmz.flows import (
 )
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
+from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
 from tests.homes import setting
 from tests.integration.doubles_agents import standins
@@ -309,7 +310,7 @@ def _billed(charged: list[dict[str, float]]) -> Callable[[object], Charge]:
         mine: dict[str, float] = {}
         charged.append(mine)
 
-        def charge(told: Mapping[str, Usage], _exact: bool) -> None:
+        def charge(told: Mapping[str, Usage], _counting: Counting) -> None:
             mine.clear()
             mine.update(
                 {model: one.output for model, one in told.items() if one.output}
@@ -410,7 +411,7 @@ def test_what_a_failed_attempt_says_it_spent_is_charged(
     held.install("streamer", STREAMER)
     session = StreamerAgent(AgentConfig(model="model", effort="")).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting: told.append(charged))
 
     with pytest.raises(Failed, match="it could not"):
         session("go")
@@ -473,7 +474,7 @@ def test_a_try_gone_before_it_said_what_it_spent_is_not_charged_exactly(
         del agent
         told: list[bool] = []
         attempts.append(told)
-        return lambda _charged, exactly: told.append(exactly)
+        return lambda _charged, counting: told.append(counting is Counting.EXACT)
 
     session.bills(opened)
 

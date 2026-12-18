@@ -39,6 +39,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hmz.model.budget import Counting
 from hmz.model.chat import resolve
 
 if TYPE_CHECKING:
@@ -1401,7 +1402,7 @@ class _Spending:
         """Nothing spent."""
         self._lock = threading.Lock()
         self._cost = 0.0
-        self._complete = True
+        self._counting = Counting.EXACT
         self._output_tokens = 0
         self._seconds = 0.0
 
@@ -1411,15 +1412,16 @@ class _Spending:
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
         """Adds what a turn spent since it last said, from whichever thread it says it on.
 
-        What could not all be priced leaves what the chat spent not known from then on.
+        What could not all be priced leaves what the chat spent not known from then on, and
+        what is accounted leaves it accounted.
         """
         with self._lock:
             self._cost += cost
-            self._complete = self._complete and complete
+            self._counting = min(self._counting, counting)
             self._output_tokens += output_tokens
             self._seconds += duration
 
@@ -1428,11 +1430,13 @@ class _Spending:
         from hmz.flows import Usage
 
         with self._lock:
+            finite = math.isfinite(self._cost)
             return Usage(
                 cost=self._cost,
                 output_tokens=self._output_tokens,
                 duration=datetime.timedelta(seconds=self._seconds),
-                cost_complete=self._complete and math.isfinite(self._cost),
+                cost_complete=self._counting is Counting.EXACT and finite,
+                cost_accounted=self._counting >= Counting.ACCOUNTED and finite,
             )
 
 

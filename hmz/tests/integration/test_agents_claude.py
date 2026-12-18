@@ -37,6 +37,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
+from hmz.model.budget import Counting
 from hmz.model.chat import resolve
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
@@ -495,13 +496,13 @@ class _Bills:
         self._attempts: list[tuple[Mapping[str, Usage], bool]] = []
         session.bills(self._opened)
 
-    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
         del agent
         self._attempts.append(({}, True))
         at = len(self._attempts) - 1
 
-        def bill(told: Mapping[str, Usage], exact: bool) -> None:
-            self._attempts[at] = (told, exact)
+        def bill(told: Mapping[str, Usage], counting: Counting) -> None:
+            self._attempts[at] = (told, counting is Counting.EXACT)
 
         return bill
 
@@ -558,7 +559,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(claude: Standins) -> None:
 def test_every_model_a_turn_ran_is_charged_what_it_spent(claude: Standins) -> None:
     session = ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting: told.append(charged))
 
     assert session("fleet") == "found"
 

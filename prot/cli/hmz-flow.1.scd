@@ -53,8 +53,8 @@ directory; any other is sent as written.
 	it would refuse to start it. Starts no epic, and fetches no price list:
 	under strict cost caps with a finite *budget.cost*, where the one kept is
 	stale or missing, it says the list needs refreshing rather than answering of
-	it, unless a harness that cannot say what each model spends refuses it, and
-	a start fetches it and decides.
+	it, unless a harness that cannot say what each model spends as well as the
+	strict cost caps take refuses it, and a start fetches it and decides.
 
 *setup*
 	Has the workspace remember the line as the whole set-up of _FLOW_: nothing

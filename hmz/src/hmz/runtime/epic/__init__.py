@@ -79,6 +79,7 @@ from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from hmz.atomic import appended
 from hmz.coganchor import backends
+from hmz.model.budget import Counting
 from hmz.model.epics import (
     CHAT,
     CHATTED,
@@ -100,9 +101,11 @@ from hmz.places import data
 from .lines import (
     ACCOUNTING,
     HELD,
+    SPENT_BEFORE_ACCOUNTED,
     Taking,
     Uncarried,
     alone,
+    before,
     certified,
     foreign,
     going,
@@ -117,7 +120,7 @@ from .lines import (
     taking,
 )
 from .replay import HEADER, framed, replayable, replayed
-from .spend import dollars, figures, spending, tallied
+from .spend import figures, spending, tallied
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -593,11 +596,7 @@ class Epic:
                 "resumable": resumable,
                 **({"attempt": attempt} if attempt else {}),
                 **({"ref": ref} if ref else {}),
-                **(
-                    {"picked_up": taken.source.name, "spent_before": taken.spent}
-                    if taken is not None
-                    else {}
-                ),
+                **(_before(taken) if taken is not None else {}),
                 # What it spends is written under the rule in force, and so was what its
                 # line spent before it, where that was.
                 **(
@@ -1052,6 +1051,24 @@ class Epic:
         with self._writing:
             self._at.mkdir(parents=True, exist_ok=True)
             appended(self._at / self._journal, line, synced=synced)
+
+
+def _before(taken: Taking) -> dict[str, Any]:
+    """What a `began` says of the epic it picks up: its name, and what its line spent before.
+
+    `spent_before` where that is exact, null where it could not be counted, and null beside
+    :data:`SPENT_BEFORE_ACCOUNTED` where some of it was accounted rather than exact
+    (:func:`hmz.runtime.epic.lines.before`).
+    """
+    spent = taken.spent
+    if spent is None or spent.counting is not Counting.ACCOUNTED:
+        cost = None if spent is None else spent.cost
+        return {"picked_up": taken.source.name, "spent_before": cost}
+    return {
+        "picked_up": taken.source.name,
+        "spent_before": None,
+        SPENT_BEFORE_ACCOUNTED: spent.cost,
+    }
 
 
 def _unholdable(taken: Taking) -> None:
@@ -1841,8 +1858,11 @@ def read(epic: Path, *, strict: bool = False) -> Ran | None:
         adopted=str(began.get("adopted") or ""),
         updated=str(events[-1].get("at") or ""),
         ai=began.get("ai") is True,
-        spent_before=dollars(began.get("spent_before"))
+        # What is exact, and no cost for one accounted or not known, as a figure is shown.
+        spent_before=said.cost
         if "spent_before" in began
+        and (said := before(began)) is not None
+        and said.counting is Counting.EXACT
         else None
         if began.get("picked_up")
         else 0.0,
