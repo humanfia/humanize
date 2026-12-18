@@ -317,6 +317,43 @@ def test_a_folder_with_no_harness_session_lists_none_and_adopts_none(
     assert capsys.readouterr().err == "hmz chat backup: There is no chat nope.\n"
 
 
+def test_a_chat_standing_by_is_decided_as_its_first_line_is_said(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return False
+
+    at = str(project.resolve())
+    with Client.local() as client:
+        chats = client.chats
+        begun = chats.start(at, "hello", agent=AGENT)
+        with chats.follow(begun.workspace, begun.slot) as turn:
+            assert turn.wait() == "did: hello"
+        assert chats.rest(begun.chat)
+        # This machine cannot fence now; the daemon's hosts are threads of this process.
+        monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+
+        # Held, standing by, it is not refused; its first line is, under its own
+        # permission, and it stands by as it was.
+        held = chats.hold(begun.chat)
+        with pytest.raises(Refused, match="cannot be held") as refused:
+            chats.say(held.workspace, held.slot, "first")
+        assert refused.value.code == 400
+        assert chats.get(begun.chat).slot == held.slot
+        # What it is set to while it stands by outlasts its host.
+        chats.set(
+            held.workspace, held.slot, permission="danger-full-access", prefer="flow"
+        )
+        assert chats.rest(begun.chat)
+        with chats.ask(begun.chat, "second") as turn:
+            assert turn.wait() == "did: second"
+        again = chats.hold(begun.chat)
+        said = chats.commands(again.workspace, again.slot)
+        assert (said.permission, said.prefer) == ("danger-full-access", "flow")
+    assert len(started(tmp_path)) == 2
+
+
 def test_the_same_is_asked_through_the_sdk(project: Path) -> None:
     at = str(project.resolve())
     with Client.local() as client:
