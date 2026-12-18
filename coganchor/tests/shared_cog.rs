@@ -551,7 +551,7 @@ fn a_cog_of_another_build_is_drained_and_replaced() {
     let machine = Machine::new();
     let shelf = tempfile::tempdir().unwrap();
     let other = shelf.path().join("coganchor");
-    std::fs::copy(BIN, &other).unwrap();
+    common::copy_executable(BIN, &other);
 
     let mut old = machine.attach(&other, "600");
     let running = old.plain("t", &["sh", "-c", "sleep 2; echo done"], json!({}));

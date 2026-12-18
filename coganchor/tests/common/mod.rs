@@ -25,6 +25,14 @@ pub fn write_executable(path: &Path, content: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Copies the executable `from` to `to`, by a process of its own, for the reason
+/// [`write_executable`] gives: the copy's descriptor for writing is never in this process, so
+/// no child forked by another thread of it holds the copy while it is run.
+pub fn copy_executable(from: &str, to: &Path) {
+    let copied = Command::new("/bin/cp").arg(from).arg(to).status().unwrap();
+    assert!(copied.success());
+}
+
 /// A new directory in `under` where the `hmz/cog.sock` of a machine directory has a path too long
 /// for a Unix socket address: an `XDG_RUNTIME_DIR` whose shared cog is reached only the long way.
 pub fn deep(under: &Path) -> PathBuf {

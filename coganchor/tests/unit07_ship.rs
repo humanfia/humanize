@@ -7,7 +7,7 @@
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
@@ -39,7 +39,7 @@ fn world() -> &'static World {
         fs::create_dir_all(build.parent().unwrap()).unwrap();
         let calls = root.join("calls");
         let ssh = bin.join("ssh");
-        fs::write(
+        common::write_executable(
             &ssh,
             "#!/bin/sh\n\
              echo \"$*\" >> \"$FAKE_CALLS\"\n\
@@ -53,24 +53,20 @@ fn world() -> &'static World {
              export REAL_HOME=\"$HOME\"\n\
              unset XDG_CACHE_HOME\n\
              HOME=\"$FAKE_HOME\" exec /bin/sh -c \"$1\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         // A build that is the Python anchor in disguise: `coganchor anchor ARGS` is
         // `hmz internal anchor serve ARGS`, run from this checkout.
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        fs::write(
+        common::write_executable(
             &build,
-            format!(
+            &format!(
                 "#!/bin/sh\n\
                  shift\n\
                  HOME=\"$REAL_HOME\" exec uv run --quiet --project '{}' \
                  python -m hmz internal anchor serve \"$@\"\n",
                 checkout.canonicalize().unwrap().display()
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&build, fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let path = std::env::var("PATH").unwrap_or_default();
         // SAFETY: set once, before any test here reads the environment or starts a process.
         unsafe {
