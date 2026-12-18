@@ -499,6 +499,8 @@ class Reading(Accounting):
             if work is not None:
                 with work.guard:
                     ours = work.answered(said)
+                    # With the result's own settling, so that no deadline is between them.
+                    work.answer_in = not work.overdue and not work.outstanding
                     failed = ours and (_ceiling(said) or _result_failure(said))
                     lines = work.stops() if failed else ""
                 if work.outstanding and not failed:

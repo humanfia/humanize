@@ -1388,7 +1388,7 @@ class ClaudeCodeSession(Reading):
                     # No late stop requests on a reused stream. EOF during
                     # cleanup is a failed wait, even before the grace runs out.
                     work.timer.join()
-                    if (work.overdue or work.outstanding) and not self._cutting():
+                    if work.unfinished and not self._cutting():
                         raise Unrecoverable(
                             1,
                             ["claude"],
