@@ -369,10 +369,10 @@ impl Fence {
         held
     }
 
-    /// Landlock is available. Prefer a working mask if a write would be lost, a directory
-    /// cannot be listed, or the fence's program would open no pseudo-terminal. Never retry a
-    /// program, and never one whose shared temporary directory Landlock would take the write
-    /// of ([`Fence::temporaries_lost`]).
+    /// Landlock is available. Prefer a working mask if a write would be lost, a directory cannot be
+    /// listed, the fence's program would open no pseudo-terminal, or a write no rule asked for
+    /// would be taken apart around more than it keeps. Never retry a program, and never one whose
+    /// shared temporary directory Landlock would take the write of ([`Fence::temporaries_lost`]).
     fn landlock_or_mask(
         &self,
         asked: Sandbox,
@@ -382,8 +382,10 @@ impl Fence {
             .protection(Backend::Landlock)
             .map_err(|why| spelled(&why))?;
         let expanded = wrap::walled(&held);
-        // Bubblewrap can hold what Landlock cannot list, but no backend holds a carve-out
-        // beneath what is not a directory. Why it is not holding it, where auto tried it.
+        // Bubblewrap can hold what Landlock cannot list, and what is kept to reading beneath a
+        // write the rules did not ask for -- a program's own state around its program -- without
+        // taking that write apart, which would leave it no new entries; but no backend holds a
+        // carve-out beneath what is not a directory. Why it is not holding it, where auto tried it.
         #[cfg(not(target_os = "linux"))]
         let tried: Option<&str> = None;
         #[cfg(target_os = "linux")]
@@ -392,6 +394,9 @@ impl Fence {
                 || expanded
                     .as_ref()
                     .is_ok_and(|(_, terminals)| terminals.withheld_from(&held))
+                || expanded
+                    .as_ref()
+                    .is_ok_and(|((_, granted), _)| !held.apart(granted).is_empty())
                 || expanded
                     .as_ref()
                     .is_err_and(|why| super::policy::errno_of(why) != Some(libc::ENOTDIR)))
@@ -545,6 +550,39 @@ impl Fence {
             ));
         }
         Some(said)
+    }
+
+    /// The writes the rules did not ask for -- each one the fence grants whatever its rules,
+    /// such as a program's own state -- that Landlock, granting `granted` in place of what this
+    /// fence writes, takes apart around what is kept to reading beneath them, each with the
+    /// first path it keeps there: those that hold more than what is kept, entries of their own
+    /// that Landlock grants one by one, leaving the write to take none new. That is the conflict
+    /// between keeping a program to reading and writing the state around it which `auto` moves
+    /// to bubblewrap, and what a fence Landlock holds anyway is said to cost (`fence.able`'s
+    /// `apart`). A fence drawn path by path asked for every write it has.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn apart(&self, granted: &[String]) -> Withdrawn {
+        let asked = if self.drawn.is_empty() {
+            &self.write
+        } else {
+            &self.requested
+        };
+        let mut apart = Withdrawn::new();
+        for root in &self.write {
+            if asked.iter().any(|one| under(root, one))
+                || !granted.iter().any(|one| under(one, root) && one != root)
+            {
+                continue;
+            }
+            if let Some(kept) = self
+                .keep
+                .iter()
+                .find(|kept| under(kept, root) && *kept != root)
+            {
+                apart.insert(root.clone(), kept.clone());
+            }
+        }
+        apart
     }
 
     fn protection(&self, backend: Backend) -> io::Result<(Self, Withdrawn)> {
@@ -1052,6 +1090,44 @@ mod tests {
             };
             assert!(unnamed.temporaries_lost(&lost, false).is_none(), "{write}");
         }
+    }
+
+    /// What `auto` asks of a fence before it chooses Landlock: whether holding what it keeps to
+    /// reading would take apart a write its rules did not ask for, around more than it keeps.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_kept_path_beneath_a_write_no_rule_asked_for_is_one_landlock_would_take_apart() {
+        let fence = |keep: &str, requested: &[&str]| Fence {
+            write: vec!["/h/.cli".into(), "/h/work".into()],
+            keep: vec![keep.into()],
+            drawn: vec![(".".into(), "write".into())],
+            requested: requested.iter().map(|one| (*one).to_owned()).collect(),
+            ..Fence::default()
+        };
+        // What Landlock grants once it took `/h/.cli` apart: its other entries, or none.
+        let state = ["/h/.cli/state.json".to_owned(), "/h/work".to_owned()];
+        let bare = ["/h/work".to_owned()];
+        assert_eq!(
+            fence("/h/.cli/versions", &["/h/work"]).apart(&state),
+            Withdrawn::from([("/h/.cli".to_owned(), "/h/.cli/versions".to_owned())])
+        );
+        assert!(
+            fence("/h/.cli/versions", &["/h/work"])
+                .apart(&bare)
+                .is_empty()
+        );
+        assert!(
+            fence("/h/work/notes", &["/h/work"])
+                .apart(&state)
+                .is_empty()
+        );
+        assert!(fence("/h/.cli/versions", &["/h"]).apart(&state).is_empty());
+        assert!(fence("/elsewhere/kept", &[]).apart(&state).is_empty());
+        let by_path = Fence {
+            drawn: Vec::new(),
+            ..fence("/h/.cli/versions", &[])
+        };
+        assert!(by_path.apart(&state).is_empty());
     }
 
     #[test]

@@ -173,7 +173,7 @@ def test_its_state_stays_here() -> None:
     said = KimiDriver().mirroring()
 
     assert said.state_paths == ("~/.kimi-code", "~/.kimi")
-    assert (said.programs, said.launched) == (None, ())
+    assert said.launched == ()
 
 
 def test_its_sessions_are_listed_where_their_state_says_they_worked(

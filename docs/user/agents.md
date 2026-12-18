@@ -41,6 +41,8 @@ Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own C
 
 After installing an agent, sign in once in its own CLI or add an account in Humanize. See [Accounts](accounts.md).
 
+A fenced agent's CLI cannot update itself during a turn. Update it outside Humanize, by running it yourself or with its own update command. If a CLI downloads or unpacks part of itself the first time it runs after an install or an upgrade, as Grok Build's npm launcher does, run it once outside Humanize before its next fenced turn, or that turn fails when it cannot write there. Under Landlock, do the same for a CLI whose home holds nothing but its program before its first run, such as Kimi Code installed by its script. Oh My Pi instead unpacks its native addons into a folder of each fenced agent's own, once per agent. Under Landlock, a CLI whose program lies inside its state cannot create entries directly in that state directory during a turn: see [How exclusions affect directories](/user/sandbox#how-exclusions-affect-directories).
+
 ## Check what each agent supports
 
 Every agent can chat and fill a standard flow role. When a flow requires extra capabilities for a role, Humanize offers only the agents that support them.

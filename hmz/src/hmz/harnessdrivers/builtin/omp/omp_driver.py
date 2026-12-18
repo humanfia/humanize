@@ -14,6 +14,7 @@ reader under its own name. Its capabilities:
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers import Adoption, Launcher, Listing, Mirroring, Profile
@@ -22,7 +23,7 @@ from hmz.harnessdrivers.builtin.pi.pi_driver import LADDER, dated
 from hmz.harnessdrivers.engine import loaded, rungs
 from hmz.model.accounts import Asked, Model, Way
 
-from .agent import OhMyPiAgent, OhMyPiAgentConfig
+from .agent import NATIVES, OhMyPiAgent, OhMyPiAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -337,5 +338,31 @@ class OmpDriver:
         return Adoption(logs=("sessions/*/*.jsonl",), ident=dated, carried=True)
 
     def mirroring(self) -> Mirroring:
-        """`~/.omp`: its home, caches, logs and the native addons it unpacks, all of it."""
-        return Mirroring(state_paths=("~/.omp",))
+        """`~/.omp`: its home, caches, logs and the native addons it unpacks, all of it.
+
+        The addons are part of its program besides (:func:`natives`).
+        """
+        return Mirroring(state_paths=("~/.omp",), programs=natives)
+
+
+def natives(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Where omp unpacks the native addons it loads: where `PI_NATIVES_DIR` says, else its home.
+
+    Args:
+      program: The program started, which says nothing here.
+      shebang: The command its `#!` line names, which says nothing here either.
+
+    Returns:
+      The directory, as omp reads that variable, and `~/.omp/natives`: named whether or not
+      it is there yet, since omp fills it on its first run.
+    """
+    del program, shebang
+    said = os.environ.get(NATIVES, "").strip()
+    return list(
+        dict.fromkeys(
+            (
+                *([os.path.expanduser(said)] if said else []),  # noqa: PTH111
+                os.path.expanduser("~/.omp/natives"),  # noqa: PTH111
+            )
+        )
+    )
