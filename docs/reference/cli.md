@@ -3227,6 +3227,7 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `usage` | `object\|null` | What the epic going has spent, or null. |
 | `cost_complete` | `boolean\|null` | Whether `usage.cost` is all it has spent, or null with `usage`. |
 | `cost_accounted` | `boolean\|null` | Whether `usage.cost` is all it has spent where what is accounted counts too, or null with `usage`. |
+| `api_equivalent` | `number\|string\|null` | What of `usage.cost` was spent under a subscription sign-in, priced at list rates, `Infinity` where `usage.cost` is, or null with `usage`. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
 

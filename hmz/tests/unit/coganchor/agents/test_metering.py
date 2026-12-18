@@ -9,7 +9,7 @@ import pytest
 
 from hmz.coganchor.agents.event import Event, Usage
 from hmz.coganchor.agents.metering import Attempt, statement
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -19,7 +19,9 @@ def _billed() -> tuple[Attempt, list[dict[str, dict[str, float]]]]:
     """An attempt at the model `own`, and each whole charge its bill is told, kinds and marks."""
     told: list[dict[str, dict[str, float]]] = []
 
-    def bill(charged: Mapping[str, Usage], _counting: Counting) -> None:
+    def bill(
+        charged: Mapping[str, Usage], _counting: Counting, _billing: Billing
+    ) -> None:
         told.append(
             {
                 model: {
@@ -86,7 +88,7 @@ def test_an_end_stating_an_answer_whole_supersedes_what_was_reported_of_it() -> 
 
 def test_an_attempt_said_to_be_accounted_or_inexact_is_told_so_for_good() -> None:
     told: list[Counting] = []
-    attempt = Attempt("own", lambda _charged, counting: told.append(counting))
+    attempt = Attempt("own", lambda _charged, counting, _billing: told.append(counting))
 
     attempt.spends(Usage(output=1), "dear")
     attempt.accounted()

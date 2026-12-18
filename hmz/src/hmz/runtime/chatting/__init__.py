@@ -1416,6 +1416,7 @@ class _Spending:
         """Nothing spent."""
         self._lock = threading.Lock()
         self._cost = 0.0
+        self._equivalent = 0.0
         self._counting = Counting.EXACT
         self._output_tokens = 0
         self._seconds = 0.0
@@ -1427,6 +1428,7 @@ class _Spending:
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         """Adds what a turn spent since it last said, from whichever thread it says it on.
 
@@ -1435,6 +1437,7 @@ class _Spending:
         """
         with self._lock:
             self._cost += cost
+            self._equivalent += api_equivalent
             self._counting = min(self._counting, counting)
             self._output_tokens += output_tokens
             self._seconds += duration
@@ -1451,6 +1454,7 @@ class _Spending:
                 duration=datetime.timedelta(seconds=self._seconds),
                 cost_complete=self._counting is Counting.EXACT and finite,
                 cost_accounted=self._counting >= Counting.ACCOUNTED and finite,
+                api_equivalent=self._equivalent,
             )
 
 

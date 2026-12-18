@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
     from typing import Any
 
+    from hmz.model.budget import Usage
     from hmz.model.flows import EnvRole
     from hmz.model.watching import Counted, Shape, Under
 
@@ -954,21 +955,27 @@ def _meters(
     """What an epic may spend against what it has spent, one limit at a time.
 
     Args:
-      epic: The epic, as :func:`hmz.tui.monitoring.sheets.details` reads it.
+      epic: The epic, as :func:`hmz.tui.monitoring.sheets.details` reads it, with what of
+        its cost is API-equivalent as `api_equivalent`.
       lasted: How long it has been going: what its time limit, a deadline from its start, is
         against -- not the time its agents spent in turns, which a flow waiting on somebody
         does not add to.
 
     Returns:
       Per limit it sets that can be measured -- cost, output tokens, time -- its name, what
-      has gone, what may go, and those two as a row says them. Nothing for an epic with no
-      limit, which is what a conversation's infinite cost is.
+      has gone, what may go, and those two as a row says them, the cost with what of it is
+      API-equivalent. Nothing for an epic with no limit, which is what a conversation's
+      infinite cost is.
     """
     from hmz.model.budget import Budget, Usage
 
+    spent = dict(epic.get("usage") or {})
+    if spent and epic.get("api_equivalent") is not None:
+        # Said beside the usage rather than in it, which a usage of before it refuses.
+        spent["api_equivalent"] = epic["api_equivalent"]
     try:
         budget = Budget.model_validate(epic.get("budget"))
-        usage = Usage.model_validate(epic.get("usage") or {})
+        usage = Usage.model_validate(spent)
     except ValueError:
         return []
     limits: list[tuple[str, float, float | None, Callable[[float], str]]] = [
@@ -982,7 +989,29 @@ def _meters(
         ),
     ]
     return [
-        (named, have, may, said(have), said(may))
+        (
+            named,
+            have,
+            may,
+            _costing(usage) if named == "cost" else said(have),
+            said(may),
+        )
         for named, have, may, said in limits
         if may is not None and 0 < may < math.inf
     ]
+
+
+def _costing(usage: Usage) -> str:
+    """What an epic's cost meter says it has spent: the money, and what of it is API-equivalent.
+
+    As every frontend says it, `$1.25 (API-equivalent $0.80)`: the part spent under a
+    subscription sign-in is not what it bills.
+    """
+    said = money(usage.cost)
+    if usage.api_equivalent > 0:
+        return t(
+            "{cost} (API-equivalent {equivalent})",
+            cost=said,
+            equivalent=money(usage.api_equivalent),
+        )
+    return said

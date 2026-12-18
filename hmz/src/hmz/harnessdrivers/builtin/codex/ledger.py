@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["DEADLINE", "Ledger"]
+__all__ = ["DEADLINE", "LIVE", "Ledger", "kinds"]
 
 #: How long after `turn/completed` a turn's records and terminal row may take to be read, in
 #: seconds: they are on disk as it arrives, the rollout being written before it is announced,
@@ -49,8 +49,9 @@ DEADLINE = 30.0
 #: How often the rollout is read again while a turn waits on it, in seconds.
 _GLANCE = 0.05
 
-#: What each kind of token is called in a live completion's usage, and in a record's.
-_LIVE = {
+#: What each kind of token is called in the usage Codex states as it goes -- a live completion's,
+#: and a `thread/tokenUsage/updated`'s totals -- and in a record's.
+LIVE = {
     "input": "inputTokens",
     "output": "outputTokens",
     "cache_read": "cachedInputTokens",
@@ -84,7 +85,7 @@ _RECORDED_FIELDS = (
 )
 
 #: A usage as one live completion or record states it: every count, and the kinds it is priced by.
-type _Said = tuple[tuple[int, ...], dict[str, float]]
+type _Said = tuple[tuple[int, ...], dict[str, int]]
 
 #: A record, as read: the response's id, the model it was asked of, and its usage.
 type _Record = tuple[str, str, _Said]
@@ -103,16 +104,26 @@ def _said(
         if isinstance(count, bool) or not isinstance(count, int) or count < 0:
             return None
         counts.append(count)
-    return tuple(counts), _kinds(usage, names)
+    return tuple(counts), kinds(usage, names)
 
 
-def _kinds(usage: Mapping[str, Any], names: Mapping[str, str]) -> dict[str, float]:
-    """One usage under the names every kind is counted by, cached reads and writes apart.
+def kinds(usage: Mapping[str, Any], names: Mapping[str, str] = LIVE) -> dict[str, int]:
+    """One usage Codex states, under the names every kind is counted by here.
 
-    Codex counts the cached reads and the cache writes inside the input; each is taken back
-    out, as everywhere else Codex's usage is read.
+    Codex counts the cached reads and the cache writes inside the input; each is taken back out,
+    so that the kinds still add up to what crossed the wire: priced as plain input, cached reads
+    would put an agent's bill, which is mostly cached reads, several times over the truth, and
+    cache writes would go at the plain input's price rather than their own.
+
+    Args:
+      usage: The usage, as Codex states it.
+      names: What it calls each kind: :data:`LIVE`, or a record's.
+
+    Returns:
+      Tokens by kind. A kind it did not state is left out, and a prompt that was wholly cached
+      leaves no plain input at all.
     """
-    broken = {kind: float(usage.get(named) or 0) for kind, named in names.items()}
+    broken = {kind: int(usage.get(named) or 0) for kind, named in names.items()}
     for cached in ("cache_read", "cache_write"):
         part = min(broken[cached], broken["input"])
         broken[cached] = part
@@ -197,7 +208,7 @@ class Ledger:
         response: str,
         usage: Mapping[str, Any] | None,
         asked: tuple[str, str],
-    ) -> tuple[dict[str, float] | None, str]:
+    ) -> tuple[dict[str, int] | None, str]:
         """Notes one live completion, and what it is charged as it lands.
 
         Args:
@@ -214,7 +225,7 @@ class Ledger:
           two responses share -- each charged all the same.
         """
         # A count that is no whole number says no usage anything can price.
-        said = None if usage is None else _said(usage, _LIVE_FIELDS, _LIVE)
+        said = None if usage is None else _said(usage, _LIVE_FIELDS, LIVE)
         with self._lock:
             held = self._threads.get(thread)
             if held is None:
@@ -253,7 +264,7 @@ class Ledger:
                 return why
             time.sleep(_GLANCE)
 
-    def owed(self, thread: str) -> list[tuple[str, str, dict[str, float], str | None]]:
+    def owed(self, thread: str) -> list[tuple[str, str, dict[str, int], str | None]]:
         """What the thread's records hold beyond what was charged live, once each.
 
         Read afresh first: a record already on disk is owed whether or not its turn settled.
@@ -274,7 +285,7 @@ class Ledger:
             return []
         self._read(thread, held)
         with self._lock:
-            owed: list[tuple[str, str, dict[str, float], str | None]] = []
+            owed: list[tuple[str, str, dict[str, int], str | None]] = []
             for turn, rows in held.records.items():
                 first = held.taken.get(turn, 0)
                 charged = [

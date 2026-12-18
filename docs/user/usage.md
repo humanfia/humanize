@@ -145,7 +145,7 @@ A cost that is *accounted*, counted from the backend's own record of each respon
 
 ## Good to know
 
-- Cost is a list-price estimate per token, even on subscription plans, not your provider's bill.
+- Cost is a list-price estimate per token, even on subscription plans, not your provider's bill. Where Humanize confirms a session runs under a subscription sign-in, as for a ChatGPT sign-in under [accounted strict cost caps](budgets.md#accounted-codex), what it spends is shown as API-equivalent beside the cost, as in `$1.25 (API-equivalent $0.80)`.
 - Reasoning tokens are priced as output. A cache write with no price of its own counts as input in what is shown, and leaves the cost not known.
 - Cost follows the list's dearer rates where they apply. A write to a one-hour cache is priced at the list's one-hour price, and a request whose prompt (input, cached or not) is past a model's long-context line, such as more than 272k tokens, is priced at that tier's rates. A request served in fast mode is priced at the published multiple of every rate, its cache reads and writes included.
 - Unpriced cache reads are excluded, and leave the cost not known.

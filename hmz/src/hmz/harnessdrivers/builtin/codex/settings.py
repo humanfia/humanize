@@ -1,10 +1,11 @@
 """What a Codex server and its turns are started at, read off a config and a fence.
 
 The sandbox and approval policy a fence comes to (:func:`sandboxing`), what a turn is sent of
-them and what a thread keeps (:func:`turning`), what Codex's own sandbox can hold on this
-machine (:func:`_landlocked`, :func:`_starts`) and which features it offers (:func:`_offered`),
-and the requirements a server says bound all of it (:class:`_Requirements`). Driven by
-:mod:`hmz.harnessdrivers.builtin.codex.agent`.
+them and what a thread keeps (:func:`turning`) -- where Codex's own sandbox holds the fence
+(:func:`held_policy`), or the fence holds it from outside (:func:`held_outside`) --, what
+Codex's own sandbox can hold on this machine (:func:`_landlocked`, :func:`_starts`) and which
+features it offers (:func:`_offered`), and the requirements a server says bound all of it
+(:class:`_Requirements`). Driven by :mod:`hmz.harnessdrivers.builtin.codex.agent`.
 """
 
 # The agent and its server read these as their own, which is what the underscore keeps out
@@ -16,15 +17,17 @@ from __future__ import annotations
 import collections
 import functools
 import json
+import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.harnessdrivers.engine import Failed, Fence
+    from hmz.harnessdrivers.engine import AgentConfig, Failed, Fence
 
 #: What Codex is run under for a fence that writes nothing, said where the thread is opened and
 #: again when it is picked back up: a thread resumed does not carry the settings it was started
@@ -37,7 +40,7 @@ _READING = {"approvalPolicy": "never", "sandbox": "read-only"}
 #: What Codex is run under for a fence that writes somewhere: every tool and nothing asked,
 #: the fence holding where the writes land. Codex's own sandbox is the one thing left out --
 #: the fence is what says where a write may land, and around Codex here, on Linux and macOS,
-#: Codex's sandbox cannot start at all (:func:`_abroad`).
+#: Codex's sandbox cannot start at all (:func:`held_outside`).
 _WRITING = {"approvalPolicy": "never", "sandbox": "danger-full-access"}
 
 #: The sandbox a fence that writes somewhere asks for, and the widest there is.
@@ -161,7 +164,7 @@ def _landlocked() -> bool:
 def _starts() -> bool:
     """Whether this machine's Codex starts the sandbox a fence handed to it is held by.
 
-    `workspace-write`, as it would run it with nothing else said: the one :func:`_held`
+    `workspace-write`, as it would run it with nothing else said: the one :func:`held_policy`
     sends where the workdir may be written, and the wider of the two it sends.
     """
     return _runs("workspace-write")
@@ -197,6 +200,109 @@ def _offered(feature: str) -> bool:
     return listed.returncode == 0 and any(
         line.split()[:1] == [feature] for line in listed.stdout.splitlines()
     )
+
+
+#: What a thread is opened under in place of :data:`_WRITING` where Codex's own sandbox holds
+#: the fence (:meth:`CodexAgent.holds`): that sandbox rather than none, which each turn then
+#: says the whole of (:func:`held_policy`), and nothing asked. An approval granted is a command run
+#: outside Codex's sandbox, and there nothing else is around it -- so such a thread is never
+#: opened in a wider sandbox than this, and where requirements forbid `never` it asks and is
+#: refused whatever would leave the sandbox (:meth:`CodexAgent.grants`).
+_HOLDING = {"approvalPolicy": "never", "sandbox": "workspace-write"}
+
+#: A turn's `sandboxPolicy` for a `read-only` sandbox whose fence grants the network: the
+#: filesystem read-only, as the fence writes nothing, and the network the fence grants left to
+#: the commands. `turn/start` takes it and keeps it for every turn after, and it is sent with each.
+_REACHING = {"type": "readOnly", "networkAccess": True}
+
+#: A turn's `sandboxPolicy` for a sandbox whose turns land on another machine, where the
+#: fence holds what that sandbox would: Codex's own sandbox left out, and the model told the
+#: commands it runs are held by one from outside. Codex wraps a sandboxed command in a helper
+#: -- `bwrap`, or itself as `codex-linux-sandbox` -- and under an anchor that helper is a
+#: command like any other, run on the target where it may not be installed, cannot start, and
+#: would be handed this machine's paths besides: on codex-cli 0.153.4 every command of a
+#: `read-only` thread under a supervised anchor answered `bwrap: setting up uid map:
+#: Permission denied` and never ran. The anchor holds the fence on both machines instead
+#: (:meth:`~hmz.coganchor.agents.AgentBase._abroad`), and :func:`held_outside` says where that holds
+#: the sandbox -- and where a fence around Codex here does, Codex's own sandbox being one that
+#: cannot start inside it. `networkAccess` is filled in from the fence.
+_EXTERNAL = {"type": "externalSandbox"}
+
+
+def held_outside(config: AgentConfig, sandbox: object) -> bool:
+    """Whether a sandbox a turn runs in is held by the fence rather than by Codex.
+
+    Where the agent's turns land on another machine and its fence -- held there by the
+    anchor, on both machines -- is at least as narrow as the sandbox: writing nothing at
+    `read-only`, and nothing but the workdir at `workspace-write`. A fence wider than the
+    sandbox, or none, leaves it to Codex's own, which is what it always was.
+
+    And on Linux or a Mac wherever a fence is held around Codex here, in a sandbox, whatever
+    its width: Codex's own sandbox cannot start inside it. On Linux Landlock forbids the
+    mounts bubblewrap makes (`bwrap: Failed to make / slave: Operation not permitted`), and
+    codex-cli 0.163.0 with :data:`_LANDLOCK` on panics with `filesystem-restricted execution
+    requires bubblewrap`, so every command of a sandboxed turn failed. On a Mac the fence is
+    Seatbelt, and Codex's own sandbox is Seatbelt too, which cannot be applied inside another
+    -- on codex-cli 0.154.0 every command of a `read-only` thread inside a fence answered
+    `sandbox-exec: sandbox_apply: Operation not permitted` and never ran. What is held there
+    is the fence, which is the grant, its network included; a sandbox narrower than it --
+    `workspace-write` that a Codex refusing `danger-full-access` stepped down to, under a
+    fence that writes the home -- is not held beyond it.
+
+    Args:
+      config: What the agent runs at.
+      sandbox: The sandbox a turn runs in, as the server may have stepped it down.
+
+    Returns:
+      True where the turn is to be told its commands are sandboxed from outside
+      (:data:`_EXTERNAL`).
+    """
+    fence = config.fence
+    if fence is None or fence.open or sandbox not in _SANDBOXED:
+        return False
+    if config.machine is None:
+        return sys.platform in ("darwin", "linux")
+    if not fence.drawn:
+        return False
+    if sandbox == _READING["sandbox"]:
+        return not fence.writes
+    return not fence.outward
+
+
+def held_policy(fence: Fence, cwd: str) -> dict[str, Any]:
+    """The `sandboxPolicy` a turn is sent where Codex's own sandbox holds its fence.
+
+    Read-only where the fence does not let the directory it works in be written, the network
+    as the fence has it; else `workspaceWrite`, whose roots are what the fence writes but for
+    the devices and `/proc`, which a sandbox Codex makes already lets a command use, and
+    which leaves out `/tmp` and `$TMPDIR` where the fence does. Reading is everything, which
+    is all Codex's sandbox can say of it.
+
+    Args:
+      fence: The fence.
+      cwd: Where the session works.
+
+    Returns:
+      The policy.
+    """
+    if not fence.allows(cwd, write=True):
+        return {"type": "readOnly", "networkAccess": fence.online}
+    tmpdir = os.environ.get("TMPDIR", "")
+    return {
+        "type": "workspaceWrite",
+        "writableRoots": [
+            one
+            for one in fence.write
+            if not any(
+                one == at or one.startswith(f"{at}/") for at in ("/dev", "/proc")
+            )
+        ],
+        "networkAccess": fence.online,
+        "excludeSlashTmp": not fence.allows("/tmp", write=True),  # noqa: S108
+        "excludeTmpdirEnvVar": not (
+            tmpdir.startswith("/") and fence.allows(tmpdir, write=True)
+        ),
+    }
 
 
 def sandboxing(fence: Fence | None, service_tier: str = "default") -> dict[str, Any]:

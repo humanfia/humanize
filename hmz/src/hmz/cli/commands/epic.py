@@ -79,6 +79,7 @@ _STATUS: Final = (
     "usage",
     "cost_complete",
     "cost_accounted",
+    "api_equivalent",
     "flows",
     "calls",
 )
@@ -520,6 +521,9 @@ def _status(call: Call) -> None:
     if said["usage"] is not None and "cost_accounted" not in status:
         # One that says nothing accounted, which counted nothing so: as `cost_complete` says.
         said["cost_accounted"] = said["cost_complete"]
+    if said["usage"] is not None and "api_equivalent" not in status:
+        # One that says nothing API-equivalent, which told no subscription apart.
+        said["api_equivalent"] = 0.0
     call.answers(
         said,
         [
@@ -1148,6 +1152,13 @@ COMMANDS = (
                         "boolean|null",
                         "whether `usage.cost` is all it has spent where what is "
                         "accounted counts too, or null with `usage`",
+                    ),
+                    Field(
+                        "api_equivalent",
+                        "number|string|null",
+                        "what of `usage.cost` was spent under a subscription sign-in, "
+                        "priced at list rates, `Infinity` where `usage.cost` is, or null "
+                        "with `usage`",
                     ),
                     Field("flows", "list", "the refs of the flow calls in progress"),
                     Field(

@@ -582,6 +582,7 @@
   "No limit": "無上限",
   "{label} {have} of {may}": "{label} {have} / {may}",
   "cost": "費用",
+  "{cost} (API-equivalent {equivalent})": "{cost}（按 API 價折合 {equivalent}）",
   "No measurable limit": "沒有可計量的上限",
   "epic": "史詩",
   "Chat ID": "聊天 ID",

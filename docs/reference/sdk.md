@@ -154,7 +154,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `budget` | `Budget` | Allowed spend for the epic: once it runs, as the daemon holds it to. A resumed epic's finite cost is less what its line spent before it. |
 | `profile_flow`, `profile_environment` | `bool` | Profiling switches. |
 | `backup` | tuple of `str` | Backup targets for the epic. |
-| `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`, `cost_complete`). Live during the run. |
+| `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`, `cost_complete`, `cost_accounted`, `api_equivalent`). Live during the run. |
 | `agents` | tuple of `Opened` | Open sessions, oldest first. |
 | `names` | `dict` | Agent name filling each role, keyed by role. |
 | `attempt` | `str` | What this start is called, made with the `Run` before anything is sent and reserved as `start()` attaches: `<daemon>_<rest>`, naming the daemon that checked the run (its machine, store and directory), which alone takes it. The epic says it, the flow reads it as `ctx.attempt`, and `Epics.attempt` finds the start by it. |

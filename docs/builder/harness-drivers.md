@@ -187,6 +187,12 @@ takes, the driver calls `Attempt.inexact()`, and raises `Unrecoverable` where th
 `strictly_capped` says a strict cost cap holds the turn, rather than send what would only be
 stopped once it had begun to spend.
 
+A driver that checks, for the session an attempt is taken in, that the backend serves it under
+a subscription sign-in rather than billing it per use calls `Attempt.subscribed()`: all the
+attempt is charged is then API-equivalent (`Usage.api_equivalent`), priced at list rates, and no
+less exact or accounted for that. Decide it from what the session's own check found, never from
+the way the account was made alone.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them

@@ -963,7 +963,11 @@ async def test_what_is_accounted_is_kept_apart_and_counted_along_the_line(
         async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
             del request
             sink.add(
-                cost=1.0, output_tokens=5, duration=1.0, counting=Counting.ACCOUNTED
+                cost=1.0,
+                output_tokens=5,
+                duration=1.0,
+                counting=Counting.ACCOUNTED,
+                api_equivalent=0.25,
             )
             return "done"
 
@@ -976,6 +980,8 @@ async def test_what_is_accounted_is_kept_apart_and_counted_along_the_line(
 
     spent = recorder.usage()
     assert (spent.cost, spent.cost_complete, spent.cost_accounted) == (2.0, False, True)
+    # What of it was API-equivalent, counted up the calls as the cost is.
+    assert spent.api_equivalent == 0.5
     # Kept apart, and counted along its line as accounted, which a resume holding only
     # what is exact refuses; shown as no cost, as an accounted figure is no exact one.
     assert outlay(written.path) == Spent(2.0, Counting.ACCOUNTED)

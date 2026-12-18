@@ -831,6 +831,10 @@ class Run:
         # it, counted nothing it could not price apart, and nothing accounted at all.
         self._complete = True
         self._accounted = True
+        # What of its cost is API-equivalent, as the snapshot says beside it, which a usage
+        # reads as it reads the cost: None from a daemon that says nothing of it, which tells
+        # no subscription apart.
+        self._equivalent: Any = None
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
@@ -910,17 +914,24 @@ class Run:
     def usage(self) -> Usage:
         """What the epic has spent so far, as the latest `usage` snapshot says.
 
-        Its `cost_complete` and `cost_accounted` as the snapshot says beside it; an older
-        daemon's, which says no `cost_accounted`, as `cost_complete` says.
+        Its `cost_complete`, `cost_accounted` and `api_equivalent` as the snapshot says beside
+        it; an older daemon's, which says no `cost_accounted`, as `cost_complete` says, and
+        one that says no `api_equivalent`, 0.
         """
         from hmz.flows import Usage
 
         with self._lock:
             usage, complete, accounted = self._usage, self._complete, self._accounted
+            equivalent = self._equivalent
         if usage is None:
             return Usage()
         return Usage.model_validate(
-            {**usage, "cost_complete": complete, "cost_accounted": accounted}
+            {
+                **usage,
+                "cost_complete": complete,
+                "cost_accounted": accounted,
+                "api_equivalent": equivalent or 0.0,
+            }
         )
 
     @property
@@ -1302,6 +1313,7 @@ class Run:
                 self._complete = message.get("cost_complete") is not False
                 said = message.get("cost_accounted")
                 self._accounted = self._complete if said is None else said is True
+                self._equivalent = message.get("api_equivalent")
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])

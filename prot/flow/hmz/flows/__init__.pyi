@@ -2146,6 +2146,13 @@ class Usage(pydantic.BaseModel):
     false from then on, as `cost_complete` is. A `Usage` given no `cost_accounted` is as
     its `cost_complete` says; one given `cost_complete` true and `cost_accounted` false is
     refused (`pydantic.ValidationError`).
+    `api_equivalent` is what of `cost` was spent under a subscription sign-in hmz verified
+    for the session, on a plan that includes its use -- so far, a ChatGPT plan --
+    priced at list rates as though it were billed: a convention for budgeting, not what the
+    subscription charges, which can bill use past its allowance, or nothing more. A cost
+    limit holds it as any other spending. Never below 0 nor above `cost`, and a value given
+    outside that is held to it; the rest of `cost` is a list-price estimate of billed spend.
+    0 where nothing was spent under a subscription hmz told apart.
 
     Frozen; refuses undeclared keys.
     """
@@ -2156,6 +2163,7 @@ class Usage(pydantic.BaseModel):
     output_tokens: int = 0
     cost_complete: bool = True
     cost_accounted: bool = True
+    api_equivalent: float = 0.0
 
 def load(ref: str) -> Flow:
     """The flow `ref` names, resolved relative to the calling module.

@@ -86,8 +86,9 @@ class Sink:
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
-        del counting
+        del counting, api_equivalent
         self.added.append((cost, output_tokens, duration))
 
 

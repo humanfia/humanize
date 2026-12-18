@@ -600,6 +600,7 @@
   "No limit": "No limit",
   "{label} {have} of {may}": "{label} {have} of {may}",
   "cost": "cost",
+  "{cost} (API-equivalent {equivalent})": "{cost} (API-equivalent {equivalent})",
   "No measurable limit": "No measurable limit",
   "epic": "epic",
   "Chat ID": "Chat ID",

@@ -403,21 +403,24 @@ def _json(model: Any) -> Any:
     return None if model is None else json.loads(model.model_dump_json())
 
 
-def _spending(usage: Usage | None) -> dict[str, Any]:
-    """What a run has spent, as a snapshot says it: `usage`, how well that is known beside it.
+#: What a snapshot says beside a run's `usage` rather than in it.
+_BESIDE = ("cost_complete", "cost_accounted", "api_equivalent")
 
-    `cost_complete` and `cost_accounted` beside rather than in it: `usage` is said as it
-    always was, which a client written before a cost could be not known, or accounted, reads
-    as a `Usage` that refuses a key it does not know.
+
+def _spending(usage: Usage | None) -> dict[str, Any]:
+    """What a run has spent, as a snapshot says it: `usage`, and what is said of it beside.
+
+    `cost_complete`, `cost_accounted` and `api_equivalent` beside rather than in it: `usage`
+    is said as it always was, which a client written before a cost could be not known,
+    accounted or API-equivalent reads as a `Usage` that refuses a key it does not know. Each
+    said as `usage` says it: a sum past what a float holds as `Infinity`, a string.
     """
     if usage is None:
-        return {"usage": None, "cost_complete": None, "cost_accounted": None}
+        return {"usage": None} | dict.fromkeys(_BESIDE)
+    said = json.loads(usage.model_dump_json())
     return {
-        "usage": json.loads(
-            usage.model_dump_json(exclude={"cost_complete", "cost_accounted"})
-        ),
-        "cost_complete": usage.cost_complete,
-        "cost_accounted": usage.cost_accounted,
+        "usage": {key: value for key, value in said.items() if key not in _BESIDE},
+        **{key: said[key] for key in _BESIDE},
     }
 
 

@@ -2114,7 +2114,7 @@ def _charging(session: ClaudeCodeSession) -> list[tuple[dict[str, float], bool]]
     told: list[tuple[dict[str, float], bool]] = []
     session.bills(
         lambda _: (
-            lambda charged, counting: told.append(
+            lambda charged, counting, _billing: told.append(
                 (
                     {model: usage.output for model, usage in charged.items()},
                     counting is Counting.EXACT,

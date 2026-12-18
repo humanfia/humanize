@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers.builtin.codex import accounted
 from hmz.harnessdrivers.builtin.codex.items import _FLEET, _NAMING, _OURS, shown
-from hmz.harnessdrivers.builtin.codex.ledger import DEADLINE
+from hmz.harnessdrivers.builtin.codex.ledger import DEADLINE, kinds
 from hmz.harnessdrivers.builtin.codex.settings import _Requirements, served
 from hmz.harnessdrivers.builtin.codex.settled import (
     REPORTING,
@@ -135,7 +135,9 @@ _APPROVALS = (
 #: the fence it was started inside -- and where the agent's shelf was, whose command lines
 #: are on its PATH only if it was anywhere (:meth:`Shelf.where`), and the flow's skills its
 #: virtual home was built carrying -- and what of that fence was put around it from outside,
-#: which is none of it where Codex's own sandbox held it (:meth:`CodexAgent.natively`). See
+#: which is none of it where Codex's own sandbox held it (:meth:`CodexAgent.natively`) --
+#: and where the turns of an account it was launched accounted for go, None for a launch that
+#: is not (:func:`~hmz.harnessdrivers.builtin.codex.accounted.route`). See
 #: :meth:`CodexAgent._knowing`.
 type _Knows = tuple[
     str,
@@ -145,45 +147,8 @@ type _Knows = tuple[
     tuple[str, ...],
     tuple[str, ...],
     Fence | None,
+    accounted.Route | None,
 ]
-
-
-#: What each kind of token is called in the totals the server states. Input read from the cache
-#: and input written to it are both counted inside the input rather than beside it, so each is
-#: taken back out of the input by `_kinds`: priced as plain input, cached reads would put an
-#: agent's bill, which is mostly cached reads, several times over the truth, and cache writes
-#: would go at the plain input's price rather than their own.
-_KINDS = {
-    "input": "inputTokens",
-    "output": "outputTokens",
-    "cache_read": "cachedInputTokens",
-    "cache_write": "cacheWriteInputTokens",
-}
-
-
-def _kinds(stated: Mapping[str, Any]) -> dict[str, int]:
-    """One usage the server states, under the names every kind is counted by here.
-
-    Args:
-      stated: A `total` or a `last` of a `thread/tokenUsage/updated`.
-
-    Returns:
-      Tokens by kind, the cached reads and the cache writes beside the input rather than
-      inside it, so that the kinds still add up to what crossed the wire. A kind the server
-      did not state is left out, and a prompt that was wholly cached leaves no plain input at
-      all.
-    """
-    broken = {
-        kind: int(stated.get(named) or 0)
-        for kind, named in _KINDS.items()
-        if stated.get(named)
-    }
-    for cached in ("cache_read", "cache_write"):
-        if cached in broken:
-            part = min(broken[cached], broken.get("input", 0))
-            broken[cached] = part
-            broken["input"] = broken.get("input", 0) - part
-    return {kind: tokens for kind, tokens in broken.items() if tokens > 0}
 
 
 #: How long a server being taken down is given to go before it is left to the operating system,
@@ -254,7 +219,7 @@ class _AppServer:
         #: has been set up as something its server reads only as it starts, starts another
         #: rather than going on talking to this one. Kept here rather than on the agent, so
         #: that two starting at once cannot leave the agent believing either is the other.
-        self.knows: _Knows = ("", (), (), None, (), (), None)
+        self.knows: _Knows = ("", (), (), None, (), (), None, None)
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
         #: Whose turns run here, so that what is teed can be what nobody is watching. Held
@@ -331,8 +296,9 @@ class _AppServer:
         #: Whether it was started to keep Codex's own agents out (`CodexAgentConfig.own_agents`),
         #: which each thread opened on it is then asked to hold (:meth:`confirm_alone`).
         self.alone = False
-        #: Where its custom provider sends its turns and what each thread it opens with raw
-        #: events spent, for a server started with an accounted launch's controls
+        #: Where its turns go -- a custom provider of Humanize's own, or a ChatGPT sign-in
+        #: -- and what each thread it opens with raw events spent, for a server started with
+        #: an accounted launch's controls
         #: (:func:`~hmz.harnessdrivers.builtin.codex.accounted.controls`), set by whoever
         #: started it before it is introduced to; None for any other.
         self.route: accounted.Route | None = None
@@ -1175,7 +1141,7 @@ class _AppServer:
             owner = self._owners.get(thread)
         session = owner() if owner is not None else None
         owed: dict[str, Usage] = {}
-        for one, named, kinds, asked in self.ledger.owed(thread):
+        for one, named, said, asked in self.ledger.owed(thread):
             mine = one == turn
             with self._routing:
                 then = self._spent_in.get((thread, one))
@@ -1187,7 +1153,7 @@ class _AppServer:
                 if asked is None
                 else asked
             )
-            usage = self._marked(kinds, named, at)
+            usage = self._marked(said, named, at)
             self._charges(thread, usage, late=True, whose=(attempt, named), owner=owner)
             if mine:
                 owed[named] = owed[named] + usage if named in owed else usage
@@ -1251,7 +1217,7 @@ class _AppServer:
 
         Sent as a turn spends it. `total` is the thread, every turn of it; `last` is the one
         request that just came back. Cached input is counted inside the input rather than
-        beside it, so it is taken back out (`_kinds`) and the kinds together are still the
+        beside it, so it is taken back out (`kinds`) and the kinds together are still the
         whole of what crossed the wire.
 
         Args:
@@ -1270,12 +1236,12 @@ class _AppServer:
         counted: dict[str, Any] = told.get("tokenUsage") or {}
         last = {
             kind: float(tokens)
-            for kind, tokens in _kinds(counted.get("last") or {}).items()
+            for kind, tokens in kinds(counted.get("last") or {}).items()
         }
         listing = self.prices
         tiered = (prices.tiered if listing is None else listing.tiered)(last, model)
         usage: dict[str, Any] = counted.get("total") or {}
-        held = Counter(_kinds(usage))
+        held = Counter(kinds(usage))
         if not sum(held.values()):
             return None
         before = self._counted.get(thread)

@@ -1,9 +1,11 @@
 """Codex where strict cost caps take what is accounted: launched, verified, and settled.
 
 Against the scripted app server of :mod:`tests.integration.test_agents_builtin_codex`, told to
-answer as codex-cli 0.177.4 answers an accounted launch of a custom provider: `config/read`
-merged with the launch's controls, a `thread/start` naming the thread's rollout, provider and
-reviewer, and a turn that announces each response live and records it in the rollout.
+answer as codex-cli 0.177.4 answers an accounted launch of a custom provider, or of a ChatGPT
+sign-in: `config/read` merged with the launch's controls, `getAuthStatus` and `account/read`, a
+`thread/start`
+naming the thread's rollout, provider and reviewer, and a turn that announces each response
+live and records it in the rollout.
 """
 
 # It drives that module's scripted server, by the helpers the module keeps to itself.
@@ -22,7 +24,7 @@ from hmz.coganchor.agents import Unrecoverable
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.model.accounts import Provider
-from hmz.model.budget import Counting, Strictness
+from hmz.model.budget import Billing, Counting, Strictness
 from tests import standing
 from tests.integration.test_agents_builtin_codex import (
     _configured,
@@ -63,17 +65,20 @@ _GATEWAY = Provider(
     ),
 )
 
+#: The account of a flow's agent signed in to ChatGPT, in a browser.
+_LOGIN = Provider(cli="codex", name="me", way="login")
+
 
 @pytest.fixture(autouse=True)
 def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Driven against stand-in processes alone, every agent on the gateway account."""
+    """Driven against stand-in processes alone, every agent on the gateway or the login."""
     standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
     def find(cli: str, name: str) -> Provider | None:
         del cli
-        return _GATEWAY if name == _GATEWAY.name else None
+        return {one.name: one for one in (_GATEWAY, _LOGIN)}.get(name)
 
     monkeypatch.setattr(providers, "find", find)
     for where in ("hmz.coganchor.providers", "hmz.coganchor.providers.store"):
@@ -97,6 +102,14 @@ class _Accounted(_Server):
             "modelProvider": "humanize",
             "approvalsReviewer": "user",
         }
+        #: What `getAuthStatus` answers: no OpenAI sign-in, which a custom provider needs.
+        self.auth: dict[str, Any] = {
+            "authMethod": None,
+            "authToken": None,
+            "requiresOpenaiAuth": False,
+        }
+        #: What `account/read` answers: no account, which a custom provider needs none of.
+        self.account: dict[str, Any] = {"account": None, "requiresOpenaiAuth": False}
         base = _configured(agents=False)
         provider = {
             "name": "humanize",
@@ -126,12 +139,11 @@ class _Accounted(_Server):
     def _heard(self, proc: Process, said: Any) -> None:
         if said.get("method") == "getAuthStatus" and said.get("id") is not None:
             self.calls.append(("getAuthStatus", said.get("params") or {}))
-            answer = {
-                "authMethod": None,
-                "authToken": None,
-                "requiresOpenaiAuth": False,
-            }
-            proc.say({"id": said["id"], "result": answer})
+            proc.say({"id": said["id"], "result": self.auth})
+            return
+        if said.get("method") == "account/read" and said.get("id") is not None:
+            self.calls.append(("account/read", said.get("params") or {}))
+            proc.say({"id": said["id"], "result": self.account})
             return
         if said.get("method") != "thread/start" or said.get("id") is None:
             super()._heard(proc, said)
@@ -139,6 +151,22 @@ class _Accounted(_Server):
         self.calls.append(("thread/start", said.get("params") or {}))
         thread = {"id": "th-1", "path": str(self.rollout)}
         proc.say({"id": said["id"], "result": {"thread": thread, **self.started}})
+
+    def signs_in(self, method: str, plan: str) -> None:
+        """Answers as a launch on Codex's own provider does, signed in as `method` on `plan`."""
+        self.started["modelProvider"] = "openai"
+        self.auth = {
+            "authMethod": method,
+            "authToken": None,
+            "requiresOpenaiAuth": True,
+        }
+        self.account = {
+            "account": {"type": "chatgpt", "email": None, "planType": plan},
+            "requiresOpenaiAuth": True,
+        }
+        config = self.configured["config"]
+        del config["model_provider"], config["model_providers"]
+        config["chatgpt_base_url"] = "https://chatgpt.com/backend-api/"
 
 
 def _responded(rollout: Path, *usages: Mapping[str, int] | None) -> Any:
@@ -219,12 +247,16 @@ def _agent(**given: Any) -> CodexAgent:
     return agent
 
 
-def _charges(session: SessionBase) -> list[tuple[dict[str, Usage], Counting]]:
+def _charges(
+    session: SessionBase,
+) -> list[tuple[dict[str, Usage], Counting, Billing]]:
     """Every charge the session's attempts are told, as the run's own bill hears them."""
-    told: list[tuple[dict[str, Usage], Counting]] = []
+    told: list[tuple[dict[str, Usage], Counting, Billing]] = []
 
-    def charge(charged: Mapping[str, Usage], counting: Counting) -> None:
-        told.append((dict(charged), counting))
+    def charge(
+        charged: Mapping[str, Usage], counting: Counting, billing: Billing
+    ) -> None:
+        told.append((dict(charged), counting, billing))
 
     def bill(agent: AgentBase) -> Charge:
         del agent
@@ -238,12 +270,14 @@ def _charges(session: SessionBase) -> list[tuple[dict[str, Usage], Counting]]:
     ("given", "why"),
     [
         ({}, ""),
-        ({"provider": ""}, "whatever Codex is signed into"),
+        # A sign-in, and the account this machine is signed into: verification decides.
+        ({"provider": "me"}, ""),
+        ({"provider": ""}, ""),
         ({"own_agents": True}, r"own_agents=True"),
         ({"features": (("image_generation", True),)}, r"\[features\] image_generation"),
     ],
 )
-def test_only_a_custom_provider_left_at_its_defaults_is_accounted(
+def test_only_a_custom_provider_or_a_sign_in_left_at_its_defaults_is_accounted(
     given: dict[str, Any], why: str
 ) -> None:
     agent = _agent(**given)
@@ -277,9 +311,74 @@ def test_an_accounted_turn_is_launched_verified_and_settled_off_its_records(
     assert introduced["capabilities"] == {"experimentalApi": True}
     (opened,) = server.called("thread/start")
     assert opened["experimentalRawEvents"] is True
-    charged, counting = charges[-1]
+    charged, counting, _ = charges[-1]
     assert counting is Counting.ACCOUNTED
     assert dict(charged["gpt-x"]) == {"input": 300.0, "output": 20.0}
+
+
+@pytest.mark.parametrize(
+    ("method", "plan", "base", "why"),
+    [
+        ("chatgpt", "plus", None, ""),
+        # A plan Codex itself says bills its use in dollars as it goes: billed, not included.
+        ("chatgpt", "ent26", None, ""),
+        # ChatGPT tokens a host app supplies, as a workload identity does, and an API key.
+        ("chatgptAuthTokens", "plus", None, "signs in as 'chatgptAuthTokens'"),
+        ("apikey", "plus", None, "signs in as 'apikey'"),
+        # Codex's own provider pointed at somebody else's endpoint.
+        ("chatgpt", "plus", "https://gw.example/v1", "openai_base_url is"),
+    ],
+)
+def test_only_a_chatgpt_sign_in_codex_manages_is_accounted_as_its_plan_bills_it(
+    spawner: Spawner,
+    server: _Accounted,
+    tmp_path: Path,
+    method: str,
+    plan: str,
+    base: str | None,
+    why: str,
+) -> None:
+    server.signs_in(method, plan)
+    if base is not None:
+        server.configured["config"]["openai_base_url"] = base
+    server.turns = [_responded(server.rollout, {"input": 300, "output": 20})]
+    session = _agent(provider="me").new(tmp_path)
+    charges = _charges(session)
+    session.strictly_capped = True
+    if why:
+        with pytest.raises(Unrecoverable, match=why):
+            session("hi")
+        assert not server.called("turn/start")
+        assert charges[-1][1:] == (Counting.UNKNOWN, Billing.METERED)
+        return
+    assert session("hi") == "done"
+    (proc,) = _servers(spawner)
+    # Codex's own provider takes none of a custom provider's transport.
+    assert not any("model_providers.humanize" in one for one in proc.args)
+    charged, counting, billing = charges[-1]
+    included = Billing.SUBSCRIBED if plan == "plus" else Billing.METERED
+    assert (counting, billing) == (Counting.ACCOUNTED, included)
+    assert dict(charged["gpt-x"]) == {"input": 300.0, "output": 20.0}
+
+
+def test_a_sign_in_is_read_again_before_each_turn_of_its_thread(
+    server: _Accounted, tmp_path: Path
+) -> None:
+    server.signs_in("chatgpt", "plus")
+    server.turns = [
+        _responded(server.rollout, {"input": 300, "output": 20}),
+        _responded(server.rollout, {"input": 10, "output": 2}),
+    ]
+    session = _agent(provider="me").new(tmp_path)
+    charges = _charges(session)
+    session.strictly_capped = True
+    assert session("hi") == "done"
+    # Signed in again elsewhere into the same home, with a key, while the thread stays open.
+    server.auth["authMethod"] = "apikey"
+    with pytest.raises(Unrecoverable, match="signs in as 'apikey'"):
+        session("again")
+    assert len(server.called("turn/start")) == 1
+    assert charges[-1][1:] == (Counting.UNKNOWN, Billing.METERED)
 
 
 @pytest.mark.parametrize("capped", [True, False])
@@ -307,7 +406,7 @@ def test_a_response_completed_without_its_usage_leaves_the_turn_not_known(
     session = _agent().new(tmp_path)
     charges = _charges(session)
     assert session("hi") == "done"
-    charged, counting = charges[-1]
+    charged, counting, _ = charges[-1]
     assert counting is Counting.UNKNOWN
     assert dict(charged["gpt-x"]) == {"input": 300.0, "output": 20.0}
 
