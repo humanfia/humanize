@@ -635,16 +635,9 @@ async def test_a_recorder_hears_every_call() -> None:
 # ------------------------------------------------------------------------- progress
 
 
-async def test_a_call_reports_how_far_along_it_is() -> None:
-    assert await run_fake(measures, "[[7, 10], [8, null], [9, 3]]") == [(9.0, 3.0)]
-
-
-async def test_a_report_without_a_total_keeps_the_total_last_reported() -> None:
+async def test_each_report_replaces_the_last_and_one_without_a_total_keeps_it() -> None:
     assert await run_fake(measures, "[[7, 10], [8, null]]") == [(8.0, 10.0)]
-
-
-async def test_a_call_that_reports_nothing_says_nothing() -> None:
-    assert await run_fake(measures, "") == [(None, None)]
+    assert await run_fake(measures, "[[7, 10], [9, 3]]") == [(9.0, 3.0)]
 
 
 async def test_each_call_reports_its_own_progress() -> None:

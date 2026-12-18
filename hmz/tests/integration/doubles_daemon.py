@@ -97,7 +97,8 @@ async def waits(task, *, agents, envs, params, ctx):
         await asyncio.sleep(0.05)
 """
 
-#: Reports how far along it is, and runs until the file `go` beside it is there.
+#: Reports how far along it is, 7 of 10, then 8 with no total once the file `more` beside it
+#: is there, and runs until the file `go` beside it is there.
 PROGRESS = """
 import asyncio
 from pathlib import Path
@@ -112,6 +113,9 @@ class Envs(EnvCollection):
 @flow(agents=AgentCollection, envs=Envs, params=FlowParams, name="measures")
 async def measures(task, *, agents, envs, params, ctx):
     ctx.progress(7, 10)
+    while not (Path("more").exists() or Path("go").exists()):
+        await asyncio.sleep(0.02)
+    ctx.progress(8)
     while not Path("go").exists():
         await asyncio.sleep(0.02)
 """

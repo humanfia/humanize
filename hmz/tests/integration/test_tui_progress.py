@@ -74,9 +74,12 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
 async def test_the_monitor_shows_how_far_along_the_call_says_it_is_beside_its_name(
     workspace: Path, name: str, said: str
 ) -> None:
-    async with Humanize().run_test(size=SIZE) as pilot:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, f"/flow {workspace / name} measuring")
+        # The flow starts behind the line typed: wait until the monitor can be opened.
+        await until(pilot, lambda: bool(app.check_action("monitor", ())), "the flow")
         await pilot.press("left")
         await on(pilot, Monitoring)
 
@@ -92,6 +95,7 @@ async def test_a_call_that_says_nothing_of_its_progress_has_nothing_beside_its_n
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, f"/flow {workspace / 'waits'} forever")
+        await until(pilot, lambda: bool(app.check_action("monitor", ())), "the flow")
         await pilot.press("left")
         await on(pilot, Monitoring)
 

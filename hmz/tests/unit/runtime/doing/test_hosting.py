@@ -861,26 +861,6 @@ def test_the_flows_running_are_said_as_a_tree(host: Host, where: Workspace) -> N
     assert all("seconds" in one for one in said["calls"])
 
 
-def test_each_call_says_how_far_along_it_is(host: Host, where: Workspace) -> None:
-    top = Live("official/ralph", done=7.0, total=10.0)
-    where.flows.calls = (
-        top,
-        Live("official/inner", depth=1, id=2, parent=top, done=8.0),
-    )
-
-    said = host.status()
-
-    assert [(one["done"], one["total"]) for one in said["calls"]] == [
-        (7.0, 10.0),
-        (8.0, None),
-    ]
-    # A call that has said nothing says nothing.
-    where.flows.calls = (Live("official/ralph"),)
-    assert [(one["done"], one["total"]) for one in host.status()["calls"]] == [
-        (None, None)
-    ]
-
-
 def test_a_tree_nobody_could_read_is_no_flows(host: Host, where: Workspace) -> None:
     where.flows.broken = True
 
