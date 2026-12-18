@@ -185,7 +185,7 @@ def _in_real_home(place: Path) -> bool:
 #: A directory a session made, by the process that made it and the host and process namespace
 #: it ran in: pytest's base (`hmzp`), or one process's session directory (`hmzs`). Short, as a
 #: socket's path under one must be.
-_SESSION = re.compile(r"hmz[ps](\d+)x([0-9a-f]{6})-")
+_SESSION = re.compile(r"hmz[psq](\d+)x([0-9a-f]{6})-")
 
 
 def _here() -> str:
@@ -260,7 +260,8 @@ def _swept(places: Iterable[Path]) -> None:
     no longer there is no session's any more. Another host's are left alone.
     """
     here = _here()
-    for place in places:
+    # And `/tmp`, where a session keeps its socket directories if its own are too long (`_sockets`).
+    for place in (*places, Path("/tmp")):
         with contextlib.suppress(OSError):
             for one in place.iterdir():
                 made = _SESSION.match(one.name)
@@ -366,14 +367,14 @@ def _in_temporary(place: Path) -> bool:
 
 
 @pytest.fixture
-def apart(_temporary: Path) -> None:
+def apart(_temporary: Path, _sockets: Path) -> None:
     """Skips a test of a fence that writes a temporary directory, where the suite's are in one.
 
     Landlock refuses such a fence while a store of Humanize's -- the machine directory, a home
     -- is in that directory, and the suite keeps them apart from every temporary directory on
     a CI runner alone (:data:`ON_CI`): a test that needs the fence held is for there.
     """
-    if _in_temporary(_temporary):
+    if _in_temporary(_temporary) or _in_temporary(_sockets):
         pytest.skip(
             "the suite's homes and machine directories are in a temporary directory here, "
             "which Landlock refuses a fence that writes it: set HMZ_TEST_HOMES to a directory "
@@ -600,6 +601,35 @@ def _temporary(
         shutil.rmtree(held, ignore_errors=True)
 
 
+#: The longest the suite's own sockets begin below its session directory:
+#: `run/<test>/hmz/edge-<digits>.sock`, the longest a machine directory holds.
+_SOCKET_TAIL = len("/run/99999/hmz/") + len("edge-0123456789abcdef.sock")
+
+
+@pytest.fixture(scope="session")
+def _sockets(_temporary: Path) -> Iterator[Path]:
+    """Where each test's `TMPDIR` and runtime directory are made, short enough for sockets.
+
+    The session's own, where a socket's path fits below it (`hmz.reach.unix.LONGEST`, which
+    the daemon holds a path to); else a short one in `/tmp` of this session's alone, as the
+    daemon makes its own there: a long `--basetemp` would otherwise leave the daemon, the
+    relay and the controller no path to bind, which fails as a refusal and never as a skip.
+    A fence that writes `/tmp` is then refused by Landlock while a machine directory is in it,
+    which `apart` reads as it does of the homes: `HMZ_TEST_HOMES` names a short place apart.
+    """
+    from hmz.reach.unix import LONGEST
+
+    if len(os.fsencode(_temporary)) + _SOCKET_TAIL <= LONGEST:
+        yield _temporary
+        return
+    held = Path(tempfile.mkdtemp(prefix=f"hmzq{os.getpid()}x{_here()}-", dir="/tmp"))
+    try:
+        (held / "run").mkdir()
+        yield held
+    finally:
+        shutil.rmtree(held, ignore_errors=True)
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
     """A home and a `TMPDIR` of the suite's own under every test's, never given back.
@@ -730,10 +760,13 @@ class _TheirHome:
 
 @pytest.fixture(scope="session")
 def _their_home(
-    _suite_places: None, _temporary: Path, tmp_path_factory: pytest.TempPathFactory
+    _suite_places: None,
+    _temporary: Path,
+    _sockets: Path,
+    tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[_TheirHome]:
     """The home of whoever runs the suite, looked at once more after the last test."""
-    places = (_temporary, tmp_path_factory.getbasetemp())
+    places = (_temporary, _sockets, tmp_path_factory.getbasetemp())
     held = _TheirHome(
         frozenset(str(one) for place in places for one in (place, place.resolve()))
     )
@@ -752,14 +785,14 @@ _tests = itertools.count(1)
 
 
 @pytest.fixture(autouse=True)
-def _machine_temp(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `TMPDIR` per test, and a runtime directory beside it, so each finds its own daemon."""
     test = f"{next(_tests)}"
-    held = _temporary / test
+    held = _sockets / test
     held.mkdir()
     monkeypatch.setenv("TMPDIR", str(held))
     monkeypatch.setattr(tempfile, "tempdir", str(held))
-    run = _temporary / "run" / test
+    run = _sockets / "run" / test
     run.mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 

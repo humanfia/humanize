@@ -355,6 +355,47 @@ async def test_the_epic_going_opens_in_exomyth_from_the_monitor(
         await on(pilot, Monitoring)
 
 
+async def test_an_epic_read_finishing_as_exomyth_is_left_draws_nothing(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from hmz.tui.exomyth import screen
+
+    reading, release, read = (threading.Event() for _ in range(3))
+    laid_out = screen._laid_out  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] -- the read a slow machine finishes late
+
+    def held(daemon: str, name: str) -> object:
+        reading.set()
+        release.wait(timeout=60)
+        try:
+            return laid_out(daemon, name)
+        finally:
+            read.set()
+
+    async def leaving(_: Exomyth) -> None:
+        """Holds the unmount, which comes after the screen's widgets are gone."""
+        release.set()
+        await asyncio.to_thread(read.wait, 60)
+        await asyncio.sleep(0.2)
+
+    monkeypatch.setattr(screen, "_laid_out", held)
+    monkeypatch.setattr(Exomyth, "on_unmount", leaving, raising=False)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, f"${OWN} wait for it")
+        await shows(pilot, "still on it")
+        await pilot.press("left")
+        await on(pilot, Monitoring)
+        await pilot.press("ctrl+e")
+        await on(pilot, Exomyth)
+        await until(pilot, reading.is_set, "the read to start")
+
+        await pilot.press("escape")
+        await on(pilot, Monitoring)
+
+
 def _exported(epic: Path, name: str) -> None:
     """Exports one epic under home, short enough not to be wrapped, and takes it away."""
     from hmz.runtime.exporting import bundle
@@ -489,6 +530,8 @@ async def test_an_export_lands_in_downloads_and_a_file_dropped_on_import_is_read
         await opened(pilot)
         await typed(pilot, "/epics")
         await on(pilot, Epics)
+        # Listed, which is what enter opens: before it, enter only leaves the filter.
+        await wrapped(pilot, "0 sessions")
         await pilot.press("enter")
         await shows(pilot, "Export")
         await opens(pilot, "export")
