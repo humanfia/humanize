@@ -129,8 +129,8 @@ GitHub's attestations of the package and the apps tie each file to this workflow
    ```
 
 4. **Approve its two steps** when the run asks, under **Review deployments** on its page: `pypi`
-   once the matrix and the builds passed, then `release`. A maintainer other than the one who
-   dispatched approves.
+   once the matrix and the builds passed, then `release`. Any maintainer may approve, the one who
+   dispatched included.
 5. **Check it worked:**
 
    ```sh
@@ -148,6 +148,13 @@ cherry-picked in order with `-x`, in a pull request against `release/X.Y`.
 **Checking the package without releasing**: copy in what `publish.yml` copies (`rm -rf hmz/src/hmz/web/static && cp -R web/static hmz/src/hmz/web/static` and
 `cp prot/daemon/openrpc.json hmz/src/hmz/rpc/`), `uv build --package hmz --no-sources`, then
 `uvx --from dist/hmz-*.whl hmz --version`, and remove both copies again.
+
+**Checking the release App without releasing**:
+`gh workflow run release-app.yml --repo humanfia/humanize -f branch=release/0.4` (or `main`), and
+approve `release` when the run asks. With the token a release job takes, the App makes an
+annotated tag and a branch named `app-check/<run id>-<attempt>` at that branch's tip, checks
+them, and deletes the ones it made; the run fails if one cannot be deleted. A release branch's tip
+shows it can make refs where the workflow files differ from `main`'s.
 
 ## Yanking
 
