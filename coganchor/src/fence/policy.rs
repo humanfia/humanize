@@ -178,7 +178,7 @@ pub const DEVICES: &[&str] = DARWIN_DEVICES;
 pub const DEVICES: &[&str] = LINUX_DEVICES;
 
 /// How many links one path may lead through, as Linux counts them (`MAXSYMLINKS`).
-const LINKS: usize = 40;
+pub(crate) const LINKS: usize = 40;
 
 /// Why a path a fence writes is granted nothing rather than refused (`_UNREACHED`).
 pub(crate) const UNREACHED: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];
@@ -1218,9 +1218,10 @@ type Entry = ((u64, u64), OsString, (u64, u64));
 /// device and inode, down to and including the first link, such as a home's `.local` kept on
 /// another disk; and where `place` leads, where it leads through that link and no other.
 ///
-/// Past the first link, a link on the way is not held by all the fences: where `place` leads
-/// through one is not told, and nothing beneath it counts as held. Nor is a name that a volume
-/// finds under another spelling, as a Mac's does when it folds case ([`FOLDS`]).
+/// Every fence holds the whole way to a store ([`super::ways`]), but this takes a way no further
+/// than its first link: where `place` leads through another link is not told, and nothing
+/// beneath it counts as held. Nor is a name that a volume finds under another spelling, as a
+/// Mac's does when it folds case ([`FOLDS`]).
 fn held_way(place: &str) -> (Vec<Entry>, Option<String>) {
     use nix::sys::stat::{SFlag, lstat, stat};
 
@@ -2067,7 +2068,8 @@ mod tests {
             );
         }
         assert_eq!(fence.lead(&skill, &[]), None);
-        // Nor a link past the first on the way, where the fence writes it: no fence holds it.
+        // Nor a link past the first on the way, where the fence writes it: every backend holds
+        // that link too, but a lead goes no further than the first link on a store's way.
         let big = root.join("big");
         std::fs::create_dir_all(big.join("share/hmz/flows/skills/notes")).unwrap();
         std::fs::rename(disk.join("share"), root.join("old-share")).unwrap();
@@ -2097,9 +2099,10 @@ mod tests {
         );
     }
 
-    /// On a Mac, whose volume may fold case and normalize names, a name made under another
-    /// spelling is not where a store is held. A volume that finds no name under another spelling
-    /// has nothing to show here.
+    /// On a Mac, whose volume may fold case and normalize names, a name found under another
+    /// spelling is not where a store is held, and a fenced program has none to make on a store's
+    /// way: each it could make is made first, as Humanize spells it. A volume that finds no name
+    /// under another spelling has nothing to show here.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_store_found_under_another_spelling_is_not_held() {

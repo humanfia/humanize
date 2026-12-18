@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 use super::policy::{PROC, absolute, spelled, under};
 use super::seatbelt::realpath;
-use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, wrap};
+use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, ways, wrap};
 use crate::transport::{road, ship};
 
 /// Where a machine keeps what crashed processes leave behind: their core dumps, as
@@ -225,7 +225,8 @@ fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
     Ok((apart && road::private_directory(dir)?).then(|| dir.to_path_buf()))
 }
 
-/// Each requested write Landlock withdrew and the first store beneath it.
+/// Each requested write Landlock withdrew, and the first store it was withdrawn to protect: one
+/// beneath it, or one whose way an entry beneath it is on ([`ways`]).
 pub(crate) type Withdrawn = BTreeMap<String, String>;
 
 /// Where each path a fence names leads: every link followed, and a tail that is not there yet
@@ -460,6 +461,25 @@ impl Fence {
         for path in &this.private {
             held.exclude(path, &realpath(path), backend, &leads, &mut withdrawn)?;
         }
+        // A name that steps back with `..` over a link, now or once a program has made one,
+        // leads where its tidied name does not, by a way no lookup of that name walks: refused
+        // before any store is made.
+        for store in &stores {
+            let path = store.path();
+            if path
+                .components()
+                .any(|one| one == std::path::Component::ParentDir)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{}: a private Humanize store is named with '..', which a link before \
+                         it would lead elsewhere; name it without '..'",
+                        path.display()
+                    ),
+                ));
+            }
+        }
         // Whole directories cover new and atomically replaced files too.
         // Named entries beneath them also protect links to external files.
         for store in stores {
@@ -477,8 +497,37 @@ impl Fence {
                 Ok(real) => as_text(&real)?.to_owned(),
                 Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
                 // Read-only grants cannot plant a missing legacy store.
-                // Seatbelt can deny the name without reserving it.
                 Err(_) if legacy && backend != Backend::Seatbelt && !reaches(true) => continue,
+                // Seatbelt holds a place at its name, which a program could make under another
+                // name the volume takes for the same entry. So a store a fenced program could
+                // make is made, with every directory on its way, before the profile is drawn: a
+                // place that is there cannot be made again, under any name. Judged by the fence
+                // as carved so far: the catalogue lists a store before the entries named in it,
+                // which are not made.
+                Err(_) if backend == Backend::Seatbelt => {
+                    let judged = held.led(&leads);
+                    if held.could_make(&at, &judged)?.is_some() {
+                        let made = bubblewrap::made(&held, &judged, &at, false)?
+                            .unwrap_or_else(|| realpath(named));
+                        // Made where it leads, it may still lie past a missing name a program
+                        // could make: one that a link's target steps back over with `..`.
+                        if let Some(missing) = held.could_make(&at, &judged)? {
+                            return Err(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                format!(
+                                    "{missing}: missing on the way to {at}, a private Humanize \
+                                     store, where a fenced program could make it, and Humanize \
+                                     could not make it"
+                                ),
+                            ));
+                        }
+                        made
+                    } else {
+                        realpath(named)
+                    }
+                }
+                // Landlock makes nothing: it withdraws each write that holds a store, or an entry
+                // on its way ([`Fence::hold_ways`]).
                 Err(_) if backend != Backend::Bwrap => realpath(named),
                 // Mount over directories only. Never seed an empty settings,
                 // history or sign-in file. The containing store hides those.
@@ -494,6 +543,9 @@ impl Fence {
             held.exclude(&at, &real, backend, &leads, &mut withdrawn)
                 .map_err(|why| store.refusing(why))?;
         }
+        // And the way to each, and to each path kept private: made or not, reached or not.
+        let ways: Vec<String> = this.private.iter().chain(&guarded).cloned().collect();
+        held.hold_ways(&ways, backend, &leads, &mut withdrawn)?;
         held.withhold(CRASHES, &leads)?;
         // A write Landlock withdrew to a read is read where it leads only as any read is.
         let withdrawn_reads: Vec<String> = held
@@ -603,7 +655,8 @@ impl Fence {
     }
 
     /// Carve the store named `at`, which leads to `real`, out of this fence: judged where each
-    /// grant leads (`leads`), and where its name does.
+    /// grant leads (`leads`), and where its name does; under Seatbelt wherever it is. The way to
+    /// it is held apart ([`Fence::hold_ways`]).
     fn exclude(
         &mut self,
         at: &str,
@@ -660,10 +713,112 @@ impl Fence {
                 false
             });
         }
-        // Wherever a grant reaches it, as named or where its links lead.
+        // Wherever a grant reaches it, as named or where its links lead -- and under Seatbelt
+        // wherever it is, so that the profile holds the way to it as it holds every carve-out's.
         for path in store {
-            if self.allows(path, false) || self.led(leads).allows(path, false) {
+            if backend == Backend::Seatbelt
+                || self.allows(path, false)
+                || self.led(leads).allows(path, false)
+            {
                 self.deny.push(path.to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    /// The first name missing on the way to the missing place `at` ([`ways`]), where a program
+    /// this fence holds could make it, under some name, in a directory it could change. `led` is
+    /// this fence with every path where it leads.
+    fn could_make(&self, at: &str, led: &Fence) -> io::Result<Option<String>> {
+        match ways::walk(at).pop() {
+            Some(first) if Path::new(&first.at).symlink_metadata().is_err() => {
+                Ok(bubblewrap::replaceable(self, led, Path::new(&first.at))?.then_some(first.at))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Hold the way to each of `places` -- Humanize's stores and the paths kept private -- every
+    /// entry a lookup of one passes through, and the first name missing on it ([`ways`]): a
+    /// program that could change one could move the place, or make it where it chose. Seatbelt
+    /// holds the way to every carve-out at its names, and every store is one there
+    /// ([`Fence::exclude`]). Landlock withdraws to a read a write that holds an entry on a way, as
+    /// named or where it leads. Bubblewrap mounts each carve-out and pins the way to it
+    /// ([`bubblewrap::carves`]): every directory above one, and a link on the way to one, which it
+    /// refuses where the user could replace it. Any other entry holds only where this fence could
+    /// change none of it.
+    ///
+    /// # Errors
+    /// `PermissionDenied` where bubblewrap cannot hold a way, or a way passes the scratch under
+    /// Landlock.
+    fn hold_ways(
+        &mut self,
+        places: &[String],
+        backend: Backend,
+        leads: &Leads,
+        withdrawn: &mut Withdrawn,
+    ) -> io::Result<()> {
+        match backend {
+            Backend::Seatbelt => {}
+            Backend::Landlock => {
+                let tmp = (!self.tmp.is_empty()).then(|| self.tmp.clone());
+                for at in places {
+                    let way = ways::walk(at);
+                    // A program writes its scratch, which no withdrawal takes from it: an entry
+                    // of a way there refuses the fence, as a store there does.
+                    if let Some(tmp) = &tmp
+                        && let Some(step) = way
+                            .iter()
+                            .find(|step| under(&step.at, tmp) || under(&step.at, leads.to(tmp)))
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            format!(
+                                "{}: the way to {at}, a private Humanize store, passes the \
+                                 fence's scratch",
+                                step.at
+                            ),
+                        ));
+                    }
+                    self.write.retain(|root| {
+                        let holds = |one: &str| under(one, root) || under(one, leads.to(root));
+                        if !way.iter().any(|step| holds(&step.at)) {
+                            return true;
+                        }
+                        if self.requested.contains(root) {
+                            withdrawn.entry(root.clone()).or_insert_with(|| at.clone());
+                        }
+                        self.read.push(root.clone());
+                        false
+                    });
+                }
+            }
+            Backend::Bwrap => {
+                let led = self.led(leads);
+                // Each carve-out as named, where its links lead, and as resolved: an entry at one
+                // is a mount, and one above one is pinned. One beneath it holds only as far as
+                // this fence changes nothing there: a grant beneath a carve-out opens it again.
+                let cuts: Vec<String> = self
+                    .deny
+                    .iter()
+                    .chain(&self.keep)
+                    .flat_map(|cut| [cut.clone(), leads.to(cut).to_owned(), realpath(cut)])
+                    .collect();
+                for at in places {
+                    for step in ways::walk(at) {
+                        let pinned = cuts.iter().any(|cut| under(cut, &step.at));
+                        if !pinned && bubblewrap::replaceable(self, &led, Path::new(&step.at))? {
+                            return Err(io::Error::new(
+                                io::ErrorKind::PermissionDenied,
+                                format!(
+                                    "{}: bubblewrap cannot hold the way to {at}, a private \
+                                     Humanize store: this fence could change it",
+                                    step.at
+                                ),
+                            ));
+                        }
+                    }
+                }
             }
         }
         Ok(())
@@ -1285,5 +1440,344 @@ mod tests {
 
         assert!(seen.allows(&path("real/x"), true));
         assert!(!seen.allows(&path("real/secret/x"), false));
+    }
+
+    /// A store's way that passes another disk: `~/.local` is a link there, and on it a link to
+    /// where the data store really is, and one to where the state store would be, so that the
+    /// disk holds no store, as named or where it leads. Held at it, with the config and cache
+    /// stores elsewhere.
+    fn way_through_a_disk(root: &Path) -> seat::Holding {
+        let path = |name: &str| root.join(name).as_os_str().to_owned();
+        for dir in [
+            "home",
+            "other",
+            "work",
+            "disk/.local",
+            "big/share/hmz",
+            "big/state",
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("disk/.local"), root.join("home/.local")).unwrap();
+        std::os::unix::fs::symlink(root.join("big/share"), root.join("disk/.local/share")).unwrap();
+        std::os::unix::fs::symlink(root.join("big/state"), root.join("disk/.local/state")).unwrap();
+        seat::hold(
+            Some(vec![
+                ("HOME".into(), path("home")),
+                ("XDG_CONFIG_HOME".into(), path("other/config")),
+                ("XDG_CACHE_HOME".into(), path("other/cache")),
+                ("XDG_RUNTIME_DIR".into(), path("other")),
+                ("TMPDIR".into(), path("other")),
+            ]),
+            None,
+        )
+    }
+
+    /// Landlock withdraws a write that holds an entry on the way to a store, though it holds
+    /// the store neither as named nor where it leads: a link past the first, and the directory
+    /// that link is in.
+    #[test]
+    fn landlock_withdraws_a_write_that_holds_the_way_to_a_store() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = way_through_a_disk(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let fence = Fence {
+            read: vec!["/".into()],
+            write: vec![path("disk")],
+            requested: vec![path("disk")],
+            ..Fence::default()
+        };
+        let (_, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert!(
+            lost.get(&path("disk"))
+                .is_some_and(|store| store.starts_with(&path("home/.local/s"))),
+            "{lost:?}"
+        );
+        // A scratch that holds the way is refused: no withdrawal takes it from the program.
+        let scratch = Fence {
+            read: vec!["/".into()],
+            tmp: path("disk"),
+            ..Fence::default()
+        };
+        let refused = scratch.protection(Backend::Landlock).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .starts_with(&format!("{}:", path("disk"))),
+            "{refused}"
+        );
+    }
+
+    /// Under Seatbelt every store is carved out, whether or not a grant reaches it, and the
+    /// profile holds each entry on the way to it at its name: a link past the first, and the
+    /// directory that link is in.
+    #[test]
+    fn seatbelt_holds_every_entry_on_the_way_to_a_store() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = way_through_a_disk(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        // No grant reaches the data store, as named or where it leads.
+        let fence = Fence {
+            read: vec![path("work")],
+            write: vec![path("disk")],
+            ..Fence::default()
+        };
+        let (held, _) = fence.protection(Backend::Seatbelt).unwrap();
+        assert!(
+            held.deny.contains(&path("big/share/hmz")),
+            "{:?}",
+            held.deny
+        );
+        let (profile, params) =
+            super::super::seatbelt::rules(&held.read, &held.write, &held.keep, &held.deny, None);
+        let held_at = |line: &str| {
+            profile
+                .lines()
+                .find(|one| one.starts_with(line))
+                .unwrap()
+                .to_owned()
+        };
+        let unlinked = held_at("(deny file-write-unlink (require-any");
+        let made = held_at("(deny file-write-create (require-any");
+        for entry in ["disk/.local", "disk/.local/share", "home/.local"] {
+            let name = params
+                .iter()
+                .find(|(name, at)| name.starts_with('A') && *at == path(entry))
+                .map(|(name, _)| format!("(literal (param \"{name}\"))"))
+                .unwrap_or_else(|| panic!("{entry} is held at no name: {params:?}"));
+            assert!(unlinked.contains(&name) && made.contains(&name), "{entry}");
+        }
+    }
+
+    /// Bubblewrap refuses a fence that could change the way to a store no grant of it reaches,
+    /// whether the store is there or not, and where a grant beneath a carve-out opens it again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_refuses_a_fence_that_could_change_the_way_to_a_store_it_does_not_reach() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = way_through_a_disk(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let fence = Fence {
+            read: vec![path("work")],
+            write: vec![path("disk")],
+            ..Fence::default()
+        };
+        let reopened = Fence {
+            read: vec![path("work")],
+            write: vec![path("disk/.local")],
+            deny: vec![path("disk")],
+            ..Fence::default()
+        };
+        for (there, fence, changed) in [
+            (true, &fence, "disk/.local"),
+            (true, &reopened, "disk/.local/share"),
+            (false, &fence, "disk/.local"),
+        ] {
+            if !there && root.join("big/share/hmz").exists() {
+                fs::remove_dir(root.join("big/share/hmz")).unwrap();
+            }
+            let refused = fence.protection(Backend::Bwrap).unwrap_err();
+            assert!(
+                refused
+                    .to_string()
+                    .starts_with(&format!("{}:", path(changed))),
+                "{there}: {refused}"
+            );
+        }
+    }
+
+    /// Bubblewrap holds the way to a store beneath what it carves out -- an entry of a store,
+    /// or a store beneath a carve-out of the fence's own -- by the carve-out's mount and pins:
+    /// a fence that writes the home is put up with entries in its stores.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_holds_the_way_to_a_store_beneath_a_carve_out() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let home = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&home);
+        for entry in [".config/hmz/settings.toml", ".local/share/hmz/secrets.json"] {
+            fs::create_dir_all(home.join(entry).parent().unwrap()).unwrap();
+            fs::write(home.join(entry), "").unwrap();
+        }
+        let home = home.to_string_lossy().into_owned();
+        let writing = Fence {
+            write: vec![home.clone()],
+            ..Fence::default()
+        };
+        writing.protection(Backend::Bwrap).unwrap();
+        let hiding = Fence {
+            deny: vec![format!("{home}/.config")],
+            ..writing
+        };
+        hiding.protection(Backend::Bwrap).unwrap();
+    }
+
+    /// Bubblewrap refuses a fence that could change a link a store's way meets inside another
+    /// link's target, walked name by name as a lookup walks it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn bubblewrap_refuses_a_fence_that_could_change_a_link_inside_a_links_target() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in [
+            "home",
+            "other",
+            "s/u",
+            "big/u/.local/share/hmz",
+            "big/u/.local/state/hmz",
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("s/u/lnk/.local"), root.join("home/.local")).unwrap();
+        std::os::unix::fs::symlink(root.join("big/u"), root.join("s/u/lnk")).unwrap();
+        let _held = seat::hold(
+            Some(vec![
+                ("HOME".into(), path("home").into()),
+                ("XDG_CONFIG_HOME".into(), path("other/config").into()),
+                ("XDG_CACHE_HOME".into(), path("other/cache").into()),
+                ("XDG_RUNTIME_DIR".into(), path("other").into()),
+                ("TMPDIR".into(), path("other").into()),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            read: vec!["/".into()],
+            write: vec![path("s/u")],
+            ..Fence::default()
+        };
+        let refused = fence.protection(Backend::Bwrap).unwrap_err();
+        assert!(
+            refused.to_string().starts_with(&path("s/u/lnk")),
+            "{refused}"
+        );
+    }
+
+    /// Seatbelt refuses a fence that would leave a name on a store's way missing where a fenced
+    /// program could make it: one a link's target steps back over, past which the store is made.
+    #[test]
+    fn seatbelt_refuses_a_fence_that_leaves_a_name_a_program_could_make() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["home", "other", "disk/cfg"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("disk/missing/../cfg"), root.join("home/.config"))
+            .unwrap();
+        let _held = seat::hold(
+            Some(vec![
+                ("HOME".into(), path("home").into()),
+                ("XDG_RUNTIME_DIR".into(), path("other").into()),
+                ("TMPDIR".into(), path("other").into()),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            write: vec![path("disk")],
+            ..Fence::default()
+        };
+        let refused = fence.protection(Backend::Seatbelt).unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .starts_with(&format!("{}:", path("disk/missing"))),
+            "{refused}"
+        );
+    }
+
+    /// A store named with `..` refuses every fence: through a link before it, the kernel leads it
+    /// where its tidied name does not.
+    #[test]
+    fn a_store_named_with_dot_dot_refuses_every_fence() {
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["home", "other", "x/y", "work"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("x/y"), root.join("home/l")).unwrap();
+        let _held = seat::hold(
+            Some(vec![
+                ("HOME".into(), path("home").into()),
+                ("XDG_CONFIG_HOME".into(), path("home/l/../cfg").into()),
+                ("XDG_RUNTIME_DIR".into(), path("other").into()),
+                ("TMPDIR".into(), path("other").into()),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            write: vec![path("work")],
+            ..Fence::default()
+        };
+        let refused = fence.protection(Backend::Seatbelt).unwrap_err();
+        assert!(
+            refused.to_string().starts_with(&path("home/l/../cfg/hmz")),
+            "{refused}"
+        );
+    }
+
+    /// Under Seatbelt each missing store a fenced program could make is made, with every
+    /// directory on its way, before the profile is drawn: through the user's own link, and
+    /// beneath a carve-out held only by its name -- but no entry of a store, and nothing a
+    /// program could not make.
+    #[test]
+    fn seatbelt_makes_each_missing_store_a_write_could_make() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["home/kept", "other", "work"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("home/kept"), root.join("home/.cache")).unwrap();
+        let _held = seat::hold(
+            Some(vec![
+                ("HOME".into(), path("home").into()),
+                ("XDG_RUNTIME_DIR".into(), path("other").into()),
+                ("TMPDIR".into(), path("other").into()),
+            ]),
+            None,
+        );
+        let reading = Fence {
+            read: vec![path("home")],
+            write: vec![path("work")],
+            ..Fence::default()
+        };
+        reading.protection(Backend::Seatbelt).unwrap();
+        assert!(!root.join("home/.config").exists());
+        let hiding = Fence {
+            write: vec![path("home")],
+            deny: vec![path("home/.config")],
+            ..Fence::default()
+        };
+        hiding.protection(Backend::Seatbelt).unwrap();
+        assert!(root.join("home/.config/hmz").is_dir());
+        let writing = Fence {
+            write: vec![path("home")],
+            ..Fence::default()
+        };
+        let (held, _) = writing.protection(Backend::Seatbelt).unwrap();
+        assert!(!root.join("home/.config/hmz/settings.toml").exists());
+        assert!(root.join("home/kept/hmz").is_dir());
+        for store in [
+            ".config/hmz",
+            ".local/share/hmz",
+            ".local/state/hmz",
+            ".cache/hmz",
+            ".hmz",
+        ] {
+            let made = fs::symlink_metadata(root.join("home").join(store)).unwrap();
+            assert!(made.is_dir(), "{store}");
+            assert_eq!(made.permissions().mode() & 0o777, 0o700, "{store}");
+            assert!(
+                held.deny.contains(&path(&format!("home/{store}"))),
+                "{store}"
+            );
+        }
     }
 }

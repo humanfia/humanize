@@ -491,16 +491,36 @@ pub(super) fn reserve(
     path: &str,
     legacy: bool,
 ) -> io::Result<Option<String>> {
-    use crate::fence::policy::{errno_of, spelled};
-
     // A system link may lead to the user's real home. Check the links
     // before creating the resolved directory.
     pinnable(fence, led, path)?;
+    made(fence, led, path, legacy)
+}
+
+/// Make an absent store where it leads ([`super::seatbelt::realpath`]), with every directory
+/// missing on its way, mode 0700: where it was made, or `None` where it cannot be made and no
+/// fenced program could make it either, where a legacy store is skipped. A link on its way is
+/// trusted because every fence holds it: bubblewrap refuses one the user could replace, and
+/// Seatbelt holds each at its name ([`crate::fence::ways`]). It is reached as a write of the
+/// fence is, but not judged against the carve-outs, among which it is about to be one.
+pub(super) fn made(
+    fence: &Fence,
+    led: &Fence,
+    path: &str,
+    legacy: bool,
+) -> io::Result<Option<String>> {
+    use crate::fence::policy::{errno_of, spelled};
+
     let target = super::seatbelt::realpath(path);
     if legacy && !replaceable(fence, led, Path::new(&target))? {
         return Ok(None);
     }
-    match fence.reach(&target, true) {
+    let bare = Fence {
+        keep: Vec::new(),
+        deny: Vec::new(),
+        ..fence.clone()
+    };
+    match bare.reach(&target, true) {
         Ok((_, at)) => Ok(Some(at)),
         Err(why) => {
             if matches!(
@@ -521,7 +541,7 @@ pub(super) fn reserve(
 /// Can the fenced user change the directory entry, including by first changing
 /// the directory's mode? For a missing tree, check the parent of the first
 /// component the user would have to create. Judged as [`changes`] judges it.
-fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
+pub(super) fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
     use nix::errno::Errno;
     use nix::unistd::{AccessFlags, access, getuid};
     use std::os::unix::fs::MetadataExt;

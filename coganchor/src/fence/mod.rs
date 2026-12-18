@@ -25,6 +25,7 @@ pub mod proxy;
 pub mod relay;
 pub mod seat;
 pub mod seatbelt;
+mod ways;
 pub mod wrap;
 
 pub use policy::Fence;
@@ -180,8 +181,9 @@ impl Backend {
 /// Filesystem and network support. With a policy, also return the effective grants, backend,
 /// any writes lost to Landlock, the writes it takes apart to keep a program to reading, and
 /// whether its program gets no pseudo-terminal, or the cause of refusal.
-/// Selecting a backend may create private mount points and test the mounts, and asks a child
-/// whether a user and mount namespace can be made ([`landlock::offered`]).
+/// Selecting a backend may make missing private stores -- bubblewrap's mount points, and under
+/// Seatbelt each a fenced program could make -- and test the mounts, and asks a child whether a
+/// user and mount namespace can be made ([`landlock::offered`]).
 pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
     let able = able_with(asked);
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
