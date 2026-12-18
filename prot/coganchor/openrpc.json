@@ -3097,6 +3097,23 @@
               "description": "Absolute or beginning `~/`, no `..`."
             }
           },
+          "programs": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the programs the command runs and the trees they were installed in are read; each of them that `write` holds and that is there, and each link on the way to them there, is kept to reading."
+          },
+          "keep": {
+            "type": "array",
+            "description": "What of the CLI's program is kept to reading where `write` holds it, holding none of `write` and beneath no path the rules write; each that is not there is passed over.",
+            "items": {
+              "type": "string",
+              "description": "Absolute or beginning `~/`, no `..`."
+            }
+          },
+          "cli": {
+            "type": "string",
+            "description": "For a command run on what a CLI may change: the program the target found that CLI to be. With `programs`, it and the tree it was installed in are read, and with the links on the way to it are kept to reading where `write` holds them, as for the CLI's own fence."
+          },
           "listen": {
             "type": "array",
             "items": {
