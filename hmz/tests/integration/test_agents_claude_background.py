@@ -510,7 +510,10 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     cli = standins(tmp_path, monkeypatch, SWITCH)
     monkeypatch.setenv(SWITCH, "0")
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 5)
-    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.5)
+    # What a stand-in confirms of the stops it is sent is confirmed within this: a round trip
+    # through a Python program, which a loaded host can make longer than a second. A turn that
+    # is confirmed does not wait it out, and one that never is does, as it would a short one.
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     cli.install("claude", CLAUDE)
     return cli
 
@@ -920,9 +923,6 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
 ) -> None:
     setting("watchdog", value=0)
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
-    # What a stand-in confirms of the stops it is sent is confirmed within this, and the one
-    # that never confirms is waited out for it: room for the one that does on a loaded host.
-    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     session = driver.ClaudeCodeAgent(CONFIG).new()
     if why:
         with pytest.raises(Unrecoverable, match=why):
@@ -1162,9 +1162,6 @@ async def test_the_flow_sees_the_last_answer_and_can_cancel_the_wait(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.5)
-    # The stand-in confirms the stop of a, and never of b, within this: room for a on a loaded
-    # host, where the round trip took longer than the half second the fixture gives.
-    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         waiting,
