@@ -45,6 +45,7 @@ use crate::cog::router::{Place, Router};
 use crate::cog::shadow::ShadowTree;
 use crate::cog::standin::{self, restart, wait_raw};
 use crate::cog::walls::Walls;
+use crate::fence::Outside;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
@@ -662,7 +663,7 @@ impl Running {
                             "ABI 4 and seccomp, or a bwrap that starts there with a network \
                              namespace of its own"
                         } else {
-                            "ABI 3, or a bwrap that starts there"
+                            "ABI 3 and seccomp, or a bwrap that starts there"
                         }
                     ),
                 ));
@@ -956,7 +957,10 @@ impl Running {
                 client: self.client.as_deref(),
                 net: self.net.as_ref(),
                 writes: self.options.writes,
-                walls: self.options.walls.as_ref(),
+                outside: match &self.options.walls {
+                    Some(walls) => &walls.outside,
+                    None => Outside::unwalled(),
+                },
             };
             self.dispatcher.dispatch(&memory, &session, &mut call)
         };
@@ -1422,7 +1426,9 @@ struct LiveSession<'a> {
     client: Option<&'a RemoteClient>,
     net: Option<&'a NetProxy>,
     writes: bool,
-    walls: Option<&'a Walls>,
+    /// What judges where the cog may act for the agent: its walls' judge, or, where it puts
+    /// none up, [`Outside::unwalled`].
+    outside: &'a Outside,
 }
 
 fn local(path: &str) -> PathBuf {
@@ -1467,10 +1473,7 @@ impl Session for LiveSession<'_> {
         }
     }
     fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool {
-        self.mirror_operand(at).is_none()
-            && self
-                .walls
-                .is_none_or(|walls| walls.outside.allows(at, held, write))
+        self.mirror_operand(at).is_none() && self.outside.allows(at, held, write)
     }
     fn make_parents(&self, path: &str) -> bool {
         let made = match self.mirror_operand(path) {

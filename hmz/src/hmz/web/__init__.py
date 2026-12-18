@@ -135,35 +135,23 @@ def _reaches() -> None:
         raise
 
 
-@contextlib.contextmanager
-def _held_back() -> Generator[None]:
-    """Keeps the signals that stop the server from arriving until this is left.
-
-    Where the platform cannot hold a signal back -- Windows -- nothing is held.
-    """
-    import signal
-
-    if not hasattr(signal, "pthread_sigmask"):
-        yield
-        return
-    stopping = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
-    before = signal.pthread_sigmask(signal.SIG_BLOCK, stopping)
-    try:
-        yield
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, before)
-
-
 def serve(
     *,
+    stopping: threading.Event,
     port: int | None = None,
     origin: str = "",
     shown: Callable[[str], object] = print,
     opened: Callable[[str], object] | None = None,
 ) -> None:
-    """Serves the web interface on this machine's loopback, until it is interrupted.
+    """Serves the web interface on this machine's loopback, until it is told to stop.
 
     Args:
+      stopping: The word to stop: a thread of its own waits on it, takes the page that forwards
+        a browser away and shuts the server down, and the server lets go of everything once
+        it has. It may be set from any thread, and from a signal's handler that never sets it
+        while the thread it interrupted is already setting it: its lock is not reentrant.
+        Set before it starts, nothing is started; set before the address is said, the address
+        is neither said nor opened.
       port: The port to listen on, 0 for any free one, or None for the one the last `hmz web`
         of this home listened on -- any free one where that cannot be listened on.
       origin: The origin a proxy that rewrites `Host` serves the page at, as
@@ -179,6 +167,8 @@ def serve(
     """
     from .site import Site
 
+    if stopping.is_set():
+        return
     _reaches()
     if port is None:
         try:
@@ -191,7 +181,11 @@ def serve(
     with contextlib.ExitStack() as made:
         made.callback(site.server_close)
         _keeps(site.port)
+        if stopping.is_set():
+            # Told to stop while the daemon was reached: nothing to say or open.
+            return
         shown(site.address)
+        page: Path | None = None
         if opened is not None:
             from hmz.places import machine
 
@@ -200,16 +194,24 @@ def serve(
             made.callback(page.unlink, missing_ok=True)
             _forwarding(site, page)
             # Off the thread that serves: a browser slow to start is no page slow to load.
-            opening = threading.Thread(
+            threading.Thread(
                 target=opened, args=(page.as_uri(),), daemon=True, name="hmz-web-open"
-            )
-            # A signal that stops this raises here; raised while the thread is being
-            # started it would leave a lock of `threading` half let go, and end this with
-            # that error rather than stopped. So it waits until the server is serving.
-            with _held_back():
-                opening.start()
-        with contextlib.suppress(KeyboardInterrupt):
-            site.serve_forever(poll_interval=0.5)
+            ).start()
+
+        def stops() -> None:
+            stopping.wait()
+            if page is not None:
+                # First, as it forwards a browser to nothing now: a stop cut short once this has
+                # run leaves no page behind either. Never in the way of the shutdown: the way
+                # out removes it again, and says why it could not.
+                with contextlib.suppress(OSError):
+                    page.unlink(missing_ok=True)
+            site.shutdown()
+
+        # Started before serving begins: a shutdown asked before then ends serving as it
+        # begins.
+        threading.Thread(target=stops, daemon=True, name="hmz-web-stop").start()
+        site.serve_forever(poll_interval=0.5)
 
 
 def _forwarding(site: Site, page: Path) -> None:

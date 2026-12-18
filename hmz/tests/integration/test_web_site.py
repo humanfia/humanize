@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import re
 import socket
+import threading
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -501,12 +503,18 @@ def test_the_port_listened_on_is_kept_and_listened_on_again(project: Path) -> No
 
     said: list[str] = []
 
-    def shown(address: str) -> None:
-        said.append(address)
-        raise KeyboardInterrupt
+    def serves() -> None:
+        stopping = threading.Event()
 
-    with pytest.raises(KeyboardInterrupt):
-        serve(shown=shown)
+        def shown(address: str) -> None:
+            said.append(address)
+            # Told to stop as the address is said, before serving begins: serving ends as it
+            # begins, and so does the call.
+            stopping.set()
+
+        serve(shown=shown, stopping=stopping)
+
+    serves()
     port = kept_port()
     assert port > 0
     assert said == [said[0]]
@@ -514,13 +522,46 @@ def test_the_port_listened_on_is_kept_and_listened_on_again(project: Path) -> No
     assert (state() / "web-port").read_text() == str(port)
     written_at = (state() / "web-port").stat().st_mtime_ns
 
-    with pytest.raises(KeyboardInterrupt):
-        serve(shown=shown)
+    serves()
     assert f":{port}/?key=" in said[1]
     assert (state() / "web-port").stat().st_mtime_ns == written_at
 
     # The port kept taken, any free one is listened on.
-    with socket.create_server(("127.0.0.1", port)), pytest.raises(KeyboardInterrupt):
-        serve(shown=shown)
+    with socket.create_server(("127.0.0.1", port)):
+        serves()
     assert f":{port}/?key=" not in said[2]
     assert kept_port() != port
+
+
+def test_a_page_it_cannot_remove_does_not_keep_it_serving(project: Path) -> None:
+    del project
+    stopping = threading.Event()
+    pages: list[Path] = []
+    ended: list[OSError | None] = []
+
+    def opened(uri: str) -> None:
+        # The page made a directory by the same name, which no unlink removes.
+        page = Path(urllib.parse.unquote(urllib.parse.urlsplit(uri).path))
+        page.unlink()
+        page.mkdir()
+        pages.append(page)
+        stopping.set()
+
+    def serves() -> None:
+        try:
+            serve(shown=lambda _: None, opened=opened, stopping=stopping)
+        except OSError as why:
+            ended.append(why)
+        else:
+            ended.append(None)
+
+    # Served off this thread, so that one that never stops fails the test rather than
+    # holding it.
+    serving = threading.Thread(target=serves, daemon=True, name="hmz-web-test")
+    serving.start()
+    serving.join(PATIENCE)
+    assert ended, "still serving"
+    # Stopped all the same, and why the page is left said as the way out.
+    assert isinstance(ended[0], OSError)
+    assert ended[0].filename == str(pages[0])
+    pages[0].rmdir()

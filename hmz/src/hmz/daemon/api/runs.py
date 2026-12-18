@@ -861,7 +861,9 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
     lookings is found: reserved here by the frontend that is to start it, or held by a host
     of the workspace that took it and whose run has not put its epic in place, or ended, yet;
     then the epics of the workspace. Found nowhere, it is `absent` only where every host of
-    the workspace that runs answered and every epic kept for it was read; else `unknown`.
+    the workspace that runs answered and every epic kept for it was read; else `unknown`. One
+    made for another daemon is `present` where exactly one epic in place says it, else
+    `unknown`: what that daemon reserved and what its hosts hold, this one cannot see.
 
     Args:
       workspace: The workspace, whole.
@@ -872,9 +874,15 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
       else ""), and `why` (what could not be looked at, for unknown; else "").
     """
     from hmz.daemon import routing
+    from hmz.runtime.epic.lines import attempted
 
     if (other := where.named_for(named)) and other != where.daemon_id():
-        # Made for another daemon, on another store or directory: this one cannot have seen it.
+        # Made for another daemon, on another machine, store or directory: what it reserved and
+        # what its hosts hold, this one cannot see, so never pending nor absent. The epic it
+        # made, though, is kept where this daemon reads too, across that daemon's restarts.
+        made, _ = attempted(named, Path(workspace))
+        if len(made) == 1 and _put(*made[0], named, Path(workspace)):
+            return _attempt("present", made[0][0].name)
         return _attempt("unknown", why=f"{named} names another daemon ({other})")
     hosts = routing.serving.hosts if routing.serving is not None else None
     if hosts is not None and hosts.attempted(workspace, named):

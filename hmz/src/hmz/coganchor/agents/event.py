@@ -51,9 +51,10 @@ class Usage(Mapping[str, float]):
         for five minutes, where the backend says. Beside the kinds rather than among them:
         it is part of `cache_write`, not a kind of its own, and only its price differs.
       tiered: Which of the tokens were spent by requests whose prompt was past the model's
-        long-context line, as `hmz.coganchor.prices.tiered` names them, where the backend
-        says what each request cost. Beside the kinds for the same reason: they are counted
-        in them, and only their price differs.
+        long-context line, or that were served at a dearer service tier, as
+        `hmz.coganchor.prices.tiered` names them, where the backend says what each request
+        cost. Beside the kinds for the same reason: they are counted in them, and only their
+        price differs.
     """
 
     __slots__ = ("_kinds", "hour", "tiered")
@@ -72,7 +73,8 @@ class Usage(Mapping[str, float]):
         Args:
           kinds: What was spent, by kind.
           hour: How many of the `cache_write` tokens went to a one-hour cache.
-          tiered: Which of the tokens went on requests past a long-context line.
+          tiered: Which of the tokens went on requests past a long-context line, or served
+            at a dearer service tier.
           named: The same, for the kinds that can be written as words.
         """
         self._kinds: dict[str, float] = {**(kinds or {}), **named}

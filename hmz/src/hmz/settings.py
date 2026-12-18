@@ -27,7 +27,7 @@ import logging
 import os
 import time
 import tomllib
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz import atomic
 from hmz.model.machines import SPELLING, named, respelled
@@ -40,8 +40,11 @@ if TYPE_CHECKING:
 __all__ = [
     "CLIS",
     "CLI_KEYS",
+    "DEFAULT",
     "RUNTIMES",
+    "SETTINGS",
     "SPELLED",
+    "Switched",
     "changes",
     "from_yaml",
     "number",
@@ -49,6 +52,7 @@ __all__ = [
     "reading",
     "source",
     "switch",
+    "switched",
     "text",
     "where",
 ]
@@ -81,6 +85,12 @@ RUNTIMES = "runtimes"
 #: Where the file says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`, once it
 #: does.
 SPELLED = "spelling"
+
+#: The layer that decided a switch the file says `true` or `false` of (:class:`Switched`).
+SETTINGS = "settings"
+
+#: The layer that decided a switch the file says neither of: what it is with nothing set.
+DEFAULT = "default"
 
 _log = logging.getLogger(__name__)
 
@@ -119,6 +129,33 @@ def read() -> dict[str, Any]:
     return held
 
 
+class Switched(NamedTuple):
+    """A setting that is on or off, and which layer of the settings decided it.
+
+    Attributes:
+      on: Whether it is on.
+      by: :data:`SETTINGS` where the file says `true` or `false`, :data:`DEFAULT` where it
+        says neither. Text rather than a closed set: a distribution of Humanize may lay a
+        layer of its own over the file and name it here instead.
+    """
+
+    on: bool
+    by: str
+
+
+def switched(*key: str, otherwise: bool) -> Switched:
+    """A setting that is on or off, with the layer that decided it.
+
+    Args:
+      key: The key, and the keys of the tables it is in before it, outermost first.
+      otherwise: What it is where the file says neither `true` nor `false`.
+    """
+    said = _at(key)
+    if isinstance(said, bool):
+        return Switched(said, SETTINGS)
+    return Switched(otherwise, DEFAULT)
+
+
 def switch(*key: str, otherwise: bool) -> bool:
     """A setting that is on or off: what the file says where it says `true` or `false`.
 
@@ -126,8 +163,7 @@ def switch(*key: str, otherwise: bool) -> bool:
       key: The key, and the keys of the tables it is in before it, outermost first.
       otherwise: What it is where the file says neither.
     """
-    said = _at(key)
-    return said if isinstance(said, bool) else otherwise
+    return switched(*key, otherwise=otherwise).on
 
 
 def number(*key: str) -> float | None:

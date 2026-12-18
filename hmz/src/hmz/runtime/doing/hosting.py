@@ -1540,6 +1540,9 @@ class Host:
                     faces=self._mounts,
                 ),
             )
+            # Before it is said to have started, and before any env is reached or any epic
+            # made or picked up: a cost cap strict cost caps cannot hold refuses the start.
+            run.admit()
             declared = run.declaration
             started: dict[str, Any] = {
                 "run": number,

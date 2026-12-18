@@ -242,7 +242,10 @@ def test_a_gate_is_made_once_and_serves_only_pre_tool_use() -> None:
     assert Gate.moments == {Moment.PRE_TOOL_USE}
     assert gate.command() == ["coganchor", "internal", "hook"]
     (entry,) = gate.table(WAITING)["PreToolUse"]
-    assert entry["hooks"][0]["command"] == "coganchor internal hook"
+    # The table every CLI with one is given, Qwen Code's too: nothing one CLI alone reads.
+    assert entry["hooks"] == [
+        {"type": "command", "command": "coganchor internal hook", "timeout": WAITING}
+    ]
 
 
 def test_a_gate_answers_one_call_with_the_hooks_verdict() -> None:

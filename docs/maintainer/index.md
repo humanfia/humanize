@@ -44,6 +44,5 @@ whose scope is the package it changes, such as `agents`, `tui` or `flows`, or `d
 app. Commits follow the same form, and a change and its tests go in one commit.
 
 A pull request is squashed into one commit titled with it, and a release's notes list those
-titles, so the title is what somebody upgrading reads about your change. A maintainer adds an
-approved pull request to the merge queue, which merges it once CI passes again on it as `main`
-will be.
+titles, so the title is what somebody upgrading reads about your change. A maintainer merges an
+approved pull request once `merge-ready` passes.

@@ -18,6 +18,7 @@ Humanize normally fences restricted agents in both chats and flows. **Full acces
 - The fence holds the agent CLI and its entire process tree, including any scripts the agent writes and runs. The machine's cog, the one process that starts every agent turn on it, puts up each turn's own fence around that turn's CLI and stays outside them all, serving each fence's one proxy out where the network is cut. When the CLI runs as a named account on Linux, the cog also answers that turn's credential paths, and whatever the CLI left running when it exits, even in a session of its own, ends with the turn.
 - For each path, the permission allows reading and writing, reading alone or neither. Landlock protects file contents and directory entries. Wherever your user account has permission, a process can still read metadata such as size and times, and change the mode, owner, times and extended attributes (`chmod`, `chown`, `utime`, `setxattr`), even on read-only or denied paths. Bubblewrap blocks these changes to the underlying files.
 - Each machine excludes its own Humanize data, settings, cache and machine directories, old Humanize home, prompt history, saved LiteLLM conversations and mirror records from broader grants. This includes the daemon's `secrets.json`, the saved secrets in `settings.toml` and the web sign-in page `web-<port>.html`. The CLI gets access to the selected sign-in and the paths needed for this session. The default fence still lets the agent read other CLIs' homes and the rest of the filesystem your user can read.
+- Each machine also excludes its crash stores from broader grants: the core dumps that `systemd-coredump`, apport and ABRT keep (`/var/lib/systemd/coredump`, `/var/lib/apport/coredump`, `/var/crash`, `/var/spool/abrt`), the system journal (`/var/log/journal`, `/run/log/journal`) and macOS's `/cores`, each where it exists and your user can enter it. A fence that holds anything never grants these directories, whatever its path rules say, and Humanize refuses a fence whose scratch directory would overlap one. Unlike Humanize's stores, a crash store refuses no rule and withdraws no write grant that contains it.
 - Humanize judges each grant and carve-out where its symbolic links lead, because that is where the fence applies it. It refuses a grant of a private store itself, a grant that leads to one and a grant that leads into one from outside it. A deeper grant named inside a store can open a path inside it. A read-only rule on a symbolic link inside a writable grant applies to the link's target too, and grants no access by itself. Check the workdir and any extra path rules you give a role, including links an agent could have left in a directory it could write.
 - Humanize also reads and writes a few files for an agent outside its fence: the copies a CLI process's configuration home is built with and what is written back from it, and the files an [agent added over ACP](gateways.md#add-a-cli-that-speaks-acp) asks it to read or write. It judges each path by the agent's fence where its symbolic links lead. If a path reaches one of Humanize's stores under another name, such as in a different case on a Mac's volume, Humanize judges it as that store. This covers each store that exists when Humanize judges the path and that the judging Humanize process can locate. Through a hard link, it covers only the store files Humanize names one by one, such as `secrets.json` and `settings.toml`.
 - The agent can always read files needed to start programs (system programs, libraries, certificates). It can write its own state, sessions, devices and private scratch directory (`TMPDIR`). A [named account](accounts.md#what-a-turn-can-change) grants access to its sign-in files for the turn.
@@ -60,7 +61,7 @@ Landlock must list every directory above a protected store to grant the accessib
 
 Landlock grants access to the existing siblings along the path to each exclusion. The agent can pass through the parent directories by name. It cannot list those parents, create entries directly in them or reach entries added directly to them after launch. This includes entries mounted on demand after launch, such as home directories on autofs. A sibling directory granted as a whole still includes new files inside it.
 
-With the default locations, this can affect `/`, the directories leading to your home, `~`, `~/.config`, `~/.cache`, `~/.local`, `~/.local/share` and `~/.local/state`. Custom XDG locations move the affected paths. The machine directory also affects its parent, usually `$XDG_RUNTIME_DIR` or the system temporary directory. The same applies to a custom `TMPDIR`.
+With the default locations, this can affect `/`, the directories leading to your home, `~`, `~/.config`, `~/.cache`, `~/.local`, `~/.local/share` and `~/.local/state`. Custom XDG locations move the affected paths. The machine directory also affects its parent, usually `$XDG_RUNTIME_DIR` or the system temporary directory. The same applies to a custom `TMPDIR`. The crash stores affect the directories leading to them, such as `/var`, `/var/lib`, `/var/log`, `/run` and `/run/log`.
 
 The fence hides Humanize's cache at `$XDG_CACHE_HOME/hmz` (normally `~/.cache/hmz`), including unpacked flows and driver dependencies. On a target the fence also protects a separate cache for a shipped `coganchor` if the target user owns it, nobody else can write it and it is neither `/` nor that user's home. A turn can still read that executable and any skills selected from an unpacked flow.
 
@@ -172,9 +173,32 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
   processes to act on its behalf.
-- With Landlock on Linux before kernel 6.12 (Landlock ABI 6), a program can also signal
-  processes outside its fence and reach their abstract Unix sockets. From 6.12, Landlock
-  confines both to the fenced process tree.
+- Under Landlock, a fenced program can list your other processes, as `ps` does. On any
+  kernel it can lower their scheduling and I/O priority, change their scheduling policy
+  and CPU affinity, and through `/proc` change what their owner may change there, such as
+  how likely the kernel is to end them when memory runs out. It cannot change their
+  resource limits, nor the priority of a whole process group or of all your processes.
+  Setting a limit by process ID is refused even where the ID is the caller's own, so
+  `prlimit --pid $$ --nofile=1024` fails in a fenced shell, while `ulimit -n 1024` and
+  `prlimit --nofile=1024 <command>` work. Before kernel 6.12 (Landlock ABI 6) a fenced
+  program can also signal processes outside its fence and reach their abstract Unix
+  sockets. From 6.12, Landlock confines the signals it sends and those connections to the
+  fenced process tree. Bubblewrap gives each fence a PID namespace of its own, so a program
+  under bubblewrap can neither see nor signal your other processes, nor change their
+  priority. Set `sandbox.backend` to `bwrap` where fenced programs must be kept from your
+  other processes; a turn that runs Humanize's own CLI on this machine for work on another
+  machine stays on Landlock whatever it says.
+- Under Landlock, programs built for a 32-bit architecture, such as i386 programs on
+  x86-64, cannot run: every system call they make fails. Use bubblewrap to run them.
+- As they start, the `hmz` command and its daemon, and `coganchor`, set their core size
+  limit to one byte, soft and hard; where that fails, they log why and go on. What they
+  start inherits the limit, agents and the commands they run included, and only a process
+  that holds the capability to raise a hard limit can raise it. The kernel then writes no
+  core file of them, and crash collectors that honour the limit, such as
+  `systemd-coredump`, keep none. Where Humanize inherits a hard core limit of zero, the
+  limit stays zero, and a collector the kernel starts through a pipe still runs and receives
+  the crash: whether it keeps a core file is up to the collector. To debug a crash from a
+  core file, run the program outside Humanize.
 - When a bubblewrap fence keeps the network, it shares the machine's network namespace
   and can reach abstract Unix sockets there. Cutting the network isolates those sockets.
 - When the fence starts, bubblewrap hides other procfs mounts that the program could

@@ -30,7 +30,7 @@ Read `ctx` at any time to see the current budget and spending.
 
 An unset limit is `None`. An unlimited budget has a `cost` of `math.inf`.
 
-`cost_complete` turns `False`, and stays `False`, once something was spent that the price list cannot price (a model with no listed price, or none named, a kind of token the list has no price of its own for, tokens whose long-context tier the harness leaves unknown), by a harness that does not report every token at the model that served it, in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or in a turn given up on while its harness could still be spending. A try that failed having said its totals spent what they say. `cost` then counts only what could be counted, and what was spent is not known. A cost limit cannot stop what it cannot count.
+`cost_complete` turns `False`, and stays `False`, once something was spent that the price list cannot price (a model with no listed price, or none named, a kind of token the list has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), by a harness that does not report every token at the model that served it, in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or in a turn given up on while its harness could still be spending. A try that failed having said its totals spent what they say. `cost` then counts only what could be counted, and what was spent is not known. A cost limit cannot stop what it cannot count.
 
 `ctx.budget` is the total allowance, not what remains. Subtract `ctx.usage` to find the remaining cost or tokens. Track elapsed wall time yourself, because `Usage.duration` only sums agent turn time.
 
@@ -226,6 +226,12 @@ A spent budget stays spent. Every later turn under it raises immediately before 
 Let the exception leave your flow to end the epic. Humanize records the epic as stopped rather than failed, and `hmz run` prints a line starting with `hmz run: stopped --` and exits with status `0`. To finish as done instead, check `ctx.budget` and `ctx.usage` before a turn and return early, as `capped` does.
 
 Deadlines behave differently inside the timed flow. When a flow call's `duration` expires, Humanize cancels the call (after any running turns finish, if graceful). Inside that flow, you receive `asyncio.CancelledError`; its caller receives `DurationExceeded`. Put cleanup in `finally`, not only in `except BudgetExceeded`. See [Context, errors and cleanup](context.md).
+
+## When spending cannot be counted
+
+On a machine with [strict cost caps](/user/budgets#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
+
+`CostUnknown` is a `FlowRuntimeError`, not a `BudgetExceeded`. When the epic's own budget has a finite `cost`, the epic ends refused once `CostUnknown` is raised in it, even if your flow catches it. When only a tighter limit was involved, such as the `budget=` of one turn or of a called flow, your flow may catch it and go on with work that no finite cost limit covers.
 
 ## Test budgets
 

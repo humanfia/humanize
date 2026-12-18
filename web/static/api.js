@@ -372,22 +372,28 @@ export function given(params = {}) {
   return kept
 }
 
-/** `/here`, the directory `hmz web` started in, or '' where the page is not served by it. */
+/**
+ * `/here`, the directory `hmz web` started in, or '' where the page is not served by it. The app
+ * is never asked: it runs no server, and answers a path that is none of its files with its
+ * index.html.
+ */
 let here = null
 export function started() {
-  here ||= admitted()
+  here ||= DESKTOP ? Promise.resolve('') : admitted()
   return here
 }
 
-/** Asks `/here`, saying the browser is not let in where it is refused 401. */
+/**
+ * Asks `/here`, saying the browser is not let in where it is refused 401. An answer that cannot
+ * be read is '', as a request that failed is: the page draws nothing until this settles.
+ */
 function admitted() {
-  return fetch('/here', { headers: { Accept: 'application/json' } }).then(
-    async (answer) => {
+  return fetch('/here', { headers: { Accept: 'application/json' } })
+    .then(async (answer) => {
       if (answer.status === 401) window.dispatchEvent(new CustomEvent('hmz:out'))
       return answer.ok ? (await answer.json()).here || '' : ''
-    },
-    () => '',
-  )
+    })
+    .catch(() => '')
 }
 
 /** The most a chunk of a file carries. */

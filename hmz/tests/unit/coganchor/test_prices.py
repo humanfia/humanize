@@ -347,6 +347,21 @@ def test_refresh_is_tried_at_most_once_an_hour(
     assert not prices.refresh(wait=True)
 
 
+def test_a_source_the_setting_was_changed_to_is_fetched_within_the_hour(
+    listed: Path, tmp_path: Path
+) -> None:
+    newer = _listing()
+    newer["versions"][1]["models"] = [_model("brand-new", "Brand New", input=1)]
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    at = elsewhere / "prices-source.json"
+    at.write_text(json.dumps(newer), encoding="utf-8")
+    setting(prices.WHENCE, value=str(at))
+
+    assert prices.refresh(wait=True)
+    assert prices.price("brand-new") is not None
+
+
 def test_refresh_without_waiting_leaves_a_fresh_list_alone(listed: Path) -> None:
     assert not prices.refresh()
 
@@ -955,6 +970,89 @@ def test_a_kept_tier_that_is_not_a_number_refuses_every_price(tiered: Path) -> N
     os.utime(tiered, (time.time() + 5, time.time() + 5))
     with pytest.raises(prices.PriceError, match=r"long-1"):
         prices.price("long-1")
+
+
+# ------------------------------------------------------------------------ a service tier
+
+
+#: The requests the cases below price: with cache reads and writes, short, and past a line.
+_FAST = {
+    "input": 1000.0,
+    "output": 100.0,
+    "cache_read": 10_000.0,
+    "cache_write": 3000.0,
+}
+_SHORT = {"input": 1000.0, "output": 100.0}
+_PAST = {"input": 300_000.0, "output": 100.0}
+
+
+@pytest.mark.parametrize(
+    ("model", "requests", "dollars", "missing"),
+    [
+        # Fast mode where its provider publishes it: twice each standard rate, the one-hour
+        # writes' surcharge too, all of it known.
+        ("claude-opus-5-5", [(_FAST, "fast", 2000.0)], 2 * 0.029, ()),
+        # A tier nothing here prices that model at: no money at all, its standard rates being
+        # no floor under it -- Batch costs half -- and not known; the standard request beside
+        # it at its own price.
+        (
+            "claude-opus-5-5",
+            [(_SHORT, "", 0.0), (_SHORT, "batch", 0.0)],
+            0.006,
+            ("input>batch", "output>batch"),
+        ),
+        # A model nothing here prices a tier of, likewise.
+        (
+            "claude-haiku-4.5",
+            [(_SHORT, "fast", 0.0)],
+            0.0,
+            ("input>fast", "output>fast"),
+        ),
+        # Past a long-context line, where nothing here says what fast mode costs beside the
+        # line, likewise.
+        (
+            "claude-fable-5-2",
+            [(_PAST, "fast", 0.0)],
+            0.0,
+            ("input>fast>200000", "output>fast>200000"),
+        ),
+    ],
+)
+def test_a_request_at_a_dearer_tier_is_priced_at_its_published_multiple_or_not_known(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    requests: list[tuple[dict[str, float], str, float]],
+    dollars: float,
+    missing: tuple[str, ...],
+) -> None:
+    listing = _with_hours(_written(5, "5m"), _written(8, "1h"))
+    listing["versions"][1]["models"].append(
+        {
+            "id": "claude-fable-5-2",
+            "pricingItems": [
+                _ranged("input", 8, "input <= 200k tokens"),
+                _ranged("output", 40, "input <= 200k tokens"),
+                _ranged("input", 16, "input > 200k tokens"),
+                _ranged("output", 60, "input > 200k tokens"),
+            ],
+        }
+    )
+    _source(tmp_path, monkeypatch, listing)
+    assert prices.refresh(wait=True)
+    read = prices.read()
+
+    usage: Counter[str] = Counter()
+    marked: Counter[str] = Counter()
+    for request, tier, hour in requests:
+        usage.update(request)
+        marked.update(read.tiered(request, model, hour=hour, tier=tier))
+    hours = sum(hour for _, _, hour in requests)
+    quote = read.quote(usage, model, hour=hours, tiered=marked)
+
+    assert quote.dollars == pytest.approx(dollars)
+    assert set(quote.missing) == set(missing)
+    assert quote.complete == (not missing)
 
 
 # ------------------------------------------------------------------------------- a quote

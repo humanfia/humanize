@@ -45,6 +45,30 @@ def test_local_starts_the_daemon_and_holds_a_session_of_its_own(
     )
 
 
+def test_local_reaches_a_daemon_once_more_where_one_goes_as_it_is_reached(
+    reached: mock.Mock,
+) -> None:
+    session = mock.Mock()
+    gone = ConnectionResetError("unix: closed before it said hello.")
+    reached.over.side_effect = [gone, session]
+
+    assert Client.local() is session
+    # Started again, which waits on the daemon that went, and reached once more.
+    assert reached.start.call_count == 2
+    assert reached.connects.call_count == 2
+
+    # Once: a daemon that goes again is said.
+    reached.over.side_effect = [gone, gone]
+    with pytest.raises(ConnectionResetError):
+        Client.local()
+    # Neither a daemon that would not speak this protocol, which is said at once.
+    reached.over.side_effect = [OSError(98, "older")]
+    reached.start.reset_mock()
+    with pytest.raises(OSError, match="older"):
+        Client.local()
+    reached.start.assert_called_once_with()
+
+
 def test_local_cannot_reach_a_daemon_that_will_not_start(reached: mock.Mock) -> None:
     reached.start.side_effect = OSError("no fork")
 

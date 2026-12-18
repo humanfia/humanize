@@ -402,7 +402,7 @@ impl CogOps {
             .iter()
             .filter_map(|given| given.dir())
             .flat_map(|dir| {
-                let me = std::env::current_exe()
+                let me = crate::transport::ship::my_path()
                     .map(|me| me.to_string_lossy().into_owned())
                     .ok();
                 std::iter::once(dir.to_string_lossy().into_owned()).chain(me)

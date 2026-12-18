@@ -1,6 +1,6 @@
 # The debug coganchor the integration tests run, at target/debug/coganchor: restored from the cache
-# keyed by what it is built from, or built, and then cached when the job ends. The test shards use
-# it, and warm.yml on `main`, whose `paths` name the files the key hashes.
+# keyed by what it is built from, or built, and then cached when the job ends. suite.yml's
+# `coganchor-debug` job builds it once per system before the test shards restore it.
 
 name: debug coganchor
 description: The debug coganchor the integration tests run, from its cache or built.

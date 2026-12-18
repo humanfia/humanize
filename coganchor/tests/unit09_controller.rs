@@ -938,6 +938,39 @@ fn a_harness_elsewhere_calls_its_tools_back() {
     assert_eq!(called[0]["kind"], "tools");
 }
 
+/// `turns.start` says a pid only where the cog forked the program on this machine: the one the
+/// cog of another machine forked is that machine's, which nothing here may take for one of its
+/// own. A plain turn, forked by this machine's cog, says its own.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_turn_whose_harness_is_another_machine_says_no_pid() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let ws = here.join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let far = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                    "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+            "argv": ["sh", "-c", "echo far"],
+            "env": {"PATH": "/usr/bin:/bin"},
+        }),
+    );
+    let (_, exited) = client.until("turns.exited", &far["sub"]);
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert!(far.get("pid").is_none(), "{far}");
+    let plain = client.ok("turns.start", json!({"argv": ["true"]}));
+    client.until("turns.exited", &plain["sub"]);
+    assert!(plain["pid"].as_i64().is_some_and(|pid| pid > 0), "{plain}");
+}
+
 /// A turn of the target's own CLI calls back from the target, through a relay there.
 #[test]
 fn a_native_turn_calls_back_through_its_relay_on_the_target() {

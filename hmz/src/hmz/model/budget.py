@@ -138,12 +138,13 @@ class Usage(pydantic.BaseModel):
       cost_complete: Whether `cost` is all the turns cost. False where some of what they
         spent could not be priced -- a model the price list has no price for, or none
         named, a kind of token the list gives that model no price of its own for, tokens
-        whose long-context tier the CLI leaves unknown -- was spent by a CLI that does not
-        report every token at the model that served it, was spent in a turn its CLI cannot
-        say exactly what it spent of (a try left before its CLI said all it spent, among
-        others), or was spent in a turn given up on while its CLI could still be spending;
-        and false from then on, for everything it counts: what a run spent is not known
-        once any of it is not, and is never $0.
+        whose long-context tier the CLI leaves unknown, tokens served at a service tier
+        Humanize has no price for at that model, a web search -- was spent by a CLI that
+        does not report every token at the model that served it, was spent in a turn its
+        CLI cannot say exactly what it spent of (a try left before its CLI said all it
+        spent, among others), or was spent in a turn given up on while its CLI could still
+        be spending; and false from then on, for everything it counts: what a run spent is
+        not known once any of it is not, and is never $0.
     """
 
     model_config = pydantic.ConfigDict(

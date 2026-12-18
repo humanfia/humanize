@@ -391,6 +391,14 @@ _BYPASS_OFF = "permissions.disableBypassPermissionsMode"
 #: What the one hook registered over the stream is called back under.
 _GATE = "hmz-gate"
 
+#: Why a gate is refused to a turn run by the Claude of the machine its work is on, and what to
+#: do instead: that Claude runs under the settings of the account there, which nothing here reads.
+_ANCHORED = (
+    "a PreToolUse hook cannot gate this turn: its Claude Code runs on another machine, under "
+    "settings Humanize cannot check there. Run this role in a LocalEnv or a local/PATH "
+    "environment, or remove the PreToolUse hook"
+)
+
 #: The managed settings that drop a hook table from the command line.
 _UNHOOKED = (
     "allowManagedHooksOnly",
@@ -441,12 +449,17 @@ def _sources(home: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
                 if not one.name.startswith(".")
             )
     for place in places:
-        try:
-            stat = place.stat()
-        except OSError:
-            continue
-        if settings := _settled(str(place), (stat.st_mtime_ns, stat.st_size)):
+        if settings := _said(place):
             yield place, settings
+
+
+def _said(place: Path) -> dict[str, Any]:
+    """The settings one file holds, as :func:`_settled` reads them: nothing for no file."""
+    try:
+        stat = place.stat()
+    except OSError:
+        return {}
+    return _settled(str(place), (stat.st_mtime_ns, stat.st_size))
 
 
 def _managed(home: Path) -> dict[str, str]:
@@ -548,6 +561,17 @@ _AS_IT_GOES = {
 #: them, since it is part of `cache_write` and differs from the rest only in its price.
 _HOUR = "1h"
 
+#: Where the web searches a model's total says it made are kept among what it is counted at:
+#: beside the kinds, and never one of them -- a search is bought by the request, not the
+#: token, and no price list here prices it. Counted the way a kind is, so that totals said
+#: again, or restored as a conversation is resumed, count each search once.
+_SEARCHED = "web_search"
+
+#: What Claude calls the service tier a request was served at where it is the standard one,
+#: in both of the fields a message's usage says it in: `speed`, `fast` beside it for fast
+#: mode, and `service_tier`, `priority` or `batch` beside it.
+_STANDARD = "standard"
+
 #: The model Claude names on a message it wrote itself rather than the model: the one it
 #: puts in the conversation for a request that failed, among others.
 _SYNTHETIC = "<synthetic>"
@@ -629,7 +653,9 @@ def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
     """What each model has cost a conversation, by kind, as Claude states its totals.
 
     Each model's under one spelling, without the long-context mark: a total spelled with it
-    one turn and without it the next is the one total it is.
+    one turn and without it the next is the one total it is. Its one-hour writes and its web
+    searches beside the kinds -- every search of the model's, made by a request the stream
+    shows or by one it does not, as Claude's own search tool makes them.
     """
     totals: dict[str, Counter[str]] = {}
     for model, usage in used.items():
@@ -642,6 +668,8 @@ def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
         )
         if hour := int(usage.get("cacheCreationEphemeral1hInputTokens") or 0):
             counted[_HOUR] = hour
+        if searched := int(usage.get("webSearchRequests") or 0):
+            counted[_SEARCHED] = searched
         totals.setdefault(_bare(model), Counter()).update(counted)
     return totals
 
@@ -669,11 +697,35 @@ def _restored(written: Path) -> dict[str, Counter[str]] | None:
     return _totals(last)
 
 
+def serving(usage: Mapping[str, Any]) -> tuple[str, str]:
+    """How one report of a message says its request was served, as Claude says it.
+
+    Args:
+      usage: What the report says the message cost.
+
+    Returns:
+      Its `speed` -- `fast` or `standard` -- and its `service_tier` -- `standard`,
+      `priority` or `batch` -- each "" where the report does not say, as the `message_delta`
+      closing a message need not, and a gateway in front of Claude may never. The two are
+      apart: a request is served fast or not on any tier that allows it.
+    """
+    return str(usage.get("speed") or ""), str(usage.get("service_tier") or "")
+
+
+def tier_of(served: tuple[str, str]) -> str:
+    """The service tier a request served so is priced at (:func:`serving`), "" for the standard.
+
+    Its speed where that is not the standard one, else its service tier where that is not.
+    """
+    return next((said for said in served if said and said != _STANDARD), "")
+
+
 def _usage(counts: Mapping[str, float]) -> Usage:
     """What has been counted here, as the kinds with the one-hour cache writes beside them.
 
-    And with the tokens of requests past a long-context line beside them too, which are
-    counted here under the names `hmz.coganchor.prices.tiered` gives them.
+    And with the tokens of requests past a long-context line, or served at a dearer service
+    tier, beside them too, which are counted here under the names
+    `hmz.coganchor.prices.tiered` gives them.
     """
     return Usage(
         {
@@ -958,6 +1010,10 @@ class ClaudeCodeSession(StreamSessionBase):
         #: message is one model's for the whole of it, however its later reports spell it
         #: (:meth:`_identified`).
         self._served_by: dict[str, str] = {}
+        #: How each of those messages was served, its speed and its service tier, each the
+        #: first a report of it said and "" until one does (:func:`serving`): one request is
+        #: served one way, and the reports of it that say nothing have not moved it back.
+        self._served_at: dict[str, tuple[str, str]] = {}
         #: The message each agent on the stream is writing now, and the model writing it, by
         #: the call it was started under ("" for this one's own), since what closes one names
         #: neither.
@@ -1038,6 +1094,11 @@ class ClaudeCodeSession(StreamSessionBase):
         #: Whether the command line just built serves `PreToolUse` over the stream rather than
         #: by a table, and whether the process now up was started so.
         self._serving = False
+        #: Whether the command line just built asks for fast mode, and whether the process now
+        #: up was asked for it: a request of that process no report of which said how fast it
+        #: was is not known to have been served at the standard tier (:meth:`_tells_totals`).
+        self._hurrying = False
+        self._hurried = False
         self._served = False
         #: What of the config the process now up was built with, out of the settings only a
         #: command line can carry, or None while nothing is up. `reconfigure` says that every
@@ -1483,13 +1544,21 @@ class ClaudeCodeSession(StreamSessionBase):
 
         A JSON literal rather than a path, and never a file: `--settings` is how Claude Code
         is told something for the length of one run, and what is said here is this flow's for
-        the length of this one. Nothing of the user's own settings is read, written or
-        replaced -- what they have configured goes on being theirs, and what is here is added
-        to it in the way Claude adds a command line to a file. Which is why nothing is said
-        that this turn is not asking for: a key written here is the same key in their own
-        settings answered over, so the hook table is here when something is hung on that
-        moment and `fastMode` when the tier asked for is `fast`, and neither is here to say no
-        on the turns that want neither.
+        the length of this one. Nothing of the user's own settings is written or replaced --
+        what they have configured goes on being theirs, and what is here is added to it in the
+        way Claude adds a command line to a file. Which is why nothing is said that this turn
+        is not asking for: a key written here is the same key in their own settings answered
+        over, so the hook table is here when something is hung on that moment and `fastMode`
+        when the tier asked for is `fast`, and neither is here to say no on the turns that
+        want neither.
+
+        `disableAllHooks` goes with the table, said false, and never without it. A gate holds
+        only if it holds for the whole of the run, and that one setting answers for every hook
+        at once: so a turn that is gated says its table stays in force, and a turn with no
+        table to serve says nothing of it and leaves whatever answers it alone. Which would
+        answer the user's own `true` over too, and switch their own hooks back on with the
+        table: so a gated turn on an account whose own settings say it is refused instead,
+        which is the one thing read here of theirs.
 
         The hook table is the part that matters. Every other moment of a turn is read off the
         stream this session is already reading, and read there a `PreToolUse` arrives after
@@ -1508,11 +1577,16 @@ class ClaudeCodeSession(StreamSessionBase):
         read off that turn's own stream instead, watching the tool rather than gating it,
         which is what `Hooks.gated` says and what every backend without a table does anyway.
 
-        Wherever the turn runs, its cog carries the table's calls back -- but for a turn run in
-        a mirror, which is refused one (:meth:`Gate.tabled`).
+        A turn anchored to another machine is refused one: run in a mirror of that machine
+        (:meth:`Gate.tabled`), or by that machine's own Claude, which runs under the settings of
+        the account there, which nothing here reads.
 
         Returns:
           The settings, as the mapping the flag takes.
+
+        Raises:
+          Unserved: For a gated turn anchored to another machine, and for a turn a table would
+            gate on an account whose own settings switch every hook off.
         """
         settings: dict[str, Any] = {}
         # Every other choice of model, made the agent's where it is not Anthropic's: in the
@@ -1529,7 +1603,8 @@ class ClaudeCodeSession(StreamSessionBase):
         # CLI does with the key unsaid is its own business -- a 2.1.272 in print mode reports
         # `fast_mode_disabled_reason: sdk_opt_in_required` and runs at the ordinary tier --
         # and that is the answer to leave standing.
-        if self._agent.config.service_tier == "fast":
+        self._hurrying = self._agent.config.service_tier == "fast"
+        if self._hurrying:
             settings["fastMode"] = True
         # Read once and kept, so that what the process is recorded as having been told is what
         # this line actually tells it: a hook hung by a sibling session between two reads
@@ -1553,7 +1628,31 @@ class ClaudeCodeSession(StreamSessionBase):
             and not self._serving
             and (table := self._agent.hooks.gate().table(WAITING))
         ):
+            # Only where Claude runs here: the flag below answers over the settings of the
+            # account Claude runs as, and those of one on another machine go unread.
+            if self._agent.anchor is not None:
+                raise Unserved(_ANCHORED)
+            # Read off the account's own file, the one its virtual home is given a copy of,
+            # before anything starts.
+            theirs = self._home() / "settings.json"
+            if _POLICED["disableAllHooks"](_said(theirs).get("disableAllHooks")):
+                raise Unserved(
+                    f"Claude Code hooks are disabled by disableAllHooks in {theirs}. This "
+                    "flow requires a PreToolUse gate. Humanize will not re-enable your hooks "
+                    "automatically. Review that setting before retrying, or use a flow that "
+                    "does not require this gate."
+                )
+            # A call the table's command gives no answer to -- it fails, or Claude stops
+            # waiting for it -- refused by a Claude that honours the setting. Said on each
+            # command, where a settings table takes it; the table itself is shared with other
+            # CLIs, which are told nothing of it.
+            for entries in table.values():
+                for entry in entries:
+                    for command in entry["hooks"]:
+                        command["onFailure"] = "block"
             settings["hooks"] = table
+            # With the table and only with it: the table in force for the whole of the run.
+            settings["disableAllHooks"] = False
         return settings
 
     def _asking(self, moment: Moment) -> bool:
@@ -1578,11 +1677,10 @@ class ClaudeCodeSession(StreamSessionBase):
         """Whether a Claude started now would be given a hook table of its own.
 
         Returns:
-          True where something is hung on the one moment a table is for, wherever the turn
-          runs: its cog carries the table's calls back (a turn run in a mirror is refused one,
-          :meth:`Gate.tabled`). Asked as a question of its own because
-          two places need the same answer: the line that builds the settings, and the one that
-          says whether the process now up was built under a different one.
+          True where something is hung on the one moment a table is for (a turn anchored to
+          another machine is refused one, :meth:`_settings`). Asked as a question of its own
+          because two places need the same answer: the line that builds the settings, and the
+          one that says whether the process now up was built under a different one.
         """
         return self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
 
@@ -1688,7 +1786,8 @@ class ClaudeCodeSession(StreamSessionBase):
         self._counted = {}
         for model, total in carried.items():
             self._counted.setdefault(self._canonical(model), Counter()).update(total)
-        self._reported, self._seen, self._served_by = {}, {}, {}
+        self._reported, self._seen = {}, {}
+        self._served_by, self._served_at = {}, {}
         self._opened, self._closed, self._done = set(), set(), set()
         self._pending = set()
         self._messages.clear()
@@ -1726,9 +1825,12 @@ class ClaudeCodeSession(StreamSessionBase):
         self._gated = self._gating
         self._built = self._configured()
         self._served = self._serving
+        self._hurried = self._hurrying
         if self._served:
             # Before the turn's prompt: Claude reads its stdin in order, so the hook is
-            # registered by the time the model can reach for a tool.
+            # registered by the time the model can reach for a tool. Told to block on
+            # failure, so that a Claude that honours the setting refuses a call whose
+            # callback fails or goes unanswered past its timeout.
             self._send(
                 json.dumps(
                     {
@@ -1742,6 +1844,7 @@ class ClaudeCodeSession(StreamSessionBase):
                                         "matcher": None,
                                         "hookCallbackIds": [_GATE],
                                         "timeout": WAITING,
+                                        "onFailure": "block",
                                     }
                                 ]
                             },
@@ -1813,7 +1916,8 @@ class ClaudeCodeSession(StreamSessionBase):
         And so is the hook table: `--settings` is read when Claude starts, so a hook hung
         after it started is one the CLI would never stop to ask about, and one taken down is a
         relay still being spawned before every tool for nobody. The first turn after either
-        runs in a process told which it is.
+        runs in a process told which it is. So is fast mode, which the same settings ask for:
+        a service tier moved by `reconfigure` is the tier the next turn's process is asked.
 
         And so are the settings of the config that only a command line carries -- the native
         allow rules, the web tools withheld for a flow's `web_search` or its fence, and
@@ -1838,6 +1942,10 @@ class ClaudeCodeSession(StreamSessionBase):
             return True
         if self._built is not None and self._built != self._configured():
             return True
+        if self._built is not None and self._hurried != (
+            self._agent.config.service_tier == "fast"
+        ):
+            return True  # asked for fast mode, or not, as it started: `--settings` is read then
         return (
             self._offering is not None and self._offering != self._agent.toolbox.names()
         )
@@ -1980,9 +2088,18 @@ class ClaudeCodeSession(StreamSessionBase):
             counted[_HOUR] = hour
         before = self._seen.get(named) or Counter()
         whole = before | counted  # the request, as the most any copy of it has said
+        said = serving(usage)
+        was = self._served_at.get(named, ("", ""))
+        if any(old and new and old != new for old, new in zip(was, said, strict=True)):
+            self._attempting().inexact()  # two reports of it disagree about how it was served
+        served = (was[0] or said[0], was[1] or said[1])
+        self._served_at[named] = served
         counted.update(
             self._tiered(
-                {kind: whole[kind] for kind in _AS_IT_GOES}, model, hour=whole[_HOUR]
+                {kind: whole[kind] for kind in _AS_IT_GOES},
+                model,
+                hour=whole[_HOUR],
+                tier=tier_of(served),
             )
         )
         rises = {
@@ -1991,7 +2108,9 @@ class ClaudeCodeSession(StreamSessionBase):
             if (tokens := counted[kind] - before[kind]) > 0
         }
         if any(counted[kind] < n for kind, n in before.items() if ">" in kind):
-            self._attempting().inexact()  # past a further line than it was charged at
+            # Past a further line than it was charged at, or past one at a tier a later report
+            # of it was the first to say.
+            self._attempting().inexact()
         risen = _usage(rises)
         # A request the first time its message is told of, and the same request after: what
         # the rest add is what it came to, not another turn of the model in the average.
@@ -2011,17 +2130,22 @@ class ClaudeCodeSession(StreamSessionBase):
             self._spends(risen, turn=asked, model=model)
 
     def _tiered(
-        self, request: Mapping[str, float], model: str, *, hour: float = 0.0
+        self,
+        request: Mapping[str, float],
+        model: str,
+        *,
+        hour: float = 0.0,
+        tier: str = "",
     ) -> dict[str, float]:
-        """Which of one request's tokens are past a long-context line, and which lines.
+        """Which of one request's tokens are past a long-context line or at a dearer tier.
 
         Off the list the agent's run prices by, whose lines are the ones it counts
         (`hmz.coganchor.prices.Listing.tiered`) -- or, for an agent no run drives, the list as
-        it is kept.
+        it is kept. `tier` is the service tier the request was served at, "" for the standard.
         """
         listing = self._agent.prices
         return (prices.tiered if listing is None else listing.tiered)(
-            request, model, hour=hour
+            request, model, hour=hour, tier=tier
         )
 
     def _asked(self, model: str) -> str:
@@ -2086,13 +2210,13 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         models = self._tells_totals(risen, writing=writing or {})
         if writing is None:
-            self._seen, self._served_by = {}, {}
+            self._seen, self._served_by, self._served_at = {}, {}, {}
             self._opened, self._closed, self._done = set(), set(), set()
             self._pending = set()
         tokens = {
             model: total
             for model, said in risen.items()
-            if (total := sum(n for kind, n in said.items() if kind != _HOUR)) > 0
+            if (total := sum(said[kind] for kind in _KINDS)) > 0
         }
         return tokens, _usage(sum(models.values(), Counter[str]())), models
 
@@ -2106,11 +2230,12 @@ class ClaudeCodeSession(StreamSessionBase):
         """Tells the attempt what Claude's totals say was spent, and whether that is exact.
 
         Each model is charged what its total rose by (:meth:`_rises`), with the one-hour part of
-        its writes and the long-context surcharges of the requests settled at it beside: the
-        totals count every request that finished, and so they supersede what was counted of
-        those requests live (`whole`). What a subagent still running is still writing -- a
-        message the stream showed starting and not closing -- no total has yet: held back, and
-        counted on as it was reported.
+        its writes and the long-context and service-tier surcharges of the requests settled at
+        it beside: the totals count every request that finished, and so they supersede what was
+        counted of those requests live (`whole`). What a subagent still running is still
+        writing -- a message the stream showed starting and not closing -- no total has yet:
+        held back, and counted on as it was reported. A model whose total says it searched the
+        web spent what no token counts and no price list here prices: not exact.
 
         Exact only where the requests the stream showed are the whole of what the totals hold:
         each request settled has an id, final usage a `message_delta` said, and one model whose
@@ -2199,14 +2324,31 @@ class ClaudeCodeSession(StreamSessionBase):
                         {kind: whole[kind] for kind in _AS_IT_GOES},
                         model,
                         hour=whole[_HOUR],
+                        tier=tier_of(self._served_at.get(request, ("", ""))),
                     )
                 )
+                if self._hurried and not self._served_at.get(request, ("", ""))[0]:
+                    exact = False  # asked to be fast, and nothing said how fast it was
             if any(heard[kind] != rise[kind] for kind in _AS_IT_GOES) or (
                 rise[_HOUR] and heard[_HOUR] != rise[_HOUR]
             ):
                 exact = False  # the requests settled here are not all its total holds
-            said[model] = Counter({kind: rise[kind] for kind in _AS_IT_GOES}) + tiers
-            if hour := rise[_HOUR] or heard[_HOUR]:
+            if rise[_SEARCHED]:
+                exact = False  # it searched the web, which no price here prices
+            # The one-hour writes, as the totals say them or else as the requests did, and never
+            # more than the writes the totals settle.
+            hour = min(rise[_HOUR] or heard[_HOUR], rise["cache_write"])
+            # No surcharge on more of a kind than the totals settle: where they hold less than
+            # its requests said, the charge is not exact above, and a surcharge on what they
+            # dropped would charge for what was never spent.
+            said[model] = Counter({kind: rise[kind] for kind in _AS_IT_GOES}) + Counter(
+                {
+                    mark: min(n, rise[kind] if kind in _AS_IT_GOES else hour)
+                    for mark, n in tiers.items()
+                    for kind in (mark.partition(">")[0],)
+                }
+            )
+            if hour:
                 said[model][_HOUR] = hour
         kept: dict[str, Counter[str]] = {}
         for (request, model), counted in self._reported.items():
@@ -2236,7 +2378,7 @@ class ClaudeCodeSession(StreamSessionBase):
         )
         owed = {
             kind: tokens
-            for kind in set(whole)
+            for kind in set(whole) - {_SEARCHED}
             if ">" not in kind and (tokens := whole[kind] - settled[kind]) > 0
         }
         self._done |= {
@@ -2405,12 +2547,22 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         if self._agent.anchor is not None:
             return {}
-        home = (
-            self._environment().get("CLAUDE_CONFIG_DIR")
-            or os.environ.get("CLAUDE_CONFIG_DIR")
-            or Path.home() / ".claude"
-        )
-        return _managed(Path(home))
+        return _managed(self._home())
+
+    def _home(self) -> Path:
+        """Claude's own home for the account, which the virtual home a Claude starts in copies.
+
+        By Claude's own rule (:meth:`~hmz.harnessdrivers.Profile.directory`), read off the
+        environment a Claude started now is composed with before its home is moved: an account
+        may give it a `HOME` of its own, and that is where its home is.
+
+        Returns:
+          Where the account's `CLAUDE_CONFIG_DIR` moves it, else `.claude` under its `HOME`:
+          the account's own, never the copy a process is given (:mod:`hmz.coganchor.homes`).
+        """
+        from .claude_profile import PROFILE
+
+        return PROFILE.directory(self._environ())
 
     def _refuses(self) -> None:
         """Refuses a Claude the managed settings would leave unable to do what is asked of it.

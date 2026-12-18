@@ -1126,24 +1126,54 @@ def test_the_users_own_links_are_followed_where_they_lead(tmp_path: Path) -> Non
     assert (user / ".claude" / ".credentials.json").is_symlink()
 
 
-def test_the_homes_an_agent_left_behind_are_swept_as_the_next_are_made() -> None:
+def test_only_the_homes_an_agent_left_behind_are_swept_as_the_next_are_made() -> None:
     long_ago = time.time() - 3600
     live, unmade = homing()
     left = live.parent / "hmz.k1ll3d_0"
     (left / "hmz.h0m3_000").mkdir(parents=True)
-    for one in (live, left):
+    alien = live.parent / "hmz.n0t-ours"
+    alien.mkdir()
+    for one in (live, left, alien):
         os.utime(one, (long_ago, long_ago))
 
     made, unmade_too = homing()
     try:
         assert live.is_dir()
         assert not left.exists()
+        assert alien.is_dir()
         assert live.parent == made.parent == Path(os.path.realpath(machine())) / "homes"
     finally:
         unmade()
         unmade_too()
     assert not live.exists()
     assert not made.exists()
+
+
+def test_a_link_in_place_of_homes_is_refused_and_nothing_is_made_through_it(
+    tmp_path: Path,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (machine() / "homes").symlink_to(elsewhere)
+
+    with pytest.raises(PermissionError):
+        homing()
+
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_an_agents_directory_is_taken_away_from_the_homes_it_was_made_in() -> None:
+    where = machine()
+    made, unmade = homing()
+    moved = where.with_name(f"{where.name}.moved")
+    where.rename(moved)
+    left = moved / "homes" / made.name
+    assert left.is_dir()
+
+    unmade()
+
+    assert not left.exists()
+    assert (moved / "homes").is_dir()
 
 
 def test_a_link_swapped_in_for_a_home_as_it_is_made_is_never_built_through(

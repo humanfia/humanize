@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import threading
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -454,6 +455,37 @@ async def test_opened_with_the_interface_it_stays_closed_on_a_narrow_terminal(
 
         assert not zone.has_class("open")
         assert daemon.asked == []
+
+
+async def test_a_read_answered_as_the_navigator_goes_draws_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    daemon = Daemon(str(tmp_path))
+    answer = threading.Event()
+
+    def held(method: str, **params: Any) -> dict[str, Any]:
+        answer.wait(10)
+        return daemon(method, **params)
+
+    class Going(Navigator):
+        """Answers the read still out once its list and line are gone, before it is detached."""
+
+        async def on_unmount(self) -> None:
+            answer.set()
+            for worker in list(self.workers):
+                if worker.node is self:
+                    await worker.wait()
+
+    async with _Stands().run_test(size=(120, 30)) as pilot:
+        zone = pilot.app.query_one("#navigator", Zone)
+        await zone.shows(VIEW, Going(held, Kept(tmp_path / "kept.json")), keys=False)
+        await pilot.pause()
+        # The sidebar closes while its first read is out.
+        await zone.empties()
+        await pilot.pause()
+
+    assert daemon.asked
 
 
 async def test_a_notice_marks_its_chat_unread_unless_it_is_the_one_on_the_log(

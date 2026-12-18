@@ -93,6 +93,19 @@ Add a time or output-token limit when running a model with no listed price. A co
 
 When an epic has a cost limit and the price list is missing or out of date, Humanize fetches it before the first turn. See [Cost and usage](usage.md) for details on prices.
 
+## Strict cost caps {#strict}
+
+By default a cost limit Humanize cannot hold only earns a warning. Set `strict_cost_caps = true` in [settings.toml](/reference/settings) to have Humanize refuse such an epic instead. Strict cost caps apply to cost limits that are numbers. An epic with only time or output-token limits, or with `budget.cost=inf`, starts as before; a cost limit its flow sets on a subflow or a turn is still held strictly as it runs (see [Budgets in a flow](/builder/budgets)).
+
+With strict cost caps on, an epic with a cost limit:
+
+- Does not start when a turn of one of its agents could be taken where the price list has no input and output price, counting every fallback and every member of a [virtual nous](/user/nous) it could move to, or by a harness that cannot say what each model it runs spends. `hmz run` prints a line such as `hmz run: error: nobody lists a price for claude/claude-haiku-4-5 (via worker), so cost=5 cannot stop what it spends` and exits with status `2`. The app and the terminal show the same sentence and do not start the epic.
+- Stops a turn at once, whatever the limit's grace, when it spends something that cannot be counted under a cost limit, such as tokens of a kind the price list gives that model no price for, or a turn let go of while its harness may still be spending, and stops every other turn running under the same limit. No turn under that limit starts again. When the limit is the epic's own, the epic ends refused, and `hmz run` exits with status `2`; under a tighter limit a flow sets, the flow may carry on with work no cost limit covers.
+
+A check before the start, such as `hmz flow check` or the **New epic** page, reads the price list as it is kept and fetches nothing. When that list is missing or out of date, the check says `the price list needs refreshing before cost=5 can be checked` instead of answering of it, and the start fetches the list first and then decides. A harness that cannot say what each model it runs spends is refused all the same, whatever the list.
+
+To learn whether strict cost caps are on for an epic before you start it, read `strict_cost_caps` in the output of `hmz flow check --json`, or `Run.strict_cost_caps` in the [SDK](/reference/sdk). A run reads the setting once, as it is checked or starts, and keeps what it read until it ends.
+
 ## Limits set by a flow
 
 A flow can add tighter limits of its own: a budget for a subflow it calls, or a time and output-token limit for a single turn. These limits are built into the flow. The tighter limit always wins, so a flow can never spend more than the epic's budget.

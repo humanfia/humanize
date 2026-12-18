@@ -223,6 +223,7 @@ See [Events and records](events.md).
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
 | The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
+| The epic ends refused: under [strict cost caps](/user/budgets#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
 | A second SIGINT | Forces the epic, closes open turns, and exits immediately. | `130` |
 
@@ -3700,6 +3701,9 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
 | `backup` | `list` | The backup targets the epic would go to. |
 | `unreadable` | `string` | Every limit of the budget that nothing the epic runs can enforce, in words, or empty. |
+| `strict_cost_caps` | `object` | Whether strict cost caps hold the epic, and which layer of the settings decided it. |
+| `strict_cost_caps.on` | `boolean` | Whether a cost limit the epic cannot hold refuses it, rather than being warned of. |
+| `strict_cost_caps.by` | `string` | The layer that decided it: `settings`, `default`, or one a distribution of hmz names. |
 
 ### hmz flow setup
 
@@ -6108,7 +6112,8 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
-| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries loopback across the network namespace. Requires `--report`. |
+| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries the fence's proxy out across the network namespace, through the socket in `DIR`. Requires `--report`. |
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
+| `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

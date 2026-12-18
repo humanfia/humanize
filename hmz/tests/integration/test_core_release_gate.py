@@ -2,10 +2,10 @@
 
 The gate asks GitHub through `gh api`. A stand-in for `gh` answers from a world each test makes up
 and may change between two runs of the gate: the pushed tag, its object and its tagger's account,
-each branch's commits, the runs of `check.yml`, and the jobs of each run's first attempt. It passes
-each answer through the gate's own `--jq`, which `jq` evaluates as `gh` would, and notes every path
-it is asked for. A path that holds one of the world's `fails` gets an HTTP error, and one that
-holds a key of its `answers` that answer instead. The gate runs in a tree that holds the tagged
+each branch's commits, the runs of `full-check.yml`, and the jobs of each run's first attempt. It
+passes each answer through the gate's own `--jq`, which `jq` evaluates as `gh` would, and notes
+every path it is asked for. A path that holds one of the world's `fails` gets an HTTP error, and one
+that holds a key of its `answers` that answer instead. The gate runs in a tree that holds the tagged
 commit's release notes, or not.
 """
 
@@ -97,7 +97,7 @@ elif compare and compare[2] in branches:
     body = {"status": "identical" if compare[1] == commits[0] else
             "ahead" if compare[1] in commits else
             "behind" if commits[0] in below else "diverged"}
-elif route == "actions/workflows/check.yml/runs":
+elif route == "actions/workflows/full-check.yml/runs":
     runs = [run for run in world["runs"] if run["head_sha"] == asks["head_sha"]]
     body = {"total_count": len(runs), "workflow_runs": runs}
 elif jobs:
@@ -122,7 +122,10 @@ def run(
     status: str = "completed",
     conclusion: str | None = "success",
 ) -> dict[str, Any]:
-    """A run of `check.yml` as GitHub lists it, at its newest attempt; its id is 100 + `number`."""
+    """A run of `full-check.yml` as GitHub lists it, at its newest attempt.
+
+    Its id is 100 + `number`.
+    """
     return {
         "id": 100 + number,
         "run_number": number,
@@ -348,7 +351,7 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
     said = github.gate("admit")
 
     assert said.status == 0, said.printed
-    assert "check.yml run 101 for the tagged commit" in said.printed
+    assert "full-check.yml run 101 for the tagged commit" in said.printed
     assert said.outputs == {"branch": LINE, "baseline": TAGGED, "tag": TAG_OBJECT}
     assert not said.asked_main(), said.asked
 
@@ -356,12 +359,12 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
 @pytest.mark.parametrize(
     ("runs", "jobs", "fails", "names"),
     [
-        pytest.param([], {}, [], "No check.yml run has started", id="no run"),
+        pytest.param([], {}, [], "No full-check.yml run has started", id="no run"),
         pytest.param(
             [run(1, event="workflow_dispatch")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="only a run by hand passed",
         ),
         pytest.param(
@@ -375,14 +378,14 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
             [run(1, "main", event="schedule")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="green only on main",
         ),
         pytest.param(
             [run(1, "release/0.3")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="green on another line",
         ),
         pytest.param(
@@ -573,11 +576,17 @@ def test_a_lookup_that_fails_or_says_nothing_refuses_the_tag(
             f"{LINE} does not exist",
             id="a branch only starts with its line's name",
         ),
-        pytest.param(
-            "vnext",
-            {"main": [MAIN, TAGGED], LINE: [TAGGED]},
-            "vnext names no release line",
-            id="it names no line",
+        *(
+            pytest.param(
+                tag,
+                {"main": [MAIN, TAGGED], LINE: [TAGGED]},
+                f"{tag} is no release tag",
+                id=f"it is no release tag: {tag}",
+            )
+            for tag in (
+                *("vnext", "v0.4", "v0.04.2", "v0.4.0-dev.1", "v0.4.0-beta.0"),
+                *("v0.4.2-alpha.1", "v0.4.2-beta.1"),
+            )
         ),
     ],
 )
@@ -600,6 +609,98 @@ def test_a_tag_not_on_its_release_branch_is_refused_with_the_reason(
     assert said.outputs == {}
     assert not any("actions/" in p for p in said.asked), said.asked
     assert not said.asked_main(), said.asked
+
+
+@pytest.mark.parametrize(
+    ("tag", "branch"),
+    [
+        pytest.param("v0.4.0-alpha.1", "main", id="an alpha"),
+        pytest.param("v0.4.0-alpha.12", "main", id="a later alpha"),
+        pytest.param("v0.4.0-beta.1", "main", id="the first beta"),
+        pytest.param("v0.4.0-beta.2", LINE, id="a later beta"),
+        pytest.param("v0.4.0-rc.1", LINE, id="a release candidate"),
+        pytest.param("v0.4.0", LINE, id="X.Y.0"),
+        pytest.param("v0.4.2", LINE, id="a patch"),
+        pytest.param("v0.4.2-rc.1", LINE, id="a release candidate of a patch"),
+    ],
+)
+def test_a_version_goes_on_main_until_its_first_beta_and_on_its_line_after(
+    github: GitHub, tag: str, branch: str
+) -> None:
+    # The tagged commit passed on both: the branch its version goes on decides.
+    github.runs = [run(1, "main", event="schedule"), run(2)]
+
+    said = github.gate("admit", tag=tag)
+
+    assert said.status == 0, said.printed
+    assert said.outputs == {"branch": branch, "baseline": TAGGED, "tag": TAG_OBJECT}
+
+
+@pytest.mark.parametrize(
+    ("branches", "runs", "admitted", "names"),
+    [
+        pytest.param(
+            {"main": [MAIN, TAGGED]},
+            [run(1, "main", event="schedule")],
+            True,
+            "run 101",
+            id="its nightly run passed",
+        ),
+        pytest.param(
+            {"main": [TAGGED]},
+            [run(1, "main", event="workflow_dispatch")],
+            True,
+            "run 101",
+            id="its run by hand passed, on main's tip",
+        ),
+        pytest.param(
+            {"main": [MAIN, TAGGED]},
+            [run(1, "main", event="schedule"), run(2, "main", conclusion="failure")],
+            False,
+            "run 102",
+            id="its newest run failed",
+        ),
+        pytest.param(
+            {"main": [MAIN, TAGGED]},
+            [run(1, "main", event=None)],
+            False,
+            "does not say which branch or trigger",
+            id="GitHub does not say its run's trigger",
+        ),
+        pytest.param(
+            {"main": [MAIN, TAGGED], LINE: [TAGGED]},
+            [run(1)],
+            False,
+            "No full-check.yml run has started",
+            id="it passed only on a release branch",
+        ),
+        pytest.param(
+            {"main": [MAIN], LINE: [TAGGED]},
+            [run(1), run(2, "main", event="schedule")],
+            False,
+            f"{TAGGED} is not on main",
+            id="its commit is not on main",
+        ),
+    ],
+)
+def test_an_alpha_or_first_beta_rests_on_its_newest_run_on_main(
+    github: GitHub,
+    branches: dict[str, list[str]],
+    runs: list[dict[str, Any]],
+    admitted: bool,
+    names: str,
+) -> None:
+    github.branches, github.runs = branches, runs
+
+    said = github.gate("admit", tag="v0.5.0-beta.1")
+
+    assert names in said.printed, said.printed
+    assert (said.status == 0) == admitted, said.printed
+    if admitted:
+        assert said.outputs == {"branch": "main", "baseline": TAGGED, "tag": TAG_OBJECT}
+        assert github.gate("baseline", "main", TAGGED).status == 0
+    else:
+        assert said.outputs == {}
 
 
 def test_the_jobs_that_publish_ask_again_about_the_tagged_commit_on_its_line(
@@ -633,7 +734,6 @@ def test_the_jobs_that_publish_ask_again_about_the_tagged_commit_on_its_line(
         pytest.param((LINE, "HEAD"), id="no commit's name"),
         pytest.param(("release/next", TAGGED), id="no line"),
         pytest.param(("feature", TAGGED), id="another branch"),
-        pytest.param(("main", MAIN), id="main"),
     ],
 )
 def test_a_baseline_not_given_in_full_is_refused(

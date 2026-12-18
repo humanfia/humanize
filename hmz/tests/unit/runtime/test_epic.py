@@ -255,7 +255,7 @@ def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_d
 ) -> None:
     first = _ran(workspace, cost=7.0)
     second = _picks_up(workspace, first, cost=2.0)
-    assert _lines(second.journal)[0]["cost_accounting"] == 1
+    assert _lines(second.journal)[0]["cost_accounting"] == epic.ACCOUNTING
     assert epic.certified(second.path)
 
     # One written before the rule, which its numbers cannot show was all it spent: so is
@@ -274,6 +274,10 @@ def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_d
     # Nor is one saying something only equal to the rule's number, which is no version.
     lines = _lines(second.journal)
     lines[0]["cost_accounting"] = True
+    second.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
+    assert not epic.certified(second.path)
+    # Nor one counted under an older rule, which priced short what this one prices whole.
+    lines[0]["cost_accounting"] = epic.ACCOUNTING - 1
     second.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
     assert not epic.certified(second.path)
 

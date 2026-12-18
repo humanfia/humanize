@@ -499,6 +499,22 @@ def test_serve_stops_its_daemon_once_its_network_connector_ends(
         }
 
 
+@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT])
+def test_serve_stops_on_a_terminate_or_an_interrupt_and_lets_go_of_its_daemon(
+    workspace: Path, signum: signal.Signals
+) -> None:
+    with served(workspace.parent) as serving:
+        # Serving, its network connector started: what is stopped is the loop that waits.
+        connector(serving)
+        serving.send_signal(signum)
+        _, err = serving.communicate(timeout=30)
+        assert serving.returncode == 0
+        assert "Traceback" not in err
+        assert not {where.SOCKET, where.INGRESS, where.RECORD} & {
+            one.name for one in where.at().iterdir()
+        }
+
+
 def test_the_network_connector_lets_its_port_go_once_serve_is_killed(
     workspace: Path,
 ) -> None:
@@ -525,3 +541,54 @@ def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(
         if isinstance(pid, int):
             with contextlib.suppress(OSError):
                 os.kill(pid, 15)
+
+
+def test_a_client_that_connects_as_the_daemon_goes_idle_is_served_by_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import tempfile
+    import threading
+    from contextlib import closing
+    from pathlib import Path
+
+    from hmz.daemon import routing
+    from hmz.daemon.api import notices
+    from hmz.daemon.routing import Router
+
+    monkeypatch.setattr(routing, "_GRACE", 0.0)
+    monkeypatch.setattr(routing, "_LINGER", 0.0)
+    # Nothing watched for it: this process is not the daemon, and the watcher, kept by the
+    # process for good, would ask whichever daemon a later test of it starts every few seconds.
+    monkeypatch.setattr(notices, "watched", lambda: None)
+    looking, queued = threading.Event(), threading.Event()
+    # Its own judgement, looked at once the client is there.
+    idle = vars(Router)["_idle"]
+
+    def looks(self: Router) -> bool:
+        # The client connects as the daemon looks at whether it is idle, not in its accept.
+        if not queued.is_set():
+            looking.set()
+            assert queued.wait(10)
+        return idle(self)
+
+    monkeypatch.setattr(Router, "_idle", looks)
+    at = Path(tempfile.mkdtemp())
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(at / where.SOCKET))
+    listening.listen()
+    with closing(Router(at, listening)) as daemon:
+        daemon.start()
+        # Closed once it is done, as `serves` closes it.
+        threading.Thread(
+            target=lambda: daemon.wait() and daemon.close(), daemon=True
+        ).start()
+        assert looking.wait(10)
+        one = socket.socket(socket.AF_UNIX)
+        one.connect(str(at / where.SOCKET))
+        queued.set()
+        peer = Peer(SocketPipe(one, trusted=True))
+        try:
+            # Taken on rather than dropped as the socket closed: and so not idle after all.
+            assert hello(peer, "late", "sdk", timeout=10)["protocol"] == PROTOCOL
+        finally:
+            peer.close()

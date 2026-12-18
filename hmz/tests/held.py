@@ -18,6 +18,7 @@ from __future__ import annotations
 import dataclasses
 import gc
 import sys
+import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -127,6 +128,8 @@ def _frame(frame: FrameType, marker: bytes) -> Iterator[str]:
 
 def _holds(value: object, marker: bytes, depth: int, seen: set[int]) -> Iterator[str]:
     """The paths within `value` -- itself, or inside its containers -- that hold `marker`."""
+    if issubclass(type(value), weakref.ProxyTypes):
+        return  # a weak reference, as in `_untracked`
     if isinstance(value, str):
         if marker.decode(errors="ignore") in value:
             yield ""
@@ -158,6 +161,10 @@ def _holds(value: object, marker: bytes, depth: int, seen: set[int]) -> Iterator
 
 def _untracked(value: object, marker: bytes, text: str) -> bool:
     """Whether `value` holds `marker`: as text or bytes, or inside a container not tracked."""
+    if issubclass(type(value), weakref.ProxyTypes):
+        # A weak reference, which keeps nothing alive, so no holder: and one whose referent
+        # has gone cannot even be asked what it is.
+        return False
     if isinstance(value, str):
         return text in value
     if isinstance(value, bytes | bytearray):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, cast
@@ -13,9 +14,11 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     BashEnvMixin,
+    Budget,
     CapabilityMissing,
     CapabilityNotGranted,
     ClaudeCodeAgent,
+    CostUnknown,
     Env,
     EnvCollection,
     EnvDriverKind,
@@ -73,6 +76,7 @@ from hmz.runtime.flowing.viewing import (
     OutworlderView,
     SessionView,
     Source,
+    Uncounted,
     limits_of,
 )
 
@@ -1400,3 +1404,46 @@ async def test_whoever_is_outside_the_run_runs_no_harness_anywhere() -> None:
 
     with pytest.raises(UnsupportedOperation, match="no harness"):
         await view.run("x", session=session, harness_runtime=_env()[0].machine)
+
+
+# ------------------------------------------------------------------- strict cost caps
+
+
+@dataclass
+class Strict:
+    """A run held to strict cost caps, as far as a turn under one of its limits reads it."""
+
+    lock: threading.Lock
+    capped: dict[int, object]
+
+    def uncountable(self, said: str) -> CostUnknown:
+        return CostUnknown(said)
+
+
+@dataclass
+class Counted:
+    """A flow call, as far as a turn under it is held to its limits."""
+
+    run: Strict
+    own: Budget | None
+    complete: bool
+    parent: Counted | None = None
+
+
+def test_a_turn_under_a_limit_that_counts_no_more_is_held_back_before_it_is_sent() -> (
+    None
+):
+    # What another turn spent under the epic's cost landed after this turn was checked.
+    run = Strict(threading.Lock(), {})
+    epic = Counted(run, Budget(cost=1), complete=False)
+    held = Uncounted(
+        cast("Any", Counted(run, None, False, epic)),
+        cast("Any", object()),
+        None,
+        "worker",
+    )
+
+    assert held.fired
+    assert run.capped == {}
+    with pytest.raises(CostUnknown, match="worker: stopped"):
+        held.check()

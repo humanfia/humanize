@@ -395,7 +395,7 @@ class Usage(BaseModel):
 | `duration` | Wall-clock time limit in `Budget`; active agent turn time in `Usage`. |
 | `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. In `Usage`, priced at the price list the epic read when it started. |
 | `output_tokens` | Output tokens allowed or spent. |
-| `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
+| `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 
@@ -570,7 +570,7 @@ A flow that declares pools is called with `pools`, a mapping from pool role to `
 
 Guide: [Hooks](../builder/hooks.md).
 
-A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit.
+A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit. If the harness stops waiting sooner, its own policy for an unanswered hook applies.
 
 | Name | Meaning |
 | --- | --- |
@@ -755,6 +755,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `DurationExceeded` | `BudgetExceeded`, `TimeoutError` | Budget `duration` elapsed. |
 | `CostExceeded` | `BudgetExceeded` | Budget `cost` was spent. |
 | `OutputTokensExceeded` | `BudgetExceeded` | Budget `output_tokens` were spent. |
+| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](/user/budgets#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
 | `FlowCancelled` | `FlowRuntimeError` | The run was cancelled externally. |
 | `StateNotSerializable` | `FlowRuntimeError`, `TypeError` | A value assigned to `FlowState` is not JSON-serializable. |
 | `OutworlderAway` | `FlowRuntimeError` | The outworlder is away and the prompt has no default answer. |

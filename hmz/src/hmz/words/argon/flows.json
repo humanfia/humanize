@@ -486,6 +486,21 @@
    "text": "every limit of the budget that nothing the epic runs can enforce, in words, or empty"
   },
   {
+   "wants": "JSON field strict_cost_caps: whether strict cost caps hold the epic, and which layer of the settings decided it",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether strict cost caps hold the epic, and which layer of the settings decided it"
+  },
+  {
+   "wants": "JSON field strict_cost_caps.on: whether a cost limit the epic cannot hold refuses it, rather than being warned of",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether a cost limit the epic cannot hold refuses it, rather than being warned of"
+  },
+  {
+   "wants": "JSON field strict_cost_caps.by: the layer that decided it: `settings`, `default`, or one a distribution of hmz names (keep the backticks)",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the layer that decided it: `settings`, `default`, or one a distribution of hmz names"
+  },
+  {
    "wants": "summary of `hmz flow setup FLOW`: save what a workspace starts a flow with",
    "where": "command summary in a --help listing",
    "text": "save what a workspace starts a flow with"

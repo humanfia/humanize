@@ -9,8 +9,9 @@
 //! On Linux the program is forked, and the child walls itself in just before `execve`, the
 //! only place it can be: where the network is cut, the socket filter and the `bind`/`listen`
 //! filter are loaded and the latter's listener handed up to the parent
-//! ([`crate::fence::loopback`]); then the Landlock ruleset is applied. A step that fails is a
-//! program that does not run, never one that runs with less of the wall than was asked for.
+//! ([`crate::fence::loopback`]); then the Landlock ruleset is applied, with the filter on what
+//! Landlock leaves open of other processes. A step that fails is a program that does not run,
+//! never one that runs with less of the wall than was asked for.
 //! Landlock only allows, so what a fence carves out of a grant is held by granting what is
 //! around it instead ([`expanded`]), worked out before the fork; a carve-out that cannot be
 //! held so is a program that does not run either. The parent stays outside: serving the proxy, answering binds, passing signals on, and --
@@ -70,7 +71,7 @@ pub fn main(args: FenceArgs) -> i32 {
         return exit::USAGE;
     }
     if let (Some(through), Some(report)) = (&args.relay, args.report) {
-        return crate::fence::relay::main(through.as_deref(), report, &argv);
+        return crate::fence::relay::main(through.as_deref(), report, args.inward, &argv);
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
@@ -94,7 +95,7 @@ pub fn main(args: FenceArgs) -> i32 {
         .iter()
         .filter_map(|allocated| allocated.path().parent())
         .flat_map(|dir| {
-            let me = std::env::current_exe()
+            let me = crate::transport::ship::my_path()
                 .map(|me| me.to_string_lossy().into_owned())
                 .ok();
             std::iter::once(dir.to_string_lossy().into_owned()).chain(me)
@@ -121,7 +122,7 @@ pub fn main(args: FenceArgs) -> i32 {
 /// The command line that runs `argv` inside `fence`: this binary's own `internal fence`.
 pub fn command(fence: &Fence, argv: &[OsString], sandbox: Option<&str>) -> Vec<OsString> {
     let mut line: Vec<OsString> = vec![
-        std::env::current_exe().map_or_else(|_| "coganchor".into(), OsString::from),
+        crate::transport::ship::my_path().map_or_else(|_| "coganchor".into(), OsString::from),
         "internal".into(),
         "fence".into(),
         format!("--policy={}", fence.dumps()).into(),
@@ -410,7 +411,7 @@ pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend,
     let landlock = if net {
         "Landlock ABI 4 and seccomp"
     } else {
-        "Landlock ABI 3"
+        "Landlock ABI 3 and seccomp"
     };
     let mut bwrap =
         "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount".to_owned();

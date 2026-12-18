@@ -136,7 +136,9 @@ def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> Non
     del agent, session, event
 
 
-def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
+def _built(
+    place: str, like: AgentBase, *, prepare: bool = True, name: str | None = None
+) -> AgentBase | Literal[False]:
     """One agent to stand in at a place, configured as the agent that could not run was.
 
     A step is written between two places rather than between two agents: what failed is the
@@ -159,6 +161,10 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     Args:
       place: Where the turn goes, the concrete nous `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`.
       like: The agent that could not run, which is what the one taking over is configured as.
+      prepare: Whether what the harness driver taking over depends on is installed where it
+        is not yet (:func:`hmz.coganchor.agents.driver`): False for an agent only asked about.
+      name: What it is called, or None for a codename of its own: an agent only asked about
+        draws none of the codenames a process gives out once each.
 
     Returns:
       The agent, or False for a place that no longer names one -- a CLI nobody has installed
@@ -183,7 +189,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
     if "/" not in said or profile is None:
         return False
     try:
-        kind, config = driver(profile.name)
+        kind, config = driver(profile.name, prepare=prepare)
     except KeyError:
         return False
     # The four things the nous itself says: the harness, the account it runs as, the model,
@@ -223,7 +229,7 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
             # first. A step that keeps the model keeps them: they are still true.
             if model != like.config.model:
                 moved |= _unscoped(config)
-            return kind(replace(like.config, **moved))
+            return kind(replace(like.config, **moved), name=name)
         # Another CLI, and now the reverse holds: an agent is what it was made as, but what
         # one backend was told in its own vocabulary -- a codex override, a rule Claude reads
         # as an allowed tool -- says nothing to the CLI taking the turn over. Only the common
@@ -236,7 +242,9 @@ def _built(place: str, like: AgentBase) -> AgentBase | Literal[False]:
         # the agent leaving -- a step between two CLIs somebody added by hand comes through
         # here, and would otherwise hand the arriving one the departing one's name.
         common = {one.name: getattr(like.config, one.name) for one in fields(Common)}
-        return kind(config(**(common | moved), **identifying(config, profile.name)))
+        return kind(
+            config(**(common | moved), **identifying(config, profile.name)), name=name
+        )
     except (ValueError, TypeError):
         return False
 
@@ -1036,7 +1044,7 @@ class AgentBase(ABC):
                 f"{name} cannot be held to its permission: it is supervised on this "
                 "machine, which has no Landlock"
                 + (
-                    " ABI 3"
+                    " ABI 3 and seccomp"
                     if fence.online
                     else " ABI 4 and seccomp to cut the network"
                 )
@@ -1087,8 +1095,8 @@ class AgentBase(ABC):
         if not hello_fences(answer, net=net):
             raise Unfenced(
                 f"{self._id}: {anchor.target} cannot fence the commands the agent runs "
-                "there: it needs Seatbelt on a Mac, or Landlock (Linux 6.2 or later, not "
-                "refused by a container's seccomp profile)"
+                "there: it needs Seatbelt on a Mac, or Landlock with seccomp (Linux 6.2 or "
+                "later, neither refused by a container's seccomp profile)"
                 + (
                     ", at ABI 4 (Linux 6.7) with seccomp, to cut the network"
                     if net
@@ -1736,12 +1744,8 @@ class AgentBase(ABC):
           The agent, or None for a nous that names none that could take a turn of this one's
           -- a harness nobody installed here, a setting it cannot be told.
         """
-        from hmz.coganchor import nous as nous_
-        from hmz.model.nous import spec
-
-        said = nous_.reads(nous) or nous
-        bare = spec(self.backend, self._config.model, self._config.provider)
-        if said in (self.spec, bare):
+        said = self._elsewhere(nous)
+        if said is None:
             return self
         with self._starting:
             if said in self._stand_ins:
@@ -1770,6 +1774,43 @@ class AgentBase(ABC):
                 # counted.
                 self._also_allowed(made)
             return made or None
+
+    def attributes_at(self, nous: str) -> bool | None:
+        """Whether the agent taking this one's turns at a concrete nous says what each model spends.
+
+        This agent's own :attr:`attributes` at its own nous, and at that nous without its
+        effort; elsewhere those of the agent :meth:`stand_in` would make there, made as it
+        would be but kept nowhere, and with nothing installed for its harness: what a check
+        that starts nothing asks before a run.
+
+        Args:
+          nous: The concrete nous.
+
+        Returns:
+          What that agent's :attr:`attributes` says, or None for a nous that names no agent
+          that could take a turn of this one's, where no turn is taken.
+
+        Raises:
+          ValueError: For a harness driver there that will not load, or whose dependencies
+            are not installed, which asking does not install.
+        """
+        said = self._elsewhere(nous)
+        if said is None:
+            return self.attributes
+        made = _built(said, self, prepare=False, name=self._id)
+        return made.attributes if made else None
+
+    def _elsewhere(self, nous: str) -> str | None:
+        """A concrete nous a turn of this agent goes to, or None where it is this agent's own.
+
+        Its own nous is its own with or without its effort.
+        """
+        from hmz.coganchor import nous as nous_
+        from hmz.model.nous import spec
+
+        said = nous_.reads(nous) or nous
+        bare = spec(self.backend, self._config.model, self._config.provider)
+        return None if said in (self.spec, bare) else said
 
     @property
     def keeps(self) -> Path | None:
@@ -2539,8 +2580,17 @@ class AgentBase(ABC):
         CLI's own sessions all live under that name, and a turn given a near-empty directory
         instead is a turn whose commands behave nothing like the target's -- and whose next
         turn cannot resume the conversation this one opened, the transcript having gone with
-        the directory. So those are left where they are and the account is carried by what can
-        carry it.
+        the directory. So those are left where they are.
+
+        An account that sets no variables is refused in two cases: it keeps a credential under
+        a root that is not projected (the third, or a home no variable names outright), even
+        where its other roots are; or it keeps files, and none of them is under a projected
+        root. A credential is what :meth:`~hmz.coganchor.backends.Profile.credentials` names --
+        a file at one of those paths, or one inside a directory one of them names -- and a lock
+        or any other file beside them is not one. A file that
+        :attr:`~hmz.coganchor.backends.Profile.outside` places under `~` only while the home is
+        not moved, such as Claude Code's `~/.claude.json`, does not count when the turn
+        projects that home, inside which the profile places it instead.
 
         Args:
           provider: Which account the turn runs as, or None for the one this machine is signed
@@ -2552,10 +2602,9 @@ class AgentBase(ABC):
           which is every key and every gateway, and which is why most turns project nothing.
 
         Raises:
-          ValueError: If this account keeps a credential that cannot cross and has no other
-            way of reaching the turn. Refused rather than skipped: the CLI would then read the
-            one file left on the target, which is a turn taken as whoever that machine is
-            signed in as -- the one failure this must not have.
+          ValueError: In either of the two cases above. Raised as the turn's command is built,
+            so the CLI never starts on the target under such an account; placing the turn may
+            already have asked the target things, such as whether the CLI is installed there.
         """
         from hmz.coganchor import providers
         from hmz.coganchor.backends import named
@@ -2565,36 +2614,49 @@ class AgentBase(ABC):
         profile = named(self.backend)
         if profile is None:
             return ()
-        held: list[tuple[str, str]] = []
-        stranded: list[str] = []
-        for under, variable in (
+        root = providers.at(provider)
+        moves = {
             # Where the backend keeps its own state, which its own variable moves -- but only
             # where that variable names the directory outright: one that names a parent with
             # the backend's directory inside it would land these a level out of place.
-            ("home", "" if profile.home_in else profile.home_var),
+            "home": "" if profile.home_in else profile.home_var,
             # Where every program that follows it keeps its configuration, which is a
             # directory of the backend's inside a directory one variable moves.
-            ("config", "XDG_CONFIG_HOME"),
+            "config": "XDG_CONFIG_HOME",
             # And the user's own home, which nothing but `HOME` moves -- see above.
-            ("user", ""),
-        ):
-            root = providers.at(provider) / under
-            if not any(path.is_file() for path in root.rglob("*")):
-                continue
-            if variable:
-                held.append((variable, str(root)))
-            else:
-                stranded.append(str(root))
-        if stranded and not held and not provider.env:
-            raise ValueError(
-                f"{self.backend}: the {provider.name} account is kept only in "
-                f"{', '.join(stranded)}, which nothing can point a CLI "
-                "on another machine at without replacing its home -- so a turn driven there "
-                "would be taken as whatever account that machine is signed into"
+            "user": "",
+        }
+        filled = [
+            under
+            for under in moves
+            if any(path.is_file() for path in (root / under).rglob("*"))
+        ]
+        held = tuple((moves[one], str(root / one)) for one in filled if moves[one])
+        left = [str(root / one) for one in filled if not moves[one]]
+        # Placed inside the home projected above, as the profile says: see above.
+        inside = (
+            {f"user/{beside}" for _, beside in profile.outside}
+            if profile.home_var in dict(held)
+            else set[str]()
+        )
+        stranded = [
+            str(root / name)
+            for _, name in profile.credentials()
+            if not moves[name.partition("/")[0]]
+            and name not in inside
+            and (
+                (root / name).is_file()
+                or any(path.is_file() for path in (root / name).rglob("*"))
             )
-        # Where some of it is stranded and the rest is held, the turn still runs as this
-        # account, which is what the variables and the projected roots are carrying.
-        return tuple(held)
+        ]
+        if not provider.env and (stranded or (left and not held)):
+            raise ValueError(
+                f"{self.backend}: not started on another machine under the {provider.name} "
+                f"account: Humanize does not carry {', '.join(stranded or left)} to that "
+                "machine; the runtimes guide says when an account made with the `key` sign-in "
+                "method can be used instead"
+            )
+        return held
 
     @property
     def sessions(self) -> list[SessionBase]:

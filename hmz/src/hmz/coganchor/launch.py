@@ -705,4 +705,7 @@ def main(argv: Sequence[str]) -> int:
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     sys.exit(main(sys.argv[1:]))

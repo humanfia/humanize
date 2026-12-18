@@ -238,17 +238,44 @@ pub fn build(platform: &str) -> io::Result<PathBuf> {
     ))
 }
 
-/// This program.
+/// This program, as this program runs it again.
 ///
-/// On Linux a program replaced on disk while it runs is named `PATH (deleted)`, which is no
-/// file; `/proc/self/exe` still opens and runs what is running, so that is used instead.
+/// Linux can append ` (deleted)` to the path of a program whose directory entry it has let go
+/// of: one replaced or removed on disk while it runs, and one whose entry a network file system
+/// dropped, the file still there under its name. In the second case the path is still this
+/// program's, and is what names it ([`kept`]). Otherwise, as ever, `/proc/self/exe`, which still
+/// opens and runs what is running, where the path is no file.
 pub(crate) fn myself() -> io::Result<PathBuf> {
-    let path = std::env::current_exe()?;
+    let said = std::env::current_exe()?;
     let running = Path::new("/proc/self/exe");
-    if !path.exists() && running.exists() {
-        return Ok(running.to_owned());
+    Ok(match kept(&said, running) {
+        Some(kept) => kept,
+        None if running.exists() => running.to_owned(),
+        None => said,
+    })
+}
+
+/// This program, by the path the kernel says it has: the path that still names it, as
+/// [`myself`] keeps it, and otherwise, as ever, the kernel's path as it is.
+pub(crate) fn my_path() -> io::Result<PathBuf> {
+    let said = std::env::current_exe()?;
+    Ok(kept(&said, Path::new("/proc/self/exe")).unwrap_or(said))
+}
+
+/// The path that still names a running program whose path the kernel gives as `said`: `said`
+/// where it is a file; else, where it ends in ` (deleted)`, the path without that ending where
+/// that is still the very file `running` opens, told by device and inode; else None.
+fn kept(said: &Path, running: &Path) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+
+    if said.exists() {
+        return Some(said.to_owned());
     }
-    Ok(path)
+    let kept = PathBuf::from(std::ffi::OsStr::from_bytes(
+        said.as_os_str().as_bytes().strip_suffix(b" (deleted)")?,
+    ));
+    let (named, opened) = (fs::metadata(&kept).ok()?, fs::metadata(running).ok()?);
+    ((named.dev(), named.ino()) == (opened.dev(), opened.ino())).then_some(kept)
 }
 
 /// The digest in a build's file name when running from a target's cache.
@@ -270,8 +297,7 @@ pub(crate) fn shipped_digest(path: &Path) -> Option<&str> {
 /// build not shipped (a controller's own, on its own machine) is told apart from another
 /// without reading it whole.
 pub fn own() -> io::Result<String> {
-    let path = std::env::current_exe().or_else(|_| myself())?;
-    if let Some(digest) = shipped_digest(&path) {
+    if let Some(digest) = shipped_digest(&my_path().or_else(|_| myself())?) {
         return Ok(digest.to_owned());
     }
     let path = myself()?;
@@ -407,6 +433,26 @@ mod tests {
     #[test]
     fn this_machine_is_its_own_build() {
         assert_eq!(build(&here().unwrap()).unwrap(), myself().unwrap());
+    }
+
+    #[test]
+    fn a_program_read_as_deleted_keeps_its_path_while_that_is_still_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (it, other) = (dir.path().join("coganchor"), dir.path().join("other"));
+        fs::write(&it, b"running").unwrap();
+        fs::write(&other, b"another").unwrap();
+        // What opens the running program, as `/proc/self/exe` does: a link to it.
+        let opens = dir.path().join("exe");
+        std::os::unix::fs::symlink(&it, &opens).unwrap();
+        let deleted = |path: &Path| PathBuf::from(format!("{} (deleted)", path.display()));
+        // A path that is a file: that path.
+        assert_eq!(kept(&it, &opens), Some(it.clone()));
+        // A path read as deleted, the same file still under it: that path without the ending.
+        assert_eq!(kept(&deleted(&it), &opens), Some(it.clone()));
+        // Another file under the name, none, or nothing that opens the program: nothing kept.
+        assert_eq!(kept(&deleted(&other), &opens), None);
+        assert_eq!(kept(&deleted(&dir.path().join("gone")), &opens), None);
+        assert_eq!(kept(&deleted(&it), &dir.path().join("nowhere")), None);
     }
 
     /// Runs the installer here, against `cache`, for a binary that is `meant`, fed `input`.

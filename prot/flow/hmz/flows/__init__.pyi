@@ -82,6 +82,7 @@ __all__ = [
     "ComputeEnvMixin",
     "ComputeEnvPoolMixin",
     "CostExceeded",
+    "CostUnknown",
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "Deriving",
@@ -599,6 +600,8 @@ class Agent(Protocol):
             CapabilityNotGranted: A `/goal` or `/loop` prompt, or a later turn in another
                 workdir, without its mixin; nothing is sent.
             BudgetExceeded: The subclass for a limit spent before or during the turn.
+            CostUnknown: Under strict cost caps, the turn, or one before it under the
+                same finite cost limit, spent what cannot be counted.
             TypeError: `env` or `harness_runtime` was not handed out in this epic.
             SessionError: `session` is not this agent's (or a derived one's), is busy,
                 closed or interrupted, is a fork whose parent moved on, `env`'s workdir
@@ -1159,6 +1162,7 @@ class HookFn[P: HookParams, R](Protocol):
     raises it. Hung mid-turn, it applies to the turn's later moments, or from the next
     turn where it changes how the harness starts. A moment from inside the harness not
     answered within 900 seconds is answered as if no hook were hung, except `ASK_USER`.
+    If the harness stops waiting sooner, its own policy for an unanswered hook applies.
     """
 
     async def __call__(self, params: P, /) -> R: ...
@@ -2089,7 +2093,9 @@ class Budget(pydantic.BaseModel):
     is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
     of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
     survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
-    counted as no money and leaves `Usage.cost_complete` false, never a cost of 0.
+    counted as no money and leaves `Usage.cost_complete` false, never a cost of 0. Under
+    strict cost caps, a finite `cost` over a turn that spends what cannot be counted
+    raises `CostUnknown`, whatever its grace.
 
     Frozen; refuses undeclared keys; a `Graceful` whose fields agree reads as that
     `bool`.
@@ -2111,11 +2117,14 @@ class Usage(pydantic.BaseModel):
     """Spending: summed turn durations (concurrent turns each count), US dollars and tokens written.
 
     A harness's turns are priced at hmz's price list as the epic read it when it
-    started, which a refresh of the list while the epic goes changes nothing in.
+    started, which a refresh of the list while the epic goes changes nothing in; a
+    request served at a dearer service tier, such as fast mode, at the multiple of
+    those prices its provider publishes for that model.
     `cost_complete` says whether `cost` is all the turns cost. It is false where some of
     what they spent could not be priced -- a model the list has no price for, or none
     named; a kind of token the list gives that model no price of its own for; tokens
-    whose long-context tier the harness leaves unknown -- where the harness does not
+    whose long-context tier the harness leaves unknown; tokens served at a service tier
+    hmz has no price for at that model; a web search -- where the harness does not
     report every token at the model that served it, where the harness cannot say
     exactly what a turn spent -- a try of it left, its harness gone or cut off, with
     some of what it had reported settled by no answer or totals, among others -- and
@@ -2233,6 +2242,19 @@ class BudgetExceeded(FlowRuntimeError):
 class DurationExceeded(BudgetExceeded, TimeoutError): ...
 class CostExceeded(BudgetExceeded): ...
 class OutputTokensExceeded(BudgetExceeded): ...
+
+class CostUnknown(FlowRuntimeError):
+    """What a turn spent cannot be counted, under strict cost caps and a finite cost limit.
+
+    Strict cost caps are the machine's `strict_cost_caps` setting. Where they are on and a
+    turn spends what cannot be counted -- a model or a kind of token the price list gives no
+    price, a spend its harness reports against no model -- while any finite `cost` is over
+    it, the turn is stopped at once and raises this, whatever the limit's grace; every
+    later `run` under that limit raises it before it starts, since the limit can hold
+    nothing any more. An epic whose own budget's `cost` is finite ends refused once this
+    is raised in it, even where the flow catches it; under a tighter limit alone, the flow
+    may go on with work no finite cost is over.
+    """
 
 class FlowCancelled(FlowRuntimeError):
     """An operation of a flow call after its caller, a call above it, or the epic ended."""

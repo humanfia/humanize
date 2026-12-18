@@ -8,6 +8,8 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
 - `fail: <words>` fails the turn saying the words;
 - `/goal <words>` answers `goal met: <words>`;
 - `silent` answers nothing;
+- a prompt beginning `cached: ` is answered as any other, but read 3 tokens from a cache as
+  well, which it reports beside the rest;
 - `tool: <name> <json>` starts the MCP server its `--mcp-config` names, lists its tools and
   calls `<name>` with the JSON, answering `tools: <names>; said: <what the tool said>`;
 - `run: <json>` runs each argv of the JSON list from its own shell's PATH, answering a JSON list
@@ -192,6 +194,11 @@ for line in sys.stdin:
         sys.exit(1)
     spent["in"] += 10
     spent["out"] += TOKENS
+    cached = 3 if text.startswith("cached: ") else 0
+    spent["cached"] = spent.get("cached", 0) + cached
+    usage = {"input_tokens": 10, "output_tokens": TOKENS}
+    if cached:
+        usage["cache_read_input_tokens"] = cached
     # And what it answered, as Claude Code logs an answer: what a trace reads a turn out of.
     with transcript.open("a") as kept:
         kept.write(json.dumps({
@@ -210,14 +217,14 @@ for line in sys.stdin:
              "id": request, "model": model,
              "usage": {"input_tokens": 10, "output_tokens": 1}}}})
     out({"type": "assistant", "message": {"id": request, "model": model,
-         "content": [{"type": "text", "text": answered or " "}],
-         "usage": {"input_tokens": 10, "output_tokens": TOKENS}}})
+         "content": [{"type": "text", "text": answered or " "}], "usage": usage}})
     if streams:
         out({"type": "stream_event", "event": {"type": "message_delta",
              "usage": {"output_tokens": TOKENS}}})
     out({"type": "result", "subtype": "success", "is_error": False, "session_id": session,
-         "result": answered, "modelUsage": {model: {"inputTokens": spent["in"],
-                                                     "outputTokens": spent["out"]}}})
+         "result": answered, "modelUsage": {model: {
+             "inputTokens": spent["in"], "outputTokens": spent["out"],
+             **({"cacheReadInputTokens": spent["cached"]} if spent["cached"] else {})}}})
 """.replace("TOKENS", str(TOKENS))
 
 
