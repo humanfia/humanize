@@ -6075,7 +6075,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 
 ### cog options
 
-`coganchor cog` itself takes `--listen unix:PATH`, `--record PATH` and `--idle SECONDS` (default 600) as the shared cog, or `--plain` with `--fence`, `--sandbox`, `--map` and `--redirect` and a program, and `--log-level`. The options below are those of each turn the shared cog runs, which the controller's `turns.start` takes as its `cog` object, each keyed by its name without the leading `--`, and hands the cog for the turn. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
+`coganchor cog` itself takes `--listen unix:PATH`, `--record PATH` and `--idle SECONDS` (default 600) as the shared cog, or `--plain` with `--fence`, `--sandbox`, `--map`, `--redirect` and `--seat FD` and a program, and `--log-level`. `--seat FD` hands the program's environment and working directory over on a pipe, in place of the cog's own, the cog taking what it reads of its own environment (`PATH`, `HOME`, `TMPDIR`, `TEMP`, `TMP` and `XDG_RUNTIME_DIR`) from it; `procs.run` starts its cog that way, from `/` and with no environment. The options below are those of each turn the shared cog runs, which the controller's `turns.start` takes as its `cog` object, each keyed by its name without the leading `--`, and hands the cog for the turn. The `cog` object also takes `token`, the secret of a `tcp://` target, which the controller reaches it with.
 
 | Option | Value | What it does |
 | --- | --- | --- |
@@ -6120,6 +6120,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
 | `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--ready` | `fence` | `FD` | With `--relay`, a pipe the relay writes one byte to once it is set up inside the fence, just before it starts the program: for the wrapper outside, the fence is up. Closed before the program starts. Not with `--policy`. |
+| `--seat` | `fence` | `FD` | With `--relay`, a pipe the wrapper outside hands the program's environment and working directory over on, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. Kept from the program. Not with `--policy`. |
 | `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. Closed then, and never the program's. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

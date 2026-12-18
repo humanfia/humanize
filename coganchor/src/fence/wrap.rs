@@ -81,6 +81,7 @@ pub fn main(args: FenceArgs) -> i32 {
             report,
             args.inward,
             args.ready,
+            args.seat,
             &argv,
         );
     }

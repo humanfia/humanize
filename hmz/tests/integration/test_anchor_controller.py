@@ -18,6 +18,7 @@ import signal
 import socket
 import stat
 import sys
+import threading
 import time
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,13 +26,16 @@ import pytest
 
 import hmz.places
 from hmz.coganchor import binary, controller
-from hmz.coganchor.fence import READ
+from hmz.coganchor.fence import READ, Fence
 from tests.integration.doubles_anchor import (
+    GATED,
+    LOADER,
     Controlled,
     RpcError,
     controlled,
     echoing,
     fakes,
+    helper,
     packed,
     unpacked,
 )
@@ -151,6 +155,56 @@ def test_a_program_run_here_out_of_time_is_ended(control: Controlled) -> None:
     ran = control.call("procs.run", argv=["/bin/sh", "-c", "exec sleep 30"], timeout=1)
 
     assert ran.get("exit_code") not in (0, None) or ran.get("signal") is not None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a process is looked at in /proc")
+def test_a_held_programs_cog_starts_from_the_root_with_no_environment(
+    control: Controlled, tmp_path: Path
+) -> None:
+    """A fenced `procs.run`'s plain cog starts from `/` with no environment.
+
+    The cog runs outside the fence, while the program it holds finds its own environment
+    and directory, as it always did.
+    """
+    if not control.call("fence.able")["fs"]:
+        pytest.skip("this machine cannot fence a program")
+    work, gate = tmp_path / "work", tmp_path / "gate"
+    work.mkdir()
+    gate.mkdir()
+    fence = Fence(read=("/",), write=(str(gate),))
+    env = {**os.environ, **LOADER, "ONLY_FOR_THE_PROGRAM": "yes"}
+    ran: dict[str, Any] = {}
+
+    def run() -> None:
+        ran.update(
+            control.call(
+                "procs.run",
+                argv=[sys.executable, "-I", "-c", GATED, str(gate)],
+                fence={"policy": json.loads(fence.dumps())},
+                cwd=str(work),
+                env=env,
+                timeout=PATIENCE,
+            )
+        )
+
+    running = threading.Thread(target=run)
+    running.start()
+    try:
+        own, at = helper(
+            control.pid, "coganchor", gate, alive=running.is_alive, word="--plain"
+        )
+    finally:
+        (gate / "go").touch()
+        running.join(PATIENCE)
+
+    if own:  # names alone, never values, in what a failure says
+        pytest.fail(f"the cog was started with {sorted(own)}")
+    assert at == "/"
+    assert ran.get("exit_code") == 0, unpacked(ran.get("stderr", ""))
+    said = json.loads(unpacked(ran["stdout"]))
+    assert said["cwd"] == str(work.resolve())
+    assert {name: said["env"].get(name) for name in LOADER} == LOADER
+    assert said["env"]["ONLY_FOR_THE_PROGRAM"] == "yes"
 
 
 # --- a target --------------------------------------------------------------------------------

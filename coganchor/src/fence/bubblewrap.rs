@@ -177,6 +177,25 @@ fn runnable(path: &Path) -> bool {
         .is_ok_and(|held| held.is_file() && held.permissions().mode() & 0o111 != 0)
 }
 
+/// `bwrap` as every fence and every probe starts it: with no environment, and from `/`, once
+/// [`crate::fence::seat::Seat::seat`] has entered the program's directory, where it sets one,
+/// and so refused one the program cannot start in. `bwrap` runs outside the fence, and nothing
+/// meant for the program, a loader's variable among it, is for it: the relay is handed the
+/// program's environment and directory instead, and gives them to the program inside
+/// ([`put_up`]).
+#[cfg(any(target_os = "linux", test))]
+fn launcher(bwrap: &Path) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = std::process::Command::new(bwrap);
+    command.env_clear();
+    // SAFETY: what it runs is async-signal-safe.
+    unsafe {
+        command.pre_exec(crate::fence::seat::rooted);
+    }
+    command
+}
+
 /// Whether bubblewrap holds a fence here, cutting the network too where `net`; asked of it
 /// once.
 ///
@@ -227,7 +246,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
     };
     let (heard, report) = report_pipe().map_err(|_| None)?;
     let told = report.as_raw_fd();
-    let mut line = std::process::Command::new(&bwrap);
+    let mut line = launcher(&bwrap);
     line.args(["--ro-bind", "/", "/", "--die-with-parent"])
         .args(PID_NAMESPACE)
         .args(PROCFS)
@@ -239,6 +258,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
         .args(relay_line(
             &relay,
             told,
+            None,
             None,
             None,
             None,
@@ -302,7 +322,8 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
 /// `report`, carrying loopback where the network is cut -- out through `through`, and in over
 /// `inward`, its end of the [`relay::channel`] -- saying on `ready` that the fence is up, and
-/// starting `argv`.
+/// starting `argv`, with the environment and in the directory the pipe `seat` hands it
+/// ([`crate::fence::seat::hand`]) where there is one.
 ///
 /// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
@@ -311,6 +332,7 @@ fn relay_line(
     report: RawFd,
     inward: Option<RawFd>,
     ready: Option<RawFd>,
+    seat: Option<RawFd>,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -326,6 +348,9 @@ fn relay_line(
     }
     if let Some(ready) = ready {
         said.extend(["--ready".into(), ready.to_string().into()]);
+    }
+    if let Some(seat) = seat {
+        said.extend(["--seat".into(), seat.to_string().into()]);
     }
     said.push("--relay".into());
     said.extend(through.map(OsString::from));
@@ -398,7 +423,7 @@ fn refusal(heard: std::os::fd::OwnedFd) -> io::Result<String> {
 fn version(bwrap: &Path) -> Option<(u32, u32)> {
     let asked = {
         let _forking = crate::fence::seat::forking();
-        std::process::Command::new(bwrap)
+        launcher(bwrap)
             .arg("--version")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
@@ -1201,7 +1226,7 @@ fn mounted(
     let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
     too_old(&line, bwrap).map_err(io::Error::other)?;
-    let mut command = std::process::Command::new(&line[0]);
+    let mut command = launcher(Path::new(&line[0]));
     command.args(&line[1..]);
     // Only the real launch has a seat and a relay to unblock signals.
     // Block group signals in the monitor until the relay can handle them.
@@ -1234,6 +1259,32 @@ fn mounted(
         });
     }
     Ok(command)
+}
+
+/// The directory a program started in `cwd` with `env` is started in inside the fence, as
+/// bubblewrap names it when started there itself (`get_current_dir_name`): `PWD` -- its last
+/// value, the one the program would see -- where that is absolute and leads to the directory
+/// `cwd` does, else the directory as the kernel names it. The relay goes there, or else where
+/// bubblewrap would go instead ([`crate::fence::relay::main`]).
+#[cfg(target_os = "linux")]
+fn named(cwd: &Path, env: &[(OsString, OsString)]) -> PathBuf {
+    use std::os::unix::fs::MetadataExt;
+
+    let same = |one: &std::fs::Metadata, other: &std::fs::Metadata| {
+        (one.dev(), one.ino()) == (other.dev(), other.ino())
+    };
+    let pwd = env
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "PWD")
+        .map(|(_, pwd)| Path::new(pwd))
+        .filter(|pwd| pwd.is_absolute());
+    if let (Some(pwd), Ok(here)) = (pwd, std::fs::metadata(cwd))
+        && std::fs::metadata(pwd).is_ok_and(|there| same(&here, &there))
+    {
+        return pwd.to_owned();
+    }
+    std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_owned())
 }
 
 /// Linux: `run` from the scratch on, under bubblewrap; `walled` is the fence with its scratch.
@@ -1276,7 +1327,10 @@ pub(crate) fn put_up(
     // says the fence is up on, once it is set up inside it (`up_said`).
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
     let (up, saying_up) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
-    let handed: Vec<RawFd> = [&report, &saying_up]
+    // The program's environment and directory, handed to the relay, which starts the program
+    // with them: `bwrap` itself is started with neither ([`launcher`]).
+    let (seated, seating) = crate::fence::seat::pipe().map_err(|why| spelled(&why))?;
+    let handed: Vec<RawFd> = [&report, &saying_up, &seated]
         .into_iter()
         .chain(&theirs)
         .map(AsRawFd::as_raw_fd)
@@ -1286,6 +1340,7 @@ pub(crate) fn put_up(
         report.as_raw_fd(),
         theirs.as_ref().map(AsRawFd::as_raw_fd),
         Some(saying_up.as_raw_fd()),
+        Some(seated.as_raw_fd()),
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -1304,7 +1359,12 @@ pub(crate) fn put_up(
     let proxy = Serving::start(fence)?;
     let port = proxy.port();
     let env = environ(fence, seat.environ(), &walled.tmp, port);
-    command.env_clear().envs(env);
+    let cwd = seat
+        .cwd
+        .clone()
+        .map_or_else(std::env::current_dir, Ok)
+        .map_err(|why| spelled(&why))?;
+    crate::fence::seat::hand(seating, &env, &named(&cwd, &env)).map_err(|why| spelled(&why))?;
     // A rejected mount must not leave relay listeners behind.
     let bridges = if let (Some(port), Some(through)) = (port, &through) {
         let inward = inward.map(|ours| (fence.listen.as_slice(), ours));
@@ -1318,6 +1378,7 @@ pub(crate) fn put_up(
     drop(said);
     drop(report);
     drop(saying_up);
+    drop(seated);
     // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
     // handed in.
     drop(theirs);
