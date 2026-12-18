@@ -625,11 +625,12 @@ jobs:
             id="$(gh api "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$SHA" -f name="$tag" \
               -F draft=true -F "body=@.github/release-notes/$VERSION.md" --jq .id)"
           fi
-          # A draft this run did not make is never changed: its commit, title and notes must be this
-          # release's.
+          # A draft this run did not make is never changed: it must still be a draft of this tag, and
+          # its commit, title and notes this release's.
           gh api "repos/$repo/releases/$id" > "$RUNNER_TEMP/draft.json"
           if ! jq -e --arg sha "$SHA" --arg tag "$tag" --rawfile notes ".github/release-notes/$VERSION.md" \
-            '.target_commitish == $sha and .name == $tag and (.body | rtrimstr("\n")) == ($notes | rtrimstr("\n"))' \
+            '.draft and .tag_name == $tag and .target_commitish == $sha and .name == $tag
+              and (.body | rtrimstr("\n")) == ($notes | rtrimstr("\n"))' \
             "$RUNNER_TEMP/draft.json" > /dev/null; then
             echo "::error::A draft release of $tag that is not this run's exists: its commit, title or notes differ."
             exit 1
