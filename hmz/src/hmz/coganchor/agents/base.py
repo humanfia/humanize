@@ -24,7 +24,7 @@ from typing import (
 )
 
 from hmz.model.accounts import AUTO, Provider
-from hmz.model.budget import Counting
+from hmz.model.budget import Counting, Strictness
 
 from .callbacks import Callbacks
 from .clis import Shelf
@@ -708,6 +708,10 @@ class AgentBase(ABC):
         #: so that a refresh landing while the run goes changes nothing in it. Left unset by
         #: an agent driven by hand, which reads the list as it is kept each time.
         self.prices: Listing | None = None
+        #: How strictly the run it is part of holds its finite cost limits, as it read it as
+        #: it began, set by whatever drives the flow: what a driver whose turns can be
+        #: accounted configures them for (:attr:`counting`). Off for an agent driven by hand.
+        self.strictness = Strictness.OFF
         #: The skills the flow driving this agent brings, lodged where every session it
         #: opens reads them. Set by whatever started the flow, since a skill is the flow's
         #: rather than the agent's: the same agent under another flow carries that flow's
@@ -1616,6 +1620,19 @@ class AgentBase(ABC):
         return Counting.EXACT if self.attributes else Counting.UNKNOWN
 
     @property
+    def uncounted(self) -> str:
+        """Why the run's strictness cannot take what this agent's turns spend, or "".
+
+        In the words a run's admission says it in, after the route: a driver whose turns can
+        be accounted (:attr:`counting`) says here what keeps this agent's from being -- the
+        way its account was made, a setting of its own -- where the run takes what is
+        accounted (:attr:`strictness`). "" where it has nothing to add, the engine's own
+        answer: the admission then says only that the route cannot say what each model it
+        runs spends.
+        """
+        return ""
+
+    @property
     def effort(self) -> str:
         """How hard this agent's turns are to think, from the next one on.
 
@@ -1769,8 +1786,10 @@ class AgentBase(ABC):
             if made:
                 made.loads(self._loads)
                 made.epic = self.epic
-                # Priced as this agent is: a turn taken by a stand-in is this run's turn.
+                # Priced, and held, as this agent is: a turn taken by a stand-in is this run's
+                # turn.
                 made.prices = self.prices
+                made.strictness = self.strictness
                 made._keeps, made._said = self._keeps, self._said
                 # And what the flow hangs on this agent, whenever it hangs it: a turn taken
                 # by a stand-in is this agent's turn, and a hook that fired only where the
@@ -1790,20 +1809,21 @@ class AgentBase(ABC):
                 self._also_allowed(made)
             return made or None
 
-    def counting_at(self, nous: str) -> Counting | None:
-        """How well the agent taking this one's turns at a concrete nous can know what it spends.
+    def at(self, nous: str) -> AgentBase | None:
+        """The agent that takes this one's turns at a concrete nous, to be asked about them.
 
-        This agent's own :attr:`counting` at its own nous, and at that nous without its
-        effort; elsewhere that of the agent :meth:`stand_in` would make there, made as it
-        would be but kept nowhere, and with nothing installed for its harness: what a check
-        that starts nothing asks before a run.
+        This agent at its own nous, and at that nous without its effort; elsewhere the agent
+        :meth:`stand_in` would make there, made as it would be, held as strictly as this one,
+        but kept nowhere and with nothing installed for its harness: what a check that starts
+        nothing asks how well a turn there can be counted (:attr:`counting`,
+        :attr:`uncounted`).
 
         Args:
           nous: The concrete nous.
 
         Returns:
-          What that agent's :attr:`counting` says, or None for a nous that names no agent
-          that could take a turn of this one's, where no turn is taken.
+          That agent, or None for a nous that names no agent that could take a turn of this
+          one's, where no turn is taken.
 
         Raises:
           ValueError: For a harness driver there that will not load, or whose dependencies
@@ -1811,9 +1831,12 @@ class AgentBase(ABC):
         """
         said = self._elsewhere(nous)
         if said is None:
-            return self.counting
+            return self
         made = _built(said, self, prepare=False, name=self._id)
-        return made.counting if made else None
+        if not made:
+            return None
+        made.strictness = self.strictness
+        return made
 
     def _elsewhere(self, nous: str) -> str | None:
         """A concrete nous a turn of this agent goes to, or None where it is this agent's own.

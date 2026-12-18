@@ -90,8 +90,9 @@ unknown backup target; an env that cannot be reached or lacks the resources
 its role declares; a skill that cannot be fetched; the daemon's own refusal.
 Under strict cost caps (*strict_cost_caps* in the settings) with a finite
 *budget.cost*, that includes a route an agent's turns can be taken at, its own or
-one its nous can fall back to, that has no price for its tokens in the price
-list, a stale or missing one fetched first, or whose harness cannot say what
+one its nous can fall back to, that has no price for its tokens, at the service
+tier its agent asks for, in the price list, a stale or missing one fetched
+first, or whose harness cannot say what
 each model it runs spends as well as they take it: exactly, or under
 *strict_cost_caps = "accounted"* exactly or accounted, counted from the
 backend's own per-response records; and a *--resume* of an epic whose line was

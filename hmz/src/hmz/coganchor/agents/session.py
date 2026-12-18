@@ -582,6 +582,14 @@ class SessionBase(ABC):
         self._meter = Meter()
         #: Who is told what each attempt here is charged (:meth:`bills`), or None for nobody.
         self._bill: Bill | None = None
+        #: Whether the turn about to be taken here is held to a finite cost limit under strict
+        #: cost caps, as whatever drives the flow says before each turn: a driver that finds,
+        #: before it sends anything, that it cannot count the turn as the run's strictness
+        #: takes (:attr:`AgentBase.strictness`) refuses it then, rather than send what would
+        #: only be stopped once it had begun to spend. False for a turn no such limit holds,
+        #: which goes on, not known. A stand-in taking the turn for this session is told it
+        #: too.
+        self.strictly_capped = False
         #: The attempt opened here last, which what the backend reports is charged to -- a
         #: report arriving after it ended, too, until the next attempt here opens. None before
         #: any has been.
@@ -2359,6 +2367,8 @@ class SessionBase(ABC):
         session = self._moving_to(stood_in)
         session._standing_for = self
         session._shaping = schema
+        # Held as this turn is: a stand-in's turn is this one, under the same cost limits.
+        session.strictly_capped = self.strictly_capped
         # The flow's skills go with the turn: the stand-in was made carrying them, and a
         # session of it lodges them where its own backend reads them, which is not where this
         # one's does. Whichever of them this session carries, since it is this session's turn.
