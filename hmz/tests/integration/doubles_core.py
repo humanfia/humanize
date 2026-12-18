@@ -253,16 +253,23 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", os.pathsep.join((str(binaries), "/usr/bin", "/bin")))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    # None of whoever runs the suite's own Claude credentials, endpoints or geography: the
-    # stand-in is billed as its test says.
-    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
-
-    for name in NAMES:
-        monkeypatch.delenv(name, raising=False)
+    unbilled(monkeypatch)
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.chdir(project)
     return project
+
+
+def unbilled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unsets every variable that decides how a Claude Code process is billed.
+
+    Whoever runs the suite may have a key, a gateway or a geography of their own set; a
+    stand-in Claude is billed by what its test says, never by that.
+    """
+    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
+
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def priced(*models: str) -> None:
