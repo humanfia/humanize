@@ -11,8 +11,8 @@ how much of it a commit gets:
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
 | `pr-check.yml` | every push to a pull request | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
-| `full-check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. A newer run on the same branch replaces an older one |
-| `publish.yml` | a pushed `v*` tag | everything, as `full-check.yml`, before anything is built to be published, once `full-check.yml` has passed on the tagged commit on the branch its version goes on: on `main` for an alpha or the first beta, nightly or by hand; on `release/X.Y` for any other, in the run a push to it started, and only fixes since the line's previous release. A tag on any other commit is refused |
+| `full-check.yml` | every night on `main`; by hand on any branch | everything, on Linux, macOS and Windows, whatever changed |
+| `publish.yml` | a maintainer's dispatch of a release, with its version, on the branch the version goes on | everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
 
 A pull request into a `release/**` branch also runs `release-line.yml`, on every push and on an
 edit of its title or its base: its check `release-line` takes only fixes picked from `main`
@@ -46,7 +46,8 @@ package of tests with no filter, or a filter with none.
 
 macOS, the Landlock kernels and the desktop apps are not in `pr-check.yml`, so a pull request
 merges after Linux alone passes. `full-check.yml` runs them every night on `main` (at 10:17 UTC),
-and `publish.yml` on the tag before it publishes anything, so no release skips them. Where a
+and `publish.yml` on the commit it releases before it publishes anything, so no release skips
+them. Where a
 change is likely to break macOS, Windows or a Landlock kernel, run `full-check.yml` on its branch
 before merging:
 
@@ -54,17 +55,17 @@ before merging:
 gh workflow run full-check.yml --ref <branch>
 ```
 
-`full-check.yml` cancels an older run on the same branch when a newer one starts. `publish.yml`
-keeps its own queue so two releases wait their turn instead of cancelling half-way through an
-upload. A job GitHub could not give a runner ends with "The job was not acquired by Runner of
+`full-check.yml` and `publish.yml` share one concurrency group: one full run at a time, and up to
+100 more wait their turn, none cancelled half-way, a release least of all. A full run asks for up
+to 4 macOS jobs, and the organisation runs at most 5. A job GitHub could not give a runner ends
+with "The job was not acquired by Runner of
 type hosted even after multiple attempts" (in our runs, after 15 minutes or more): rerun the failed
 jobs. For the newest run on `main`, `alert.yml` does that once by itself, as below.
 
-A red nightly is fixed forward, by a pull request of its own on `main`. An alpha or the first
-beta of a line is tagged on a commit of `main` whose full run passed; `release/X.Y` starts at
-that first beta, and every later version needs the full run that a push to the branch started
-on the commit it tags, not one on `main` ([Releasing](releasing.md)). To see how the
-latest full runs on `main` ended:
+A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
+earlier full run: its own run is the full matrix of the commit it releases, on `main` for an
+alpha or a beta that starts its line, on `release/X.Y` for every later version
+([Releasing](releasing.md)). To see how the latest full runs on `main` ended:
 `gh run list --workflow full-check.yml --branch main`.
 
 `alert.yml` opens an issue when the newest `full-check.yml` run on `main` fails, is cancelled
@@ -80,7 +81,7 @@ pass, and why, is on the run's page.
 ## Caches
 
 GitHub lets a run read the caches of its own branch and of `main`. `full-check.yml`'s runs on
-`main` write them, nightly, and pull requests and tags read them. Each is keyed by what it is
+`main` write them, nightly, and pull requests and releases read them. Each is keyed by what it is
 built from, and a run that hits a cache writes nothing:
 
 | Cache | Keyed by |

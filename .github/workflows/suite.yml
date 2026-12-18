@@ -3,9 +3,8 @@
 #
 # - pr-check.yml, on a pull request: on Linux alone, and only what the change could alter, so a
 #   pull request merges in minutes;
-# - full-check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of
-#   it, on every system;
-# - publish.yml, on a tag: all of it again, before anything is built to be published.
+# - full-check.yml, every night on `main` and by hand: all of it, on every system;
+# - publish.yml, on a release's dispatch: all of it, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
 # filters below it: a package's unit tests when the package or its tests changed, a topic when
@@ -197,10 +196,8 @@ jobs:
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
               - .github/test-shards.yml
-              # test_core_release_gate.py runs publish.yml's gate against made-up runs,
-              # test_core_release_line.py the check of what a release line takes, and
-              # test_core_alert.py alert.yml's step.
-              - .github/scripts/release-gate.sh
+              # test_core_release_line.py runs the release rules against a made-up repository
+              # and GitHub, and test_core_alert.py alert.yml's step.
               - .github/scripts/release-line.sh
               - .github/scripts/alert.sh
             integration-anchor:
