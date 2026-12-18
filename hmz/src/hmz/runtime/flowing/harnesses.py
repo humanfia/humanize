@@ -92,6 +92,7 @@ import os
 import subprocess
 import threading
 import time
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
@@ -133,7 +134,7 @@ from .spi import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
 
     import pydantic
@@ -677,6 +678,121 @@ class FlowHarness:
         made.strictness = self.strictness
         return made.at(nous)
 
+    def unheld(
+        self,
+        permission: Permission,
+        dirs: Sequence[PurePosixPath],
+        *,
+        elsewhere: bool,
+        probing: bool = True,
+    ) -> str:
+        """Why nothing could hold a session of this agent to `permission`, known before it opens.
+
+        Asked before anything is allocated for it, of the agent a session would be built as --
+        configured as :meth:`build` configures it on this machine, with no hook hung, but built
+        with no fence, so that building it asks nothing of the fence and puts nothing up, as
+        :meth:`attributes` builds one -- and only of what holds wherever the session works
+        and however a flow narrows its grant:
+
+        - the CLI's own refusal of the grant, which holds anywhere
+          (:meth:`~hmz.coganchor.agents.AgentBase.refuses`);
+        - with `probing`, for a CLI one of Humanize's own drivers drives, that nothing could
+          hold it at any place it can work. On this machine: the grant needs an outside fence
+          wherever it is drawn but at `/` (:func:`~.harnessing.confined`), and at each
+          directory of `dirs`; and nothing here holds the agent to it, nor to the narrowest
+          grant a flow could narrow it to (:data:`~.harnessing.NARROWEST`)
+          (:meth:`~hmz.coganchor.agents.AgentBase.unenforceable`). On another machine
+          (`elsewhere`): only a harness that must stay here is known now -- one whose memory a
+          turn there could not keep out, supervised from here -- and this machine cannot
+          supervise it (:meth:`~hmz.coganchor.agents.AgentBase.unsupervised`). A harness whose
+          turns work nowhere works only here.
+
+        Humanize's own drivers hold a fence natively in full or not at all, whatever paths it
+        was drawn around, short of what it carves out -- and the narrowest grant carves nothing
+        out -- so one that cannot hold it holds no narrower grant either. Another driver may
+        hold some grants and not others, and its sessions are decided as they open. A hook
+        only takes a CLI's own sandbox away, never adds a holder. What depends on the
+        session's paths -- a carve-out, Humanize's own stores -- is decided as it opens, as is
+        what another machine says of itself.
+
+        Args:
+          permission: What it would be held to: what its role declares.
+          dirs: Each directory of this machine a session of it works in that is known now --
+            the workspace first, for a flow; none, for one in a directory made later, which is
+            never `/` -- and `/` where it may work here wherever an env driver chooses.
+          elsewhere: Whether a session of it may work on another machine.
+          probing: Whether this machine may be asked what it can fence, and a CLI whether its
+            own sandbox starts here; without, only the CLI's own refusal is said.
+
+        Returns:
+          What refuses it, in the words its opening would; or "" where it can be held, where
+          only its placement can say, and where something else would refuse it first.
+        """
+        from hmz.flows import EnvDriverKind
+
+        from .spi import Placement
+
+        def drawn(grant: Permission, at: PurePosixPath) -> AgentConfig:
+            here = Placement(EnvDriverKind.LOCAL, "", at)
+            return self._configured(grant, here, frozenset(), None)
+
+        root, home = PurePosixPath("/"), os.path.expanduser("~")  # noqa: PTH111
+        # Built at a directory other than `/` where there is one, where a grant that needs a
+        # fence anywhere has one: what is asked of it reads no path, and `/` may be written by
+        # the grant itself. At `/` otherwise, where the CLI's own refusal is still said.
+        at = next((one for one in (*dirs, PurePosixPath(home)) if one != root), root)
+        try:
+            config = drawn(permission, at)
+            asked = self._kind(dataclasses.replace(config, fence=None), name=self._name)
+        except (HarnessError, UnsupportedOperation, ValueError):
+            # Refused for what is no holder's to say -- an effort it has no rung for, an
+            # account that is not there -- which opening the session says as it always did.
+            return ""
+        fence = config.fence
+        if fence is None:
+            return ""
+        if why := asked.refuses(fence):
+            return why
+        if not probing or fence.open or not self._own():
+            return ""
+        unsupervised = ""
+        if elsewhere and not nowhere(self.harness):
+            if not self._stays(config):
+                return ""  # driven natively there, or not: as it is placed
+            unsupervised = asked.unsupervised(fence)
+            if not unsupervised:
+                return ""
+        try:
+            confined = harnessing.confined(permission, home=home)
+            known = [drawn(permission, one).fence for one in dirs]
+            narrowest = drawn(harnessing.NARROWEST, at).fence
+        except (HarnessError, ValueError):
+            return ""
+        if not confined or any(one is None or one.open for one in known):
+            return ""  # somewhere a session may work, its fence would hold nothing
+        why = asked.unenforceable(fence)
+        if not why or narrowest is None or not asked.unenforceable(narrowest):
+            return ""
+        return "; ".join([why, *((unsupervised,) if unsupervised else ())])
+
+    def _own(self) -> bool:
+        """Whether one of Humanize's own drivers drives this CLI.
+
+        A built-in one, or the one that speaks the Agent Client Protocol to a CLI added by hand.
+        """
+        from hmz.coganchor import harnessed
+
+        found = harnessed.find(self._spec.cli)
+        return found is None or found.origin == "builtin"
+
+    def _stays(self, config: AgentConfig) -> bool:
+        """Whether a session of this agent configured so has its harness here, wherever it works.
+
+        One that keeps its CLI's own memory out of a turn, of a CLI that keeps it out only where
+        this machine starts it (:attr:`~hmz.coganchor.agents.AgentBase.forgets_afar`).
+        """
+        return not config.memory and not self._kind.forgets_afar
+
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
 
@@ -861,7 +977,7 @@ class FlowHarness:
                 )
             return machine
         was = None if parent is None else parent.agent.config.machine
-        stays = not config.memory and not self._kind.forgets_afar
+        stays = self._stays(config)
         if stays and (
             asked.kind == "env"
             or (asked.on is not None and isinstance(asked.on.machine, AnchoredConfig))

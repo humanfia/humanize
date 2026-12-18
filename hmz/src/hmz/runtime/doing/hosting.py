@@ -1548,7 +1548,8 @@ class Host:
                 ),
             )
             # Before it is said to have started, and before any env is reached or any epic
-            # made or picked up: a cost cap strict cost caps cannot hold refuses the start.
+            # made or picked up: an agent role nothing could hold, and a cost cap strict cost
+            # caps cannot hold, refuse the start.
             run.admit()
             declared = run.declaration
             started: dict[str, Any] = {
@@ -1837,6 +1838,10 @@ class Host:
             return going
         current, run = going
         line = text.strip()
+        with self._lock:
+            # Whether it stands by, carried on with nothing said: what is said now carries it
+            # on.
+            standing = not current.started["task"] and not current.spoken
         first = said.get("first")
         if isinstance(first, dict):
             # The message that carries on a chat standing by with nothing said, handed here
@@ -1870,9 +1875,22 @@ class Host:
             return _no(f"{typed} names a flow, which the frontend starts", 400)
         if read.kind == "refused":
             return _no(f"{typed} cannot be said here: {read.why}", 400)
+        given = first.get("permission") if first is not None else None
+        held = given if given is not None else run.chat.permission
+        if standing and held is not None:
+            from hmz.model import Refused
+
+            # What carries it on is decided first, under the permission it is carried on with
+            # -- the one the chat.start says, else its own, set while it stood by -- and where
+            # it works now: one nothing could hold leaves it standing by as it was, refused as
+            # a chat starting is.
+            try:
+                run.chat.admits(held)
+            except Refused as why:
+                return _no(str(why), 400)
         if first is not None:
-            if first.get("permission") is not None:
-                run.chat.permits(first["permission"])
+            if given is not None:
+                run.chat.permits(given)
             if first.get("prefer") is not None:
                 run.chat.prefers(first["prefer"])
         with self._lock:
@@ -2022,7 +2040,21 @@ class Host:
             return _no("no chat is going here", 409)
         if not chat.between:
             return _no(TURN_OPEN, 409)
-        moving = asyncio.run_coroutine_threadsafe(chat.move(env), loop)
+        # A chat carried on here, moved before what it is carried on with is set: by another
+        # agent, it is carried on by another host, which opens the env under its own
+        # admission, and is not moved here; by this one, the assistant is to be held there to
+        # the permission it is carried on with.
+        first = said.get("first")
+        first = cast("dict[str, Any]", first) if isinstance(first, dict) else {}
+        if first and first.get("agent") != going[0].started["agents"]["assistant"]:
+            return _ok(env=env)
+        permission = first.get("permission")
+        moving = asyncio.run_coroutine_threadsafe(
+            chat.move(
+                env, permission=permission if isinstance(permission, str) else None
+            ),
+            loop,
+        )
         try:
             where = moving.result(timeout=_MOVING)
         except Busy as why:

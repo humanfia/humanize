@@ -36,7 +36,7 @@ import datetime
 import math
 import threading
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from hmz.model.budget import Counting
@@ -236,7 +236,7 @@ class Chat:
           spec: What it is started with.
           person: Who it is had with.
         """
-        self.spec = spec
+        self.spec: ChatSpec = spec
         self.person = person
         self._prefer: Prefer | None = spec.prefer
         #: The preset the assistant is held to, or None until one is said or carried on.
@@ -328,6 +328,33 @@ class Chat:
             if self._epic is not None and not self._ended:
                 self._epic.write("set", permission=permission)
 
+    def admits(self, permission: str) -> None:
+        """Refuses a preset nothing could hold the assistant to where the chat works now.
+
+        Asked of a chat carried on before its first message sets the preset it is carried on
+        with (:meth:`permits`), so that one refused stands by as it was: what :meth:`run`
+        knows of a chat before it opens anything, asked where this one is now.
+
+        Args:
+          permission: A preset: `read-only`, `workspace-write` or `danger-full-access`.
+
+        Raises:
+          Refused: Where nothing could hold it there: what its CLI, or this machine, says of
+            the grant.
+          ValueError: For anything but a preset.
+        """
+        from hmz.flows import Permission
+
+        grant = Permission(preset=preset(permission), network=True)
+        driver, local = self._driver, self._local
+        if self.spec.role is not None or driver is None or local is None:
+            return
+        placement = local.placement()
+        if placement.machine is None:
+            _held(driver, grant, "", Path(str(placement.workdir)).expanduser())
+        else:
+            _held(driver, grant, self._env, self.spec.workspace.resolve())
+
     @property
     def driven(self) -> Drove | None:
         """The assistant as the chat's record says it now; None before :meth:`run` makes it."""
@@ -417,7 +444,7 @@ class Chat:
         """The loop the chat runs on, which :meth:`move` is awaited on; None before it runs."""
         return None if self._ended else self._loop
 
-    async def move(self, env: str) -> str:
+    async def move(self, env: str, *, permission: str | None = None) -> str:
         """Moves the chat to another env, between turns; awaited on the chat's own loop.
 
         The env is opened and reached before anything of the chat changes: one that cannot
@@ -430,6 +457,8 @@ class Chat:
         Args:
           env: Where to, as `-e` spells an env after `<role>=`: `local/<dir>`,
             `ssh@<runtime>/<dir>`, `docker[@<runtime>]/<dir>` and so on.
+          permission: The preset a chat carried on is about to be set to once it is there,
+            which is what its assistant is to be held to there; None for the chat's own.
 
         Returns:
           Where the chat now works, spelled likewise.
@@ -437,9 +466,11 @@ class Chat:
         Raises:
           Busy: While a turn is open.
           ValueError: For an env that cannot be read, reached or made, one the conversation
-            open cannot be carried on in, an Ai-chan conversation, and a chat not going.
+            open cannot be carried on in, one where nothing could hold the assistant to the
+            permission it is to have there, an Ai-chan conversation, and a chat not going.
         """
         from hmz.flows import FlowException
+        from hmz.model import Refused
 
         if self.spec.role is not None:
             raise ValueError(_KEPT_PLACE)
@@ -448,6 +479,19 @@ class Chat:
             raise ValueError("no chat is going here")
         if talk is not None and talk.busy:
             raise Busy(TURN_OPEN)
+        # Before the env is opened: one where nothing could hold the assistant leaves the chat
+        # where it was, where that is known by now.
+        grant = self.granted()
+        if permission is not None:
+            from hmz.flows import Permission
+
+            grant = Permission(preset=preset(permission), network=True)
+        try:
+            await asyncio.to_thread(
+                _held, driver, grant, env, self.spec.workspace.resolve()
+            )
+        except Refused as why:
+            raise ValueError(str(why)) from why
         try:
             local = await _env_at(env)
         except FlowException as why:
@@ -604,7 +648,9 @@ class Chat:
         Raises:
           Refused: Before anything is written down, for an agent that cannot be read, names
             an account nobody saved, cannot be configured, or cannot be put where the
-            workspace is, or in a worktree where none can be added; and for a chat to carry
+            workspace is, or in a worktree where none can be added; for one nothing could
+            hold to its permission where it is to work (:func:`_held`), decided -- for a chat
+            carried on with nothing said -- once something is said; and for a chat to carry
             on that is not one, is going on already, or cannot be continued here.
           HarnessError: Where the first turn of a chat that is not carried on fails, with what
             the harness said; the chat is ended failed first.
@@ -644,23 +690,37 @@ class Chat:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
                     watch(listener)
-            if spec.role is not None or not env:
-                # Off the loop: opening it waits on its driver.
-                local = await asyncio.to_thread(
-                    local_env,
-                    spec.role.workdir if spec.role else Path(workdir or workspace),
-                )
-                env = ""
-            else:
-                local = await _env_at(env)
-            self._owned.append(local)
-            _priced()
             with self._lock:
                 if self._permission is None:
                     # What a chat carried on had, where its record gives a preset still.
                     self._permission = (
                         PERMISSION if before is None else _recorded(before)
                     )
+            here = spec.role.workdir if spec.role else Path(workdir or workspace)
+            # Carried on with nothing said, it only stands by, running nothing and writing
+            # nothing, and its permission may yet be set: decided as something is said.
+            standing = carried is not None and not spec.task and spec.role is None
+            if not standing:
+                # Before anything is opened for it: an assistant nothing could hold where it
+                # is to work -- a worktree it asks for, rather than the directory that is made
+                # of -- is refused, where that is known by now. Off the loop: it may ask this
+                # machine's controller what it can fence.
+                await asyncio.to_thread(
+                    _held,
+                    driver,
+                    self.granted(),
+                    "" if spec.role else env,
+                    here,
+                    made=bool(spec.worktree and before is None),
+                )
+            if spec.role is not None or not env:
+                # Off the loop: opening it waits on its driver.
+                local = await asyncio.to_thread(local_env, here)
+                env = ""
+            else:
+                local = await _env_at(env)
+            self._owned.append(local)
+            _priced()
             if spec.worktree and before is None:
                 # Last, once nothing else refuses the chat: a worktree made is never removed.
                 local = await local.derive_worktree(ref=None, dir=None)
@@ -678,7 +738,7 @@ class Chat:
                 raise Refused(str(why)) from why
             raise
         try:
-            if carried is not None and not spec.task and spec.role is None:
+            if standing and carried is not None:
                 # Carried on with nothing said: its workspace is held, and nothing of it is
                 # opened or written down, until something is said, which carries it on.
                 self._stood = carried, HeldWorkspace(local, asyncio.get_running_loop())
@@ -688,6 +748,9 @@ class Chat:
                         self._ended = True
                     await asyncio.shield(closed((driver, *self._owned)))
                     return ChatEnd(carried, "stopped")
+                # Carried on with what it now has, where it now is, before anything of it is
+                # written down. Off the loop, as above.
+                await asyncio.to_thread(self.admits, self._permission or PERMISSION)
                 self.spec = spec = replace(self.spec, task=said_next)
                 # Read again: it may have been written in, or carried on elsewhere, since.
                 carried, before = _carried(spec.resume, workspace)
@@ -1806,6 +1869,63 @@ def env_spec(said: object) -> str:
         raise ValueError("env is <driver>[@<runtime>][/<directory>]")
     (spec,) = parse_envs([f"workspace={said.strip()}"])
     return str(spec).partition("=")[2]
+
+
+def _held(
+    driver: AgentDriver,
+    permission: Permission,
+    env: str,
+    workdir: Path,
+    *,
+    made: bool = False,
+) -> None:
+    """Refuses an assistant nothing could hold to `permission` where it is to work.
+
+    Known before anything is opened for it, as an epic's admission knows it
+    (:meth:`hmz.runtime.flowing.harnesses.FlowHarness.unheld`): the CLI's own refusal of the
+    grant, which holds wherever it works; and where the place is this machine -- `workdir`
+    where no env is named, an env Humanize's own `local` driver opens
+    (:func:`hmz.runtime.flowing.environments.here`), or anywhere for a harness that works
+    nowhere -- that nothing here could hold it. An env anywhere else is held as the conversation
+    is placed there; a driver not Humanize's own holds its own sessions.
+
+    Args:
+      driver: The assistant.
+      permission: What it would be held to there.
+      env: The env it is to work in, as `-e` spells one after `<role>=`, or "" for `workdir`.
+      workdir: The directory of this machine it works in where `env` is "".
+      made: Whether it works in a worktree made of that directory, or of the env's, which is
+        never `/`, rather than in the directory itself.
+
+    Raises:
+      Refused: Where nothing could hold it there: what its CLI, or this machine, says of the
+        grant.
+    """
+    from hmz.model import Refused
+    from hmz.runtime.flowing.environments import afar, here
+    from hmz.runtime.flowing.harnesses import FlowHarness
+    from hmz.runtime.flowing.specs import parse_envs
+
+    if not isinstance(driver, FlowHarness):
+        return
+    at: Path | None = workdir
+    rooted = False
+    if env:
+        try:
+            (spec,) = parse_envs([f"workspace={env}"])
+        except ValueError:
+            return  # refused as it is opened, in the words that refuse it
+        at = Path(spec.workdir).expanduser() if here(spec) else None
+        # At `/`, where a driver not Humanize's own may put it anywhere, or it works there on
+        # another machine.
+        rooted = at is None and (
+            not afar(spec) or PurePosixPath(spec.workdir) == PurePosixPath("/")
+        )
+    dirs = [] if at is None or made else [PurePosixPath(at.absolute())]
+    if rooted:
+        dirs.append(PurePosixPath("/"))
+    if why := driver.unheld(permission, dirs, elsewhere=at is None):
+        raise Refused(why)
 
 
 async def _env_at(env: str) -> EnvDriver:

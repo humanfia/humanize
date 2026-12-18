@@ -589,7 +589,7 @@ class _Methods:
                 # one of another agent ends as it was first.
                 first = {key: checked[key] for key in ("agent", "prefer", "permission")}
                 # Where it is carried on, before anything is said there.
-                self._moved_first(call, holding, checked["env"])
+                self._moved_first(call, holding, checked["env"], first)
                 said = {"do": "say", "text": checked["task"], "first": first}
                 if not self._chatted(call, holding[0], said).get("ended"):
                     return {"slot": holding[0].slot, "chat": resumed}
@@ -602,15 +602,26 @@ class _Methods:
             return self._chat_started(call, named, slotted, checked, resumed)
 
     def _moved_first(
-        self, call: Call, holding: tuple[Hosted, dict[str, Any]], env: str
+        self,
+        call: Call,
+        holding: tuple[Hosted, dict[str, Any]],
+        env: str,
+        first: dict[str, Any] | None = None,
     ) -> None:
         """Moves the chat a host holds to the env a `chat.start` names, where it is not there.
+
+        Told what the chat is carried on with, set once it has moved, where something is said:
+        by another agent the host does not move it, the chat being carried on by another host;
+        by its own, its assistant is to be held there to the permission said.
 
         Raises:
           RpcError: As `chat.move` is refused, the chat left where it was.
         """
         if env and env != holding[1].get("env"):
-            self._chatted(call, holding[0], {"do": "move", "env": env})
+            order: dict[str, Any] = {"do": "move", "env": env}
+            if first is not None:
+                order["first"] = first
+            self._chatted(call, holding[0], order)
 
     def _let_go(self, chat: str) -> None:
         """Waits a while for the host that held a chat to have ended."""

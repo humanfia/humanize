@@ -37,6 +37,7 @@ from hmz.coganchor.fence import (
     Fence,
     able,
     chosen,
+    confined,
     enforceable,
     inside,
     landlocked,
@@ -116,6 +117,57 @@ def test_a_home_that_may_be_written_writes_whatever_the_user_may_change(
 
     assert fence.level(ELSEWHERE) == WRITE
     assert fence.open
+
+
+@pytest.mark.parametrize("uid", [1000, 0])
+@pytest.mark.parametrize("tmpdir", ["", "/", "/srv/tmp"])
+def test_rules_confined_come_to_a_fence_at_every_workdir_but_the_root(
+    monkeypatch: pytest.MonkeyPatch, uid: int, tmpdir: str
+) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: uid)
+    monkeypatch.setenv("TMPDIR", tmpdir)
+    home = "/u"
+    said = [
+        ("/", READ),
+        ("/", WRITE),
+        ("~", READ),
+        ("~", WRITE),
+        ("~/sub", WRITE),
+        (".", READ),
+        (".", WRITE),
+        ("/tmp", NONE),
+    ]
+    workdirs = [home, "/u/sub", "/tmp/x", "/opt/y"]
+
+    for rules in (r for n in (1, 2, 3) for r in itertools.product(said, repeat=n)):
+        if confined(rules, online=True, home=home):
+            for workdir in workdirs:
+                fence = Fence.of(rules=rules, online=True, workdir=workdir, home=home)
+                assert not fence.open, (rules, workdir)
+
+
+def test_rules_that_may_come_to_no_fence_at_some_workdir_are_not_confined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    monkeypatch.delenv("TMPDIR", raising=False)
+    # Fenced where the workdir is the home, whose `.` rule takes the home's write away, and
+    # held to nothing beneath it, where the home written writes the whole filesystem.
+    home = "/u"
+    rules = [("/", READ), ("~", WRITE), (".", READ), ("~/sub", WRITE)]
+
+    assert not Fence.of(rules=rules, online=True, workdir=home, home=home).open
+    assert Fence.of(rules=rules, online=True, workdir="/u/sub", home=home).open
+    assert not confined(rules, online=True, home=home)
+    # Rules of `.` alone write no more than their workdir, and the temporary directories
+    # with it -- all of it, where `TMPDIR` is `/`; and a cut network is a fence.
+    workspace = [("/", READ), (".", WRITE)]
+    assert confined(workspace, online=True, home=home)
+    monkeypatch.setenv("TMPDIR", "/")
+    assert Fence.of(rules=workspace, online=True, workdir="/tmp/x", home=home).open
+    assert not confined(workspace, online=True, home=home)
+    assert confined([("/", WRITE)], online=False, home=home)
+    assert not confined([("/", WRITE)], online=True, home="")
 
 
 def test_a_home_that_may_be_written_leaves_root_the_system_at_its_level(

@@ -81,6 +81,7 @@ __all__ = [
     "able",
     "bubblewrap_needs",
     "chosen",
+    "confined",
     "enforceable",
     "forecast",
     "inside",
@@ -1126,6 +1127,44 @@ class Fence:
             if not isinstance(held.get(name, ""), str):
                 raise ValueError(f"a fence's {name} is a path")  # noqa: TRY004
         return cls(**held)
+
+
+def confined(
+    rules: Iterable[tuple[str, str]], *, online: bool, home: str | os.PathLike[str]
+) -> bool:
+    """Whether a fence drawn from these rules holds something wherever it is drawn but at `/`.
+
+    A fence holds nothing (:attr:`Fence.open`) only where the network is on, nothing is carved
+    out, and `/` is written. :meth:`Fence.of` writes `/` where a rule that is not of `.` writes
+    it; where such a rule writes the home, which writes whatever the user may change
+    (:func:`_users`); where the workdir is written, which writes the temporary directories
+    (:func:`_temporary`), `TMPDIR` among them; and where a rule of `.` is drawn at `/` itself. A
+    rule of `.` lands at or beneath its workdir, and takes away what it lands on. So where the
+    network is cut, or no temporary directory is `/` and the rules that are not of `.` write
+    neither `/` nor a home that writes it, no workdir but `/` gets a fence that holds nothing.
+
+    Args:
+      rules: The rules, as :meth:`Fence.of` takes them.
+      online: Whether the network is unrestricted.
+      home: The home directory of the user the agent runs as; "" for none.
+
+    Returns:
+      True where every fence drawn from them at a workdir other than `/` holds something.
+
+    Raises:
+      ValueError: If an access is not one of :data:`LEVELS`, or a path is not anchored.
+    """
+    if not online:
+        return True
+    if _ROOT in _temporary():
+        return False
+    drawn = [(_anchored(path), str(access)) for path, access in rules]
+    users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
+    homed = _normal((home,))[0] if home else ""
+    held = _compiled(users, dots=(), home=homed)
+    if _deepest(held, _ROOT) == WRITE:
+        return False
+    return not (homed and _deepest(held, homed) == WRITE and _ROOT in _users())
 
 
 def enforceable(*, net: bool) -> bool:

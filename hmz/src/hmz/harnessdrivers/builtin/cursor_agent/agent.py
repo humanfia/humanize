@@ -88,7 +88,6 @@ from hmz.harnessdrivers.engine import (
     Event,
     Failed,
     Moment,
-    Unfenced,
     Unrecoverable,
     Unserved,
     Usage,
@@ -941,27 +940,27 @@ class CursorAgent(AgentBase):
             grok=grok,
         )
 
-    def _fences(self, config: AgentConfig) -> None:
-        """Refuses a fence as the base class does, and every one that cuts the network.
+    def refuses(self, fence: Fence) -> str:
+        """Every fence that cuts the network, wherever Cursor would run.
 
         Asked of the fence as it was written rather than of what it comes to once Cursor's own
         hosts are let through, because those hosts are exactly where its web tools run: see
         the module. A fence with no network is one this CLI would reach the web around.
 
         Args:
-          config: What the agent is to run at.
+          fence: The fence this agent would be held to.
 
-        Raises:
-          Unfenced: If the base class refuses it, or if it cuts the network.
+        Returns:
+          Why, where the fence cuts the network; "" otherwise.
         """
-        super()._fences(config)
-        if config.fence is not None and not config.fence.online:
-            raise Unfenced(
-                f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
-                "and web fetch run on Cursor's own servers, through the same hosts as its "
-                "model, where nothing here can tell them apart or switch them off; grant "
-                f"it network=True to use {_COMMAND}"
-            )
+        if fence.online:
+            return ""
+        return (
+            f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
+            "and web fetch run on Cursor's own servers, through the same hosts as its "
+            "model, where nothing here can tell them apart or switch them off; grant "
+            f"it network=True to use {_COMMAND}"
+        )
 
     def natively(self, fence: Fence) -> Fence:
         """The whole fence, to be held from outside, with where Cursor keeps its sign-in.

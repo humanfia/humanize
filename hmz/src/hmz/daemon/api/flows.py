@@ -420,10 +420,12 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 
     Every check `hmz run` makes before an epic starts is made: the flow is found and loaded,
     every role and what fills it, the params, the budget, the epic to pick up and the backup
-    targets -- the checks :class:`hmz.runtime.runner.Runner` makes as it is made -- and the
-    price list as it is kept, held to strictly under strict cost caps. Whether an env can be
-    reached, and so where each harness goes on it, is not: that is asked of the env's
-    machine.
+    targets -- the checks :class:`hmz.runtime.runner.Runner` makes as it is made --, whether
+    the CLI filling each agent role refuses the grant it declares wherever it works
+    (:meth:`~hmz.runtime.runner.Runner.unheld`), and the price list as it is kept, held to
+    strictly under strict cost caps. Whether an env can be reached, and so where each harness
+    goes on it, is not: that is asked of the env's machine. Nor is what this machine can
+    fence, which asking would start its controller: the start asks that.
 
     Args:
       hmz: Humanize, for the workspace.
@@ -464,6 +466,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
                 backup=backup,
             )
             try:
+                runner.unheld(probing=False)
                 unreadable = runner.unreadable(fetch=False)
             finally:
                 # A driver starts nothing as it is made; what it holds goes all the same.
