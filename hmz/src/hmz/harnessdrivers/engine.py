@@ -293,10 +293,12 @@ def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
       path: The file, as that machine names it.
 
     Returns:
-      What it holds, or None where nothing is there to read.
+      What it holds, or None where no file is there: none of that name, or a path through
+      something that is no directory.
 
     Raises:
-      ValueError: If that machine answered that the file cannot be read.
+      ValueError: If that machine answered that the file cannot be read -- a directory where
+        the file is asked for among them, which is there and is no file.
       OSError: If it cannot be reached.
     """
     import errno
@@ -308,7 +310,7 @@ def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
         try:
             return opened.read(path)
         except TargetError as why:
-            if why.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
+            if why.errno in (errno.ENOENT, errno.ENOTDIR):
                 return None
             raise ValueError(why.strerror) from why
 

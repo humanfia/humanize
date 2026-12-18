@@ -13,12 +13,12 @@ import re
 import subprocess
 import types
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import AnchorConfig, models
+from hmz.coganchor import AnchorConfig, models, prices
 from hmz.coganchor.agents import (
     Event,
     Failed,
@@ -32,21 +32,23 @@ from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
+from hmz.harnessdrivers.builtin.claude import claude_settings as settings
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting, Strictness
 from tests import standing
 from tests.homes import setting
+from tests.integration.doubles_agents import unbilled
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion
+    from hmz.coganchor.agents import Occasion, Usage
     from hmz.coganchor.launch import Launch
 
 
@@ -92,7 +94,39 @@ class _Claude:
         self.skills: list[str] = []
         #: The models `set_model` takes, by what each resolves to.
         self.models = {"claude-y": "claude-y", "sonnet": "claude-sonnet-9"}
+        #: What its `auth status` says: a sign-in to a plan that includes its use.
+        self.auth: dict[str, Any] = {
+            "loggedIn": True,
+            "authMethod": "claude.ai",
+            "apiProvider": "firstParty",
+            "subscriptionType": "max",
+        }
+        #: Each `auth status` asked, kept apart from the processes a session runs.
+        self.authed: list[Process] = []
+        #: Whether each answer opens with a `system/init`, as Claude's does.
+        self.inits = True
+        #: A process to end as the next `auth status` is asked: one going away mid-probe.
+        self.ends: Process | None = None
+        #: What it says before it answers the next control request: a turn of its own ending.
+        self.drains: list[dict[str, Any]] = []
+        #: Whether it goes away instead of answering the next control request, signed in to
+        #: something else by then.
+        self.leaves: dict[str, Any] | None = None
+        self._spawner = spawner
         spawner.replying(self._heard)
+        spawner.script = self._started
+
+    def _started(self, proc: Process) -> None:
+        """Answers `auth status` at once, as Claude's does; any other process stays up."""
+        if proc.args[-3:] == ["auth", "status", "--json"]:
+            self._spawner.started.remove(proc)
+            self.authed.append(proc)
+            if self.ends is not None:
+                self.ends.exit(0)
+                self.ends.wait()  # gone, and reaped: what a process that exited polls as
+                self.ends = None
+            proc.say(self.auth)
+            proc.exit(0)
 
     def _heard(self, proc: Process, said: Any) -> None:
         request: dict[str, Any] = said.get("request") or {}
@@ -100,6 +134,13 @@ class _Claude:
             said.get("type") == "control_request"
             and request.get("subtype") == "set_model"
         ):
+            proc.say(*self.drains)
+            self.drains = []
+            if self.leaves is not None:
+                self.auth.update(self.leaves)
+                self.leaves = None
+                proc.exit(1)
+                return
             asked = str(request.get("model"))
             answer: dict[str, Any] = (
                 {"subtype": "success", "response": {"model": self.models[asked]}}
@@ -122,17 +163,20 @@ class _Claude:
         )
         if "--fork-session" in proc.args:
             session = f"{session}-forked"
-        proc.say(
-            {
-                "type": "system",
-                "subtype": "init",
-                "session_id": session,
-                "model": self.model,
-                "permissionMode": self.mode or "default",
-                "slash_commands": self.commands,
-                "skills": self.skills,
-            }
-        )
+        if self.inits:
+            proc.say(
+                {
+                    "type": "system",
+                    "subtype": "init",
+                    "served_by_anthropic": True,
+                    "apiKeySource": "none",
+                    "session_id": session,
+                    "model": self.model,
+                    "permissionMode": self.mode or "default",
+                    "slash_commands": self.commands,
+                    "skills": self.skills,
+                }
+            )
         answering = self.answers.pop(0) if self.answers else _says("done")
         answering(proc, session)
 
@@ -181,8 +225,16 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """This machine's managed settings, kept in a folder of the test's and empty until said."""
     folder = tmp_path / "managed"
     (folder / "managed-settings.d").mkdir(parents=True)
-    monkeypatch.setattr(driver, "MANAGED", (tmp_path / "device.plist", folder))
+    monkeypatch.setattr(settings, "MANAGED", (tmp_path / "device.plist", folder))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home"))
+    unbilled(monkeypatch)
+
+    # A far machine here holds no project settings of its own.
+    def nothing_there(anchor: object, path: str) -> bytes | None:
+        del anchor, path
+        return None
+
+    monkeypatch.setattr("hmz.harnessdrivers.engine.fetched", nothing_there)
     return folder
 
 
@@ -598,9 +650,14 @@ def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def tiered(
-        request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
+        request: Mapping[str, float],
+        model: str,
+        *,
+        hour: float = 0.0,
+        tier: str = "",
+        place: str = "",
     ) -> dict[str, float]:
-        del tier  # every request here is served at the standard tier
+        del tier, place  # every request here is served at the standard tier, anywhere
         prompt = request.get("input", 0.0) + request.get("cache_read", 0.0)
         if model != "claude-long" or prompt <= 1000:
             return {}
@@ -1607,6 +1664,9 @@ def test_the_version_probe_runs_where_claude_runs(
     probes: list[Launch] = []
 
     def probe(argv: Launch, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if list(argv)[-3:] == ["auth", "status", "--json"]:
+            # How the process is billed, asked through the same launch: no version probe.
+            return subprocess.CompletedProcess(argv, 0, json.dumps(claude.auth))
         probes.append(argv)
         assert kwargs["cwd"] is None
         assert kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "0"
@@ -2157,8 +2217,9 @@ def test_a_gateway_agents_request_counts_live_at_the_model_it_was_asked_of(
     list(session.stream("go"))
 
     # At the model every choice of the turn was pointed at, from the first report on, and
-    # exactly what its total says.
-    assert told == [({"deepseek-v4-pro": 5.0}, True)]
+    # what its total says: accounted, since a gateway's prices are its own.
+    assert {model for charged, _ in told for model in charged} == {"deepseek-v4-pro"}
+    assert told[-1] == ({"deepseek-v4-pro": 5.0}, False)
 
 
 def test_a_gateway_request_of_a_turn_pointed_at_two_models_is_counted_at_none(
@@ -2374,3 +2435,477 @@ def test_a_native_model_line_saying_more_is_passed_as_it_was(
     assert _natively(session, line) == "done"
     assert _users(spawner.last) == [line]
     assert agent.config.model == "claude-x"
+
+
+class _Told(NamedTuple):
+    """What one attempt's charge was last told: how well known, how paid for, and what."""
+
+    counting: Counting
+    billing: Billing
+    charged: Mapping[str, Usage]
+
+
+def _charged_as(session: ClaudeCodeSession) -> list[_Told]:
+    """What each attempt of `session` was last told it was charged, and how."""
+    told: list[_Told] = []
+
+    def opened(agent: object) -> Callable[..., None]:
+        del agent
+        told.append(_Told(Counting.EXACT, Billing.METERED, {}))
+        at = len(told) - 1
+
+        def bill(
+            charged: Mapping[str, Usage], counting: Counting, billing: Billing
+        ) -> None:
+            told[at] = _Told(counting, billing, dict(charged))
+
+        return bill
+
+    session.bills(opened)
+    return told
+
+
+def _how(told: list[_Told]) -> list[tuple[Counting, Billing]]:
+    """How each attempt was last told it is known and paid for."""
+    return [(one.counting, one.billing) for one in told]
+
+
+def test_a_strict_cap_holds_each_process_at_what_it_was_classified_from(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    # A plan that includes its use, under strict caps that hold only what is exact: its
+    # classification inputs said on the command line at their launch values, asked of
+    # `auth status` under the same settings, and its turns exact and API-equivalent.
+    agent = _agent()
+    agent.strictness = Strictness.EXACT
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    told = _charged_as(session)
+
+    assert session("hi") == "done"
+
+    (proc,) = spawner.started
+    pinned = json.loads(_flag(proc.args, "--settings"))
+    assert pinned["apiKeyHelper"] == ""
+    assert pinned["env"]["ANTHROPIC_API_KEY"] == ""
+    assert pinned["env"]["ANTHROPIC_CUSTOM_HEADERS"] == ""
+    assert pinned["env"]["ANTHROPIC_BASE_URL"] == ""
+    assert pinned["env"]["CLAUDE_CODE_EXTRA_BODY"] == "{}"
+    assert claude.authed
+    assert all(
+        _flag(asked.args, "--settings") == _flag(proc.args, "--settings")
+        for asked in claude.authed
+    )
+    assert _how(told) == [(Counting.EXACT, Billing.SUBSCRIBED)]
+
+
+def test_a_strict_cap_that_comes_on_starts_a_process_its_command_line_holds(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del claude
+    agent = _agent()
+    agent.strictness = Strictness.EXACT
+    session = agent.new(tmp_path)
+    assert session("uncapped") == "done"
+    session.strictly_capped = True
+    assert session("capped") == "done"
+
+    # The process up was told nothing to hold: the capped turn runs in one that was.
+    first, second = spawner.started
+    assert json.loads(_flag(first.args, "--settings")) == {}
+    assert "ANTHROPIC_API_KEY" in json.loads(_flag(second.args, "--settings"))["env"]
+    assert _flag(second.args, "--resume") == session.id
+
+
+@pytest.mark.parametrize(
+    ("strictness", "refused"),
+    [(Strictness.EXACT, True), (Strictness.ACCOUNTED, False)],
+)
+def test_a_process_its_strictness_cannot_hold_is_refused_before_anything_is_sent(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    strictness: Strictness,
+    refused: bool,
+) -> None:
+    claude.auth["subscriptionType"] = "enterprise"
+    agent = _agent()
+    agent.strictness = strictness
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    told = _charged_as(session)
+
+    if refused:
+        with pytest.raises(
+            Failed,
+            match=r"cannot be counted exactly: it signs in to a claude\.ai Enterprise plan"
+            r".*strict_cost_caps = \"accounted\" admits",
+        ):
+            session("hi")
+        assert spawner.started == []
+        # Nothing was sent, so nothing was charged and nothing is not known.
+        assert _how(told) == [(Counting.EXACT, Billing.METERED)]
+    else:
+        assert session("hi") == "done"
+        assert _how(told)[-1] == (Counting.ACCOUNTED, Billing.METERED)
+
+
+def test_a_sign_in_moved_under_a_warm_process_ends_it_and_the_next_is_read_afresh(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    agent = _agent()
+    agent.strictness = Strictness.EXACT
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    told = _charged_as(session)
+
+    def moved(proc: Process, session_id: str) -> None:
+        # The plan changes while the turn runs: what it spent is no longer known.
+        claude.auth["subscriptionType"] = "enterprise"
+        _says("done")(proc, session_id)
+
+    claude.answers.append(moved)
+    assert session("first") == "done"
+
+    (first,) = spawner.started
+    assert first.poll() is not None
+    assert _how(told) == [(Counting.UNKNOWN, Billing.SUBSCRIBED)]
+    # The next turn reads the process it would start afresh, and an Enterprise plan is not
+    # what strict caps that take only what is exact hold: refused before anything is sent.
+    with pytest.raises(Failed, match="cannot be counted exactly"):
+        session("second")
+    assert spawner.started == [first]
+
+
+def test_a_sign_in_moved_while_a_try_fails_leaves_that_try_not_known(
+    spawner: Spawner, claude: _Claude, home: Path, tmp_path: Path
+) -> None:
+    session = _agent(effort="high").new(tmp_path)
+    told = _charged_as(session)
+    one = {"claude-x": {"outputTokens": 5}}
+    claude.answers = [_says(*_labelled("claude-x"), _result("one", modelUsage=one))]
+    assert session("one") == "one"
+    # What the failing try saved reconciles with what was counted, in a process of its own
+    # that goes on from it: nothing else leaves it not known but the sign-in read again as
+    # it ends.
+    written = _transcript(home, tmp_path).with_name(f"{session.id}.jsonl")
+    written.parent.mkdir(parents=True)
+    written.write_text(json.dumps({"type": "cost-state", "modelUsage": one}) + "\n")
+    session.effort = "low"
+
+    def leaves(proc: Process, session_id: str) -> None:
+        del session_id
+        claude.auth["subscriptionType"] = "enterprise"
+        proc.complain("the connection went away")
+        proc.exit(2)
+
+    claude.answers = [leaves]
+    asked = len(claude.authed)
+    with pytest.raises(Failed, match="went away"):
+        session("two")
+    assert len(claude.authed) > asked
+    assert len(spawner.started) == 2
+    assert _how(told) == [
+        (Counting.EXACT, Billing.SUBSCRIBED),
+        (Counting.UNKNOWN, Billing.SUBSCRIBED),
+    ]
+
+
+def test_a_sign_in_auth_status_says_is_signed_out_classifies_nothing(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del spawner
+    claude.auth["loggedIn"] = False
+    session = _agent().new(tmp_path)
+    told = _charged_as(session)
+    assert session("go") == "done"
+    assert _how(told) == [(Counting.UNKNOWN, Billing.METERED)]
+
+
+def test_a_us_only_process_is_priced_at_the_premium_live_and_settled(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del spawner
+    monkeypatch.setenv("CLAUDE_CODE_EXTRA_BODY", json.dumps({"inference_geo": "us"}))
+    claude.auth["subscriptionType"] = "enterprise"
+    rates = {"input": 1.0, "output": 2.0}
+    # Listed as the list keys its models: by the letters and digits of their names.
+    listing = prices.Listing(
+        {
+            re.sub(r"[^a-z0-9]", "", model): prices.Price(model, "anthropic", rates)
+            for model in ("claude-x", "claude-side")
+        }
+    )
+    totals = {
+        "claude-x": {"inputTokens": 0, "outputTokens": 5},
+        # A side model the stream never showed a request of.
+        "claude-side": {"inputTokens": 3, "outputTokens": 1},
+    }
+    claude.answers = [_says(*_labelled("claude-x"), _result("x", modelUsage=totals))]
+    agent = _agent()
+    agent.prices = listing
+    session = agent.new(tmp_path)
+    tells: list[_Told] = []
+    session.bills(
+        lambda _: (
+            lambda charged, counting, billing: tells.append(
+                _Told(counting, billing, dict(charged))
+            )
+        )
+    )
+
+    assert session("go") == "x"
+
+    def dollars(usage: Usage, model: str) -> float:
+        return listing.quote(dict(usage), model, tiered=usage.tiered).dollars
+
+    # Live, the request the stream showed, at 1.1x what it would cost anywhere.
+    live = [
+        one.charged["claude-x"]
+        for one in tells
+        if "claude-x" in one.charged and "claude-side" not in one.charged
+    ][-1]
+    assert dollars(live, "claude-x") == pytest.approx(1.1 * 5 * 2.0 / 1e6)
+    # Settled, every model the totals hold -- the side model's included -- at the premium;
+    # and not known, the totals holding what the stream never showed.
+    settled = tells[-1]
+    assert settled.counting is Counting.UNKNOWN
+    assert dollars(settled.charged["claude-side"], "claude-side") == pytest.approx(
+        1.1 * (3 * 1.0 + 1 * 2.0) / 1e6
+    )
+    assert dollars(settled.charged["claude-x"], "claude-x") == pytest.approx(
+        1.1 * 5 * 2.0 / 1e6
+    )
+
+
+def test_a_process_that_goes_away_as_its_billing_is_read_is_started_and_read_afresh(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claude.auth["subscriptionType"] = "enterprise"
+    agent = _agent()
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    assert session("one") == "done"
+    (first,) = spawner.started
+    assert (
+        json.loads(_flag(first.args, "--settings"))["env"]["CLAUDE_CODE_EXTRA_BODY"]
+        == "{}"
+    )
+
+    # US-only inference asked for since, and the process up goes away while the next try
+    # reads whether its billing moved: the one that replaces it is held at what it starts
+    # under, not at what the command built for the one before it said.
+    us = json.dumps({"inference_geo": "us"})
+    monkeypatch.setenv("CLAUDE_CODE_EXTRA_BODY", us)
+    claude.ends = first
+    assert session("two") == "done"
+
+    _, second = spawner.started
+    assert (
+        json.loads(_flag(second.args, "--settings"))["env"]["CLAUDE_CODE_EXTRA_BODY"]
+        == us
+    )
+
+
+def test_a_settings_file_that_cannot_be_read_holds_nothing(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del claude
+    # There, and not a file Claude Code could read: never read as a layer saying nothing.
+    (tmp_path / ".claude" / "settings.local.json").mkdir(parents=True)
+    agent = _agent()
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    with pytest.raises(Failed, match=r"settings\.local\.json cannot be read"):
+        session("go")
+    assert spawner.started == []
+
+
+def test_an_answer_from_a_process_that_never_said_its_init_is_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del spawner
+    claude.inits = False
+    claude.answers = [_says(_result("x", total_cost_usd=0.5))]
+    session = _agent().new(tmp_path)
+    told = _charged_as(session)
+    assert session("go") == "x"
+    assert _how(told)[0][0] is Counting.UNKNOWN
+
+
+def test_what_a_process_drains_under_a_native_model_call_is_billed_as_the_process_is(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del spawner
+    claude.auth["subscriptionType"] = "enterprise"
+    session = _agent().new(tmp_path)
+    assert session("one") == "done"
+    told = _charged_as(session)
+    # A turn of its own ending while the model is being moved: charged to the call, at how
+    # the Enterprise plan bills it, never as exact.
+    claude.drains = [
+        *_labelled("claude-x"),
+        _result("its own", modelUsage={"claude-x": {"outputTokens": 5}}),
+    ]
+    _natively(session, "/model claude-y")
+    assert told
+    assert all(counting is not Counting.EXACT for counting, _ in _how(told))
+
+
+def test_what_a_process_drains_before_it_goes_away_mid_call_is_not_known_where_it_moved(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    assert session("one") == "done"
+    (proc,) = spawner.started
+    told = _charged_as(session)
+    # Its own turn drained, then gone without an answer, signed in to Enterprise by then.
+    own = {"claude-x": {"outputTokens": 5}}
+    claude.drains = [*_labelled("claude-x"), _result("its own", modelUsage=own)]
+    claude.leaves = {"subscriptionType": "enterprise"}
+    with pytest.raises(Failed):
+        _natively(session, "/model claude-y")
+    assert _how(told)[-1][0] is Counting.UNKNOWN
+    assert proc.poll() is not None
+
+
+def test_a_managed_profile_that_stops_decoding_mid_turn_leaves_the_turn_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    session = _agent().new(tmp_path)
+    told = _charged_as(session)
+
+    def garbled(proc: Process, session_id: str) -> None:
+        # An MDM profile rewritten under the turn into one that does not decode.
+        (tmp_path / "device.plist").write_bytes(
+            b"<plist><dict><key>stamp</key><date>2026-12-18T00:30:00.000Z</date>"
+            b"</dict></plist>"
+        )
+        _says("done")(proc, session_id)
+
+    claude.answers = [garbled]
+    assert session("go") == "done"
+    (proc,) = spawner.started
+    assert _how(told)[0][0] is Counting.UNKNOWN
+    assert proc.poll() is not None
+
+
+def test_a_plan_no_init_confirmed_is_priced_at_the_geography_it_asks(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del spawner
+    monkeypatch.setenv("CLAUDE_CODE_EXTRA_BODY", json.dumps({"inference_geo": "us"}))
+    claude.inits = False
+    rates = {"input": 1.0, "output": 2.0}
+    listing = prices.Listing({"claudex": prices.Price("claude-x", "anthropic", rates)})
+    claude.answers = [_says(*_labelled("claude-x"), _result("x"))]
+    agent = _agent()
+    agent.prices = listing
+    session = agent.new(tmp_path)
+    tells: list[_Told] = []
+    session.bills(
+        lambda _: (
+            lambda charged, counting, billing: tells.append(
+                _Told(counting, billing, dict(charged))
+            )
+        )
+    )
+    session("go")
+    # Not the plan's included use until an init says so: at 1.1x where US-only is asked.
+    live = [one.charged["claude-x"] for one in tells if "claude-x" in one.charged][-1]
+    quoted = listing.quote(dict(live), "claude-x", tiered=live.tiered).dollars
+    assert quoted == pytest.approx(1.1 * 5 * 2.0 / 1e6)
+
+
+def test_a_cloud_whose_billing_moves_before_a_native_call_keeps_its_premium(
+    spawner: Spawner, claude: _Claude, managed: Path, tmp_path: Path
+) -> None:
+    del spawner
+    claude.auth = {
+        "loggedIn": True,
+        "authMethod": "third_party",
+        "apiProvider": "bedrock",
+    }
+    rates = {"input": 1.0, "output": 2.0}
+    agent = _agent()
+    agent.prices = prices.Listing(
+        {"claudex": prices.Price("claude-x", "anthropic", rates)}
+    )
+    session = agent.new(tmp_path)
+    assert session("one") == "done"
+    tells: list[_Told] = []
+    session.bills(
+        lambda _: (
+            lambda charged, counting, billing: tells.append(
+                _Told(counting, billing, dict(charged))
+            )
+        )
+    )
+    # A managed setting moves before the model is: what the process drains is not known,
+    # and still at the cloud's regional premium.
+    (managed / "managed-settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_CUSTOM_HEADERS": "X-Team: a"}})
+    )
+    own = {"claude-x": {"outputTokens": 5}}
+    claude.drains = [*_labelled("claude-x"), _result("its own", modelUsage=own)]
+    _natively(session, "/model claude-y")
+    drained = [one for one in tells if "claude-x" in one.charged]
+    assert drained
+    assert drained[-1].counting is Counting.UNKNOWN
+    assert "output>@cloud-regional" in drained[-1].charged["claude-x"].tiered
+
+
+def test_a_probe_that_cannot_even_be_launched_leaves_the_turn_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session = _agent().new(tmp_path)
+    assert isinstance(session, ClaudeCodeSession)
+    told = _charged_as(session)
+    # What builds a probe's launch failing, as the controller's refusing its callbacks does:
+    # the first probe, at launch, answers; the one as the turn ends cannot even start.
+    spawning = getattr(session, "_spawning")  # noqa: B009 -- the one way to fail it here
+
+    def refuses_probes(argv: list[str]) -> Any:
+        if argv[-3:] == ["auth", "status", "--json"] and claude.authed:
+            raise RuntimeError(
+                "the controller refused to register the probe's callbacks"
+            )
+        return spawning(argv)
+
+    monkeypatch.setattr(session, "_spawning", refuses_probes)
+    assert session("go") == "done"
+    # Read as it ended through a launch that could not be built: no answer, a moved billing.
+    assert _how(told)[0][0] is Counting.UNKNOWN
+    assert spawner.last.poll() is not None
+
+
+def test_a_cap_that_comes_on_before_a_native_call_leaves_what_it_drains_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    agent = _agent()
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    assert session("uncapped") == "done"
+    (proc,) = spawner.started
+    session.strictly_capped = True
+    told = _charged_as(session)
+    own = {"claude-x": {"outputTokens": 5}}
+    claude.drains = [*_labelled("claude-x"), _result("its own", modelUsage=own)]
+    _natively(session, "/model claude-y")
+    # Started unpinned, so nothing held its billing under the cap: all it drained charged,
+    # not known, and the process ended.
+    (drained,) = told
+    assert (drained.counting, drained.billing) == (Counting.UNKNOWN, Billing.METERED)
+    assert drained.charged["claude-x"].output == 5
+    assert proc.poll() is not None

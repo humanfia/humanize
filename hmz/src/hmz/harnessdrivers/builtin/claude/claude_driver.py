@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.harnessdrivers import Adoption, Flowing, Listing, Mirroring, Tallying
 
 from . import claude_models, claude_traces
-from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig, serving, tier_of
+from .claude_agent import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from .claude_profile import PROFILE
+from .claude_records import serving, tier_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -134,7 +135,7 @@ def _hour(row: dict[str, Any]) -> int:
 def _served(row: dict[str, Any]) -> str:
     """The service tier one row of Claude's log says its request was served at, "" for none.
 
-    As a message read off the stream says it (:func:`.claude_agent.tier_of`); a row that
+    As a message read off the stream says it (:func:`.claude_records.tier_of`); a row that
     says nothing of how it was served is counted at the standard tier.
     """
     message: dict[str, Any] = row.get("message") or {}

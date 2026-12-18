@@ -258,6 +258,7 @@ def run(
       What it exited with, and what it wrote.
 
     Raises:
+      OSError: Where it cannot be started -- the controller refusing a held one among them.
       subprocess.TimeoutExpired: Past `timeout`.
       subprocess.CalledProcessError: Where `check` is set and it exits other than 0.
     """
@@ -293,15 +294,18 @@ def run(
     else:
         from hmz.coganchor import controller
 
-        done = controller.shared().procs_run(
-            list(launch),
-            cred=launch.cred,
-            fence=launch.fence,
-            cwd=os.fspath(cwd) if cwd is not None else str(Path.cwd()),
-            env=dict(env) if env is not None else dict(os.environ),
-            input=fed,
-            timeout=timeout,
-        )
+        # Refused by the controller, as a command `subprocess.run` cannot start: an `OSError`
+        # (:func:`_refused`), never the controller's protocol.
+        with _refused():
+            done = controller.shared().procs_run(
+                list(launch),
+                cred=launch.cred,
+                fence=launch.fence,
+                cwd=os.fspath(cwd) if cwd is not None else str(Path.cwd()),
+                env=dict(env) if env is not None else dict(os.environ),
+                input=fed,
+                timeout=timeout,
+            )
         out, err, code = done.stdout, done.stderr, done.returncode
     out, err = out or b"", err or b""
     if texted:

@@ -309,8 +309,9 @@ class Attempt:
         """Says that this attempt runs under a subscription sign-in, for good.
 
         Called by a driver that verified, for the session the attempt is taken in, that its
-        backend serves it under a subscription whose plan includes its use -- so far, a
-        ChatGPT plan -- rather than billing it per use: what it is charged is then
+        backend serves it under a subscription whose plan includes its use -- a ChatGPT
+        plan, or a claude.ai plan that includes Claude Code's use -- rather than billing it
+        per use: what it is charged is then
         API-equivalent, its use priced at list rates
         (:attr:`~hmz.model.budget.Billing.SUBSCRIBED`), and is no less exact or accounted for
         that. Never said from the way an account was made alone.

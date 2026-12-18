@@ -73,6 +73,8 @@ if "--resume" in flags and kept.exists():
     totals = json.loads(kept.read_text().splitlines()[-1])["modelUsage"]
 
 def system(kind, **data):
+    if kind == "init":
+        data = {"served_by_anthropic": True, "apiKeySource": "none", **data}
     out(dict(type="system", subtype=kind, session_id=session, **data))
 
 def user(line):

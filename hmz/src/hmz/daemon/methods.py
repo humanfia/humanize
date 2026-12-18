@@ -119,11 +119,13 @@ _FOLDED = "this chat has folded away; carry it on with chat.start"
 #: pick an epic up once, exclusively and strictly, which the ones before 4.4 did not.
 _NAMING = (4, 5)
 
-#: The first protocol whose runners read strict cost caps as this daemon does: `"accounted"`
-#: among them, and a value that is none of true, false or `"accounted"` as exact. A runner
-#: before it reads both as off, so while this machine holds finite cost limits strictly at
+#: The first protocol whose runners hold strict cost caps as this daemon does: `"accounted"`
+#: among them, a value that is none of true, false or `"accounted"` as exact, and Claude
+#: Code's turns classified by how each of its processes is billed, a subscription that
+#: includes its use alone exact. A runner before 4.10 reads the first two as off, and one
+#: before this by an older rule, so while this machine holds finite cost limits strictly at
 #: all, it is refused a start.
-_STRICTNESS = (4, 10)
+_STRICTNESS = (4, 13)
 
 
 def _names_starts(said: Mapping[str, Any]) -> None:

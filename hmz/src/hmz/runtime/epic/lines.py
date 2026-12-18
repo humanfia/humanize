@@ -83,10 +83,12 @@ __all__ = [
 #: it, a sum of dollars -- exactly, or apart as accounted where some of it was counted from a
 #: backend's own per-response records; and what its line spent before it was counted under
 #: the same rule, marked the same way. Raised whenever the rule comes to count more than it
-#: did: 3 since accounted costs were kept, 2 since service tiers and web searches were, 1
-#: before. A record that does not say this rule was written before it, and a cost it says may
-#: leave out what it could not price, price it short, or be accounted unmarked.
-ACCOUNTING = 3
+#: did: 4 since a Claude Code turn is exact only on a subscription that includes its use and
+#: US-only inference and the clouds' premiums are priced, 3 since accounted costs were kept,
+#: 2 since service tiers and web searches were, 1 before. A record that does not say this
+#: rule was written before it, and a cost it says may leave out what it could not price,
+#: price it short, or be accounted unmarked.
+ACCOUNTING = 4
 
 #: Where a `began` says what its line spent before it where some of that was accounted rather
 #: than exact, its `spent_before` then null: what a reader that knows nothing of it takes for a

@@ -52,6 +52,8 @@ filesystem:
     - ${PROGRAMDATA}/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, on Windows
     - /etc/antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, elsewhere
     - ${HOME}/.gemini/**  # used by hmz's built-in agy driver: its config, AGENTS.md and GEMINI.md, fingerprinted so that a change restarts the process held open
+    - "{workspace}/.claude/settings.json"  # used by hmz's built-in claude driver: the project's shared settings layer, read for what each process it starts is billed by
+    - "{workspace}/.claude/settings.local.json"  # used by hmz's built-in claude driver: the project's local settings layer, the same
     - "{workspace}/**"  # used by hmz's built-in agy and qwen drivers: agy's the same of the workspace's: .agents/, .agent/, AGENTS.md, GEMINI.md; qwen's .qwen/settings.json, read off the machine the work is on where that is another
     - "{workspace:above}/.agents/**"  # used by hmz's built-in agy driver: the same, of each directory above it
     - "{workspace:above}/.agent/**"
@@ -176,6 +178,21 @@ env:
     - CLAUDE_CODE_USE_MANTLE  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
     - CLAUDE_CODE_USE_ANTHROPIC_AWS  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
     - CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_BEDROCK_BASE_URL  # used by hmz's built-in claude driver: what each process it starts is billed by, as Claude Code resolves it from its settings and environment, and held on its command line under a strict cost cap
+    - ANTHROPIC_VERTEX_BASE_URL  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_FOUNDRY_BASE_URL  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_EXTRA_BODY  # used by hmz's built-in claude driver: the same, the inference_geo a process asks for
+    - ANTHROPIC_API_KEY  # used by hmz's built-in claude driver: whether a credential that can outrank a stored sign-in is set, never its value written anywhere
+    - ANTHROPIC_AUTH_TOKEN  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_OAUTH_TOKEN  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_CUSTOM_HEADERS  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_FEDERATION_RULE_ID  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_IDENTITY_TOKEN  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_IDENTITY_TOKEN_FILE  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_PROFILE  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_CONFIG_DIR  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
   write:
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
@@ -245,7 +262,7 @@ env:
 
 subprocess:
   exec:
-    - claude  # used by hmz's built-in claude driver: --version for opted-in launches and the CLI held open over --print and stream-json
+    - claude  # used by hmz's built-in claude driver: --version for opted-in launches, the CLI held open over --print and stream-json, and `auth status --json` through each process's launch, before it starts, before each turn and as each ends
     - codex  # used by hmz's built-in codex driver: the CLI
     - cursor-agent  # used by hmz's built-in cursor-agent driver: the CLI
     - kimi  # used by hmz's built-in kimi driver: the CLI

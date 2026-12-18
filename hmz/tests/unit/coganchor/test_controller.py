@@ -342,6 +342,21 @@ def test_a_launch_the_controller_refuses_fails_to_start_as_a_command_does(
     assert isinstance(raised.value.__cause__, RpcError)
 
 
+def test_a_run_the_controller_refuses_fails_to_start_as_a_command_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.launch import Launch, run
+
+    def refused(peer: FakePeer, _: dict[str, Any]) -> RpcError:
+        return RpcError(-32603, "the controller failed")
+
+    held, _ = opened(procs_run=refused)
+    monkeypatch.setattr(controller, "shared", lambda: held)
+    with pytest.raises(OSError, match="the controller failed") as raised:
+        run(Launch(["claude", "--version"], cred={"map": []}), capture_output=True)
+    assert isinstance(raised.value.__cause__, RpcError)
+
+
 def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
     held, dial = opened(turns_start=started)
     turn = held.start_turn({}, ["a"], encoding="utf-8", errors="replace")

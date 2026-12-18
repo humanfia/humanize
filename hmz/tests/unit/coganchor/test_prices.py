@@ -8,6 +8,7 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import re
 import time
 import types
 from collections import Counter
@@ -1232,3 +1233,27 @@ def test_a_reading_of_the_list_stays_as_it_was_read_whatever_lands_after_it(
     assert priced is not None
     with pytest.raises(TypeError):
         priced.per_million["input"] = 0.0  # pyright: ignore[reportIndexIssue]
+
+
+@pytest.mark.parametrize(
+    ("listed", "place", "multiple"),
+    [
+        # Released before the rule, as the list names it, dated or not: no premium.
+        ("claude-sonnet-4", prices.CLOUD_REGIONAL, 1.0),
+        ("claude-sonnet-4-20250514", prices.CLOUD_REGIONAL, 1.0),
+        ("claude-haiku-4-5-20251001", prices.FOUNDRY_ZONE, 1.0),
+        # Released after it, or a family nothing here knows: the premium.
+        ("claude-haiku-4-5-20251001", prices.CLOUD_REGIONAL, 1.1),
+        ("claude-nova-9", prices.ANTHROPIC_US, 1.1),
+    ],
+)
+def test_a_place_charges_no_premium_for_a_model_before_its_rule_however_listed(
+    listed: str, place: str, multiple: float
+) -> None:
+    key = re.sub(r"[^a-z0-9]", "", listed)
+    read = prices.Listing({key: prices.Price(listed, "anthropic", {"output": 2.0})})
+    usage = {"output": 1_000_000.0}
+    marked = read.tiered(usage, listed, place=place)
+    assert read.quote(usage, listed, tiered=marked).dollars == pytest.approx(
+        2.0 * multiple
+    )

@@ -7,12 +7,8 @@ driver is written with (:mod:`hmz.harnessdrivers.engine`).
 
 from __future__ import annotations
 
-import contextlib
-import functools
 import json
 import os
-import platform
-import plistlib
 import re
 import subprocess
 import threading
@@ -29,6 +25,7 @@ from hmz.harnessdrivers.engine import (
     WAITING,
     AgentBase,
     AgentConfig,
+    Counting,
     Event,
     Failed,
     Gate,
@@ -48,10 +45,24 @@ from hmz.harnessdrivers.engine import (
     run,
 )
 
+from . import claude_billing
+from . import claude_records as records
 from .background import Background
+from .claude_settings import (
+    MANAGED_MCP,
+    POLICED,
+    PROJECT,
+    Unreadable,
+    layered,
+    managed,
+    parsed,
+    project_layers,
+    ranked_managed,
+    said,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -302,7 +313,7 @@ def _anthropic(model: str) -> bool:
 #: `default` and says so in its `system/init`. So :data:`_DECLINED` is where a fenced agent
 #: runs there, with every request it still makes answered yes (see
 #: :meth:`ClaudeCodeSession._declined`) -- told it from the start where this machine's managed
-#: settings say so (:func:`_managed`), and moved to it where only the `system/init` does, a
+#: settings say so (:func:`managed`), and moved to it where only the `system/init` does, a
 #: user's own settings saying it; and :data:`_ASKING` is where it runs while a hook is
 #: hung on `PERMISSION_REQUEST`, which a mode that asks nothing would never reach.
 _BYPASS = "bypassPermissions"
@@ -337,54 +348,6 @@ _ASKING = "manual"
 #: was told of: 2.1.285 word for word.
 _ROOT = "cannot be used with root/sudo privileges"
 
-#: Where Claude Code reads what an organisation manages on this machine, besides the copy of
-#: the server's it keeps in its own home: the managed preferences an MDM profile installs, the
-#: user's before the device's, and the folder of `managed-settings.json`, its
-#: `managed-settings.d/` drop-ins and `managed-mcp.json`. Read off 2.1.316. A test points this
-#: elsewhere; nothing here is ever written.
-MANAGED: tuple[Path, ...] = (
-    (
-        *(
-            (
-                Path(f"/Library/Managed Preferences/{user}")
-                / "com.anthropic.claudecode.plist",
-            )
-            if (user := os.environ.get("USER") or os.environ.get("LOGNAME"))
-            else ()
-        ),
-        Path("/Library/Managed Preferences/com.anthropic.claudecode.plist"),
-        Path("/Library/Application Support/ClaudeCode"),
-    )
-    if platform.system() == "Darwin"
-    else (Path("/etc/claude-code"),)
-)
-
-#: The managed settings that change how a fenced agent is launched, each with what holds it.
-#: Every one is what Claude calls restrictive: set in any managed source, it holds whichever
-#: source wins, so a source is never read as shadowing another for these.
-#:
-#: - `permissions.disableBypassPermissionsMode`: no `bypassPermissions`, so :data:`_DECLINED`.
-#: - `allowManagedHooksOnly`, `disableAllHooks` and `strictPluginOnlyCustomization` naming
-#:   hooks: a hook table on the command line is dropped, so `PreToolUse` is served as a hook
-#:   of the SDK's instead, which each of them leaves running.
-#: - `allowManagedPermissionRulesOnly`: `--allowedTools` is dropped (`--disallowedTools`
-#:   still holds).
-#: - `disableSideloadFlags`: an `--mcp-config` serving anything but the SDK's is dropped.
-_POLICED: dict[str, Callable[[Any], bool]] = {
-    "permissions.disableBypassPermissionsMode": lambda said: said == "disable",
-    "allowManagedHooksOnly": lambda said: said is True,
-    "disableAllHooks": lambda said: said is True,
-    "strictPluginOnlyCustomization": lambda said: (
-        said is True or (isinstance(said, list) and "hooks" in said)
-    ),
-    "allowManagedPermissionRulesOnly": lambda said: said is True,
-    "disableSideloadFlags": lambda said: said is True,
-}
-
-#: What a managed folder holding it says: that its servers alone are Claude's, every one an
-#: `--mcp-config` names dropped.
-_MANAGED_MCP = "managed-mcp.json"
-
 #: The managed setting that forbids `bypassPermissions`.
 _BYPASS_OFF = "permissions.disableBypassPermissionsMode"
 
@@ -405,89 +368,6 @@ _UNHOOKED = (
     "disableAllHooks",
     "strictPluginOnlyCustomization",
 )
-
-
-@functools.lru_cache(maxsize=64)
-def _settled(where: str, stamp: tuple[int, int]) -> dict[str, Any]:
-    """One managed source as the settings it holds, read once per version of the file.
-
-    Args:
-      where: The file, a plist or JSON.
-      stamp: Its modification time and size, so that a file rewritten is read again.
-
-    Returns:
-      Its settings, or nothing for a file that is not one mapping.
-    """
-    del stamp
-    try:
-        with open(where, "rb") as held:  # noqa: PTH123
-            said = plistlib.load(held) if where.endswith(".plist") else json.load(held)
-    except (OSError, ValueError, plistlib.InvalidFileException):
-        return {}
-    return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-
-
-def _sources(home: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
-    """Every managed source Claude reads on this machine, for the account whose home is given.
-
-    Args:
-      home: Claude's own home for the account, where its copy of the server's is kept.
-
-    Yields:
-      Each file that holds settings, with them.
-    """
-    places = [home / "remote-settings.json"]
-    for place in MANAGED:
-        if place.suffix == ".plist":
-            places.append(place)
-            continue
-        places.append(place / "managed-settings.json")
-        with contextlib.suppress(OSError):
-            places += sorted(
-                one
-                for one in (place / "managed-settings.d").glob("*.json")
-                if not one.name.startswith(".")
-            )
-    for place in places:
-        if settings := _said(place):
-            yield place, settings
-
-
-def _said(place: Path) -> dict[str, Any]:
-    """The settings one file holds, as :func:`_settled` reads them: nothing for no file."""
-    try:
-        stat = place.stat()
-    except OSError:
-        return {}
-    return _settled(str(place), (stat.st_mtime_ns, stat.st_size))
-
-
-def _managed(home: Path) -> dict[str, str]:
-    """What this machine's managed settings forbid a Claude of the account, read without one.
-
-    Args:
-      home: Claude's own home for the account.
-
-    Returns:
-      Each of :data:`_POLICED` set, and :data:`_MANAGED_MCP` where it is present, against the
-      file that says so.
-    """
-    found: dict[str, str] = {}
-    for where, settings in _sources(home):
-        for key, holds in _POLICED.items():
-            said: Any = settings
-            for part in key.split("."):
-                said = (
-                    cast("dict[str, Any]", said).get(part)
-                    if isinstance(said, dict)
-                    else None
-                )
-            if key not in found and holds(said):
-                found[key] = str(where)
-    for place in MANAGED:
-        if place.suffix != ".plist" and (place / _MANAGED_MCP).is_file():
-            found.setdefault(_MANAGED_MCP, str(place / _MANAGED_MCP))
-    return found
 
 
 #: Claude Code's commands that only its own interactive interface serves: a dialog, a picker,
@@ -541,59 +421,6 @@ _RESERVED = frozenset(
 #: line, so that a prompt of more lines than that is no call and is passed as it was.
 _CALLING = re.compile(r"/(model|effort)(?:[ \t]+(\S[^\n]*?))?[ \t]*")
 
-#: What each kind of token is called on the total Claude states at the end of a turn, and what
-#: it is called on the message each request answered with. The same kinds either way, under
-#: the two spellings Claude uses for them.
-_KINDS = {
-    "input": "inputTokens",
-    "output": "outputTokens",
-    "cache_read": "cacheReadInputTokens",
-    "cache_write": "cacheCreationInputTokens",
-}
-_AS_IT_GOES = {
-    "input": "input_tokens",
-    "output": "output_tokens",
-    "cache_read": "cache_read_input_tokens",
-    "cache_write": "cache_creation_input_tokens",
-}
-#: Where the part of the cache writes Claude says went to a cache kept for an hour is kept
-#: among what a message or a model is counted at here: beside the kinds, and never one of
-#: them, since it is part of `cache_write` and differs from the rest only in its price.
-_HOUR = "1h"
-
-#: Where the web searches a model's total says it made are kept among what it is counted at:
-#: beside the kinds, and never one of them -- a search is bought by the request, not the
-#: token, and no price list here prices it. Counted the way a kind is, so that totals said
-#: again, or restored as a conversation is resumed, count each search once.
-_SEARCHED = "web_search"
-
-#: What Claude calls the service tier a request was served at where it is the standard one,
-#: in both of the fields a message's usage says it in: `speed`, `fast` beside it for fast
-#: mode, and `service_tier`, `priority` or `batch` beside it.
-_STANDARD = "standard"
-
-#: The model Claude names on a message it wrote itself rather than the model: the one it
-#: puts in the conversation for a request that failed, among others.
-_SYNTHETIC = "<synthetic>"
-
-
-def _model_said(said: dict[str, Any]) -> bool:
-    """Whether an `assistant` message Claude wrote down is the model's own.
-
-    A request that failed -- refused, dropped, overloaded -- is written into the
-    conversation as a message all the same, under :data:`_SYNTHETIC` and with the error
-    beside it (2.1.345): the model said nothing there.
-
-    Args:
-      said: The `assistant` line, as written down.
-
-    Returns:
-      Whether the model wrote it.
-    """
-    message = cast("dict[str, Any]", said.get("message") or {})
-    return not said.get("error") and message.get("model") != _SYNTHETIC
-
-
 #: What a try going on in a failed try's conversation is told in place of the ask, which that
 #: conversation holds already.
 _PICKING_UP = (
@@ -608,175 +435,8 @@ _PICKING_UP = (
 _RESUMES = frozenset({"dropped", "killed", "throttled", "spent"})
 
 
-def _lines(written: Path) -> Iterator[dict[str, Any]]:
-    """Each line of a conversation Claude wrote down, as read.
-
-    Raises:
-      OSError: Where it cannot be read, at its start or part of the way through.
-    """
-    with written.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
-            try:
-                one: object = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(one, dict):
-                yield cast("dict[str, Any]", one)
-
-
-def _answered(written: Path, besides: frozenset[str] = frozenset()) -> bool:
-    """Whether a conversation Claude wrote down holds an answer of the model's.
-
-    Claude writes a conversation down a moment after it happens, so a process ended in
-    that moment can leave a file holding none of it, which `--resume` cannot go on in.
-
-    Args:
-      written: The conversation's file.
-      besides: The lines not to count, by uuid: a fork's file starts with a copy of its
-        parent's, under the same uuids, whose answers are the parent's.
-
-    Returns:
-      Whether a message of the model's is in it; False for one that cannot be read.
-    """
-    try:
-        return any(
-            one.get("type") == "assistant"
-            and _model_said(one)
-            and one.get("uuid") not in besides
-            for one in _lines(written)
-        )
-    except OSError:
-        return False
-
-
-def _totals(used: Mapping[str, Any]) -> dict[str, Counter[str]]:
-    """What each model has cost a conversation, by kind, as Claude states its totals.
-
-    Each model's under one spelling, without the long-context mark: a total spelled with it
-    one turn and without it the next is the one total it is. Its one-hour writes and its web
-    searches beside the kinds -- every search of the model's, made by a request the stream
-    shows or by one it does not, as Claude's own search tool makes them.
-    """
-    totals: dict[str, Counter[str]] = {}
-    for model, usage in used.items():
-        counted = Counter(
-            {
-                kind: int(usage.get(named) or 0)
-                for kind, named in _KINDS.items()
-                if usage.get(named)
-            }
-        )
-        if hour := int(usage.get("cacheCreationEphemeral1hInputTokens") or 0):
-            counted[_HOUR] = hour
-        if searched := int(usage.get("webSearchRequests") or 0):
-            counted[_SEARCHED] = searched
-        totals.setdefault(_bare(model), Counter()).update(counted)
-    return totals
-
-
-def _restored(written: Path) -> dict[str, Counter[str]] | None:
-    """The totals Claude 2.1.345 restores as it resumes a conversation it wrote down.
-
-    Its last `cost-state`, which Claude writes as a process ends cleanly and not when it is
-    killed: a conversation holding none is resumed at nothing.
-
-    Args:
-      written: The conversation's file.
-
-    Returns:
-      What each model had cost it, by kind; None where the file cannot be read, which is
-      not knowing where Claude goes on from, rather than nothing.
-    """
-    last: dict[str, Any] = {}
-    try:
-        for one in _lines(written):
-            if one.get("type") == "cost-state":
-                last = cast("dict[str, Any]", one.get("modelUsage") or {})
-    except OSError:
-        return None
-    return _totals(last)
-
-
-def serving(usage: Mapping[str, Any]) -> tuple[str, str]:
-    """How one report of a message says its request was served, as Claude says it.
-
-    Args:
-      usage: What the report says the message cost.
-
-    Returns:
-      Its `speed` -- `fast` or `standard` -- and its `service_tier` -- `standard`,
-      `priority` or `batch` -- each "" where the report does not say, as the `message_delta`
-      closing a message need not, and a gateway in front of Claude may never. The two are
-      apart: a request is served fast or not on any tier that allows it.
-    """
-    return str(usage.get("speed") or ""), str(usage.get("service_tier") or "")
-
-
-def tier_of(served: tuple[str, str]) -> str:
-    """The service tier a request served so is priced at (:func:`serving`), "" for the standard.
-
-    Its speed where that is not the standard one, else its service tier where that is not.
-    """
-    return next((said for said in served if said and said != _STANDARD), "")
-
-
-def _usage(counts: Mapping[str, float]) -> Usage:
-    """What has been counted here, as the kinds with the one-hour cache writes beside them.
-
-    And with the tokens of requests past a long-context line, or served at a dearer service
-    tier, beside them too, which are counted here under the names
-    `hmz.coganchor.prices.tiered` gives them.
-    """
-    return Usage(
-        {
-            kind: tokens
-            for kind, tokens in counts.items()
-            if kind != _HOUR and ">" not in kind
-        },
-        hour=counts.get(_HOUR, 0.0),
-        tiered={kind: tokens for kind, tokens in counts.items() if ">" in kind},
-    )
-
-
-def _bare(model: str) -> str:
-    """The model a spelling of Claude's names, without the `[1m]` of a long context.
-
-    The mark says how much context Claude asked for, which is no other model: what a request
-    past a long-context line costs is its tier of that model (`hmz.coganchor.prices.tiered`).
-    """
-    return model.removesuffix("[1m]")
-
-
-def _undated(model: str) -> str:
-    """A model's id with no release date: what the spellings Claude gives one model share.
-
-    Claude names a model by its id in one place and dated in another -- `claude-haiku-4-5`
-    and `claude-haiku-4-5-20251001`.
-    """
-    return re.sub(r"-\d{8}$", "", model)
-
-
-def _candidates(name: str, risen: Collection[str]) -> list[str]:
-    """The models whose totals rose that a request named so could have been spent on.
-
-    Its own, or another spelling of it (:func:`_alike`): an undated name may be any dated
-    release, and a dated one its undated name. One naming no model could be any of them.
-    """
-    if not name:
-        return sorted(risen)
-    return sorted(model for model in risen if model == name or _alike(model, name))
-
-
-def _alike(one: str, other: str) -> bool:
-    """Whether two spellings are one model's: one dated, the other not, and otherwise one.
-
-    Two releases dated apart are two models, whatever else they share.
-    """
-    return (
-        one != other
-        and _undated(one) == _undated(other)
-        and _undated(one) in (one, other)
-    )
+class _Refused(Unrecoverable):
+    """A try refused before anything of it was sent: its process is billed as no cap holds."""
 
 
 @dataclass(slots=True)
@@ -1089,7 +749,7 @@ class ClaudeCodeSession(StreamSessionBase):
         #: The permission mode the command line just built said, "" for none.
         self._launching = ""
         #: What this machine's managed settings forbid, read as the command line was built
-        #: (:func:`_managed`), against where each is said.
+        #: (:func:`managed`), against where each is said.
         self._forbidding: dict[str, str] = {}
         #: Whether the command line just built serves `PreToolUse` over the stream rather than
         #: by a table, and whether the process now up was started so.
@@ -1117,6 +777,17 @@ class ClaudeCodeSession(StreamSessionBase):
         self._worded: list[str] = []
         self._switch = "1"
         self._background: Background | None = None
+        #: How the process now up is billed, and what that was read from as it launched
+        #: (:class:`~.claude_billing.Held`); and the effective environment of the process
+        #: being started, which its command line holds under a strict cost cap.
+        self._held: claude_billing.Held | None = None
+        self._surrounding = claude_billing.UNREAD
+        #: What the managed sources of the process up said as it ended, read from its own
+        #: copy of the server's managed settings in its virtual home before that home went.
+        self._last_seen: str | None = None
+        #: Whether the process about to start was classified for itself (:meth:`_classifies`)
+        #: rather than started again behind a command built for the one before it.
+        self._fresh = False
 
     def _holding(self) -> list[str]:
         """Which conversation this process is to be holding: this one, or a fork of another.
@@ -1183,11 +854,11 @@ class ClaudeCodeSession(StreamSessionBase):
         try:
             besides = frozenset(
                 str(one.get("uuid"))
-                for one in (() if parent is None else _lines(parent))
+                for one in (() if parent is None else records.lines(parent))
             )
         except OSError:
             besides = frozenset[str]()  # none that can be read
-        if written is None or not _answered(written, besides):
+        if written is None or not records.answered(written, besides):
             return None
         self._resuming = named
         return named
@@ -1393,10 +1064,19 @@ class ClaudeCodeSession(StreamSessionBase):
         an anchored session needs: its process ends with each turn, so the next one has a
         conversation to rejoin. An unanchored session opens once and stays open.
         """
+        # A process up whose sign-in or managed settings moved since it launched is not the
+        # one that was classified (:meth:`_drifts`): it ends here, and this try starts afresh.
+        starting = self._proc is None or self._proc.poll() is not None
+        if not starting and self._held is not None and self._drifts(self._held):
+            self._shut()
+            starting = True
         # Read before anything is started, so that a launch the account's managed settings
         # make impossible is refused here rather than started and failed -- and not again
         # for a process already up, which was started under what was read then.
-        if self._proc is None or self._proc.poll() is not None:
+        if starting:
+            self._held = None
+            self._last_seen = None
+            self._surrounding = self._around()
             self._forbidding = self._policy()
             self._refuses()
             self._switch = self._background_switch()
@@ -1484,7 +1164,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 else []
             ),
             "--settings",
-            json.dumps(self._settings(), separators=(",", ":")),
+            told := json.dumps(self._settings(), separators=(",", ":")),
             "--model",
             self._agent.config.model,
             # The rung, where there is one. An agent at no rung is one Humanize says nothing
@@ -1537,7 +1217,28 @@ class ClaudeCodeSession(StreamSessionBase):
                 "--mcp-config",
                 json.dumps(self._agent.toolbox.config(), separators=(",", ":")),
             ]
+        # How the process about to start is billed, read before anything of it is sent; the
+        # one up is told to this try where the spawn is decided (:meth:`_start`).
+        if starting:
+            self._classifies(told)
         return argv
+
+    def _start(self, argv: list[str]) -> subprocess.Popen[str]:
+        """Starts the process if it is not up, the one decision of whether one starts.
+
+        The process up, still up, goes on taking turns under the classification its launch
+        was read for, told to this try. One that went away since the command was built for it
+        is not the one any command was built for: the command is built again, and the launch
+        it is for classified afresh, before it starts.
+        """
+        proc = self._proc
+        if proc is not None and proc.poll() is None:
+            if self._held is not None:
+                self._bills(self._held.billed)
+            return proc
+        if not self._fresh:
+            argv = self._command()
+        return super()._start(argv)
 
     def _settings(self) -> dict[str, Any]:
         """What this process is to run under, as the settings named on its own command line.
@@ -1596,6 +1297,14 @@ class ClaudeCodeSession(StreamSessionBase):
         self._aliases_told = self._aliased()
         if self._aliases_told:
             settings["env"] = dict(self._aliases_told)
+        # Under a strict cost cap, every input of the process's classification said at what
+        # it resolved to as it launched (:func:`~.claude_billing.pins`): the command line
+        # outranks the layers a session's own tools can write, so what the process was
+        # classified as holds for its life however those change while it runs.
+        if self.strictly_capped and self._surrounding.read:
+            pinned = claude_billing.pins(self._surrounding)
+            settings["env"] = pinned.pop("env") | settings.get("env", {})
+            settings.update(pinned)
         # Said where the tier asked for is `fast`, and left out otherwise. `--settings` is
         # layered over the settings the person at this machine keeps, so a key written here is
         # an answer of theirs overruled: `"fastMode": false` on every ordinary turn is their
@@ -1635,7 +1344,7 @@ class ClaudeCodeSession(StreamSessionBase):
             # Read off the account's own file, the one its virtual home is given a copy of,
             # before anything starts.
             theirs = self._home() / "settings.json"
-            if _POLICED["disableAllHooks"](_said(theirs).get("disableAllHooks")):
+            if POLICED["disableAllHooks"](said(theirs).get("disableAllHooks")):
                 raise Unserved(
                     f"Claude Code hooks are disabled by disableAllHooks in {theirs}. This "
                     "flow requires a PreToolUse gate. Humanize will not re-enable your hooks "
@@ -1748,7 +1457,7 @@ class ClaudeCodeSession(StreamSessionBase):
         if named is None:
             return  # no conversation was ever named, so no request was made
         written = self._written(named)
-        restored = None if written is None else _restored(written)
+        restored = None if written is None else records.restored(written)
         if restored is None:
             # What it spent beyond what was heard is not known.
             self._attempting().inexact()
@@ -1759,17 +1468,24 @@ class ClaudeCodeSession(StreamSessionBase):
         """Forgets what the last process had spent, unless the new one goes on counting it.
 
         Claude 2.1.345 restores what a conversation had cost as it resumes it -- the last
-        `cost-state` it wrote down (:func:`_restored`) -- and states its totals from there: a
-        process resuming or forking a conversation starts where those stood, whatever was
+        `cost-state` it wrote down (:func:`~.claude_records.restored`) -- and states its
+        totals from there: a process resuming or forking a conversation starts where those
+        stood, whatever was
         charged before, or the whole of the conversation so far would be counted a second
         time. One that opens a conversation starts from nothing, a reset known. Where what it
         restores cannot be read, where it starts from is not known, and neither is what its
         totals then add (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
         """
+        # A process started again behind a command built for the one before it -- that one
+        # ended as the try was being made -- was not classified for itself: it goes on under
+        # the same classification, which its own `system/init` has yet to confirm.
+        if not self._fresh and self._held is not None:
+            self._held = self._held.anew()
+        self._fresh = False
         carried: dict[str, Counter[str]] = {}
         if self._resumed is not None:
             written = self._written(self._resumed)
-            restored = None if written is None else _restored(written)
+            restored = None if written is None else records.restored(written)
             if restored is not None:
                 # Exactly what Claude restores: a fork its parent's, a process killed before
                 # it could say what it had spent nothing of that.
@@ -1807,7 +1523,7 @@ class ClaudeCodeSession(StreamSessionBase):
         # one it runs on and every one a choice points at (:meth:`_asked`).
         self._asked_of = (
             frozenset(
-                _bare(one)
+                records.bare(one)
                 for one in (
                     self._runs_on(self._surroundings()),
                     *(
@@ -1932,6 +1648,8 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         if self._proc is not None and self._switch != self._background_switch():
             return True
+        if self._held is not None and self._held.pinned != self.strictly_capped:
+            return True  # its command line holds its billing under a strict cap, or does not
         if self._at is not None and self._at != self.effort:
             return True
         if self._modeled is not None and self._modeled != self._agent.config.model:
@@ -1972,10 +1690,10 @@ class ClaudeCodeSession(StreamSessionBase):
         used = cast("dict[str, Any]", said.get("modelUsage") or {})
         stated = cast("dict[str, Any]", said.get("usage") or {})
         if not used and any(
-            int(stated.get(kind) or 0) for kind in _AS_IT_GOES.values()
+            int(stated.get(kind) or 0) for kind in records.AS_IT_GOES.values()
         ):
             self._attempting().inexact()
-        return self._rises(_totals(used))
+        return self._rises(records.totals(used))
 
     def _rises(
         self, totals: Mapping[str, Counter[str]], *, stale: bool = False
@@ -2068,11 +1786,13 @@ class ClaudeCodeSession(StreamSessionBase):
             counted naming none until a report of it names one (:meth:`_identified`).
           under: The call an agent it started is running under, "" for the agent itself.
         """
-        model = self._identified(named, self._asked(self._canonical(_bare(model))))
+        model = self._identified(
+            named, self._asked(self._canonical(records.bare(model)))
+        )
         counted: Counter[str] = Counter(
             {
                 kind: int(usage.get(spelled) or 0)
-                for kind, spelled in _AS_IT_GOES.items()
+                for kind, spelled in records.AS_IT_GOES.items()
                 if usage.get(spelled)
             }
         )
@@ -2085,10 +1805,10 @@ class ClaudeCodeSession(StreamSessionBase):
                 cast("dict[str, Any]", written).get("ephemeral_1h_input_tokens") or 0
             )
         ):
-            counted[_HOUR] = hour
+            counted[records.HOUR] = hour
         before = self._seen.get(named) or Counter()
         whole = before | counted  # the request, as the most any copy of it has said
-        said = serving(usage)
+        said = records.serving(usage)
         was = self._served_at.get(named, ("", ""))
         if any(old and new and old != new for old, new in zip(was, said, strict=True)):
             self._attempting().inexact()  # two reports of it disagree about how it was served
@@ -2096,10 +1816,10 @@ class ClaudeCodeSession(StreamSessionBase):
         self._served_at[named] = served
         counted.update(
             self._tiered(
-                {kind: whole[kind] for kind in _AS_IT_GOES},
+                {kind: whole[kind] for kind in records.AS_IT_GOES},
                 model,
-                hour=whole[_HOUR],
-                tier=tier_of(served),
+                hour=whole[records.HOUR],
+                tier=records.tier_of(served),
             )
         )
         rises = {
@@ -2111,7 +1831,7 @@ class ClaudeCodeSession(StreamSessionBase):
             # Past a further line than it was charged at, or past one at a tier a later report
             # of it was the first to say.
             self._attempting().inexact()
-        risen = _usage(rises)
+        risen = records.usage(rises)
         # A request the first time its message is told of, and the same request after: what
         # the rest add is what it came to, not another turn of the model in the average.
         asked = named not in self._seen
@@ -2145,8 +1865,245 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         listing = self._agent.prices
         return (prices.tiered if listing is None else listing.tiered)(
-            request, model, hour=hour, tier=tier
+            request, model, hour=hour, tier=tier, place=self._placed
         )
+
+    @property
+    def _placed(self) -> str:
+        """Where the process up is priced as served from (:attr:`~.claude_billing.Billed.place`).
+
+        A subscription's included use, at 1x, only once an init confirmed it: until then what
+        it spends is priced at the geography its environment asks, as a process not known is.
+        """
+        held = self._held
+        if held is None:
+            return ""
+        if (
+            held.billed.basis is claude_billing.Basis.SUBSCRIPTION
+            and not held.billed.confirmed
+        ):
+            return claude_billing.unresolved("", held.env).place
+        return held.billed.place
+
+    def _classifies(self, told: str) -> None:
+        """Reads how the process about to start is billed, and tells the try under way.
+
+        What `claude auth status` says through the launch the process will have, its command
+        line's settings among it, with its effective environment (:func:`~.claude_billing.
+        classify`); kept, with what its managed sources say of it, to compare every later read
+        with (:meth:`_drifts`). Managed sources that moved while this was read leave the
+        process unresolved: what was read of them is not what it starts under.
+
+        Args:
+          told: The settings its command line says.
+
+        Raises:
+          Unrecoverable: For a try a strict cost cap holds that the run's strictness cannot
+            hold the process's spending to, before anything of it is sent (:meth:`_bills`).
+        """
+        status = self._authed(told)
+        around = self._surrounding
+        billed = claude_billing.classify(status, around, pinned=self.strictly_capped)
+        invalid = ""
+        if around.read and self._launched_under() != around.stamp:
+            invalid = "its managed settings changed while how it is billed was read"
+            billed = claude_billing.invalidated(billed, invalid, around)
+        self._bills(billed)
+        self._held = claude_billing.Held(
+            around, told, status, around.stamp, billed, self.strictly_capped, invalid
+        )
+        self._fresh = True
+
+    def _bills(self, billed: claude_billing.Billed) -> None:
+        """Tells the try under way how its process is billed, refusing it where a cap cannot hold.
+
+        Refused before the try is told anything: a try told it is accounted or not known would
+        answer for what it spent with a cost not known, when it spent nothing at all.
+
+        Raises:
+          Unrecoverable: Where a strict cost cap holds the try and the run's strictness cannot
+            take what the process spends, before anything of the try is sent.
+        """
+        counting = billed.counting
+        if self.strictly_capped and not self._agent.strictness.holds(counting):
+            held = (
+                '; it is accounted, which strict_cost_caps = "accounted" admits'
+                if counting is Counting.ACCOUNTED
+                else ""
+            )
+            said = f"claude: what this turn spends cannot be counted exactly: {billed.why}{held}"
+            raise _Refused(1, ["claude"], "", said)
+        # Told for good only once an init confirmed it: until a process says its init, what
+        # an init says can still resolve how it is billed (a gateway, whatever signs it in),
+        # and a try is told at that init (:meth:`_confirms`).
+        if billed.confirmed:
+            billed.charges(self._attempting())
+
+    def _confirms(self, init: Mapping[str, Any]) -> None:
+        """Reads how the process is billed again with what its `system/init` says.
+
+        Said before the process's first request, so the try under way is told before it
+        spends: a gateway only the init reveals is accounted from there, which a strict cap
+        that takes only what is exact stops (:class:`~hmz.runtime.flowing.viewing.Uncounted`).
+        """
+        if self._held is not None:
+            self._held = self._held.confirmed(init)
+            self._held.billed.charges(self._attempting())
+
+    def _spends(self, usage: Usage, **said: Any) -> None:
+        """Charges a request as every session does, but not known where no init came first.
+
+        A process says its `system/init` before its first request: a request reported by one
+        that has not said it is spending under a classification nothing confirmed.
+        """
+        if self._held is not None and not self._held.billed.confirmed:
+            (said.get("to") or self._attempting()).inexact()
+        super()._spends(usage, **said)
+
+    def _settles(self) -> None:
+        """Reads the process's sign-in and managed settings again as a try of it ends.
+
+        Each try launched here, however it ends. A difference from what the process launched
+        under leaves the try not known where the process had begun to speak, and ends the
+        process, so that the next try starts one classified afresh.
+        """
+        held = self._held
+        if held is None or not self._drifts(held):
+            return
+        if held.billed.confirmed:
+            self._attempting().inexact()
+        self._shut()
+        self._held = None
+
+    def _drifts(self, held: claude_billing.Held) -> bool:
+        """Whether what the command line cannot hold moved since the process launched.
+
+        Its managed sources, which outrank the command line, and the credentials Claude
+        stores itself: what `claude auth status` says through the same launch and settings.
+        """
+        return held.drifted(self._authed(held.told), self._stamped())
+
+    def _stamped(self) -> str:
+        """What the managed sources of the process up say of its classification, now.
+
+        Read where the process reads them: its own copy of the server's settings, in its
+        virtual home, once it has one. Nothing for a process whose layers nothing here reads.
+        """
+        if not self._surrounding.read:
+            return ""
+        if self._housed is None and self._last_seen is not None:
+            return self._last_seen
+        cache = (
+            None if self._housed is None else self._housed.at / "remote-settings.json"
+        )
+        try:
+            return claude_billing.stamp(ranked_managed(self._home(), cache))
+        except Unreadable as failed:
+            return f"unreadable: {failed}"  # never what a launch read
+
+    def _launched_under(self) -> str:
+        """What the account's managed sources say of the classification now, read afresh.
+
+        The ones a process about to start reads: the account's own copy of the server's
+        settings, which its virtual home is about to be given.
+        """
+        try:
+            return claude_billing.stamp(ranked_managed(self._home()))
+        except Unreadable as failed:
+            return f"unreadable: {failed}"  # never what a launch read
+
+    def _shut(self) -> None:
+        """Ends the process up as every session does, what its managed sources said kept.
+
+        Read before its virtual home goes with it, so that a try reading them again as it ends
+        (:meth:`_settles`) reads what the process ran under, not a home no longer there.
+        """
+        if self._housed is not None and self._held is not None:
+            self._last_seen = self._stamped()
+        super()._shut()
+
+    def _authed(self, told: str) -> dict[str, Any]:
+        """What `claude auth status --json` says, run as this session's process is run.
+
+        Through the same launch: its account's environment, its virtual home, the machine and
+        the directory it runs in, and the settings its command line says. Nothing for an
+        answer that is not one, which classifies nothing.
+
+        Args:
+          told: The settings the process's command line says.
+        """
+        argv = ["claude", "--settings", told, "auth", "status", "--json"]
+        try:
+            launch, environ, home = self._spawning(argv)
+            try:
+                done = run(
+                    launch,
+                    env=environ,
+                    cwd=None if self._agent.anchor is not None else self._workspace(),
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                    stdin=subprocess.DEVNULL,
+                )
+            finally:
+                if home is not None:
+                    home.drop()
+            said: object = json.loads(done.stdout) if done.returncode == 0 else None
+        except Exception:  # noqa: BLE001 -- a probe failing any way is the one fact
+            # Building its launch (its home, its callbacks), running it, or reading what it
+            # said: however the probe fails, it said nothing a classification can rest on.
+            return {}
+        if not isinstance(said, dict):
+            return {}
+        answer = cast("dict[str, Any]", said)
+        # Signed out, by its own account: whatever else it says is not how it is billed.
+        return {} if answer.get("loggedIn") is False else answer
+
+    def _around(self) -> claude_billing.Environment:
+        """The effective environment of a process about to start, as Claude Code resolves it.
+
+        Nothing read for a `claude` started on another machine, or in a target's own
+        environment, whose layers nothing here reads.
+        """
+        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
+
+        anchor = self._agent.anchor
+        if anchor is not None and (anchor.native or elsewhere(anchor)):
+            return claude_billing.UNREAD
+        try:
+            managed_layers, ranked = layered(
+                self._home(), self._project(), {"env": self._aliased()}
+            )
+        except Unreadable as failed:
+            return claude_billing.unreadable(str(failed))
+        return claude_billing.environment(managed_layers, ranked, self._environ())
+
+    def _project(self) -> list[Mapping[str, Any]]:
+        """The project's settings layers, as the Claude about to start reads them.
+
+        Off this machine's disk; or, for a Claude that runs here on work of another machine,
+        off that one, which is what this machine's mirror of it shows the CLI, fetched
+        there rather than whatever the mirror holds before it fetches.
+
+        Raises:
+          Unreadable: For a file that is there and cannot be read, or a machine that cannot
+            be reached or answers that it cannot.
+        """
+        from hmz.harnessdrivers.engine import fetched
+
+        anchor = self._agent.anchor
+        if anchor is None:
+            return project_layers(Path(self._workspace()))
+        layers: list[Mapping[str, Any]] = []
+        for name in PROJECT:
+            there = str(Path(self.cwd) / ".claude" / name)
+            try:
+                held = fetched(anchor, there)
+            except (ValueError, OSError) as failed:
+                raise Unreadable(there) from failed
+            layers.append({} if held is None else parsed(held, there))
+        return layers
 
     def _asked(self, model: str) -> str:
         """The model a request was asked of, where a report of its message names `model`.
@@ -2216,9 +2173,9 @@ class ClaudeCodeSession(StreamSessionBase):
         tokens = {
             model: total
             for model, said in risen.items()
-            if (total := sum(said[kind] for kind in _KINDS)) > 0
+            if (total := sum(said[kind] for kind in records.KINDS)) > 0
         }
-        return tokens, _usage(sum(models.values(), Counter[str]())), models
+        return tokens, records.usage(sum(models.values(), Counter[str]())), models
 
     def _tells_totals(
         self,
@@ -2239,15 +2196,17 @@ class ClaudeCodeSession(StreamSessionBase):
 
         Exact only where the requests the stream showed are the whole of what the totals hold:
         each request settled has an id, final usage a `message_delta` said, and one model whose
-        total rose that its name can be (:func:`_candidates`); and at each model, the requests
-        settled there add up, kind by kind, to exactly what its total rose by, and to the
+        total rose that its name can be (:func:`~.claude_records.candidates`); and at each
+        model, the requests settled there add up, kind by kind, to exactly what its total rose
+        by, and to the
         one-hour writes it states. Each request's surcharge and one-hour writes are then its
         own, and the charge is what was spent. Nothing is apportioned: anything else is not
         exact (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), and neither is a
         request held back at a name the totals have not given that more than one model could
-        have (:func:`_alike`); a latest message of a subagent still running that the stream
-        neither showed closing nor still being written, charged at nothing; nor, against totals
-        written down when a process ended (`stale`), a request it was still writing, charged at
+        have (:func:`~.claude_records.alike`); a latest message of a subagent still running
+        that the stream neither showed closing nor still being written, charged at nothing;
+        nor, against totals written down when a process ended (`stale`), a request it was
+        still writing, charged at
         nothing beyond them, or one they do not hold, kept as it was reported, since they may
         be older than it.
 
@@ -2266,7 +2225,9 @@ class ClaudeCodeSession(StreamSessionBase):
             requests.setdefault(request, Counter()).update(counted)
             if model or request not in named:
                 named[request] = model
-        exact = True
+        # Totals of a process that never said its `system/init`: spent under a classification
+        # nothing confirmed, whatever they come to -- nothing among it.
+        exact = stale or self._held is None or self._held.billed.confirmed
         going: set[str] = set()
         # Latest messages of subagents still running that the stream neither showed closing
         # nor showed being written: charged at nothing here, which is all that is known of
@@ -2299,7 +2260,7 @@ class ClaudeCodeSession(StreamSessionBase):
                 continue
             if not request or request not in self._closed:
                 exact = False  # no id tells it apart, or what it came to was never said
-            candidates = _candidates(named[request], risen)
+            candidates = records.candidates(named[request], risen)
             if len(candidates) == 1:
                 mine.setdefault(candidates[0], []).append(request)
                 continue
@@ -2321,48 +2282,57 @@ class ClaudeCodeSession(StreamSessionBase):
                 heard.update(whole)
                 tiers.update(
                     self._tiered(
-                        {kind: whole[kind] for kind in _AS_IT_GOES},
+                        {kind: whole[kind] for kind in records.AS_IT_GOES},
                         model,
-                        hour=whole[_HOUR],
-                        tier=tier_of(self._served_at.get(request, ("", ""))),
+                        hour=whole[records.HOUR],
+                        tier=records.tier_of(self._served_at.get(request, ("", ""))),
                     )
                 )
                 if self._hurried and not self._served_at.get(request, ("", ""))[0]:
                     exact = False  # asked to be fast, and nothing said how fast it was
-            if any(heard[kind] != rise[kind] for kind in _AS_IT_GOES) or (
-                rise[_HOUR] and heard[_HOUR] != rise[_HOUR]
+            if any(heard[kind] != rise[kind] for kind in records.AS_IT_GOES) or (
+                rise[records.HOUR] and heard[records.HOUR] != rise[records.HOUR]
             ):
                 exact = False  # the requests settled here are not all its total holds
-            if rise[_SEARCHED]:
+            if rise[records.SEARCHED]:
                 exact = False  # it searched the web, which no price here prices
             # The one-hour writes, as the totals say them or else as the requests did, and never
             # more than the writes the totals settle.
-            hour = min(rise[_HOUR] or heard[_HOUR], rise["cache_write"])
+            hour = min(rise[records.HOUR] or heard[records.HOUR], rise["cache_write"])
             # No surcharge on more of a kind than the totals settle: where they hold less than
             # its requests said, the charge is not exact above, and a surcharge on what they
             # dropped would charge for what was never spent.
-            said[model] = Counter({kind: rise[kind] for kind in _AS_IT_GOES}) + Counter(
+            said[model] = Counter(
+                {kind: rise[kind] for kind in records.AS_IT_GOES}
+            ) + Counter(
                 {
-                    mark: min(n, rise[kind] if kind in _AS_IT_GOES else hour)
+                    mark: min(n, rise[kind] if kind in records.AS_IT_GOES else hour)
                     for mark, n in tiers.items()
                     for kind in (mark.partition(">")[0],)
                 }
             )
             if hour:
-                said[model][_HOUR] = hour
+                said[model][records.HOUR] = hour
+            # Served from where its process is priced: every kind of what the totals settle,
+            # whether or not the stream showed a request of it, as :meth:`_tiered` marks one
+            # -- which multiplies all the model comes to, its one-hour writes among it.
+            if place := self._placed:
+                for kind in records.AS_IT_GOES:
+                    if said[model][kind] > 0:
+                        said[model][f"{kind}>@{place}"] = said[model][kind]
         kept: dict[str, Counter[str]] = {}
         for (request, model), counted in self._reported.items():
             if request in going:
                 kept.setdefault(model, Counter()).update(counted)
-                if model not in self._counted and model == _undated(model):
+                if model not in self._counted and model == records.undated(model):
                     exact = False  # held back at a name more than one model could have
         attempt = self._attempting()
         if not exact:
             attempt.inexact()
         attempt.states(
-            {model: _usage(spent) for model, spent in said.items()},
+            {model: records.usage(spent) for model, spent in said.items()},
             Usage(),
-            {model: _usage(counted) for model, counted in kept.items()},
+            {model: records.usage(counted) for model, counted in kept.items()},
             whole=True,
         )
         # What crossed the wire beyond what was counted live of the requests these totals
@@ -2378,7 +2348,7 @@ class ClaudeCodeSession(StreamSessionBase):
         )
         owed = {
             kind: tokens
-            for kind in set(whole) - {_SEARCHED}
+            for kind in set(whole) - {records.SEARCHED}
             if ">" not in kind and (tokens := whole[kind] - settled[kind]) > 0
         }
         self._done |= {
@@ -2394,7 +2364,7 @@ class ClaudeCodeSession(StreamSessionBase):
             # Not a turn of the model: the requests it is settling up for have each been
             # counted already, and counting this as one more would put a turn in the average
             # that never happened.
-            self._metered(_usage(owed), turn=False)
+            self._metered(records.usage(owed), turn=False)
         return said
 
     def _charge(
@@ -2423,7 +2393,11 @@ class ClaudeCodeSession(StreamSessionBase):
                 tokens, work.tokens = work.tokens, Counter()
                 cost, work.usage = work.usage, Usage()
                 models, work.models = work.models, {}
-        return tokens, cost, {model: _usage(spent) for model, spent in models.items()}
+        return (
+            tokens,
+            cost,
+            {model: records.usage(spent) for model, spent in models.items()},
+        )
 
     def _running(self, running: str) -> str:
         """What to say where Claude is running another model than the one it was told.
@@ -2535,7 +2509,7 @@ class ClaudeCodeSession(StreamSessionBase):
         return self._agent.hooks.hooked(Moment.PERMISSION_REQUEST)
 
     def _policy(self) -> dict[str, str]:
-        """What this machine's managed settings forbid a Claude started now, as :func:`_managed`.
+        """What this machine's managed settings forbid a Claude started now, as :func:`managed`.
 
         Read off the files Claude itself reads them from, before it is started, rather than
         found out by starting one: a launch the settings forbid is then never made. Nothing
@@ -2547,7 +2521,7 @@ class ClaudeCodeSession(StreamSessionBase):
         """
         if self._agent.anchor is not None:
             return {}
-        return _managed(self._home())
+        return managed(self._home())
 
     def _home(self) -> Path:
         """Claude's own home for the account, which the virtual home a Claude starts in copies.
@@ -2581,7 +2555,7 @@ class ClaudeCodeSession(StreamSessionBase):
             f"{key} in {self._forbidding[key]} drops {what}"
             for key, what, needed in (
                 ("disableSideloadFlags", "the flow's callbacks", offers),
-                (_MANAGED_MCP, "the flow's callbacks", offers),
+                (MANAGED_MCP, "the flow's callbacks", offers),
                 ("allowManagedPermissionRulesOnly", "allowed_tools", bounds),
             )
             if needed and key in self._forbidding
@@ -2841,27 +2815,76 @@ class ClaudeCodeSession(StreamSessionBase):
         proc = self._proc
         assert proc is not None  # noqa: S101
         assert proc.stdout is not None  # noqa: S101
-        named = f"hmz-{uuid.uuid4()}"
-        self._send(
-            json.dumps(
-                {"type": "control_request", "request_id": named, "request": request}
+        # What it says besides its answer -- the end of a turn of its own -- is charged to this
+        # try under how the process is billed, read again before and after: told what an init
+        # confirmed, and not known where it moved, the process then ended.
+        moved = self._held_around()
+        try:
+            named = f"hmz-{uuid.uuid4()}"
+            self._send(
+                json.dumps(
+                    {"type": "control_request", "request_id": named, "request": request}
+                )
+                + "\n"
             )
-            + "\n"
-        )
-        with Watchdog(self, riding=lambda: self._proc) as watch:
-            for line in proc.stdout:
-                watch.saw()
-                answered = _answer_to(line, named)
-                if answered is not None:
-                    return answered
-                for _ in self._read(line):
-                    pass  # nothing of a turn of ours: there is none
-        status = proc.wait()
-        if self._draining is not None:
-            self._draining.join(timeout=DRAIN_SECONDS)
-        complained = "".join(self._complaints)
-        self._shut()
-        raise Failed(status or 1, ["claude"], "", complained)
+            with Watchdog(self, riding=lambda: self._proc) as watch:
+                for line in proc.stdout:
+                    watch.saw()
+                    answered = _answer_to(line, named)
+                    if answered is not None:
+                        return answered
+                    for _ in self._read(line):
+                        pass  # nothing of a turn of ours: there is none
+            status = proc.wait()
+            if self._draining is not None:
+                self._draining.join(timeout=DRAIN_SECONDS)
+            complained = "".join(self._complaints)
+            self._shut()
+            raise Failed(status or 1, ["claude"], "", complained)
+        finally:
+            # However the ask ended: billing that moved, before it or since, leaves what was
+            # drained not known and the process ended, even where the second read matches.
+            if self._held_around(after=True) or moved:
+                self._attempting().inexact()
+                self._shut()
+                self._held = None
+
+    def _held_around(self, *, after: bool = False) -> bool:
+        """Reads how the process up is billed around a control request, telling the try.
+
+        Read again (:meth:`_drifts`): before the ask, a classification an init confirmed is
+        told to the try, and one no init confirmed leaves it not known; either read finding
+        the billing moved leaves it not known (:meth:`_control`, which ends the process).
+
+        Args:
+          after: Whether this is the read as the ask ends.
+
+        Returns:
+          Whether its billing moved.
+        """
+        held = self._held
+        if held is None:
+            return False
+        if (self.strictly_capped and not held.pinned) or self._drifts(held):
+            # Unpinned under a cap that came on since it launched, or its billing moved: what it
+            # drains from here is not the classification's, priced as a process not known is.
+            why = "its billing moved since it launched"
+            self._held = replace(
+                held,
+                billed=replace(
+                    claude_billing.invalidated(held.billed, why, held.env),
+                    confirmed=held.billed.confirmed,
+                ),
+                invalid=why,
+            )
+            self._attempting().inexact()
+            return True
+        if not after:
+            if held.billed.confirmed:
+                held.billed.charges(self._attempting())
+            else:
+                self._attempting().inexact()
+        return False
 
     def _hold(self, work: Background) -> None:
         """Arm the deadline just once. Only idle waiting gets watchdog credit."""
@@ -2944,10 +2967,13 @@ class ClaudeCodeSession(StreamSessionBase):
                 text="\n".join(self._sofar).strip(),
                 tokens=work.tokens
                 + Counter(
-                    {model: int(_usage(fed).total) for model, fed in heard.items()}
+                    {
+                        model: int(records.usage(fed).total)
+                        for model, fed in heard.items()
+                    }
                 ),
-                spent=work.usage + _usage(sum(heard.values(), Counter[str]())),
-                models={model: _usage(spent) for model, spent in models.items()},
+                spent=work.usage + records.usage(sum(heard.values(), Counter[str]())),
+                models={model: records.usage(spent) for model, spent in models.items()},
             )
         finally:
             if work := self._background:
@@ -3018,12 +3044,24 @@ class ClaudeCodeSession(StreamSessionBase):
             yield from self._launched(prompt, schema)
 
     def _launched(self, prompt: str, schema: type[BaseModel] | None) -> Iterator[Event]:
-        """One process taking the turn, and what it saved counted if it fails."""
+        """One process taking the turn, what it saved counted if it fails, and its billing read.
+
+        A try refused before anything of it was sent spent nothing and saved nothing. Every
+        other try, however it ends, has its process's billing read again as it does
+        (:meth:`_settles`).
+        """
+        refused = False
         try:
             yield from self._attempt(prompt, schema)
+        except _Refused:
+            refused = True
+            raise
         except Failed:
             self._salvaged()
             raise
+        finally:
+            if not refused:
+                self._settles()
 
     def _read(self, line: str) -> Iterator[Event]:
         """Reads one event Claude wrote, as the things it says the agent did.
@@ -3153,6 +3191,7 @@ class ClaudeCodeSession(StreamSessionBase):
                     self._tried_in = (self._nth_ask, self._named)
             if said.get("subtype") == "init":
                 self._listed(said)
+                self._confirms(said)
             if said.get("subtype") == "init" and (
                 instead := self._running(str(said.get("model") or ""))
             ):
@@ -3607,7 +3646,7 @@ class ClaudeCodeAgent(AgentBase):
 
     #: What it counts, read off the same table its driver reads a usage with, so that
     #: what a run is told this backend reports is what its driver actually parses.
-    counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+    counts: ClassVar[frozenset[str]] = frozenset(records.KINDS)
 
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent that has found out nothing about its accounts yet.
