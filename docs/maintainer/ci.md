@@ -28,7 +28,7 @@ edit of its title or its base: its check `release-line` takes only fixes picked 
 | `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
-| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10 and 6.12 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
+| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr-check.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the
