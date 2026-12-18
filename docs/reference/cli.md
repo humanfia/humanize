@@ -3230,6 +3230,8 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `api_equivalent` | `number\|string\|null` | What of `usage.cost` was spent under a subscription sign-in, priced at list rates, `Infinity` where `usage.cost` is, or null with `usage`. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
+| `calls[].done` | `number\|string\|null` | How much of its work the call reports done, in units its flow picks, as text where it is not finite, or null where it reports nothing. |
+| `calls[].total` | `number\|string\|null` | How much work the call reports there is, as text where it is not finite, or null where it reports none. |
 
 ### hmz epic list
 
