@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
+from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -37,7 +39,7 @@ from tests.homes import setting
 from tests.integration.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Usage
@@ -991,6 +993,52 @@ def test_a_turn_fails_for_what_is_owed_or_a_deadline_only_until_its_answer_is_in
         work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
     assert work.unfinished is fails
+
+
+@pytest.mark.parametrize(
+    "outstanding", [False, True], ids=["overdue", "overdue-work-left"]
+)
+def test_an_attempt_ending_cuts_a_process_a_stop_request_is_held_up_on(
+    claude: Standins, monkeypatch: pytest.MonkeyPatch, outstanding: bool
+) -> None:
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.05)
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    cut = threading.Event()
+    work = Background({})
+    # The wait timer's thread, writing a stop request to a process that does not read: it goes
+    # on until the process is cut, and the cleanup that would cut it is cancelled with the
+    # attempt.
+    writing = threading.Event()
+
+    def held() -> None:
+        writing.set()
+        cut.wait()
+
+    work.timer = threading.Timer(0, held)
+    work.timer.daemon = True
+    work.timer.start()
+    assert writing.wait(10)
+    work.cleanup = threading.Timer(60, cut.set)
+    work.overdue = True
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(session, "_cuts", cut.set)
+    # Shutting takes the lock that write is held under: it comes after the cut, or never.
+    monkeypatch.setattr(
+        session, "_shut", lambda: cut.is_set() or pytest.fail("shut first")
+    )
+
+    def nothing(self: object, prompt: str, schema: object = None) -> Iterator[object]:
+        return iter(())
+
+    monkeypatch.setattr(StreamSessionBase, "_stream", nothing)
+
+    with pytest.raises(Unrecoverable):
+        list(session._attempt("go", None))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert cut.is_set()
+    assert not work.timer.is_alive()
 
 
 def test_a_stop_hook_does_not_restart_the_wait(

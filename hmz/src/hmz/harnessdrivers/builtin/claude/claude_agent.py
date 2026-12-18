@@ -1380,21 +1380,35 @@ class ClaudeCodeSession(Reading):
                     if work.cleanup is not None:
                         work.cleanup.cancel()
                 work.quiet.close()
+                waited = work.cleanup is not None and work.timer is not None
+                if waited and work.timer is not None:
+                    # No late stop requests on a reused stream, and before the shut below,
+                    # which takes the lock a held-up stop request is written under.
+                    self._joined(work.timer)
                 if work.outstanding:
                     # A ceiling, failure or abandoned stream must not let this
                     # process answer a different turn with its late notifications.
                     self._shut()
-                if work.cleanup is not None and work.timer is not None:
-                    # No late stop requests on a reused stream. EOF during
-                    # cleanup is a failed wait, even before the grace runs out.
-                    work.timer.join()
-                    if work.unfinished and not self._cutting():
-                        raise Unrecoverable(
-                            1,
-                            ["claude"],
-                            "",
-                            work.timeout(claude_reading.BACKGROUND_WAIT),
-                        )
+                if waited and work.unfinished and not self._cutting():
+                    # EOF during cleanup is a failed wait, even before the grace runs out.
+                    raise Unrecoverable(
+                        1,
+                        ["claude"],
+                        "",
+                        work.timeout(claude_reading.BACKGROUND_WAIT),
+                    )
+
+    def _joined(self, timer: threading.Timer) -> None:
+        """Waits for the wait timer's thread, which may be writing stop requests to the process.
+
+        A write held up on a process that does not read is what the cleanup window's lapse
+        breaks, and the window is cancelled with the attempt: so the wait is for as long as the
+        window, and then the process is cut, which ends the write, and waited for again.
+        """
+        timer.join(claude_reading.BACKGROUND_CLEANUP)
+        if timer.is_alive():
+            self._cuts()
+            timer.join()
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
