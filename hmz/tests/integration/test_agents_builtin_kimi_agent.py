@@ -8,7 +8,7 @@ import os
 import signal
 import subprocess
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
@@ -123,6 +123,21 @@ class _Daemon:
     refusal: str = "refused"
     #: The permission mode its profile route says the session is at, where it says one.
     holds: str | None = None
+    models: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: Default thinking level a fresh session resolves per model alias (empty = omitted).
+    defaults: dict[str, str] = field(default_factory=lambda: {"kimi-k2": "medium"})
+    #: Stateful per-session `(model, thinking, swarm_mode)` held by the daemon.
+    sessions: dict[str, dict[str, Any]] = field(
+        default_factory=dict[str, dict[str, Any]]
+    )
+    #: `(model, thinking, swarm_mode)` active when each prompt ran.
+    ran: list[tuple[str, str, bool]] = field(
+        default_factory=list[tuple[str, str, bool]]
+    )
+    #: Probe or closed sessions deleted through `:delete`.
+    deleted: list[str] = field(default_factory=list[str])
+    active: str = _SESSION
+    _seq: int = 0
     #: What its `/meta` says of the protocol it speaks.
     meta: dict[str, Any] = field(
         default_factory=lambda: {
@@ -145,7 +160,16 @@ class _Daemon:
         ]
     )
 
-    def prompted(self, body: Any) -> dict[str, Any]:
+    def prompted(self, sid: str, body: Any) -> dict[str, Any]:
+        state = self.sessions.get(sid, {})
+        self.ran.append(
+            (
+                str(state.get("model") or ""),
+                str(state.get("thinking") or ""),
+                bool(state.get("swarm_mode")),
+            )
+        )
+        self.active = sid
         n = len(self.turns)
         mine = {
             "type": "user_message",
@@ -167,33 +191,69 @@ class _Daemon:
         )
         return {"user_message_id": f"u{n}", "prompt_id": f"p{n}", "status": "running"}
 
+    def _profiled(self, sid: str, body: dict[str, Any] | None) -> dict[str, Any]:
+        cfg: dict[str, Any] = (body or {}).get("agent_config") or {}
+        state = self.sessions.setdefault(sid, {})
+        if model := cfg.get("model"):
+            if "thinking" in cfg:
+                state["thinking"] = cfg["thinking"]
+            elif "thinking" not in state:
+                state["thinking"] = self.defaults.get(str(model), "")
+            state["model"] = str(model)
+        if "swarm_mode" in cfg:
+            state["swarm_mode"] = bool(cfg["swarm_mode"])
+        agent: dict[str, Any] = {}
+        if self.holds:
+            agent["permission_mode"] = self.holds
+        if state.get("thinking"):
+            agent["thinking"] = state["thinking"]
+        return {"agent": agent} if agent else {}
+
     def answer(self, method: str, route: str, body: Any) -> Any:
-        at = f"/sessions/{_SESSION}"
         path, _, query = route.partition("?")
+        parts = path.strip("/").split("/")
         if method == "POST":
             if path == "/sessions":
-                return {"id": _SESSION}
-            if path == f"{at}/prompts":
-                return self.prompted(body)
-            if path == f"{at}/profile":
-                return {"agent": {"permission_mode": self.holds}} if self.holds else {}
-            if path.startswith(f"{at}/interactions/"):
-                ident = path.rsplit("/", 1)[1]
+                sid = _SESSION if _SESSION not in self.sessions else f"p-{self._seq}"
+                self._seq += 1
+                self.sessions[sid] = {}
+                return {"id": sid}
+            if (
+                len(parts) == 2
+                and parts[0] == "sessions"
+                and parts[1].endswith(":delete")
+            ):
+                sid = parts[1].removesuffix(":delete")
+                self.deleted.append(sid)
+                self.sessions.pop(sid, None)
+                return {"deleted": True}
+            if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "prompts":
+                return self.prompted(parts[1], body)
+            if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "profile":
+                return self._profiled(parts[1], body)
+            if (
+                len(parts) == 4
+                and parts[0] == "sessions"
+                and parts[2] == "interactions"
+            ):
+                ident = parts[3]
                 self.interactions = [
                     one for one in self.interactions if one["interaction_id"] != ident
                 ]
             return {}
         if path == "/meta":
             return self.meta
-        if path == at:
+        if path == "/models":
+            return {"items": self.models}
+        if len(parts) == 2 and parts[0] == "sessions":
             pending = self.interactions[0]["kind"] if self.interactions else "none"
-            return {"id": _SESSION, "activity": "idle", "pending_interaction": pending}
-        if path == f"{at}/interactions":
+            return {"id": parts[1], "activity": "idle", "pending_interaction": pending}
+        if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "interactions":
             return {"items": self.interactions}
-        if path == f"{at}/agents/main/turns":
+        if len(parts) == 5 and parts[0] == "sessions" and parts[4] == "turns":
             size = int(dict(one.split("=") for one in query.split("&"))["page_size"])
             return {"turns": self.turns[-size:], "has_more": len(self.turns) > size}
-        if path == f"{at}/skills":
+        if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "skills":
             return {"skills": self.skills}
         return {}
 
@@ -215,21 +275,22 @@ class _Daemon:
 
     def connect(self, url: str, **_: Any) -> _Socket:
         assert url == "ws://127.0.0.1:5494/api/v1/ws"
+        sid = self.active
         n = len(self.turns)
         events: list[dict[str, Any]] = [
-            {"type": "turns", "session_id": _SESSION, "agent_id": "main", "turns": []},
+            {"type": "turns", "session_id": sid, "agent_id": "main", "turns": []},
             {"type": "response", "request_id": "hmz", "code": 0},
             {"type": "ping"},
             {
                 "type": "turn.updated",
-                "session_id": _SESSION,
+                "session_id": sid,
                 "agent_id": "main",
                 "turn_id": f"t{n}",
                 "step": {"index": 1, "usage": {"input_other": 3, "output": 1}},
             },
             *self.frames,
             {"type": "turn.ended", "session_id": "someone-else", "agent_id": "main"},
-            {"type": "turn.ended", "session_id": _SESSION, "agent_id": "main"},
+            {"type": "turn.ended", "session_id": sid, "agent_id": "main"},
         ]
         return _Socket(self, iter(events))
 
@@ -391,7 +452,9 @@ def test_a_turn_is_a_prompt_posted_and_the_items_it_answers_with(
         "error",
     ]
     assert set(daemon.headers) == {"Bearer tok"}
-    assert daemon.posted("/sessions") == [{"workspace_root": str(tmp_path)}]
+    assert daemon.posted("/sessions") == [
+        {"workspace_root": str(tmp_path), "agent_config": {"model": "kimi-k2"}}
+    ]
     assert daemon.posted(f"/sessions/{_SESSION}/prompts") == [
         {"content": [{"type": "text", "text": "hello"}]}
     ]
@@ -518,8 +581,140 @@ def test_the_session_profile_carries_how_the_agent_is_configured(
     monkeypatch.setattr(fence, "enforceable", fenceable)
     _turn(made(**said).new(tmp_path))
 
-    (profile,) = daemon.posted(f"/sessions/{_SESSION}/profile")
-    assert profile["agent_config"] == {"model": "kimi-k2", "swarm_mode": False, **told}
+    profiles = daemon.posted(f"/sessions/{_SESSION}/profile")
+    initial = [{"model": "kimi-k2"}] if "effort" in said else []
+    assert [post["agent_config"] for post in profiles] == [
+        *initial,
+        {"model": "kimi-k2", "swarm_mode": False, **told},
+    ]
+
+
+def test_auto_restores_the_current_models_thinking_and_leaves_the_swarm(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+) -> None:
+    del server
+    # Only the alias mapping comes from `/models`; defaults come from Kimi's profile response,
+    # even for a model absent from `/models` (e.g. `adaptive_thinking` or custom provider).
+    daemon.models = [{"model": "env", "display_name": "kimi-k2"}]
+    daemon.defaults = {"env": "medium", "other": "low"}
+    agent = made(effort="swarmmax")
+    session = agent.new(tmp_path)
+    _turn(session)
+    # First turn started with an override, yet learned the opening default on that same session.
+    session.effort = "auto"
+    _turn(session)
+    assert len(daemon.posted("/sessions")) == 1
+    assert daemon.deleted == []
+
+    agent.reconfigure(replace(agent.config, model="other", effort="high"))
+    for effort in ("auto", "", "swarm", "high", "swarmauto", "auto"):
+        session.effort = effort
+        _turn(session)
+
+    # A replacement daemon can resolve another default for the same alias.
+    session.offers([_SECRET])
+    daemon.defaults["other"] = "medium"
+    _turn(session)
+
+    assert daemon.ran == [
+        ("env", "max", True),
+        ("env", "medium", False),
+        ("other", "low", False),
+        ("other", "high", False),
+        ("other", "low", True),
+        ("other", "high", False),
+        ("other", "low", True),
+        ("other", "low", False),
+        ("other", "medium", False),
+    ]
+    assert len(daemon.deleted) == 2
+
+
+def test_resumed_and_forked_sessions_probe_unknown_defaults_and_reuse_known_ones(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    del server
+    daemon.defaults = {"kimi-k2": "medium", "other": "low"}
+    agent = made()
+    parent = agent.new(tmp_path)
+    _turn(parent)
+    parent.effort = "high"
+    _turn(parent)
+
+    def forking(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, "Forked to k-2\n", "")
+
+    monkeypatch.setattr(subprocess, "run", forking)
+
+    # Fork inherits the already-learned default on the same daemon without another probe.
+    child = parent.fork()
+    assert isinstance(child, KimiCodeCLISession)
+    child.effort = "auto"
+    daemon.sessions["k-2"] = dict(daemon.sessions[_SESSION])
+    daemon.active = "k-2"
+    _turn(child)
+    assert daemon.deleted == []
+
+    # Forking onto an unseen model probes a fresh session for that model and deletes it.
+    other = made(model="other")
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / "saved-1.json").write_text("{}", encoding="utf-8")
+    forked_other = other.recall("saved-1", kept, tmp_path).fork()
+    assert isinstance(forked_other, KimiCodeCLISession)
+    daemon.sessions["k-2"] = {"model": "other", "thinking": "high", "swarm_mode": False}
+    daemon.active = "k-2"
+    _turn(forked_other)
+
+    assert daemon.ran == [
+        ("kimi-k2", "medium", False),
+        ("kimi-k2", "high", False),
+        ("kimi-k2", "medium", False),
+        ("other", "low", False),
+    ]
+    assert len(daemon.deleted) == 1
+
+
+def test_auto_does_not_prompt_at_a_saved_override_if_default_cannot_be_established(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+) -> None:
+    del server
+    daemon.defaults = {}
+    session = made(effort="high").new(tmp_path)
+    _turn(session)
+    session.effort = "auto"
+    with pytest.raises(Unrecoverable, match="default thinking level"):
+        _turn(session)
+    assert daemon.ran == [("kimi-k2", "high", False)]
+    assert len(daemon.deleted) == 1
+
+
+def test_a_transient_models_failure_is_not_cached_as_the_alias(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+) -> None:
+    del server
+    daemon.models = [{"model": "custom/opus", "display_name": "kimi-k2"}]
+    daemon.defaults = {"custom/opus": "medium"}
+    daemon.refused = {"/models", "/sessions"}
+    session = made().new(tmp_path)
+    with pytest.raises(Failed):
+        _turn(session)
+    daemon.refused = set()
+    _turn(session)
+    assert daemon.ran == [("custom/opus", "medium", False)]
 
 
 @pytest.mark.parametrize("asking", ["hook", "answerer"])
@@ -1256,19 +1451,11 @@ def test_a_model_named_as_its_endpoint_names_it_is_told_by_its_alias(
     daemon: _Daemon,
     server: list[Process],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     models: list[dict[str, Any]],
     told: str,
 ) -> None:
     del server
-    original = daemon.answer
-
-    def answer(method: str, route: str, body: Any) -> Any:
-        if route == "/models":
-            return {"items": models}
-        return original(method, route, body)
-
-    monkeypatch.setattr(daemon, "answer", answer)
+    daemon.models = models
 
     _turn(made().new(tmp_path))
 

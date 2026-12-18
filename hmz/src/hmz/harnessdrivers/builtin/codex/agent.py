@@ -282,23 +282,6 @@ def _held(fence: Fence, cwd: str) -> dict[str, Any]:
     }
 
 
-def _thinking(effort: str) -> dict[str, str]:
-    """How hard to think, as a turn carries it -- or nothing at all, where there is no rung.
-
-    An agent at no rung is one Humanize says nothing to Codex about, so the key is left out
-    rather than sent empty: `effort: ""` is a value the app server reads as a rung it does not
-    have, where an absent key is the model run at whatever its own default is. Which is what
-    an agent asked for at `auto` means.
-
-    Args:
-      effort: The rung, in Codex's own wording, or "" for no rung at all.
-
-    Returns:
-      The one key to merge into the turn, or an empty mapping.
-    """
-    return {"effort": effort} if effort else {}
-
-
 #: The `/` commands of Codex's own prompt that hmz serves by calling the app server, with what
 #: each does, in the words of Codex's own list where it has one (codex-cli 0.163.0).
 _CALLED_COMMANDS = (
@@ -454,6 +437,8 @@ class CodexSession(SessionBase):
         #: The model this conversation was moved to by a `/model` of a chat, or None for the
         #: agent's own.
         self._model: str | None = None
+        self._overridden_on: _AppServer | None = None
+        self._default_effort: str | None = None
         #: Codex's own skills for this conversation's workspace, by name, as `skills/list`
         #: last said them; None until asked, and again whenever a conversation opens.
         self._listed: dict[str, _Skill] | None = None
@@ -808,6 +793,28 @@ class CodexSession(SessionBase):
                 kind="result", text=said, tokens=spent, spent=costing, models=models
             )
 
+    def _thinking(self, server: _AppServer) -> dict[str, Any]:
+        """An omitted or null turn/start.effort keeps the previous override."""
+        model, effort = self.model, self.effort
+        if effort:
+            self._overridden_on = server
+        elif self._overridden_on is server:
+            effort = self._default_effort
+            if not effort:
+                # A null effort in the mode's settings clears the override. Codex
+                # picks the model default, even for a model absent from model/list.
+                settings = {
+                    "model": model,
+                    "reasoning_effort": None,
+                    # null injects the mode's built-in instructions on 0.153.4.
+                    "developer_instructions": "",
+                }
+                return {
+                    "model": model,
+                    "collaborationMode": {"mode": "default", "settings": settings},
+                }
+        return {"model": model, "effort": effort} if effort else {"model": model}
+
     def _served_on(
         self,
         server: _AppServer,
@@ -836,14 +843,15 @@ class CodexSession(SessionBase):
                     "input": self._inputs(served.line, text)
                     if served.native
                     else [text],
-                    "model": self.model,
-                    **_thinking(self.effort),
+                    **self._thinking(server),
                 }
                 if schema is not None:
                     started["outputSchema"] = strict(schema.model_json_schema())
                 while True:
                     try:
                         yield from server.turn(started | turned, self._running)
+                        if "collaborationMode" in started:
+                            self._overridden_on = None
                         break
                     except Unrecoverable:
                         raise
@@ -1041,28 +1049,32 @@ class CodexSession(SessionBase):
                     # loads that thread and answers with a thread of its own holding what it
                     # had got to, which is this session.
                     forked = {"threadId": self._forked_from, **opened}
-                    return str(
-                        server.call("thread/fork", forked)["thread"]["id"]
-                    ), settings
-                if server.ledger is None or server.refused:
-                    return str(
-                        server.call("thread/start", opened)["thread"]["id"]
-                    ), settings
-                # Told what each response spends as it lands (:mod:`.ledger`); opened
-                # without it where it is refused, and then not accounted.
-                try:
-                    started = server.call(
-                        "thread/start", opened | {"experimentalRawEvents": True}
-                    )
-                except Failed as refused:
-                    started = server.call("thread/start", opened)
-                    why = f"its app server refused it raw events ({refused})"
-                    self._unaccounted = self._unaccounted or why
-                    return str(started["thread"]["id"]), settings
-                said = started["thread"]
-                server.ledger.opened(str(said["id"]), str(said.get("path") or ""))
-                self._unaccounted = self._unaccounted or accounted.unanswered(started)
-                return str(said["id"]), settings
+                    result = server.call("thread/fork", forked)
+                elif server.ledger is None or server.refused:
+                    result = server.call("thread/start", opened)
+                else:
+                    # Told what each response spends as it lands (:mod:`.ledger`); opened
+                    # without it where it is refused, and then not accounted.
+                    try:
+                        result = server.call(
+                            "thread/start", opened | {"experimentalRawEvents": True}
+                        )
+                    except Failed as refused:
+                        result = server.call("thread/start", opened)
+                        why = f"its app server refused it raw events ({refused})"
+                        self._unaccounted = self._unaccounted or why
+                    else:
+                        said = result["thread"]
+                        server.ledger.opened(
+                            str(said["id"]), str(said.get("path") or "")
+                        )
+                        self._unaccounted = self._unaccounted or accounted.unanswered(
+                            result
+                        )
+                # A configured workspace effort is already in the opening reply.
+                self._overridden_on = None
+                self._default_effort = result.get("reasoningEffort")
+                return str(result["thread"]["id"]), settings
 
             self._unaccounted = ""
             self._confirms(server)
@@ -1086,12 +1098,24 @@ class CodexSession(SessionBase):
             return thread
 
         def resuming(settings: dict[str, Any]) -> dict[str, Any]:
-            resumed = server.call("thread/resume", {"threadId": thread, **settings})
+            # Naming the model also keeps a cold resume from restoring the saved effort.
+            resumed = server.call(
+                "thread/resume", {"threadId": thread, "model": self.model, **settings}
+            )
+            answered = (
+                cast("dict[str, Any]", resumed) if isinstance(resumed, dict) else None
+            )
+            # A live rejoin echoes our last override.
+            if self._overridden_on is not server:
+                self._overridden_on = None
+                self._default_effort = (
+                    answered.get("reasoningEffort") if answered is not None else None
+                )
             if server.ledger is not None:
                 # A thread still loaded may be picked up under what it was loaded with.
                 said = (
-                    accounted.unanswered(cast("dict[str, Any]", resumed))
-                    if isinstance(resumed, dict)
+                    accounted.unanswered(answered)
+                    if answered is not None
                     else "its thread/resume answer said nothing of it"
                 )
                 self._unaccounted = self._unaccounted or said
@@ -1215,6 +1239,7 @@ class CodexSession(SessionBase):
                 server.call(
                     "thread/goal/set", {"threadId": thread, "objective": objective}
                 )
+                thinking = self._thinking(server)
                 # Bracketed and said as a turn is, for whoever is watching: a goal is turns
                 # of the model the server starts itself, and they reach for things too.
                 watched = bool(self._agent._watchers)
@@ -1227,13 +1252,14 @@ class CodexSession(SessionBase):
                                 {
                                     "threadId": thread,
                                     "input": [{"type": "text", "text": objective}],
-                                    "model": self.model,
-                                    **_thinking(self.effort),
+                                    **thinking,
                                     **self._turned(server),
                                 },
                                 (self._attempting(), self.model),
                                 self._heard if watched else None,
                             )
+                            if "collaborationMode" in thinking:
+                                self._overridden_on = None
                             break
                         except Unrecoverable:
                             raise

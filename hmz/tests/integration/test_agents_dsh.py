@@ -152,6 +152,64 @@ def test_a_new_effort_after_a_turn_carries_the_conversation_into_a_new_runtime(
     ]
 
 
+def test_auto_resets_a_saved_effort_and_empty_inherits_the_agent(
+    endpoint: Endpoint,
+) -> None:
+    agent = DshAgent(DshAgentConfig(model="deepseek-v4-flash", effort="low"))
+    session = agent.new()
+    try:
+        for effort, prompt in (
+            ("auto", "one"),
+            ("max", "two"),
+            ("auto", "three"),
+            ("", "four"),
+        ):
+            session.effort = effort
+            assert session(prompt) == prompt
+    finally:
+        agent.stop()
+
+    assert [one["output_config"]["effort"] for one in endpoint.asked] == [
+        "high",
+        "max",
+        "high",
+        "low",
+    ]
+    assert _conversation(endpoint.asked[-1]) == [
+        ("user", "one"),
+        ("assistant", "one"),
+        ("user", "two"),
+        ("assistant", "two"),
+        ("user", "three"),
+        ("assistant", "three"),
+        ("user", "four"),
+    ]
+
+
+def test_auto_uses_the_new_models_own_default_without_a_gateway(
+    endpoint: Endpoint, tmp_path: Path
+) -> None:
+    agent = DshAgent(DshAgentConfig(model="deepseek-v4-flash", effort="low"))
+    session = agent.new()
+    session.effort = "auto"
+    try:
+        assert session("one") == "one"
+        (tmp_path / "dsh" / "cordis.patch.yml").write_text(
+            "- id: llm-deepseek\n  config: {reasoningEffort: max}\n", encoding="utf-8"
+        )
+        agent.reconfigure(DshAgentConfig(model="deepseek-v4-pro", effort="low"))
+        assert session("two") == "two"
+    finally:
+        agent.stop()
+
+    assert [
+        (one["model"], one["output_config"]["effort"]) for one in endpoint.asked
+    ] == [
+        ("deepseek-v4-flash", "high"),
+        ("deepseek-v4-pro", "max"),
+    ]
+
+
 def test_other_tools_after_a_turn_carry_the_conversation_into_a_new_runtime(
     endpoint: Endpoint,
 ) -> None:

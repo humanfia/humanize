@@ -26,6 +26,7 @@ from hmz.harnessdrivers.builtin.omp.agent import (
     OhMyPiSession,
 )
 from tests import standing
+from tests.integration.test_agents_builtin_pi import thinking_rpc
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
     configured,
@@ -252,10 +253,31 @@ def test_the_next_process_resumes_the_session_omp_opened(
     assert session.id == "s-1"
 
 
-def test_a_fork_opens_on_top_of_its_parent_and_learns_its_own_id(
+def test_fresh_omp_high_then_auto_needs_no_lookup_or_restart(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    spawned, levels = thinking_rpc(monkeypatch, answer=_SAID, default="auto")
+    agent = _agent(effort="low")
+    heard(agent)
+    session = agent.new(tmp_path)
+    for effort in ("high", "auto", "", "auto"):
+        session.effort = effort
+        _turn(session)
+    assert levels == ["high", "auto", "low", "auto"]
+    assert len(spawned) == 1
+    assert "--thinking" not in spawned[0].args
+    assert "--no-session" not in spawned[0].args
+    agent.reconfigure(OhMyPiAgentConfig(model="anthropic/other", effort="high"))
+    _turn(session)
+    assert levels[-1] == "low"
+    assert option(spawned[-1].args, "--model") == "anthropic/other"
+
+
+@pytest.mark.parametrize("default", ["auto", ""])
+def test_a_fork_inherits_the_default_even_when_the_model_has_no_level(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, default: str
+) -> None:
+    spawned, levels = thinking_rpc(monkeypatch, answer=_SAID, default=default)
     agent = _agent()
     heard(agent)
     parent = agent.new(tmp_path)
@@ -263,33 +285,73 @@ def test_a_fork_opens_on_top_of_its_parent_and_learns_its_own_id(
 
     child = parent.fork()
     list(child.stream("two"))
-
-    forked = spawned[-1]
-    assert forked.args[1:] == [*_BARE, "--fork", "s-1"]
-    assert _told(forked.told)[2] == {"type": "get_state", "id": "hmz-session"}
+    assert len(spawned) == 2
+    assert option(spawned[1].args, "--fork") == "s-1"
     assert (parent.id, child.id) == ("s-1", "s-2")
 
+    for close in (False, True):
+        child.effort = "high"
+        list(child.stream("override"))
+        if close:
+            child.close()
+        child.effort = "auto"
+        list(child.stream("reset"))
+    child.close()
+    list(child.stream("resume after reset"))
+    _turn(parent, "parent")
 
-@pytest.mark.parametrize(
-    ("said", "flags"),
-    [
-        ({}, []),
-        ({"effort": "high"}, ["--thinking", "high"]),
-    ],
-)
-def test_the_command_line_is_the_model_and_its_effort(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    said: dict[str, Any],
-    flags: list[str],
+    assert levels == [
+        default,
+        default,
+        "high",
+        default,
+        "high",
+        default,
+        default,
+        default,
+    ]
+    assert len(spawned) == 4
+    assert all("--no-session" not in proc.args for proc in spawned)
+
+
+def test_a_recalled_fork_restores_an_empty_default_on_auto(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
-    agent = _agent(**said)
+    spawned, levels = thinking_rpc(monkeypatch, answer=_SAID, default="")
+    agent = _agent(effort="high")
+    heard(agent)
+    parent = agent.new(tmp_path)
+    _turn(parent, "one")
+    sid = parent.id
+    parent.close()
+
+    kept = tmp_path / "kept"
+    kept.mkdir()
+    (kept / f"{sid}.jsonl").write_text("{}\n")
+    recalled = agent.recall(sid, kept, tmp_path)
+    child = recalled.fork()
+    child.effort = "auto"
+    list(child.stream("two"))
+    assert levels == ["high", ""]
+    assert sum("--no-session" in proc.args for proc in spawned) == 1
+
+
+def test_the_command_line_is_the_model_and_its_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned, levels = thinking_rpc(monkeypatch, answer=_SAID, default="medium")
+    agent = _agent(effort="high")
     heard(agent)
 
-    _turn(agent.new(tmp_path))
+    session = agent.new(tmp_path)
+    _turn(session)
+    assert spawned[0].args[1:] == _BARE
 
-    assert spawned[0].args[1:] == [*_BARE, *flags]
+    session.close()
+    _turn(session)
+    assert option(spawned[1].args, "--resume") == session.id
+    assert option(spawned[1].args, "--thinking") == "high"
+    assert levels == ["high", "high"]
 
 
 def test_a_turn_that_keeps_memory_out_is_started_with_an_overlay_saying_it_off(

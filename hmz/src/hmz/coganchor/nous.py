@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz import settings
 from hmz.coganchor import backends
-from hmz.model.accounts import AUTO
+from hmz.model.accounts import AUTO, SWARM
 from hmz.model.agents import parted
 from hmz.model.nous import (
     ANY,
@@ -1100,6 +1100,9 @@ def rung(was: Profile | None, now: Profile, effort: str) -> str:
       A word `now` has, or the one it was given for a backend that lists none -- one whose
       model carries its own effort is refused a word beside the name anyway.
     """
+    # The swarm prefix describes how many agents run, independent of the rung.
+    if was is not None and was.swarms and not now.swarms:
+        effort = effort.removeprefix(SWARM)
     if now.takes(effort):
         return effort
     ladder = was.efforts if was is not None else ()

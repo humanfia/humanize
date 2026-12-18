@@ -381,13 +381,11 @@ class _AppServer:
             introduced: dict[str, Any] = {
                 "clientInfo": {"name": "humanize", "version": "0"}
             }
+            # Required for turn/start.collaborationMode to clear an override, and
+            # for experimentalRawEvents on an accounted server.
+            asked = {"capabilities": {"experimentalApi": True}}
             try:
-                if self.ledger is None:
-                    self.call("initialize", introduced)
-                else:
-                    # Without which no thread is told what each response spent as it lands.
-                    asked = {"capabilities": {"experimentalApi": True}}
-                    self.call("initialize", introduced | asked)
+                self.call("initialize", introduced | asked)
             except Failed as refused:
                 if self.ledger is None:
                     raise

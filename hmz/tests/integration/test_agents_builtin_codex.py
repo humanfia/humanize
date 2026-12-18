@@ -211,6 +211,9 @@ class _Server:
         self.requirements: dict[str, Any] | None = None
         #: What `config/read` answers with: here, what its command line says of memory.
         self.configured: dict[str, Any] = _configured()
+        self.configured_effort: str | None = None
+        self.thread_effort: dict[tuple[Process, str], str | None] = {}
+        self.ran: list[tuple[str, str | None]] = []
         self._threads = 0
         self._turned = 0
         spawner.replying(self._heard)
@@ -236,14 +239,33 @@ class _Server:
             return
         if method in ("thread/start", "thread/fork"):
             self._threads += 1
-            proc.say({"id": ident, "result": {"thread": {"id": f"th-{self._threads}"}}})
+            tid = f"th-{self._threads}"
+            self.thread_effort[(proc, tid)] = self.configured_effort
+            opened = {
+                "thread": {"id": tid},
+                "reasoningEffort": self.configured_effort,
+            }
+            proc.say({"id": ident, "result": opened})
+        elif method == "thread/resume":
+            tid = str(params.get("threadId") or "")
+            level = self.thread_effort.setdefault((proc, tid), self.configured_effort)
+            proc.say({"id": ident, "result": {"reasoningEffort": level}})
         elif method in ("turn/start", "review/start"):
+            tid = str(params["threadId"])
+            level = self.thread_effort.get((proc, tid), self.configured_effort)
+            if "effort" in params:
+                level = params["effort"]
+            elif mode := params.get("collaborationMode"):
+                chosen = mode.get("settings", {}).get("reasoning_effort")
+                level = self.configured_effort if chosen is None else chosen
+            self.thread_effort[(proc, tid)] = level
+            self.ran.append((str(params.get("model") or ""), level))
             self._turned += 1
             turn = f"tu-{self._turned}"
             early, self.early = self.early, []
             proc.say(*early, {"id": ident, "result": {"turn": {"id": turn}}})
             answer = self.turns.pop(0) if self.turns else _says(_message("done"))
-            answer(proc, str(params["threadId"]), turn)
+            answer(proc, tid, turn)
         elif method == "configRequirements/read":
             proc.say({"id": ident, "result": {"requirements": self.requirements}})
         elif method == "config/read":
@@ -436,6 +458,44 @@ def test_a_turn_starts_a_thread_and_a_turn_on_one_server(
     assert first["effort"] == "high"
     assert first["serviceTier"] == "default"
     assert session.id == "th-1"
+
+
+def test_auto_restores_the_current_models_effort_on_the_same_thread(
+    server: _Server, tmp_path: Path
+) -> None:
+    agent = _agent(effort="high")
+    session = agent.new(tmp_path)
+    session("one")
+    session.effort = "auto"
+    agent.reconfigure(replace(agent.config, model="gpt-y", effort="xhigh"))
+    server.turns = [_says(_message("done"), total=(10, 5))]
+    assert list(session.stream("two"))[-1].tokens == {"gpt-y": 15}
+    session("three")
+    session.effort = ""
+    session("four")
+
+    assert server.called("initialize")[0]["capabilities"]["experimentalApi"]
+    first, reset, again, inherited = server.called("turn/start")
+    assert first["effort"] == "high"
+    assert first["threadId"] == reset["threadId"] == again["threadId"]
+    assert reset["model"] == again["model"] == "gpt-y"
+    assert reset["collaborationMode"] == {
+        "mode": "default",
+        "settings": {
+            "model": "gpt-y",
+            "reasoning_effort": None,
+            "developer_instructions": "",
+        },
+    }
+    assert "collaborationMode" not in again
+    assert "effort" not in again
+    assert inherited["effort"] == "xhigh"
+    assert server.ran == [
+        ("gpt-x", "high"),
+        ("gpt-y", None),
+        ("gpt-y", None),
+        ("gpt-y", "xhigh"),
+    ]
 
 
 def test_the_server_command_says_what_the_config_says(
@@ -1828,14 +1888,54 @@ def test_a_reconfigured_agent_picks_its_thread_up_on_a_new_server(
 ) -> None:
     agent = _agent()
     session = agent.new(tmp_path)
+    session.effort = "high"
     session("one")
     agent.reconfigure(replace(agent.config, web_search=False))
+    server.configured_effort = "low"
+    session.effort = "auto"
     session("two")
     first, second = _servers(spawner)
     assert first.returncode is not None
     assert 'web_search="disabled"' in second.args
-    assert server.called("thread/resume")[0]["threadId"] == "th-1"
+    (resumed,) = server.called("thread/resume")
+    assert (resumed["threadId"], resumed["model"]) == ("th-1", "gpt-x")
+    assert "effort" not in server.called("turn/start")[-1]
+    session.effort = "high"
+    session("three")
+    session.effort = "auto"
+    session("four")
+    assert server.called("turn/start")[-1]["effort"] == "low"
+    assert server.ran == [
+        ("gpt-x", "high"),
+        ("gpt-x", "low"),
+        ("gpt-x", "high"),
+        ("gpt-x", "low"),
+    ]
     assert session.id == "th-1"
+
+
+@pytest.mark.parametrize("configured", ["low", None])
+def test_a_fork_starts_at_the_configured_default_and_restores_it_after_override(
+    server: _Server, tmp_path: Path, configured: str | None
+) -> None:
+    server.configured_effort = configured
+    agent = _agent()
+    parent = agent.new(tmp_path)
+    parent.effort = "high"
+    parent("one")
+    child = parent.fork()
+    child.effort = "auto"
+    child("two")
+    child.effort = "xhigh"
+    child("three")
+    child.effort = "auto"
+    child("four")
+    assert server.ran == [
+        ("gpt-x", "high"),
+        ("gpt-x", configured),
+        ("gpt-x", "xhigh"),
+        ("gpt-x", configured),
+    ]
 
 
 def test_stopping_the_agent_takes_its_server_down(
@@ -1847,8 +1947,15 @@ def test_stopping_the_agent_takes_its_server_down(
     assert _servers(spawner)[0].returncode is not None
 
 
+@pytest.mark.parametrize(
+    ("override", "configured"), [(False, None), (True, "low"), (True, None)]
+)
 def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
-    spawner: Spawner, server: _Server, tmp_path: Path
+    spawner: Spawner,
+    server: _Server,
+    tmp_path: Path,
+    override: bool,
+    configured: str | None,
 ) -> None:
     def pursued(proc: Process, thread: str, turn: str) -> None:
         proc.say(
@@ -1863,9 +1970,15 @@ def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
             },
         )
 
-    server.turns = [pursued]
+    server.configured_effort = configured
     session = _agent().new(tmp_path)
+    if override:
+        session.effort = "high"
+        session("start")
+        session.effort = "auto"
+    server.turns = [pursued]
     assert session.pursue("ship it") == "met it"
+    assert server.ran[-1] == ("gpt-x", configured)
     (goal,) = server.called("thread/goal/set")
     assert goal == {"threadId": "th-1", "objective": "ship it"}
     assert session.id == "th-1"

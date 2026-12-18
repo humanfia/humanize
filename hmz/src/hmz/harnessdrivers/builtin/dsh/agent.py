@@ -65,12 +65,26 @@ log = logging.getLogger(__name__)
 _REQUEST_SECONDS = 180.0
 
 #: The profile the runtime is started under: the SDK's own, which is `dsh-base` -- the
-#: harness's whole default composition -- with the JSON-RPC server put in front of it. What
-#: Humanize has to say over it is said in one patch file of its own (:func:`_composed`),
-#: handed to the runtime after the profile's own layers, so that an agent which asks for
-#: nothing is started from exactly the composition a bare SDK session is.
+#: harness's whole default composition -- with the JSON-RPC server put in front of it.
+#: Humanize applies its composition (:func:`_composed`) after the profile's own layers,
+#: followed by a reset patch when resuming at the adapter's default effort.
 _PROFILE = "sdk"
 _PATCH = "humanize.patch.yml"
+
+# session/resume replays a saved effort when initialize omits it for the same
+# provider and model. DSH announces the agent after replay, before the first step.
+# Selecting the same route without an effort then restores the adapter's default.
+_RESET_EFFORT = """\
+export const name = "humanize-effort";
+
+export function apply(ctx, config) {
+  ctx.on("agent/created", ({ agent }) => {
+    if (agent.id !== config.sessionId) return;
+    const { provider, model } = agent.model.current();
+    agent.model.select({ provider, model });
+  });
+}
+"""
 
 #: The permission preset `dsh-base` reads for its sandbox policy and its approval policy,
 #: and the one preset this driver can start a runtime at.
@@ -469,7 +483,7 @@ class DshSession(SessionBase):
     ) -> None:
         super().__init__(agent, cwd)
         self._harness: _Harness | None = None
-        self._runtime_effort: str | None = None
+        self._runtime_selection: tuple[str, str] | None = None
         #: The names of the callbacks the live runtime was offered. Its MCP client lists them
         #: once, as the runtime boots, so a flow offering others is a runtime started again.
         self._runtime_offered: tuple[str, ...] = ()
@@ -699,7 +713,8 @@ class DshSession(SessionBase):
             raise Failed(1, ["dsh", session_id], output="", stderr=_KEY_REQUIRED)
 
     def _running(self) -> _Harness:
-        """Returns a runtime initialized for this session's current effort and composition."""
+        """Returns a runtime initialized for this session's model, effort and composition."""
+        config = cast("DshAgentConfig", self._agent.config)
         effort = self.effort
         way = _route(self._agent.provider)
         toolbox = self._agent.toolbox
@@ -707,7 +722,7 @@ class DshSession(SessionBase):
 
         def composed(skilled: tuple[dict[str, Any] | None, str | None]) -> str:
             return _composed(
-                cast("DshAgentConfig", self._agent.config),
+                config,
                 way,
                 toolbox.command() if offered else None,
                 *skilled,
@@ -717,14 +732,10 @@ class DshSession(SessionBase):
         # Composed against the live runtime's own directory, which is where its skills are:
         # the same agent is the same composition, whichever directory it was written in.
         composition = composed(self._runtime_skilled)
-        # The account and the composition as well as the effort. A runtime is started with
-        # one account's environment and its credential paths, and with one composition read
-        # once at boot, and none of the three changes under one already up -- so an agent
-        # reconfigured mid-session, or one told `disable_goals` after its first turn, has to
-        # be given a runtime that was built the new way rather than quietly left on the old
-        # one.
+        # Only gateway compositions name the model. Every route takes the model
+        # and effort at initialization, so changing either requires a fresh runtime.
         stale = (
-            self._runtime_effort != effort
+            self._runtime_selection != (config.model, effort)
             or self._runtime_composition != composition
             or self._runtime_offered != offered
             or self.elsewhere()
@@ -804,6 +815,18 @@ class DshSession(SessionBase):
             (Path(written.name) / _PATCH).write_text(composition, encoding="utf-8")
             if self._lodge(skilled[1]):
                 (Path(written.name) / _BRIDGE).write_text(_BRIDGING, encoding="utf-8")
+            reset: list[str] = []
+            if self._id is not None and not effort and way not in _GATEWAYS:
+                plugin = Path(written.name) / "humanize-effort.mjs"
+                plugin.write_text(_RESET_EFFORT, encoding="utf-8")
+                row = {
+                    "id": "humanize-effort",
+                    "name": str(plugin),
+                    "config": {"sessionId": self._id},
+                }
+                patch = Path(written.name) / "effort.patch.yml"
+                patch.write_text(yaml.safe_dump([{"insert": [row]}]), encoding="utf-8")
+                reset = ["--patch", str(patch)]
             # The bundled runtime under the SDK's own profile with Humanize's patch over it,
             # wrapped in whatever `spawned` puts in front of it and in `env -u` where
             # credentials have to be dropped. Resolved here rather than by the SDK, which
@@ -819,6 +842,7 @@ class DshSession(SessionBase):
                         _PROFILE,
                         "--patch",
                         str(Path(written.name) / _PATCH),
+                        *reset,
                     ],
                     self.cwd,
                 )
@@ -837,7 +861,7 @@ class DshSession(SessionBase):
                 # for a gateway's. Where either sends its requests is carried in the
                 # environment rather than here.
                 provider=_GATEWAYS.get(way or "", (_DEEPSEEK, None))[0],
-                model=self._agent.config.model,
+                model=config.model,
                 # The rung, where there is one and the route takes one. An agent at no rung
                 # leaves the adapter at its own default, and so does a gateway's: a model
                 # pi-ai is handed by name is one it says takes no reasoning level at all, and
@@ -880,7 +904,7 @@ class DshSession(SessionBase):
         # this session holds from a thread of its own, and one that found a composition here
         # with no runtime beside it yet would take away the file this one is starting from.
         self._harness, self._composition = harness, written
-        self._runtime_effort = effort
+        self._runtime_selection = config.model, effort
         self._runtime_composition = composition
         self._runtime_skilled = skilled
         self._runtime_offered = offered
@@ -1050,7 +1074,7 @@ class DshSession(SessionBase):
         # own by the time it has -- which is not this one's to take away.
         harness, self._harness = self._harness, None
         composition, self._composition = self._composition, None
-        self._runtime_effort = None
+        self._runtime_selection = None
         self._runtime_composition = None
         self._runtime_skilled = (None, None)
         if self._reaper is not None:
