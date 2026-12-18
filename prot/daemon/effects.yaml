@@ -81,7 +81,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a harness driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
-    - "{harness:home}/{harness:kept-paths}"  # a session forked or carried on, not kept in an epic
+    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each of its files is written as first, beside it
   create:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -102,6 +103,8 @@ filesystem:
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - "{harness:state}/"  # each directory a harness keeps its state in that is not there yet, made before a fenced turn of it so that the fence grants it
     - "{harness:runtime}/"  # a store of a harness's own program that its driver names and the CLI fills on its first run, not there yet, directly in its state: made empty before a fenced turn on this machine, so that the fence keeps it to reading
+    - "{harness:home}/{harness:kept-paths}/**"  # a session forked or carried on, not kept in an epic: each of its files not there yet, and each directory missing on the way to one
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # what each is written as first, beside it, then linked or renamed into place
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
@@ -120,6 +123,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # that temporary, once linked into place, or where it could not be put there
   tmpdir: true
 
 network:

@@ -98,7 +98,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from pydantic import BaseModel
 
@@ -436,7 +436,12 @@ def effort_flag(model: str, effort: str, *, grok: bool) -> tuple[str, ...]:
 
 
 @merger
-def _served(home: Path, given: dict[str, Any]) -> None:
+def _served(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts the flow's callbacks among the user's MCP servers, in a virtual home's `mcp.json`.
 
     The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.harnessdrivers.Profile.
@@ -450,12 +455,15 @@ def _served(home: Path, given: dict[str, Any]) -> None:
         one the agent may not read.
       given: The servers to add, by name, as :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         says them under `mcpServers`.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the user's `mcp.json` is there and is not a JSON object whose
         `mcpServers` is one. Refused rather than written over: Cursor reads a file it cannot
         parse as no servers at all, so a turn run against it would be run without theirs.
     """
+    del readable, writable
     at = home / _SERVERS
     try:
         raw: object = json.loads(at.read_text(encoding="utf-8"))

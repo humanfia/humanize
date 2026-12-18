@@ -2133,7 +2133,12 @@ _MCP_PREFIX = "mcp__"
 
 
 @merger
-def _served(home: Path, servers: dict[str, Any]) -> None:
+def _served(
+    home: Path,
+    servers: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts the flow's tools into a virtual home's copy of the user's `mcp.json`, as a server.
 
     Kimi Code takes no MCP server on its command line or in a session's body. It reads them
@@ -2146,11 +2151,14 @@ def _served(home: Path, servers: dict[str, Any]) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       servers: The entries to add, by the name each is to have.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the file is there and is not a JSON object holding servers, which
         Kimi Code would refuse too: it is somebody's to correct.
     """
+    del readable, writable
     at = home / _MCP
     said: Any = {}
     try:

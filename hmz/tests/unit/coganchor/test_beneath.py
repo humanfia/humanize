@@ -170,3 +170,32 @@ def test_judging_a_path_makes_no_store(tmp_path: Path) -> None:
         assert found.allowed(lambda _path: True, found.entry())
 
     assert not machine.exists()
+
+
+def test_a_copy_goes_nowhere_a_link_on_its_way_leads_out_of_what_may_be_written(
+    tmp_path: Path,
+) -> None:
+    """Where an agent may write, a link it left on the way to a copy leads the copy nowhere.
+
+    Refused as `writable` judges where it leads, and nothing is written there.
+    """
+    root = Path(os.path.realpath(tmp_path))
+    (root / "sessions").mkdir()
+    (root / "elsewhere").mkdir()
+    (root / "sessions" / "projects").symlink_to(root / "elsewhere")
+    source = root / "told.jsonl"
+    source.write_text("what was said\n")
+    sessions = f"{root}/sessions"
+
+    def writable(path: str) -> bool:
+        return path == sessions or path.startswith(f"{sessions}/")
+
+    with pytest.raises(PermissionError):
+        beneath.brought(
+            source,
+            root / "sessions" / "projects" / "told.jsonl",
+            lambda _: True,
+            writable,
+        )
+
+    assert list((root / "elsewhere").iterdir()) == []

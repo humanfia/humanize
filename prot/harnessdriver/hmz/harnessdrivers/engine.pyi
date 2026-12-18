@@ -32,7 +32,12 @@ names, and what each is for, are:
   closed with every property required, as a strict structured output takes it).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
   `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, and `fetched` (one file of the
-  machine an anchor reaches, as that machine has it, or None where nothing is there).
+  machine an anchor reaches, as that machine has it, or None where nothing is there). A
+  merger is called with the home, what `merged` was given, and the agent's `readable` and
+  `writable` judges, and copies the user's files only through `copied` (a directory copied
+  for an agent through no link, of it what a judge lets the agent read), and makes a
+  directory among them only through `unlinked` (a directory reached from `/` through no
+  link, one missing on the way made where a judge lets it).
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -217,6 +222,7 @@ __all__ = [
     "answers",
     "arriving",
     "backends",
+    "copied",
     "elsewhere",
     "ended",
     "fetched",
@@ -253,6 +259,7 @@ __all__ = [
     "text_of",
     "title_of",
     "truncate",
+    "unlinked",
     "wanted",
     "wire",
 ]

@@ -472,7 +472,7 @@ pub fn build_with(
             let said: Value = serde_json::from_str(argument)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
             theirs.extend(
-                mergers::merge(name, &dir, &said)?
+                mergers::merge(name, &dir, &said, &*options.readable, &*options.writable)?
                     .into_iter()
                     .map(OsString::from),
             );

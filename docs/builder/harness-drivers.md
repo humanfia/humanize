@@ -142,6 +142,16 @@ run in, which the session bases above know. A session whose process your driver 
 -- with `popen`, or with `spawnable` for a program another one spawns -- outside those bases is
 written down with no holder (see [Keys of `holder`](../reference/events.md#keys-of-holder)).
 
+A merger is called as `merging(home, said, readable, writable)`: the home just built, what
+`merged` was given, and the agent's two judges, each taking a path and saying, where its
+links lead, whether the agent's fence lets it be read or written. It answers None, or the
+names directly in the home it made directories of the home's own in place of links to the
+user's. It runs outside the agent's fence, so it copies the user's files only through `copied`
+(a directory copied through no link, of it what `readable` lets the agent read), and makes a
+directory among them only through `unlinked` (a directory opened through no link, a missing
+one made where the judge it is given says so; close the descriptor it answers). A merger
+written for `(home, said)` alone takes the two judges as well.
+
 ### What a turn spends
 
 Budgets and cost figures count what your driver reports, attempt by attempt. Each try of a
