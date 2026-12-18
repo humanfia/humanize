@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import sys
 import threading
@@ -484,11 +485,13 @@ def _within(fence: Fence | None, *, write: bool) -> Callable[[str], bool]:
                 held.append(at)
         return held
 
-    # And what it carves out, as given and as it resolves, which can only keep out more.
+    # With its scratch, which the wall lets be written beside the paths it names; and what it
+    # carves out, as given and as it resolves, which can only keep out more.
+    writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
     seen = replace(
         fence,
         read=tuple(reached(fence.read)),
-        write=tuple(reached(fence.write)),
+        write=tuple(reached(writes)),
         keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
         deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
     )
@@ -2282,6 +2285,42 @@ class AgentBase(ABC):
         from hmz.coganchor import homes
 
         return self._homing() / homes.GIVEN
+
+    def give(self, source: str | os.PathLike[str], into: Path) -> None:
+        """Copies the directory `source` to `into`, for this agent's CLI to load (:meth:`given`).
+
+        As the agent's fence (:meth:`fenced`) reads it: only a directory it reads as named, and
+        from where it was found to lead, or one it writes. One that leads through a link a
+        fenced program could have made is not among what it reads. Reached and copied through
+        no link, a file only where the fence lets the agent read it
+        (:func:`~hmz.coganchor.beneath.copied`): for a CLI Humanize fences, whose fence is
+        protected, none of Humanize's stores. So the copy holds nothing the agent could not
+        read itself, however the paths in it change while it is copied. For an agent held to
+        no fence, all of it.
+
+        Args:
+          source: The directory, a relative one taken from this process's directory.
+          into: Where the copy goes, which is not there yet, among what is given the CLI.
+
+        Raises:
+          PermissionError: Where the agent's fence does not read `source`, or no longer where
+            it was found to lead.
+          OSError: Where it could not be copied.
+        """
+        from hmz.coganchor import beneath
+
+        fence = self.fenced()
+        if fence is not None and fence.open:
+            fence = None
+        # As named, as a fence holds it: not resolved, which would follow links; and where it
+        # leads now, which a read the fence grants is granted at as well.
+        named = os.path.normpath(os.path.abspath(source))  # noqa: PTH100
+        real = os.path.realpath(named)
+        if fence is not None and not (
+            (named in fence.read and real in fence.read) or named in fence.write
+        ):
+            raise PermissionError(errno.EACCES, "its fence does not read it", named)
+        beneath.copied(real, into, _within(fence, write=False))
 
     def unpacked(self) -> Path:
         """A directory of this agent's own for what a runtime of its CLI unpacks to load.

@@ -562,6 +562,42 @@ def _served(acp: _Agent, at: Path, method: str, **params: str) -> dict[str, Any]
     return acp.replied(50)
 
 
+def test_nothing_is_read_or_written_for_the_agent_through_a_link_it_could_have_made(
+    spawner: Spawner, acp: _Agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work, kept = tmp_path / "work", tmp_path / "kept"
+    (work / "flow" / "skills").mkdir(parents=True)
+    kept.mkdir()
+    (kept / "key").write_text("not the agent's\n")
+    (work / "notes.txt").write_text("mine\n")
+    # A skill its fence reads, and the scratch it writes: each a link the agent put in place of
+    # the directory that was there, to what its fence keeps it from -- both where it writes.
+    skill = work / "flow" / "skills" / "notes"
+    skill.symlink_to(kept)
+    scratch = work / "scratch"
+    scratch.symlink_to(kept)
+    walled = Fence(
+        read=(str(skill),), write=(str(work),), deny=(str(kept),), tmp=str(scratch)
+    )
+
+    def fenced(self: AcpAgent) -> Fence:
+        del self
+        return walled
+
+    monkeypatch.setattr(AcpAgent, "fenced", fenced)
+
+    read = _served(acp, work, "fs/read_text_file", path=str(kept / "key"))
+    written = _served(
+        acp, work, "fs/write_text_file", path=str(kept / "new"), content="theirs"
+    )
+    mine = _served(acp, work, "fs/read_text_file", path=str(work / "notes.txt"))
+
+    assert read["error"]["code"] == -32603
+    assert written["error"]["code"] == -32603
+    assert not (kept / "new").exists()
+    assert mine["result"] == {"content": "mine\n"}
+
+
 def test_a_store_is_neither_read_nor_written_for_the_agent_through_a_hard_link(
     spawner: Spawner,
     acp: _Agent,

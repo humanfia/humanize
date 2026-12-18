@@ -527,6 +527,7 @@ def _listed(roots: Iterable[tuple[str, Path]]) -> Iterable[str]:
     return (str(root / name) for kind, root in roots for name in _PRIVATE.get(kind, ()))
 
 
+@functools.cache
 def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
@@ -536,6 +537,8 @@ def _ours() -> tuple[str, ...]:
     The interpreter is named as it is run as well as where it leads: a venv's `python` can
     lead through links outside every prefix -- uv's, through the link it keeps for each minor
     version -- and bubblewrap makes again only the links on the way to a path a fence names.
+    Resolved once, for the first fence this process draws, which is before any agent of it
+    has run: a link an agent changes later, in a directory it may write, leads nowhere new.
     """
     executable = Path(sys.executable).resolve()
     return (
@@ -603,7 +606,8 @@ class Fence:
         the `TMPDIR` there, each as spelled and with its links followed -- whether a writable
         workdir writes them or a rule does: a write of one that Landlock would take back refuses
         the fence, unless a build Humanize shipped to a machine it reaches holds it, which
-        reports it like any other withdrawal.
+        reports it like any other withdrawal. A link in one is taken as one a fenced program
+        could have made, whatever the fence writes.
       private: Private paths on this machine in addition to the controller's own stores.
       stage: Where a supervisor keeps copies of the program's credentials that it answers
         reads with, on this machine alone: a directory of the agent's own that no other
@@ -995,13 +999,14 @@ class Fence:
         """Reaches a path this fence writes from `/`, one name at a time, as checked.
 
         A symbolic link is followed only where no fenced program could have made it: in a
-        directory that neither this fence writes, nor holds one it writes, nor is
-        :data:`TEMPORARY`, `$TMPDIR` or the scratch -- told by device and inode, however it
-        is spelled. So `~/.claude` kept elsewhere through a link in a home the fence does not
-        write is followed, while a scratch or a state directory an earlier turn replaced with
-        a link out of the wall is refused. A fence that writes `/` follows every link -- but
-        where it carves something out, a link made anywhere could lead into that, so what it
-        leads to has to be what this fence writes, as it is spelled once reached.
+        directory that neither this fence writes, nor holds one it writes, nor is one of its
+        temporary directories -- those it names and this process's -- or the scratch, told by
+        device and inode, however it is spelled. So `~/.claude` kept elsewhere through a link in
+        a home the fence does not write is followed, while a scratch or a state directory an
+        earlier turn replaced with a link out of the wall is refused. A fence that writes `/`
+        follows every link -- but where it carves something out, a link made anywhere could lead
+        into that, so what it leads to has to be what this fence writes, as it is spelled once
+        reached.
 
         Args:
           path: The absolute path.
@@ -1096,10 +1101,17 @@ class Fence:
     def _written(self, chain: Iterable[tuple[int, int]]) -> bool:
         """Whether a fenced program could change a directory, given it and those above it.
 
-        The directories it writes looked up as they stand now, a root made since included.
+        The directories it writes, its temporary directories whatever it writes -- those it
+        names and this process's -- and its scratch, looked up as they stand now, a root made
+        since included.
         """
         written: set[tuple[int, int]] = set()
-        for root in (*self.write, *_temporary(), *((self.tmp,) if self.tmp else ())):
+        for root in (
+            *self.write,
+            *self.temporary,
+            *_temporary(),
+            *((self.tmp,) if self.tmp else ()),
+        ):
             with contextlib.suppress(OSError):
                 written.add(_identity(Path(root).stat()))
         return any(one in written for one in chain)

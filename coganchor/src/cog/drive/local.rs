@@ -104,10 +104,10 @@ pub(super) fn relpath(path: &str, start: &str) -> String {
 }
 
 /// A directory whose files a native turn carries to the target, an account's credentials or a
-/// flow's skill, held open as this machine reaches it: its path is Humanize's own setting. What
-/// is beneath it is reached from it through no link and read only as a regular file, never one
-/// of Humanize's stores, as the cog reads for a program outside a fence whose only grant is
-/// this directory ([`Outside`]).
+/// flow's skill, held open as this machine reaches it -- as the CLI's fence here reads it,
+/// where it has one ([`Source::at`]). What is beneath it is reached from it through no link and
+/// read only as a regular file, never one of Humanize's stores, as the cog reads for a program
+/// outside a fence whose only grant is this directory ([`Outside`]).
 pub(super) struct Source {
     root: Root,
     outside: Outside,
@@ -127,15 +127,26 @@ pub(super) struct Carried {
 
 impl Source {
     /// The directory at `path`, held, a relative `path` taken from the turn's directory; None
-    /// where nothing is there, which has nothing to carry.
-    pub(super) fn at(path: &str) -> io::Result<Option<Source>> {
-        let named = if path.starts_with('/') {
-            normpath(path)
-        } else {
-            let here = json::from_os(crate::fence::seat::current_dir()?.as_os_str());
-            normpath(&join(&here, path))
+    /// where nothing is there, which has nothing to carry. Where `fence` is the fence of the
+    /// CLI it is carried for, reached as that fence reads it ([`Fence::lead`]): one that leads
+    /// through a link a program the fence holds could have made is refused (`ELOOP`), and what
+    /// it leads to is never reached.
+    pub(super) fn at(path: &str, fence: Option<&Fence>) -> io::Result<Option<Source>> {
+        let named = Source::named(path)?;
+        let reached = match fence {
+            None => Root::reach(Path::new(&named)),
+            Some(fence) => match fence.lead(&named, &crate::fence::guarded()?) {
+                Some(lead) => Root::led(Path::new(&named), Path::new(&lead)),
+                None => {
+                    return Err(crate::fence::policy::os_said(
+                        libc::ELOOP,
+                        "it leads through a link a fenced program could have made",
+                        &named,
+                    ));
+                }
+            },
         };
-        let root = match Root::reach(Path::new(&named)) {
+        let root = match reached {
             Ok(root) => root,
             Err(why) if why.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
             Err(why) => return Err(why),
@@ -145,6 +156,16 @@ impl Source {
             ..Fence::default()
         })?;
         Ok(Some(Source { root, outside }))
+    }
+
+    /// `path` made absolute, a relative one taken from the turn's directory.
+    fn named(path: &str) -> io::Result<String> {
+        Ok(if path.starts_with('/') {
+            normpath(path)
+        } else {
+            let here = json::from_os(crate::fence::seat::current_dir()?.as_os_str());
+            normpath(&join(&here, path))
+        })
     }
 
     /// Where `parts` beneath it are, as its path names it.
@@ -475,12 +496,41 @@ mod tests {
         fs::write(root.join("elsewhere/y"), "").unwrap();
         std::os::unix::fs::symlink(root.join("a/x"), root.join("linked")).unwrap();
         std::os::unix::fs::symlink(root.join("elsewhere"), root.join("z")).unwrap();
-        let source = Source::at(root.to_str().unwrap()).unwrap().unwrap();
+        let source = Source::at(root.to_str().unwrap(), None).unwrap().unwrap();
         assert_eq!(
             source.files().unwrap(),
             [vec!["a", "x"], vec!["a-b"], vec!["elsewhere", "y"]]
         );
-        assert!(Source::at("/no/such/place").unwrap().is_none());
+        assert!(Source::at("/no/such/place", None).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_directory_carried_for_a_fenced_cli_is_reached_as_its_fence_reads_it() {
+        // Not under a temporary directory, which every fence counts as written.
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(root.join("work/skills")).unwrap();
+        fs::create_dir_all(root.join("secret")).unwrap();
+        fs::write(root.join("secret/key"), "").unwrap();
+        let skill = root.join("work/skills/notes");
+        std::os::unix::fs::symlink(root.join("secret"), &skill).unwrap();
+        let named = skill.to_str().unwrap();
+        let fence = Fence {
+            write: vec![root.join("work").to_string_lossy().into_owned()],
+            ..Fence::default()
+        };
+        // A link where the CLI may write: refused, what it leads to never reached.
+        let why = Source::at(named, Some(&fence)).err().unwrap();
+        assert_eq!(crate::fence::policy::errno_of(&why), Some(libc::ELOOP));
+        // One its fence keeps, which no turn changes, is followed; as is any for a CLI held to
+        // no fence, as before.
+        let kept = Fence {
+            keep: vec![named.to_owned()],
+            ..fence
+        };
+        let source = Source::at(named, Some(&kept)).unwrap().unwrap();
+        assert_eq!(source.files().unwrap(), [vec!["key"]]);
+        assert!(Source::at(named, None).unwrap().is_some());
     }
 
     #[test]
