@@ -716,11 +716,14 @@ fn sockets(room: usize, under: &str) -> PathBuf {
     }
 }
 
+/// The variables that name a temporary directory, in the order they are looked at.
+pub(crate) const TEMPORARY_VARIABLES: [&str; 3] = ["TMPDIR", "TEMP", "TMP"];
+
 /// Locations a simultaneous invocation can use for its temporary directory.
 pub(crate) fn temporary_candidates(
     var: impl Fn(&str) -> Option<OsString>,
 ) -> impl Iterator<Item = OsString> {
-    let named = ["TMPDIR", "TEMP", "TMP"]
+    let named = TEMPORARY_VARIABLES
         .into_iter()
         .filter_map(var)
         .filter(|said| !said.is_empty());

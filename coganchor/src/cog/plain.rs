@@ -22,6 +22,10 @@
 //! whatever session it put itself in -- a supervised process cannot outlive its supervisor.
 //! Its status is the program's own, or 128 plus the signal that ended it; 126 where the fence
 //! cannot be put up, 127 where the program cannot be run.
+//!
+//! `cog --plain` stands for its program with this process's own environment and directory, or
+//! with those a pipe hands it (`--seat`), which is how `procs.run` starts it: from `/` and with
+//! no environment, the cog taking what it reads of its own from the handed one ([`owned`]).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -30,6 +34,39 @@ use crate::cli::{CogArgs, CogMode};
 use crate::exit;
 use crate::fence::seat::{Ended, Seat};
 use crate::fence::{Fence, Sandbox};
+
+/// What a plain cog reads of its own environment rather than of its program's: where it makes
+/// its scratch and keeps its copies (`TMPDIR`, `TEMP`, `TMP`), where its machine directory is
+/// (`XDG_RUNTIME_DIR`), the `PATH` it looks the program and `bwrap` up on, and its `HOME`. A cog
+/// handed its program's seat (`--seat`) takes these from it ([`owned`]).
+const OWN: [&str; 6] = ["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "XDG_RUNTIME_DIR"];
+
+/// The directory `cwd` a seat names, as the cog standing in it would find itself: the kernel's
+/// own name for it, which a relative path is taken against ([`main`]); as named where it cannot
+/// be resolved, the program then failing to start there.
+fn physical(cwd: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&cwd).unwrap_or(cwd)
+}
+
+/// What of [`OWN`] a cog handed `env`, its program's, takes as its own: each as the program has
+/// it, but a temporary directory that is empty or relative left out, as one unset: the cog
+/// stands at `/`, where a relative one would name another place. `None` for one the cog is to be
+/// without.
+fn owned(env: &[(OsString, OsString)]) -> Vec<(&'static str, Option<OsString>)> {
+    OWN.iter()
+        .map(|name| {
+            let value = env
+                .iter()
+                .find(|(one, _)| one == name)
+                .map(|(_, value)| value);
+            let temporary = crate::transport::road::TEMPORARY_VARIABLES.contains(name);
+            let taken = value
+                .filter(|value| !(temporary && !std::path::Path::new(value).is_absolute()))
+                .cloned();
+            (*name, taken)
+        })
+        .collect()
+}
 
 /// What runs one plain cog: its program and what holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,7 +144,17 @@ impl Plain {
             .map(Fence::loads)
             .transpose()
             .map_err(|why| (exit::UNFENCED, why))?
-            .filter(|fence| !fence.open());
+            .filter(|fence| !fence.open())
+            // Its scratch, where named relative, taken against the directory the program is in,
+            // as every other path of it is.
+            .map(|fence| Fence {
+                tmp: if fence.tmp.is_empty() || fence.tmp.starts_with('/') {
+                    fence.tmp.clone()
+                } else {
+                    crate::fence::policy::absolute(&fence.tmp)
+                },
+                ..fence
+            });
         Ok(Plain {
             fence,
             sandbox: Sandbox::of(args.sandbox.as_deref()),
@@ -174,6 +221,35 @@ pub fn args_of(mode: &CogMode) -> Result<CogArgs, String> {
 
 /// Runs `coganchor cog --plain`, returning the program's status.
 pub fn main(mode: &CogMode) -> i32 {
+    // The program's environment and directory, where a pipe hands them over: what the cog
+    // reads of an environment and a directory while it sets the program up is then the
+    // program's, as a turn's is.
+    let seat = match mode.seat.map(crate::fence::seat::handed).transpose() {
+        Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd)| {
+            let cwd = physical(cwd);
+            // What the cog reads of its own environment -- the `PATH` it looks the program and
+            // `bwrap` up on, where it makes its scratch -- is then the program's too.
+            for (name, value) in owned(&env) {
+                // SAFETY: before this mode starts any thread, as this process's first acts do.
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(name, value),
+                        None => std::env::remove_var(name),
+                    }
+                }
+            }
+            Seat {
+                env: Some(env),
+                cwd: Some(cwd),
+                ..Seat::own()
+            }
+        }),
+        Err(why) => {
+            eprintln!("hmz: cannot take the program's environment: {why}");
+            return exit::FAILED;
+        }
+    };
+    let _held = crate::fence::seat::hold(seat.env.clone(), seat.cwd.clone());
     let args = match args_of(mode) {
         Ok(args) => args,
         Err(why) => {
@@ -189,14 +265,14 @@ pub fn main(mode: &CogMode) -> i32 {
         }
         Err((_, why)) => return super::run::usage(&why),
     };
-    run(&plain)
+    run(&plain, &seat)
 }
 
-/// Runs the program as `plain` holds it, this process standing for it.
-pub fn run(plain: &Plain) -> i32 {
+/// Runs the program as `plain` holds it, in `seat`, this process standing for it.
+pub fn run(plain: &Plain, seat: &Seat) -> i32 {
     match (&plain.fence, plain.answers()) {
-        (None, false) => become_it(&plain.command),
-        _ => run_seated(plain, &Seat::own()).status(),
+        (None, false) => become_it(&plain.command, seat),
+        _ => run_seated(plain, seat).status(),
     }
 }
 
@@ -257,12 +333,19 @@ fn said(seat: &Seat, line: &str) {
     }
 }
 
-/// This process, replaced by the program.
-fn become_it(command: &[OsString]) -> i32 {
+/// This process, replaced by the program: with the environment and in the directory `seat` was
+/// handed, where it was, else this process's own as they are.
+fn become_it(command: &[OsString], seat: &Seat) -> i32 {
     use std::os::unix::process::CommandExt;
-    let why = std::process::Command::new(&command[0])
-        .args(&command[1..])
-        .exec();
+    let mut line = std::process::Command::new(&command[0]);
+    line.args(&command[1..]);
+    if let Some(env) = &seat.env {
+        line.env_clear().envs(env.iter().cloned());
+    }
+    if let Some(cwd) = &seat.cwd {
+        line.current_dir(cwd);
+    }
+    let why = line.exec();
     eprintln!(
         "hmz: cannot run {}: {}",
         command[0].to_string_lossy(),

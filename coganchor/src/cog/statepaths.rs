@@ -11,7 +11,7 @@
 //! normalises its settings with too.
 
 use std::borrow::Cow;
-use std::ffi::{CString, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -665,6 +665,21 @@ pub fn default_path() -> String {
     String::from_utf8(buffer).unwrap_or_else(|_| "/bin:/usr/bin".to_owned())
 }
 
+/// The absolute entries of a `PATH`, in their order; the system's standard search path where
+/// there is none, rather than nothing, which a program may take for a default of its own that
+/// holds the working directory. What every mode keeps of its own `PATH` as it starts, and of
+/// the environment a helper is handed for its program ([`crate::fence::seat::handed`]), so that
+/// no program looks another up by name through an empty or relative entry.
+pub fn kept_absolute(path: &OsStr) -> OsString {
+    let kept: Vec<_> = std::env::split_paths(path)
+        .filter(|one| one.is_absolute())
+        .collect();
+    match std::env::join_paths(kept) {
+        Ok(kept) if !kept.is_empty() => kept,
+        _ => default_path().into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -718,5 +733,22 @@ mod tests {
             realpath(&format!("{root}/loop/a")),
             format!("{root}/loop/a")
         );
+    }
+
+    /// A `PATH` keeps its absolute entries, in their order, and loses its empty and relative
+    /// ones; one left with none is the system's standard search path, never an empty one.
+    #[test]
+    fn a_path_keeps_only_its_absolute_entries_in_their_order() {
+        let kept = kept_absolute(OsStr::new(":/usr/bin:bin:./x::/opt/a b:../y:/bin:"));
+        assert_eq!(kept, OsString::from("/usr/bin:/opt/a b:/bin"));
+        assert_eq!(kept_absolute(OsStr::new("/usr/bin:/bin")), "/usr/bin:/bin");
+        for none in ["", ".:bin:"] {
+            let standard = kept_absolute(OsStr::new(none));
+            let entries: Vec<_> = std::env::split_paths(&standard).collect();
+            assert!(
+                !entries.is_empty() && entries.iter().all(|one| one.is_absolute()),
+                "{none:?} became {standard:?}"
+            );
+        }
     }
 }

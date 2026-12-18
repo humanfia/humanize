@@ -28,13 +28,18 @@
 //! The outside is [`outside`], kept by the wrapper that stays outside the wall; the inside is
 //! [`main`], which is what `coganchor internal fence --relay` runs as the program bubblewrap
 //! starts, before it runs the program it was given and waits for it.
+//!
+//! `bwrap` is started with no environment and from `/`, and the relay is handed the program's
+//! environment and directory on a pipe instead ([`crate::fence::seat::hand`]): it starts the
+//! program with that environment, in that directory as bubblewrap would have gone to it
+//! ([`settled`]), so that the program finds itself as it always did.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -557,17 +562,41 @@ fn refused(report: OwnedFd, why: &str) -> i32 {
     exit::UNFENCED
 }
 
+/// Goes where bubblewrap itself would have started the program, once its root is in place,
+/// had it been started in the program's directory: from `/`, to `named`, the directory as
+/// bubblewrap names it (`bubblewrap::named`), else to the `HOME` of `env`, else stays at `/`;
+/// and says where in `env`'s `PWD`, as bubblewrap says it.
+fn settled(named: &Path, env: &mut Vec<(OsString, OsString)>) {
+    let home = env
+        .iter()
+        .find(|(name, _)| name == "HOME")
+        .map(|(_, home)| PathBuf::from(home));
+    let _ = std::env::set_current_dir("/");
+    let gone = [Some(named.to_owned()), home]
+        .into_iter()
+        .flatten()
+        .find(|dir| std::env::set_current_dir(dir).is_ok())
+        .unwrap_or_else(|| PathBuf::from("/"));
+    match env.iter_mut().find(|(name, _)| name == "PWD") {
+        Some(slot) => slot.1 = gone.into_os_string(),
+        None => env.push(("PWD".into(), gone.into_os_string())),
+    }
+}
+
 /// `coganchor internal fence --relay`: reap orphans and forward signals inside the
 /// namespace. Its exit takes every remaining process with it. Where the network is cut,
 /// also carry loopback across the namespace's edge: through `directory` out, and over
-/// `inward`, the relay's end of the [`channel`], in. Where the program cannot be started, say
-/// why on `report` ([`refused`]); once it is set up, just before it starts the program, say so
-/// on `ready` with one byte: the fence is up.
+/// `inward`, the relay's end of the [`channel`], in. The program is started with the
+/// environment and in the directory the pipe `seat` hands over, where there is one
+/// ([`settled`]). Where the program cannot be started, say why on `report` ([`refused`]);
+/// once it is set up, just before it starts the program, say so on `ready` with one byte:
+/// the fence is up.
 pub fn main(
     directory: Option<&str>,
     report: RawFd,
     inward: Option<RawFd>,
     ready: Option<RawFd>,
+    seat: Option<RawFd>,
     argv: &[OsString],
 ) -> i32 {
     let Some(report) = reporting(report) else {
@@ -586,11 +615,24 @@ pub fn main(
         let kept: Vec<RawFd> = std::iter::once(report.as_raw_fd())
             .chain(inward)
             .chain(ready.as_ref().map(AsRawFd::as_raw_fd))
+            .chain(seat)
             .collect();
         if let Err(why) = init(&kept) {
             return refused(report, &why);
         }
     }
+    let seated = match seat.map(crate::fence::seat::handed).transpose() {
+        Ok(seated) => seated.map(|(mut env, named)| {
+            settled(&named, &mut env);
+            env
+        }),
+        Err(why) => {
+            return refused(
+                report,
+                &format!("cannot take the program's environment: {why}"),
+            );
+        }
+    };
     let carried = directory.map(inside).transpose().and_then(|out| {
         let handed = inward.map(receiving).transpose()?.map(Bridge::handed);
         Ok(out.into_iter().flatten().chain(handed).collect::<Vec<_>>())
@@ -603,6 +645,11 @@ pub fn main(
     drop(report);
     let mut program = std::process::Command::new(&argv[0]);
     program.args(&argv[1..]);
+    if let Some(env) = seated {
+        // Its whole environment: not this process's, which bubblewrap and this one's own start
+        // gave a `PWD` and a `PATH` of theirs.
+        program.env_clear().envs(env);
+    }
     use nix::sys::signal::SigSet;
     use std::os::unix::process::CommandExt;
     // The relay keeps setup signals pending until it can forward them. The child

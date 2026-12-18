@@ -221,7 +221,7 @@ fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
     let apart = dir != cache
         && dir != Path::new("/")
         && dir != home
-        && dir != Path::new(&realpath(as_text(home)?));
+        && dir != Path::new(&realpath(&absolute(as_text(home)?)));
     Ok((apart && road::private_directory(dir)?).then(|| dir.to_path_buf()))
 }
 
@@ -655,6 +655,8 @@ impl Fence {
         for store in stores {
             let path = store.path();
             let named = as_text(&path)?;
+            // A relative name taken against the working directory held for this thread, as
+            // every lookup of it below is: the program's, where a helper stands for it.
             let at = absolute(named);
             let legacy = store.kind.legacy();
             // As named, or through a grant whose links lead above it.
@@ -663,7 +665,7 @@ impl Fence {
                     || led.allows(&at, write)
                     || led.allows(&realpath(&at), write)
             };
-            let real = match path.canonicalize() {
+            let real = match Path::new(&at).canonicalize() {
                 Ok(real) => as_text(&real)?.to_owned(),
                 Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
                 // Read-only grants cannot plant a missing legacy store.
@@ -678,7 +680,7 @@ impl Fence {
                     let judged = held.led(&leads);
                     if held.could_make(&at, &judged)?.is_some() {
                         let made = bubblewrap::made(&held, &judged, &at, false)?
-                            .unwrap_or_else(|| realpath(named));
+                            .unwrap_or_else(|| realpath(&at));
                         // Made where it leads, it may still lie past a missing name a program
                         // could make: one that a link's target steps back over with `..`.
                         if let Some(missing) = held.could_make(&at, &judged)? {
@@ -693,12 +695,12 @@ impl Fence {
                         }
                         made
                     } else {
-                        realpath(named)
+                        realpath(&at)
                     }
                 }
                 // Landlock makes nothing: it withdraws each write that holds a store, or an entry
                 // on its way ([`Fence::hold_ways`]).
-                Err(_) if backend != Backend::Bwrap => realpath(named),
+                Err(_) if backend != Backend::Bwrap => realpath(&at),
                 // Mount over directories only. Never seed an empty settings,
                 // history or sign-in file. The containing store hides those.
                 Err(_) if (store.whole() || legacy) && reaches(false) => {

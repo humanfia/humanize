@@ -8,7 +8,7 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
+*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--seat* _fd_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
@@ -193,9 +193,10 @@ why and goes on.
 	the turn's own seat; one held to nothing whose program cannot be started
 	is refused by *turn.start* with its errno. Under *--plain* a cog is no
 	node: it runs _program_ on this machine at once, with this process's
-	descriptors, working directory and environment, no target, no mirror and
-	no control channel, and exits with the program's status; it is what the
-	controller's *procs.run* runs a held program under. Given no *--fence*,
+	descriptors, working directory and environment (or, given *--seat*, the
+	working directory and environment that hands over), no target, no mirror
+	and no control channel, and exits with the program's status; it is what
+	the controller's *procs.run* runs a held program under. Given no *--fence*,
 	*--map* or *--redirect* it replaces itself with _program_. Given
 	*--fence*, the program runs inside that fence, put
 	up by this process on any machine whose *fence.able* (_openrpc.json_) allows it
@@ -310,7 +311,22 @@ channel.
 *--plain*
 	Run _program_ here as it is (see *cog* above); takes only *--fence*,
 	*--sandbox*, *--map*, *--redirect*, *--stage* and *--log-level*, each as
-	the turn option of its name.
+	the turn option of its name, and *--seat*.
+
+*--seat* _fd_
+	(*--plain*) A pipe the process holds above its standard streams, handing
+	over the working directory and the whole environment _program_ runs with in
+	place of the process's own: eight bytes, an unsigned big-endian count of
+	the bytes that follow, at most 67108864, then the directory, absolute, and
+	each _name_*=*_value_, each ended by a NUL byte, no _name_ twice. Its
+	*PATH* is held to the rule the process holds its own to (see DESCRIPTION).
+	What the cog reads of a working directory and an environment as it sets
+	_program_ up is then these: it stands in the directory as the kernel names
+	it, and takes *PATH*, *HOME*, *TMPDIR*, *TEMP*, *TMP* and *XDG_RUNTIME_DIR*
+	of the environment as its own, a *TMPDIR*, *TEMP* or *TMP* that is not an
+	absolute path, or one of the six that is missing, as unset. Where _fd_ is
+	no such pipe, or what it hands over is not that, the mode exits 1.
+	*procs.run* starts a cog this way, from */* and with no environment.
 
 ## turn options
 
