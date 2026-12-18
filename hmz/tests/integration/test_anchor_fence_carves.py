@@ -53,11 +53,9 @@ def _fenceable(request: pytest.FixtureRequest) -> None:
         pytest.skip(f"this machine cannot fence with {backend}")
     # A Landlock fence is held with the suite's directories apart from the temporary ones; but
     # the test that says it is refused where they are not (`runtime` false) runs either way.
-    if (
-        backend == LANDLOCK
-        and callspec is not None
-        and callspec.params.get("runtime", True)
-    ):
+    # As `auto` is held on a machine that has no bubblewrap.
+    landlocked = backend == LANDLOCK or (backend == "auto" and not able(BWRAP)[0])
+    if landlocked and callspec is not None and callspec.params.get("runtime", True):
         request.getfixturevalue("apart")
 
 
