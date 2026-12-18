@@ -95,10 +95,43 @@ THEIR_CACHE = Path(THEIRS["HOME"]) / ".cache"
 
 #: Where the suite keeps its directories apart from every temporary directory, where it does:
 #: the directory `HMZ_TEST_HOMES` names, else `THEIR_CACHE` on a CI runner, else none.
-APART_IN = Path(HOMES) if HOMES else (THEIR_CACHE if ON_CI else None)
+APART_IN = Path(HOMES).resolve() if HOMES else (THEIR_CACHE if ON_CI else None)
+
+
+def _tmpdir() -> Path:
+    """The temporary directory the environment names (`TMPDIR`, `TEMP`, `TMP`), else `/tmp`.
+
+    Not `tempfile.gettempdir`, which writes a file into each candidate to try it: one in the
+    real home would be written to before the suite had looked at where it is. Resolved, links
+    and `..` followed, so that the place looked at is the place used.
+    """
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        if value := os.environ.get(name):
+            return Path(value).resolve()
+    return Path("/tmp").resolve()
+
 
 #: The temporary directories a fence writes, as this run began: `/tmp`, `/var/tmp` and `TMPDIR`.
-_TEMPORARIES = (Path("/tmp"), Path("/var/tmp"), Path(tempfile.gettempdir()))
+_TEMPORARIES = (Path("/tmp"), Path("/var/tmp"), _tmpdir())
+
+#: The home of whoever runs the suite, with every link and `..` followed: what no directory of
+#: the suite's may be within, but on a CI runner (`ON_CI`).
+_REAL_HOME = Path(THEIRS["HOME"]).resolve()
+
+
+def _in_real_home(place: Path) -> bool:
+    """Whether `place`, relative to the working directory where it is, is within their home.
+
+    By what it is on disk: a name that differs only in case, on a file system that does not
+    tell them apart, is the home too.
+    """
+    resolved = place.resolve()
+    for one in (resolved, *resolved.parents):
+        with contextlib.suppress(OSError):
+            if one.samefile(_REAL_HOME):
+                return True
+    return False
+
 
 #: A directory a session made, by the process that made it and the host and process namespace
 #: it ran in: pytest's base (`hmzp`), or one process's session directory (`hmzs`). Short, as a
@@ -145,7 +178,7 @@ def _places() -> tuple[Path, ...]:
     somebody's, whose home the suite does not write into. Never the login's runtime directory,
     which is in memory and smaller than what the suite writes.
     """
-    temporary = Path(tempfile.gettempdir())
+    temporary = _tmpdir()
     if sys.platform == "darwin":
         return (temporary,)
     return (APART_IN, temporary) if APART_IN is not None else (temporary,)
@@ -195,6 +228,32 @@ def _swept(places: Iterable[Path]) -> None:
                     continue
 
 
+def _keeps_out_of_the_real_home(config: pytest.Config) -> None:
+    """Refuses, before anything is written or swept, a run that would keep its files in the home.
+
+    What the suite makes in the home of whoever runs it counts against a quota, and it never
+    writes there, but on a CI runner, which has no other place (`ON_CI`). The places a run is
+    told of are looked at as they resolve, so that a link or a `..` does not hide one.
+
+    Raises:
+      pytest.UsageError: Naming the variable or option that put the run there.
+    """
+    if ON_CI:
+        return
+    named = [
+        ("TMPDIR (or TEMP, or TMP)", _tmpdir()),
+        ("--basetemp", config.option.basetemp),
+    ]
+    if HOMES:
+        named.append(("HMZ_TEST_HOMES", HOMES))
+    for what, place in named:
+        if place and _in_real_home(Path(place)):
+            raise pytest.UsageError(
+                f"{what}={place} is in your home, {_REAL_HOME}, which the suite never writes "
+                "into and which has a quota: name a directory outside it"
+            )
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """Puts pytest's own base, every test's `tmp_path` under it, apart (:func:`_apart`).
@@ -205,8 +264,14 @@ def pytest_configure(config: pytest.Config) -> None:
     """
     if hasattr(config, "workerinput"):
         return
+    _keeps_out_of_the_real_home(config)
     if config.option.basetemp:
-        _swept([Path(config.option.basetemp).absolute().parent])
+        # As it was looked at: resolved, so that what is swept and made is what was checked. A
+        # link itself is no base: pytest would empty what it leads to.
+        if Path(config.option.basetemp).is_symlink():
+            raise pytest.UsageError(f"--basetemp={config.option.basetemp} is a link")
+        config.option.basetemp = str(Path(config.option.basetemp).resolve())
+        _swept([Path(config.option.basetemp).parent])
         return
     _swept(_places())
     made = tempfile.mkdtemp(prefix=f"hmzp{os.getpid()}x{_here()}-", dir=_apart())
@@ -446,13 +511,16 @@ def _temporary(
     shorter name.
     """
     if sys.platform == "darwin":
-        beside, prefix = None, "hmz-"
+        beside, prefix = _tmpdir(), "hmz-"
     else:
         base = tmp_path_factory.getbasetemp()
         # A worker's base is its own within the run's.
         worker = hasattr(pytestconfig, "workerinput")
         beside = base.parent.parent if worker else base.parent
         prefix = f"hmzs{os.getpid()}x{_here()}-"
+    if not ON_CI and _in_real_home(beside):
+        # What a worker was told of, as the controller was (`_keeps_out_of_the_real_home`).
+        pytest.exit(f"{beside} is in your home, which the suite never writes into", 4)
     held = Path(tempfile.mkdtemp(prefix=prefix, dir=beside))
     (held / "run").mkdir()
     try:
