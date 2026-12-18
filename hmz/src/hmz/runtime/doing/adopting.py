@@ -310,6 +310,8 @@ def files(one: Found) -> dict[str, Path]:
     Those under what its CLI keeps a session in whose path names the session, which is what
     carrying a copy on reads back (:meth:`hmz.coganchor.agents.AgentBase.recall`).
     """
+    from hmz.coganchor.agents.session import names_session
+
     profile = backends.named(one.harness)
     if profile is None:
         return {}
@@ -319,7 +321,7 @@ def files(one: Found) -> dict[str, Path]:
         for at in under.glob(kept):
             for path in (at, *at.rglob("*")) if at.is_dir() else (at,):
                 where = path.relative_to(under).as_posix()
-                if one.ident in where and path.is_file():
+                if names_session(where, one.ident) and path.is_file():
                     held[where] = path
     return held
 
