@@ -338,8 +338,14 @@ def test_what_a_driver_declares_of_its_machines_is_nothing_where_that_fails(
         with warnings.catch_warnings(record=True) as warned:
             warnings.simplefilter("always")
             assert host.unfenced({"name": "r", "way": way}) is said
-        # A declaration made as a coroutine is closed unrun, not left unawaited.
-        assert [str(one.message) for one in warned] == []
+        # A declaration made as a coroutine is closed unrun, not left unawaited. Only that
+        # warning is its subject's: a file or a coroutine another test left is collected, and
+        # warned of, wherever the next collection is, here included.
+        assert [
+            str(one.message)
+            for one in warned
+            if "was never awaited" in str(one.message)
+        ] == []
     finally:
         host.stop()
 
