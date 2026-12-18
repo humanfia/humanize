@@ -318,6 +318,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         .map(|fence| fence.prepared(plain.sandbox))
     {
         None => None,
+        // Said once the walls are up, which the supervisor tells.
         Some(Ok((Prepared::Landlock(grants, terminals), held, _))) => {
             Some((held, grants, terminals))
         }

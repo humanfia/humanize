@@ -629,9 +629,10 @@ where
     Ok((guard, replies))
 }
 
-/// An exchange's frames as the replies of its call: `CHUNK`s through `chunk`, the closing
-/// `RSP` through `close` (given `None` where the exchange went without one; answering `None`
-/// ends the stream without a last reply), the closing `ERR` as the call's status.
+/// An exchange's frames as the replies of its call: `CHUNK`s and a command's `FENCED` through
+/// `chunk`, the closing `RSP` through `close` (given `None` where the exchange went without
+/// one; answering `None` ends the stream without a last reply), the closing `ERR` as the call's
+/// status.
 pub struct Replies<T> {
     frames: mpsc::Receiver<Frame>,
     chunk: fn(Frame) -> T,
@@ -658,7 +659,7 @@ impl<T> AsyncStream for Replies<T> {
                 Poll::Ready(Some(frame)) => frame,
             };
             match frame.kind {
-                Kind::Chunk => return Poll::Ready(Some(Ok((this.chunk)(frame)))),
+                Kind::Chunk | Kind::Fenced => return Poll::Ready(Some(Ok((this.chunk)(frame)))),
                 Kind::Rsp => {
                     this.finished = true;
                     return Poll::Ready((this.close)(Some(frame.meta)));
@@ -676,13 +677,19 @@ impl<T> AsyncStream for Replies<T> {
 
 impl<T> Unpin for Replies<T> {}
 
+/// A piece of a command's output, or what its fence was put up with.
 fn exec_output(frame: Frame) -> pb::ExecOut {
-    pb::ExecOut {
-        msg: Some(pb::exec_out::Msg::Output(pb::ExecOutput {
+    let msg = if frame.kind == Kind::Fenced {
+        pb::exec_out::Msg::Fenced(pb::ExecFenced {
+            backend: frame.backend().to_owned(),
+        })
+    } else {
+        pb::exec_out::Msg::Output(pb::ExecOutput {
             stream: frame.stream() as u32,
             data: frame.body,
-        })),
-    }
+        })
+    };
+    pb::ExecOut { msg: Some(msg) }
 }
 
 /// The one `exited` a command's call closes with; one that cannot say how the command ended

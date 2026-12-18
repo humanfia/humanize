@@ -380,6 +380,8 @@ subprocess:
     - fd:{info-fd}  # bubblewrap's --info-fd
     - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
     - fd:{arg:inward}  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
+    - fd:{arg:ready}  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
+    - fd:{arg:fenced-fd}  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor that runs it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:

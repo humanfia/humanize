@@ -6,7 +6,9 @@
 //! and `Stderr` (everything on `Stdout` under a pty), takes `Stdin` chunks and `END`, and
 //! closes with one `RSP` of `{exit_code}` or `{signal}` once every output descriptor has
 //! reached end of file. No `END` is sent for output. A command asking for a fence runs under
-//! `coganchor internal fence` ([`crate::fence::abroad::fenced`]).
+//! `coganchor internal fence` ([`crate::fence::abroad::fenced`]), which says on a pipe of its
+//! own what it put the fence up with before the program runs: sent as one `FENCED` ahead of
+//! anything of the output, as `open` where the fence drawn here holds nothing.
 //!
 //! Unlike `ExecSession`, which starts its process on a thread of its own, [`exec`] starts the
 //! process before it returns: a fork and an exec are quick, and an exec that fails is then
@@ -19,7 +21,7 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -32,8 +34,16 @@ use std::thread;
 use serde_json::Value;
 
 use crate::anchor::{ExportTable, Outbox, Sink};
+use crate::fence::seat::OPEN;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
+
+/// The descriptor `internal fence` says what put a command's fence up on, in the command: the
+/// first after its standard streams.
+const FENCED_FD: libc::c_int = 3;
+
+/// The longest line `internal fence` says that on: a backend's name.
+const FENCED_MOST: u64 = 64;
 
 /// Environment variables that describe the *client's* machine and must not leak here, as
 /// `HOST_SPECIFIC_ENV` lists them. Everything else the agent set (API keys, `GIT_*`, project
@@ -264,23 +274,35 @@ fn start(
         .iter()
         .map(|(name, value)| (name.as_str(), to_os(&place.rewrite(value))));
     let env = compose_env(client_env, cwd.as_os_str(), request.tty);
-    // An open fence holds nothing: the command is started as it is, `program` and all.
-    if let Some(rules) = &request.fence
-        && let Some(fenced) =
-            place.fenced(&argv, program.as_ref(), rules, request.sandbox.as_deref())?
-    {
-        argv = fenced;
-        // `coganchor internal fence --policy=... -- PROGRAM`: the callback socket goes before
-        // its `--`.
-        if let (Some(callback), Some(at)) = (&request.callback, argv.iter().position(|w| w == "--"))
-        {
-            argv.insert(at, format!("--callback={callback}").into());
-        }
-        program = None;
-        if argv.is_empty() {
-            return Err(RemoteError::new(libc::EIO, "the fence gave no command"));
+    // What the command's fence was put up with: `open` where the fence drawn here holds
+    // nothing, and the command is started as it is, `program` and all; else what `internal
+    // fence` says on a pipe of its own (read, write) once it has chosen.
+    let mut fenced = None;
+    let mut report = None;
+    if let Some(rules) = &request.fence {
+        match place.fenced(&argv, program.as_ref(), rules, request.sandbox.as_deref())? {
+            None => fenced = Some(OPEN.to_owned()),
+            Some(line) => {
+                argv = line;
+                // `coganchor internal fence --policy=... -- PROGRAM`: the callback socket and
+                // the descriptor it says its backend on go before its `--`.
+                if let Some(at) = argv.iter().position(|w| w == "--") {
+                    report = Some(
+                        crate::detach::pipe(false).map_err(|e| RemoteError::from_io(&e, None))?,
+                    );
+                    argv.insert(at, format!("--fenced-fd={FENCED_FD}").into());
+                    if let Some(callback) = &request.callback {
+                        argv.insert(at, format!("--callback={callback}").into());
+                    }
+                }
+                program = None;
+                if argv.is_empty() {
+                    return Err(RemoteError::new(libc::EIO, "the fence gave no command"));
+                }
+            }
         }
     }
+    let saying = report.as_ref().map(|(_, write)| write.as_raw_fd());
 
     // Looked up before the fork, as `sysconf` is not safe to call between it and the exec.
     // SAFETY: sysconf takes no pointers.
@@ -315,22 +337,35 @@ fn start(
                 &cwd,
                 &env,
                 Some(&pty.slave),
+                saying,
                 max_fd,
             )?;
             drop(pty.slave);
             (child, Some(File::from(pty.master)))
         }
         None => (
-            spawn(&argv, program.as_deref(), &cwd, &env, None, max_fd)?,
+            spawn(&argv, program.as_deref(), &cwd, &env, None, saying, max_fd)?,
             None,
         ),
     };
+    // The command's copy of the report's writing end is its own: once it is closed there,
+    // the report reaches its end.
+    let report = report.map(|(read, write)| {
+        drop(write);
+        File::from(read)
+    });
+    if let Some(fenced) = &fenced {
+        // Before anything of its output, which no thread reads yet.
+        let _ = outbox.send(Frame::fenced(id, fenced));
+    }
 
     let pid = child.id() as libc::pid_t;
     let shared = Arc::new(Shared {
         reaped: Mutex::new(false),
         done: AtomicBool::new(false),
         held: Mutex::new(false),
+        reporting: Mutex::new(report.is_some()),
+        reported: Condvar::new(),
         let_go: Condvar::new(),
     });
     let (stdin, inbox) = mpsc::channel::<Option<Vec<u8>>>();
@@ -365,6 +400,15 @@ fn start(
         .spawn(move || feed_stdin(input, inbox))
     {
         return Err(abandon(&mut child, &error));
+    }
+    if let Some(report) = report {
+        let (outbox, shared) = (Arc::clone(&outbox), Arc::clone(&shared));
+        if let Err(error) = thread::Builder::new()
+            .name(format!("fenced-{id}"))
+            .spawn(move || said_fenced(id, report, &*outbox, &shared))
+        {
+            return Err(abandon(&mut child, &error));
+        }
     }
     let pumps = outputs
         .into_iter()
@@ -471,13 +515,15 @@ fn home() -> PathBuf {
 /// a `PATH` lookup for agent-local tools, as `ExecSession._spawn` does: agents bundle helpers
 /// (ripgrep, for instance) under their own install directory, a path that exists on the
 /// client's machine but not here, so a literal path that is missing is retried by its bare
-/// name on the child's `PATH`. `argv[0]` stays what the client sent.
+/// name on the child's `PATH`. `argv[0]` stays what the client sent. `saying`, where given, is
+/// handed to it as [`FENCED_FD`], the one descriptor past its standard streams it keeps.
 fn spawn(
     argv: &[OsString],
     program: Option<&OsStr>,
     cwd: &Path,
     env: &HashMap<OsString, OsString>,
     slave: Option<&OwnedFd>,
+    saying: Option<RawFd>,
     max_fd: libc::c_int,
 ) -> Result<Child, RemoteError> {
     let mut candidates = vec![program.unwrap_or(&argv[0]).to_owned()];
@@ -515,8 +561,8 @@ fn spawn(
                     .stderr(Stdio::piped());
             }
         }
-        // SAFETY: only async-signal-safe calls (setsid, ioctl, fcntl, syscall) run between the
-        // fork and the exec.
+        // SAFETY: only async-signal-safe calls (setsid, ioctl, fcntl, dup2, syscall) run
+        // between the fork and the exec.
         unsafe {
             command.pre_exec(move || {
                 if libc::setsid() == -1 {
@@ -528,6 +574,18 @@ fn spawn(
                     libc::ioctl(0, TIOCSCTTY as _, 0);
                 }
                 close_fds_on_exec(max_fd);
+                if let Some(fd) = saying {
+                    // Its copy, kept across the exec: one made by `dup2` is never
+                    // close-on-exec, and one already there is made so no more.
+                    let kept = if fd == FENCED_FD {
+                        libc::fcntl(fd, libc::F_SETFD, 0)
+                    } else {
+                        libc::dup2(fd, FENCED_FD)
+                    };
+                    if kept == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
                 Ok(())
             });
         }
@@ -586,13 +644,38 @@ fn feed_stdin(input: Option<Input>, inbox: mpsc::Receiver<Option<Vec<u8>>>) {
     }
 }
 
+/// Sends what `internal fence` said on `report` it put the command's fence up with, as one
+/// `FENCED`, where it said a line before the report reached its end -- none where no fence
+/// could be put up, which the command's status says -- and then lets the output be read.
+fn said_fenced(id: u64, report: File, outbox: &dyn Outbox, shared: &Shared) {
+    use std::io::BufRead as _;
+
+    let mut line = String::new();
+    let read = io::BufReader::new(report.take(FENCED_MOST)).read_line(&mut line);
+    if let (Ok(_), Some(backend)) = (read, line.strip_suffix('\n'))
+        && !backend.is_empty()
+        && backend.bytes().all(|byte| byte.is_ascii_lowercase())
+    {
+        let _ = outbox.send(Frame::fenced(id, backend));
+    }
+    *shared.reporting.lock().unwrap_or_else(|e| e.into_inner()) = false;
+    shared.reported.notify_all();
+}
+
 /// Streams one output descriptor as `CHUNK`s until its end. A pty master has two ways of
 /// saying the child holding the other end is gone, as `_read_stream` explains: Linux fails
 /// the read with `EIO`, macOS ends the file. Both end the output. Nothing is read while the
 /// client holds the command (`HOLD`), so that what it writes fills its pipe or its terminal
-/// and it waits there.
+/// and it waits there; nor before what its fence was put up with is sent.
 fn pump(id: u64, mut file: File, stream: Stream, outbox: &dyn Outbox, shared: &Shared) {
     let mut buffer = vec![0u8; CHUNK_SIZE];
+    let reporting = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
+    drop(
+        shared
+            .reported
+            .wait_while(reporting, |reporting| *reporting)
+            .unwrap_or_else(|e| e.into_inner()),
+    );
     loop {
         let held = shared.held.lock().unwrap_or_else(|e| e.into_inner());
         drop(
@@ -650,6 +733,11 @@ struct Shared {
     done: AtomicBool,
     /// Whether the client holds the command: its output is not read meanwhile.
     held: Mutex<bool>,
+    /// Whether what its fence was put up with is still to be said: its output is not read
+    /// before.
+    reporting: Mutex<bool>,
+    /// Told once that is said.
+    reported: Condvar,
     /// Told when the client lets go of it.
     let_go: Condvar,
 }
@@ -772,7 +860,8 @@ mod tests {
         }
     }
 
-    /// Paths taken as they are; a fence that runs its own command instead.
+    /// Paths taken as they are; a fence that runs its own command instead, said as
+    /// `internal fence` says it (`silent`: one that says nothing and exits 126).
     struct Here;
 
     impl Place for Here {
@@ -800,9 +889,13 @@ mod tests {
             if said == "open" {
                 return Ok(None);
             }
-            let mut fenced: Vec<OsString> = vec!["sh".into(), "-c".into()];
-            fenced.push("echo fenced; exec \"$@\"".into());
-            fenced.push("fence".into());
+            // `--fenced-fd=3` comes before its `--`, as it does before `internal fence`'s.
+            let script = "case $1 in --fenced-fd=3) [ \"$0\" = silent ] && exit 126; \
+                          printf 'landlock\\n' >&3; exec 3>&-; shift;; esac; \
+                          [ \"$1\" = -- ] && shift; echo fenced; exec \"$@\"";
+            let name = if said == "silent" { "silent" } else { "fence" };
+            let mut fenced: Vec<OsString> = vec!["sh".into(), "-c".into(), script.into()];
+            fenced.extend([name.into(), "--".into()]);
             fenced.extend(argv.iter().cloned());
             Ok(Some(fenced))
         }
@@ -1056,6 +1149,24 @@ mod tests {
         assert!(env.contains_key(OsStr::new("TERM")));
     }
 
+    /// What fenced the command, said in `frames`: each `FENCED`'s backend, and where the first
+    /// stands among them, which must be ahead of anything of the output.
+    fn fenced(frames: &[Frame]) -> Vec<String> {
+        let said: Vec<String> = frames
+            .iter()
+            .filter(|f| f.kind == Kind::Fenced)
+            .map(|f| f.backend().to_owned())
+            .collect();
+        if !said.is_empty() {
+            assert_eq!(
+                frames[0].kind,
+                Kind::Fenced,
+                "before any output: {frames:?}"
+            );
+        }
+        said
+    }
+
     #[test]
     fn runs_the_fenced_command() {
         let mut meta = sh("echo inside");
@@ -1064,6 +1175,15 @@ mod tests {
         sink.unwrap();
         let frames = out.closed(WAIT);
         assert_eq!(output(&frames, Stream::Stdout), b"fenced\ninside\n");
+        assert_eq!(fenced(&frames), ["landlock"]);
+        // A fence that could not be put up says nothing: its status says why.
+        let mut meta = sh("echo inside");
+        meta.insert("fence".into(), Value::from("silent"));
+        let (sink, out) = run(meta);
+        sink.unwrap();
+        let frames = out.closed(WAIT);
+        assert_eq!(fenced(&frames), Vec::<String>::new());
+        assert_eq!(reply(&frames).meta, crate::meta! {"exit_code" => 126});
         let mut meta = sh("true");
         meta.insert("fence".into(), Value::from("refuse"));
         assert_eq!(run(meta).0.err().unwrap().errno, libc::EPERM);
@@ -1075,7 +1195,13 @@ mod tests {
         meta.insert("fence".into(), Value::from("open"));
         let (sink, out) = run(meta);
         sink.unwrap();
-        assert_eq!(output(&out.closed(WAIT), Stream::Stdout), b"chosen\n");
+        let frames = out.closed(WAIT);
+        assert_eq!(output(&frames, Stream::Stdout), b"chosen\n");
+        assert_eq!(fenced(&frames), [OPEN]);
+        // A command asking for no fence is said to have none.
+        let (sink, out) = run(sh("echo plain"));
+        sink.unwrap();
+        assert_eq!(fenced(&out.closed(WAIT)), Vec::<String>::new());
     }
 
     #[test]

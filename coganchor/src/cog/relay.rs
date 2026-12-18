@@ -109,7 +109,7 @@ pub fn begun(events: &std::sync::mpsc::Receiver<Event>) -> Option<Begun> {
                     return Some(Begun { dir, rest });
                 }
             }
-            Event::Chunk(..) | Event::End(_) => {}
+            Event::Chunk(..) | Event::End(_) | Event::Fenced(_) => {}
             Event::Done(_) => return None,
         }
     }
@@ -216,7 +216,7 @@ pub(crate) fn spliced(
                     break;
                 }
             }
-            Event::Chunk(..) | Event::End(_) => {}
+            Event::Chunk(..) | Event::End(_) | Event::Fenced(_) => {}
             Event::Done(_) => break,
         }
     }

@@ -27,8 +27,10 @@
 //! the shared cog, its streams, environment and directory its own and its pid alone waited for.
 
 use std::ffi::{OsStr, OsString};
+use std::os::fd::{FromRawFd as _, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use nix::sys::signal::{SigSet, Signal};
@@ -37,7 +39,7 @@ use crate::cli::FenceArgs;
 use crate::exit;
 use crate::fence::policy::{PTMX, PTS, spelled};
 use crate::fence::proxy::Proxy;
-use crate::fence::seat::{Ended, Seat};
+use crate::fence::seat::{Ended, Seat, Started};
 use crate::fence::{Backend, Fence, Prepared, Sandbox, Terminals};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
@@ -74,10 +76,24 @@ pub fn main(args: FenceArgs) -> i32 {
         return exit::USAGE;
     }
     if let (Some(through), Some(report)) = (&args.relay, args.report) {
-        return crate::fence::relay::main(through.as_deref(), report, args.inward, &argv);
+        return crate::fence::relay::main(
+            through.as_deref(),
+            report,
+            args.inward,
+            args.ready,
+            &argv,
+        );
     }
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
+    // Where what puts the fence up is said, kept from everything this process starts.
+    let started = match args.fenced_fd.map(reporting).transpose() {
+        Ok(started) => started,
+        Err(why) => {
+            eprintln!("hmz internal fence: error: {why}");
+            return exit::USAGE;
+        }
+    };
     // The socket a native turn's relay allocated, refused before anything runs where it is
     // no socket of a turn's directory here.
     let callback = args.callback.map(|said| {
@@ -106,6 +122,7 @@ pub fn main(args: FenceArgs) -> i32 {
         .collect();
     let seat = Seat {
         callback,
+        started,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -120,6 +137,20 @@ pub fn main(args: FenceArgs) -> i32 {
             exit::UNFENCED
         }
     }
+}
+
+/// What says on `fd` what put the fence up ([`Started::reporting`]): the descriptor, made
+/// close-on-exec so that no program started here holds it, and owned from here on. Refused for
+/// a standard stream, or a descriptor that is not open.
+fn reporting(fd: RawFd) -> Result<Arc<Started>, String> {
+    // SAFETY: fcntl takes no pointers; on a descriptor that is not open it fails `EBADF`.
+    if fd < 3 || unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        return Err(format!("--fenced-fd {fd} is no open descriptor of its own"));
+    }
+    // SAFETY: an open descriptor this process was handed to say this on alone, owned from
+    // here on and closed once said.
+    let report = unsafe { std::fs::File::from_raw_fd(fd) };
+    Ok(Started::reporting(report))
 }
 
 /// The command line that runs `argv` inside `fence`: this binary's own `internal fence`.
@@ -541,8 +572,10 @@ pub fn run_seated(
 ) -> Result<Ended, String> {
     // An open fence holds nothing, so it needs nothing to put it up: the program as it is.
     if fence.open() {
+        seat.open();
         return Ok(as_it_is(argv, seat));
     }
+    // Chosen here, and said only once the fence is up (`put_up`): setting it up can still fail.
     let (backend, held, _) = fence.prepared(asked)?;
     let fence = &held;
     let tmp = Scratch::of(fence)?;
@@ -617,7 +650,7 @@ fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
 /// Wait for a turn's child alone, or forward signals and reap orphans in a standalone wrapper.
 pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
     if seat.alone() {
-        return Ended::Code(waited_aimed(pid, pid, None));
+        return Ended::Code(waited_aimed(pid, pid, None, || {}));
     }
     match seat.waited_raw(pid) {
         Ok(status) => Ended::of_raw(status),
@@ -660,7 +693,13 @@ extern "C" fn passed(signal: libc::c_int) {
 
 /// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
 /// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
-pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t, mask: Option<SigSet>) -> i32 {
+/// `meanwhile` runs once signals are passed on, before the wait.
+pub(crate) fn waited_aimed(
+    pid: libc::pid_t,
+    aimed: libc::pid_t,
+    mask: Option<SigSet>,
+    meanwhile: impl FnOnce(),
+) -> i32 {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
     PROGRAM.store(aimed, Ordering::SeqCst);
     // An interrupt sent before the relay joined the group reached only the
@@ -685,6 +724,7 @@ pub(crate) fn waited_aimed(pid: libc::pid_t, aimed: libc::pid_t, mask: Option<Si
     if let Some(mask) = mask {
         let _ = mask.thread_set_mask();
     }
+    meanwhile();
     let status = loop {
         let mut status = 0;
         // Any child rather than the program alone: an orphan handed to this subreaper is
@@ -809,6 +849,10 @@ fn put_up(
     } else {
         None
     };
+    // A byte the child writes once it is walled in, just before it becomes the program: what put
+    // the fence up is said of a fence that is up, and of nothing that failed before.
+    let (walled_up, saying_walled) =
+        nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(|errno| spelled(&errno.into()))?;
     // SAFETY: getpid has no preconditions.
     let parent = unsafe { libc::getpid() };
     let forking = crate::fence::seat::forking();
@@ -868,6 +912,9 @@ fn put_up(
                 libc::_exit(exit::UNFENCED);
             }
         }
+        // Walled in: said, and the descriptor closed by the exec.
+        // SAFETY: writing one byte we own to a descriptor this child holds.
+        unsafe { libc::write(saying_walled.as_raw_fd(), b"!".as_ptr().cast(), 1) };
         // SAFETY: NULL-terminated arrays of NUL-terminated strings, alive for the call.
         unsafe { libc::execvpe(program.as_ptr(), arg_ptrs.as_ptr(), env_ptrs.as_ptr()) };
         let why = std::io::Error::last_os_error();
@@ -879,6 +926,7 @@ fn put_up(
         }
     }
     drop(ruleset);
+    drop(saying_walled);
     let mut supervisor = None;
     if let Some((ours, theirs)) = handoff {
         drop(theirs);
@@ -900,13 +948,34 @@ fn put_up(
             supervisor = Some(loopback::supervise(unsafe { OwnedFd::from_raw_fd(fd) }));
         }
     }
+    // Told at once, so that what it is sent reaches it while it walls itself in. Its fence is
+    // up once it says so: nothing where it failed walling itself in, and so never ran.
+    seat.settling();
     seat.tell(pid);
+    seat.settle(walled_in_said(walled_up).then_some(Backend::Landlock));
     let status = waited_in(seat, pid);
     // The supervisor ends with the process: every call left is answered `ENOSYS` once its
     // listener closes on exit.
     drop(supervisor);
     drop(proxy);
     Ok(status)
+}
+
+/// Whether the child said on `walled_up` that it is walled in: one byte before the pipe's end,
+/// which the exec, or the child's leaving, brings.
+#[cfg(target_os = "linux")]
+fn walled_in_said(walled_up: std::os::fd::OwnedFd) -> bool {
+    use std::io::Read as _;
+
+    let mut said = [0u8; 1];
+    let mut file = std::fs::File::from(walled_up);
+    loop {
+        match file.read(&mut said) {
+            Ok(got) => return got == 1,
+            Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
+    }
 }
 
 /// macOS's `confstr` selector for its per-user cache, `_CS_DARWIN_USER_CACHE_DIR`.
@@ -955,6 +1024,9 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
     let status = match spawned {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
+            // Said once what applies the profile has started, nothing of the setup here left
+            // to fail: whether it applies it is sandbox-exec's to say, by its own status.
+            seat.settle(Some(Backend::Seatbelt));
             seat.tell(pid);
             Ok(waited_in(seat, pid))
         }

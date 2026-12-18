@@ -237,6 +237,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
             told,
             None,
             None,
+            None,
             &[bwrap.clone().into_os_string(), "--version".into()],
         ))
         .stdin(std::process::Stdio::null())
@@ -296,7 +297,8 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
 /// `report`, carrying loopback where the network is cut -- out through `through`, and in over
-/// `inward`, its end of the [`relay::channel`] -- and starting `argv`.
+/// `inward`, its end of the [`relay::channel`] -- saying on `ready` that the fence is up, and
+/// starting `argv`.
 ///
 /// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
@@ -304,6 +306,7 @@ fn relay_line(
     relay: &Path,
     report: RawFd,
     inward: Option<RawFd>,
+    ready: Option<RawFd>,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -317,11 +320,49 @@ fn relay_line(
     if let Some(inward) = inward {
         said.extend(["--inward".into(), inward.to_string().into()]);
     }
+    if let Some(ready) = ready {
+        said.extend(["--ready".into(), ready.to_string().into()]);
+    }
     said.push("--relay".into());
     said.extend(through.map(OsString::from));
     said.push("--".into());
     said.extend(argv.iter().cloned());
     said
+}
+
+/// Whether the relay said on `up`, with its one byte, that the fence is up: waited for until it
+/// does, every writer of `up` is gone, or `bwrap` has ended -- not reaped, which is left to
+/// whoever waits for it -- since a bubblewrap that dies putting a fence up can leave the
+/// namespace it was making behind, holding the other end for good.
+#[cfg(target_os = "linux")]
+fn up_said(up: &std::os::fd::OwnedFd, bwrap: libc::pid_t) -> bool {
+    use std::os::fd::AsFd as _;
+
+    use nix::errno::Errno;
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
+
+    let ended = || {
+        let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+        !matches!(
+            waitid(Id::Pid(nix::unistd::Pid::from_raw(bwrap)), flags),
+            Ok(WaitStatus::StillAlive) | Err(Errno::EINTR)
+        )
+    };
+    loop {
+        let mut said = [0u8; 1];
+        match nix::unistd::read(up, &mut said) {
+            Ok(got) => return got == 1,
+            Err(Errno::EAGAIN | Errno::EINTR) => {}
+            Err(_) => return false,
+        }
+        if ended() {
+            // Ended, perhaps once it said so: whatever it said is there to read.
+            return nix::unistd::read(up, &mut said) == Ok(1);
+        }
+        let mut watched = [PollFd::new(up.as_fd(), PollFlags::POLLIN)];
+        let _ = poll(&mut watched, PollTimeout::from(50u16));
+    }
 }
 
 /// A pipe for the relay to say why it starts nothing on: the end read, and the end it writes.
@@ -1196,6 +1237,7 @@ pub(crate) fn put_up(
     use std::os::fd::AsRawFd;
 
     use crate::exit;
+    use crate::fence::Backend;
     use crate::fence::policy::spelled;
     use crate::fence::relay;
     use crate::fence::seat::Ended;
@@ -1219,9 +1261,12 @@ pub(crate) fn put_up(
     if let Some(through) = &through {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
     }
-    // What the relay says why it starts nothing on, read once bubblewrap has ended.
+    // What the relay says why it starts nothing on, read once bubblewrap has ended; and what it
+    // says the fence is up on, once it is set up inside it (`up_said`).
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
-    let handed: Vec<RawFd> = std::iter::once(&report)
+    let (up, saying_up) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
+    let handed: Vec<RawFd> = [&report, &saying_up]
+        .into_iter()
         .chain(&theirs)
         .map(AsRawFd::as_raw_fd)
         .collect();
@@ -1229,6 +1274,7 @@ pub(crate) fn put_up(
         &ours,
         report.as_raw_fd(),
         theirs.as_ref().map(AsRawFd::as_raw_fd),
+        Some(saying_up.as_raw_fd()),
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -1260,6 +1306,7 @@ pub(crate) fn put_up(
     drop(forking);
     drop(said);
     drop(report);
+    drop(saying_up);
     // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
     // handed in.
     drop(theirs);
@@ -1275,14 +1322,20 @@ pub(crate) fn put_up(
     };
     let pid = child.id() as libc::pid_t;
     let init = self::child(info);
+    // Its fence is up once the relay says so from inside it: bubblewrap's mounts made and the
+    // relay's own checks passed. Nothing where either failed, the program never run. Heard
+    // once what is sent to the program is passed on, as it is while the fence goes up.
+    let settle = || seat.settle((init.is_some() && up_said(&up, pid)).then_some(Backend::Bwrap));
     let status = if let Some(mask) = mask {
-        Ended::Code(waited_aimed(pid, init.unwrap_or(pid), Some(mask)))
+        Ended::Code(waited_aimed(pid, init.unwrap_or(pid), Some(mask), settle))
     } else {
         // The monitor leads the turn's process group. Release queued signals only
         // once the relay has joined it and can receive them.
+        seat.settling();
         if let (Some(started), Some(relay)) = (&seat.started, init) {
             started.tell_in_group(relay, pid);
         }
+        settle();
         waited_in(seat, pid)
     };
     for bridge in bridges {

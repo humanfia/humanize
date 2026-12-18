@@ -502,6 +502,7 @@ fn drain(events: &Receiver<Event>) -> (Vec<u8>, Vec<u8>, Option<Meta>, bool) {
             Event::Chunk(Stream::Stderr, data) => err.extend(data),
             Event::Chunk(_, data) => out.extend(data),
             Event::End(_) => ended = true,
+            Event::Fenced(_) => {}
             Event::Done(done) => return (out, err, done.ok(), ended),
         }
     }

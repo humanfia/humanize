@@ -45,7 +45,7 @@ use crate::cog::router::{Place, Router};
 use crate::cog::shadow::ShadowTree;
 use crate::cog::standin::{self, restart, wait_raw};
 use crate::cog::walls::Walls;
-use crate::fence::Outside;
+use crate::fence::{Backend, Outside};
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
@@ -612,9 +612,19 @@ impl Running {
             AGENT.store(self.root, Ordering::SeqCst);
         }
         if let Some(started) = &self.options.started {
+            started.settling();
             started.tell(self.root);
         }
-        let (_, status) = wait_raw(self.root, 0)?;
+        let first = wait_raw(self.root, 0);
+        // It stops itself, by SIGSTOP, only once its walls are up: what put them up is said then,
+        // and nothing of an agent that failed before. A signal its terminal sends it first (a
+        // resize, a ^C) stops it too, before its walls: said of nothing.
+        if let Some(started) = &self.options.started {
+            let walled = matches!(first, Ok((_, status))
+                if libc::WIFSTOPPED(status) && libc::WSTOPSIG(status) == libc::SIGSTOP);
+            started.settle((walled && self.options.walls.is_some()).then_some(Backend::Landlock));
+        }
+        let (_, status) = first?;
         if !libc::WIFSTOPPED(status) {
             self.tracees.clear();
             return Err(io::Error::other(format!(
@@ -1195,6 +1205,7 @@ impl Running {
             borrow_stdin,
             self.done.clone(),
             self.wake.1.as_raw_fd(),
+            self.options.started.clone(),
         );
         let proxy = match proxy {
             Ok(proxy) => proxy,
