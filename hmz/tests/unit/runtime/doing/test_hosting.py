@@ -18,6 +18,7 @@ import pytest
 
 from hmz.flows import Budget, BudgetExceeded, FlowNotFound, Usage
 from hmz.model import Refused
+from hmz.rpc import PROTOCOL
 from hmz.runtime import Host, flowing
 from hmz.runtime.chatting import ChatEnd
 from hmz.runtime.doing import hosting
@@ -699,7 +700,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.9.0"
+    assert welcome["protocol"] == PROTOCOL
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"

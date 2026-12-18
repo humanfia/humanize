@@ -7,11 +7,20 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use coganchor::controller::PROTOCOL;
 use serde_json::{Value, json};
 
 mod common;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
+
+/// What a client a minor version newer than the controller speaks, which it refuses.
+fn newer(protocol: &str) -> String {
+    let mut parts = protocol.split('.');
+    let major = parts.next().unwrap();
+    let minor: u32 = parts.next().unwrap().parse().unwrap();
+    format!("{major}.{}.0", minor + 1)
+}
 
 fn b64(data: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(data)
@@ -257,7 +266,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "2.3.0");
+    assert_eq!(record["protocol"], PROTOCOL);
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -274,14 +283,14 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "2.4.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": newer(PROTOCOL), "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 2.3.0."
+        format!("The controller speaks protocol {PROTOCOL}.")
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "2.3.0");
+    assert_eq!(refused["error"]["data"]["protocol"], PROTOCOL);
     // A client of the protocol before callbacks, whose tunnel.listen is gone, is refused at
     // hello rather than at the call it would have made.
     let older = client.call(
@@ -291,10 +300,10 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     assert_eq!(older["error"]["code"], 426);
     assert_eq!(
         older["error"]["message"],
-        "The controller speaks protocol 2.3.0."
+        format!("The controller speaks protocol {PROTOCOL}.")
     );
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "2.3.0");
+    assert_eq!(hello["protocol"], PROTOCOL);
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(

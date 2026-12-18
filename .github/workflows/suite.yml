@@ -182,6 +182,15 @@ jobs:
               - coganchor/src/**
               - desktop/src-tauri/src/**
               - tools/cli_reference.py
+              # test_core_protocol_versions.py holds every copy of a protocol's version to what
+              # the script writes from its owner (hmz/src/hmz/** and coganchor/src/** above).
+              - tools/protocol_versions.py
+              - prot/daemon/asyncapi.yaml
+              - prot/web/openapi.yaml
+              - prot/coganchor/openrpc.json
+              - prot/coganchor/control.openrpc.json
+              - docs/reference/daemon.md
+              - docs/tutorials/custom-client.md
               # test_core_words.py holds the page's catalogs to its calls by this script.
               - tools/words_gui.py
               - docs/reference/cli.md

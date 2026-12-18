@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import binary
+from hmz.coganchor import binary, controller
 from hmz.coganchor.fence import READ
 from tests.integration.doubles_anchor import (
     Controlled,
@@ -124,7 +124,7 @@ def _ran(
 def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     control: Controlled,
 ) -> None:
-    assert control.greeted["protocol"] == "2.3.0"
+    assert control.greeted["protocol"] == controller.PROTOCOL
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
 
