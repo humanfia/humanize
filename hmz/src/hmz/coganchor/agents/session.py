@@ -3412,6 +3412,23 @@ class SessionBase(ABC):
         raise NotImplementedError(f"{type(self).__name__} has no goal feature")
 
 
+def names_session(where: str, session_id: str) -> bool:
+    """Whether a path under a CLI's kept sessions is named for a session, by its id.
+
+    As a whole word of the path: bounded by what is no letter or digit -- the `/` before a
+    directory, the `.` after a file's stem, the `-` before the id in Codex's
+    `rollout-<time>-<id>.jsonl` -- so that a short id is not found inside the name of the
+    project directory a CLI keeps its sessions under, which is its workspace's path spelled.
+    """
+    at = where.find(session_id)
+    while at >= 0:
+        end = at + len(session_id)
+        if not where[at - 1 : at].isalnum() and not where[end : end + 1].isalnum():
+            return True
+        at = where.find(session_id, at + 1)
+    return False
+
+
 def _naming(at: Path, session_id: str) -> list[Path]:
     """Every file under a CLI's kept sessions that is one conversation's, lineage and all.
 
@@ -3434,7 +3451,11 @@ def _naming(at: Path, session_id: str) -> list[Path]:
         if one in seen:
             continue
         seen.add(one)
-        mine = [path for path in files if one in path.relative_to(at).as_posix()]
+        mine = [
+            path
+            for path in files
+            if names_session(path.relative_to(at).as_posix(), one)
+        ]
         found += [path for path in mine if path not in found]
         wanted += [parent for path in mine if (parent := _forked_from(path))]
     return found

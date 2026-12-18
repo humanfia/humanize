@@ -400,6 +400,10 @@ def test_a_session_that_says_no_line_is_titled_by_its_id(
 def test_adopting_is_refused_where_a_copy_could_not_be_carried_on(
     clis: Backends, workspace: Path
 ) -> None:
+    # Whose directory in the CLI's projects holds the id of a session that is gone, as a
+    # temporary directory's random name may: another's file is not that session's.
+    workspace /= "abc-0def"
+    workspace.mkdir()
     _written(
         clis.homes / "qwen" / "projects" / _plain(workspace) / "chats" / "q-1.jsonl",
         [
