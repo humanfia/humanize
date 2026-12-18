@@ -710,10 +710,15 @@ mod tests {
                 libc::RENAME_NOREPLACE,
             )
         };
-        let supported = status == 0;
+        let refused = io::Error::last_os_error().raw_os_error();
         let _ = fs::remove_file(one);
         let _ = fs::remove_file(other);
-        supported
+        // Only `EINVAL` says it is not there; anything else is not this test's to explain.
+        match (status, refused) {
+            (0, _) => true,
+            (_, Some(libc::EINVAL)) => false,
+            (_, other) => panic!("renameat2 probe: {other:?}"),
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
