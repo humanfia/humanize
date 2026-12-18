@@ -11,8 +11,8 @@ how much of it a commit gets:
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
-| `check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit on the branch its version goes on: on `main` for an alpha or the first beta, nightly or by hand; on `release/X.Y` for any other, in the run a push to it started, and only fixes since the line's previous release. A tag on any other commit is refused |
+| `check.yml` | every night on `main`; by hand on any branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
+| `publish.yml` | a maintainer's dispatch of a release, with its version, on the branch the version goes on | everything, as `check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](/maintainer/releasing)) |
 
 A pull request into a `release/**` branch also runs `release-line.yml`, on every push and on an
 edit of its title or its base: its check `release-line` takes only fixes picked from `main`
@@ -41,7 +41,7 @@ whose `test_core_ci_filters.py` holds them to the tests.
 
 macOS, the Landlock kernels and the desktop apps are not in `pr.yml`, so a pull request merges
 after Linux alone passes. `check.yml` runs them every night on `main` (at 10:17 UTC), and
-`publish.yml` on the tag before it publishes anything, so no release skips them. A merge runs no
+`publish.yml` on the commit it releases before it publishes anything, so no release skips them. A merge runs no
 full matrix: the merge queue has already run the Linux checks the change could alter, on the very
 commit that lands. Where a change is likely to break macOS, Windows or a Landlock kernel, run
 `check.yml` on its branch before merging:
@@ -56,9 +56,10 @@ more wait their turn instead of being cancelled. A job GitHub could not give a r
 "The job was not acquired by Runner of type hosted even after multiple attempts" (in our runs,
 after 15 minutes or more): rerun the failed jobs.
 
-A red nightly is fixed forward, by a pull request of its own on `main`. A release cut from its
-`release/X.Y` branch needs no passing run on `main`: it needs the full run that a push to that
-branch started on the commit it tags ([Releasing](/maintainer/releasing)). `alert.yml` opens an issue
+A red nightly is fixed forward, by a pull request of its own on `main`. A release needs no
+earlier full run: its own run is the full matrix of the commit it releases, on `main` for an
+alpha or a beta that starts its line, on `release/X.Y` for every later version
+([Releasing](/maintainer/releasing)). `alert.yml` opens an issue
 when the newest `check.yml` run on `main` fails, a job never got a runner (re-run it), or the run
 is cancelled, such as by a job's time limit; when that run passes it closes the issue. Only the
 newest run on `main` speaks.
@@ -66,7 +67,7 @@ newest run on `main` speaks.
 ## Caches
 
 GitHub lets a run read the caches of its own branch and of `main`. `check.yml`'s runs on `main`
-write them, nightly, and pull requests, the merge queue and tags read them. Each is keyed by what
+write them, nightly, and pull requests, the merge queue and releases read them. Each is keyed by what
 it is built from, and a run that hits a cache writes nothing:
 
 | Cache | Keyed by |

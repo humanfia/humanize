@@ -1,17 +1,20 @@
-# Publishes a release: a push of any tag that starts with `v`, `v0.2.0` or `v0.2.0-beta.1`,
-# releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
-# version where it builds. It first waits for the gate: the tag is annotated, its message exactly
-# its name, signed by an administrator of the repository with a signature GitHub verifies, and the
-# tagged commit holds the release's notes, `.github/release-notes/X.Y.Z.md`; the tagged commit is on
-# the branch its version goes on -- `main` for an alpha or the first beta of X.Y.0, `release/X.Y`
-# for any other -- and `check.yml`, the full matrix, has passed on it there, which the release
-# keeps as its baseline; and a version on `release/X.Y` carries only fixes since the line's
-# previous release. Then it runs every check suite.yml holds on that commit, builds the package,
-# carrying coganchor built for each platform, and the desktop app -- the macOS disk
-# image, the Windows installer, and the signed updates the installed apps fetch through the
-# release's `latest.json` -- publishes the package to PyPI, then creates the GitHub release,
-# titled with the tag's name, its notes that file.
-# docs/maintainer/releasing.md has the rest.
+# Releases a version: a maintainer dispatches it with the version, on the branch the version goes
+# on (`gh workflow run publish.yml --ref <branch> -f version=<version>`), and the run releases the
+# branch's commit at that moment as that version. `main` says 0.0.0; each job writes the version
+# where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
+# once PyPI has the package, and only then publishes the GitHub release.
+#
+# It first plans, with release-line.sh, the one owner of the release rules: the version is one,
+# the run is on the branch it goes on, neither the tag nor PyPI has it yet, the commit holds the
+# release's notes, `.github/release-notes/<version>.md`, and a version on `release/X.Y` carries
+# only fixes since the line's previous release. Then it runs every check suite.yml holds on that
+# commit, builds the package, carrying coganchor built for each platform, and the desktop app --
+# the macOS disk image, the Windows installer, and the signed updates the installed apps fetch
+# through the release's `latest.json` -- assembles the release's files, publishes the package to
+# PyPI (environment `pypi`), and then, in environment `release`, makes the tag through the release
+# App, starts the line's branch at a first beta, and publishes the GitHub release, titled with the
+# tag's name, its notes that file. A job that fails is rerun in the same run; each step that
+# publishes first looks at what is already there. docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -20,38 +23,35 @@
 name: publish
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "X.Y.Z, X.Y.Z-rc.N, X.Y.0-alpha.N or X.Y.0-beta.N, dispatched on the branch it goes on"
+        required: true
+        type: string
 
 permissions: {}
 
-# One full run at a time with check.yml, up to 100 waiting their turn, and none cancelled half-way
-# through an upload.
+# One full run at a time with check.yml, up to 100 waiting their turn, and none cancelled
+# half-way through an upload: a full run asks for up to 4 macOS jobs, and the organisation runs at
+# most 5.
 concurrency:
   group: full-matrix
   queue: max
 
 jobs:
-  # The tag must be one an administrator made, annotated, its message exactly its name, signed,
-  # and the tagged commit must hold the release's notes. check.yml, the full matrix, must have
-  # passed on the commit the release rests on, its baseline: the tagged commit, on the branch its
-  # version goes on -- an alpha or the first beta of X.Y.0 on `main`, where its newest run decides,
-  # nightly or by hand; any other version of X.Y on `release/X.Y`, where the newest run a push
-  # to the branch started decides. Any other tag is refused, and so is a version on `release/X.Y`
-  # that carries more than fixes since the line's previous release. Whatever is missing, running,
-  # cancelled or failed stops the release before anything is built. The jobs that publish ask
-  # again about the tag, which must still be the tag object the gate admitted, and about the
-  # baseline, right before they act.
-  gate:
+  # The release rules, before anything is built (release-line.sh plan): what is refused stops the
+  # run here, and nothing is published.
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # the runs of check.yml
     outputs:
-      branch: ${{ steps.gate.outputs.branch }}
-      baseline: ${{ steps.gate.outputs.baseline }}
-      tag: ${{ steps.gate.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      branch: ${{ steps.plan.outputs.branch }}
+      sha: ${{ steps.plan.outputs.sha }}
+      pep440: ${{ steps.plan.outputs.pep440 }}
     steps:
       # Every commit and tag, without their files: the line's previous release and what came since.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,22 +62,17 @@ jobs:
             .github/release-notes
           persist-credentials: false
 
-      - name: An administrator's tag, and check.yml passed for it
-        id: gate
+      - name: The rules of a release
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-gate.sh admit
+          VERSION: ${{ inputs.version }}
+        run: .github/scripts/release-line.sh plan "$VERSION"
 
-      - name: Only fixes since the line's previous release
-        if: startsWith(steps.gate.outputs.branch, 'release/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/release-line.sh tag
-
-  # Everything suite.yml holds, on every system, on the commit the tag names, before anything is
-  # built: a tag publishes nothing that fails it.
+  # Everything suite.yml holds, on every system, on the commit released, before anything is built:
+  # a release publishes nothing that fails it.
   suite:
-    needs: gate
+    needs: plan
     uses: ./.github/workflows/suite.yml
     with:
       full: true
@@ -91,7 +86,7 @@ jobs:
   # on macOS, for both architectures.
   coganchor:
     name: coganchor (${{ matrix.platform }})
-    needs: suite
+    needs: [plan, suite]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -138,15 +133,14 @@ jobs:
             echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
           fi
 
-      # The tag's version, in the crate's manifest and in the workspace's lock `--locked` holds
-      # it to.
+      # The version, in the crate's manifest and in the workspace's lock `--locked` holds it to.
       - name: Build
         env:
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.plan.outputs.version }}
           TARGET: ${{ matrix.target }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          version="${TAG#v}"
+          version="$VERSION"
           perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' coganchor/Cargo.toml
           perl -0pi -e 's/(\nname = "coganchor"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock
           grep -qx "version = \"$version\"" coganchor/Cargo.toml
@@ -166,7 +160,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: coganchor
+    needs: [plan, coganchor]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -204,12 +198,12 @@ jobs:
       - name: Stage the daemon's OpenRPC document
         run: cp prot/daemon/openrpc.json hmz/src/hmz/rpc/openrpc.json
 
-      # The tag's version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
+      # The version; PyPI reads `0.2.0-beta.1` as PEP 440's `0.2.0b1`.
       - name: Build the wheel and the sdist
         env:
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          uv version --frozen --package hmz "${TAG#v}"
+          uv version --frozen --package hmz "$VERSION"
           uv build --package hmz --no-sources --out-dir dist
 
       - name: PyPI will render the description
@@ -238,52 +232,12 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  publish:
-    name: publish to PyPI
-    needs: [gate, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment:
-      name: pypi
-      url: https://pypi.org/p/hmz
-    permissions:
-      contents: read # the gate's script, and the release's notes it checks
-      actions: read # the runs of check.yml
-      id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: |
-            .github/scripts
-            .github/release-notes
-          persist-credentials: false
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist/
-
-      # After the environment's approval, if it asks for one, and right before the upload.
-      - name: The tag the gate admitted, and the baseline's newest run still passed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_OBJECT: ${{ needs.gate.outputs.tag }}
-          BRANCH: ${{ needs.gate.outputs.branch }}
-          BASELINE: ${{ needs.gate.outputs.baseline }}
-        run: |
-          .github/scripts/release-gate.sh tag "$TAG_OBJECT"
-          .github/scripts/release-gate.sh baseline "$BRANCH" "$BASELINE"
-
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          attestations: true
-
   # The macOS app, one disk image for Apple silicon and Intel. Signed ad hoc, unless the
   # repository holds an Apple Developer ID in its `APPLE_*` secrets: then signed with it and
   # notarized. Where it holds the updater's key in its `TAURI_SIGNING_*` secrets, the app's
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
-    needs: suite
+    needs: [plan, suite]
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -313,11 +267,11 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           pnpm install --frozen-lockfile --filter humanize-desktop
 
-      # The version is the tag's. A pre-release's bundle version is its X.Y.Z alone: macOS
-      # reads that as numbers.
+      # The version is the one released. A pre-release's bundle version is its X.Y.Z alone:
+      # macOS reads that as numbers.
       - name: Build the disk image and the update
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           SECRET_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           SECRET_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -388,7 +342,7 @@ jobs:
   # updater's key in its `TAURI_SIGNING_*` secrets, the installer is the update as well, and its
   # signature goes beside it; the release job adds it to the macOS app's `latest.json`.
   desktop-windows:
-    needs: suite
+    needs: [plan, suite]
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -416,11 +370,11 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter humanize-desktop
 
-      # The version is the tag's; NSIS takes a pre-release's, and gives the installer's file
-      # version its X.Y.Z alone.
+      # The version is the one released; NSIS takes a pre-release's, and gives the installer's
+      # file version its X.Y.Z alone.
       - name: Build the installer and the update
         env:
-          TAG: ${{ github.ref_name }}
+          TAG: v${{ needs.plan.outputs.version }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           SECRET_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -459,66 +413,323 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  release:
-    name: publish the release
-    # After PyPI, so the release is never out before its package, and after the apps.
-    needs: [gate, publish, desktop, desktop-windows]
+  # Every file of the release, in one artifact, before anything is uploaded anywhere: the disk image
+  # and the installer, the updates and the `latest.json` that offers both, checked against the
+  # version, and the sha256 of these and of the wheel and the sdist, which the jobs that publish
+  # hold what they upload to.
+  assemble:
+    needs: [plan, build, desktop, desktop-windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write # to create the release with the files
-      actions: read # the runs of check.yml
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Every tag, to tell whether this is the newest release.
-          fetch-depth: 0
-          persist-credentials: false
-
-      # The disk image and the installer, and the updates with latest.json. The wheel and the
-      # sdist are PyPI's alone.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop*
           merge-multiple: true
+          path: release/
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
           path: dist/
 
-      # Right before the release is created: the tag may have been moved, or a rerun of the
-      # baseline may have failed, since the gate.
-      - name: The tag the gate admitted, and the baseline's newest run still passed
+      # Exactly the files a release of this version is: the wheel and the sdist; the disk image
+      # and the installer; and the updates, all of them or none (none where the updater's key is
+      # not held). The Windows update goes beside the macOS one in `latest.json`, which offers
+      # only this version, from this release's own files.
+      - name: The release's files
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG_OBJECT: ${{ needs.gate.outputs.tag }}
-          BRANCH: ${{ needs.gate.outputs.branch }}
-          BASELINE: ${{ needs.gate.outputs.baseline }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          PEP440: ${{ needs.plan.outputs.pep440 }}
         run: |
-          .github/scripts/release-gate.sh tag "$TAG_OBJECT"
-          .github/scripts/release-gate.sh baseline "$BRANCH" "$BASELINE"
-
-      # An alpha, beta or rc is a pre-release; the latest release is the newest that is not
-      # one, so a patch to an older line never takes it. Its title is the tag's name, and its
-      # notes the tagged commit's `.github/release-notes/X.Y.Z.md`, which the gate found there.
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          newest="$(git tag -l 'v*' | grep -v -- - | sort -V | tail -n 1)"
-          prerelease=false latest=false
-          if [[ "$TAG" == *-* ]]; then
-            prerelease=true
-          elif [[ "$TAG" == "$newest" ]]; then
-            latest=true
+          tag="v$VERSION" setup="humanize-$VERSION-windows-x64-setup.exe"
+          files="humanize-$VERSION-macos-universal.dmg $setup"
+          updates="humanize-$VERSION-macos-universal.app.tar.gz $setup.sig latest.json"
+          names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | xargs; }
+          held="$(names release)" built="$(names dist)"
+          if [[ "$built" != "$(printf '%s\n' "hmz-$PEP440-py3-none-any.whl" "hmz-$PEP440.tar.gz" | sort | xargs)" ]]
+          then
+            echo "::error::The package is not exactly hmz-$PEP440's wheel and sdist: $built"
+            exit 1
           fi
-          # The Windows update beside the macOS one: the installer, signed as the app checks it.
-          setup="humanize-${TAG#v}-windows-x64-setup.exe"
-          if [[ -f dist/latest.json && -f "dist/$setup.sig" ]]; then
-            jq --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$setup" \
-              --rawfile signature "dist/$setup.sig" \
+          if [[ "$held" != "$(tr ' ' '\n' <<< "$files" | sort | xargs)" \
+            && "$held" != "$(tr ' ' '\n' <<< "$files $updates" | sort | xargs)" ]]; then
+            echo "::error::The apps are not exactly $files, with all of $updates or none: $held"
+            exit 1
+          fi
+          if [[ -f release/latest.json ]]; then
+            download="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/"
+            jq --arg url "$download$setup" --rawfile signature "release/$setup.sig" \
               '.platforms["windows-x86_64"] = {url: $url, signature: ($signature | rtrimstr("\n"))}' \
-              dist/latest.json > "$RUNNER_TEMP/latest.json"
-            mv "$RUNNER_TEMP/latest.json" dist/latest.json
+              release/latest.json > "$RUNNER_TEMP/latest.json"
+            mv "$RUNNER_TEMP/latest.json" release/latest.json
+            jq -e --arg v "$VERSION" --arg download "$download" \
+              '.version == $v and (.platforms | keys) == ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]
+                and all(.platforms[]; (.url | startswith($download)) and (.signature | length) > 0)' \
+              release/latest.json > /dev/null
+            for name in $(jq -r '.platforms[].url | sub(".*/"; "")' release/latest.json | sort -u); do
+              test -f "release/$name"
+            done
           fi
-          gh release create "$TAG" dist/* --verify-tag --title "$TAG" \
-            --notes-file ".github/release-notes/${TAG#v}.md" \
-            --prerelease="$prerelease" --latest="$latest" --repo "$GITHUB_REPOSITORY"
+          (cd dist && sha256sum -- *) > dist.sha256
+          (cd release && sha256sum -- *) > release.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            release/
+            dist.sha256
+            release.sha256
+          if-no-files-found: error
+
+  # The package on PyPI, once every file of the release exists. The point of no return: PyPI takes a
+  # version's files once.
+  publish:
+    name: publish to PyPI
+    needs: [plan, assemble]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: pypi
+      url: https://pypi.org/p/hmz
+    permissions:
+      contents: read # release-line.sh, and the branches it asks about
+      id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: assembled/
+
+      # After the environment's approval, and before anything is uploaded: the version still goes
+      # on the branch planned (a rerun keeps plan's answer, and another beta may have started the
+      # line since), and each file PyPI already holds of it is one of this run's, byte for byte, as
+      # after an upload a failed attempt left half done.
+      - name: The branch still, and what PyPI holds already
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+        run: |
+          now="$(.github/scripts/release-line.sh branch "$VERSION")"
+          if [[ "$now" != "$BRANCH" ]]; then
+            echo "::error::$VERSION now goes on $now, not $BRANCH: dispatch it again there."
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
+          held="$(.github/scripts/release-line.sh pypi "$VERSION")"
+          foreign="$(comm -23 <(sed '/^$/d' <<< "$held") <(sort assembled/dist.sha256))"
+          if [[ -n "$foreign" ]]; then
+            echo "::error::PyPI holds files of $VERSION that this run did not build:"
+            echo "$foreign"
+            exit 1
+          fi
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          attestations: true
+          skip-existing: true
+
+      # Every file of this run, and only those, as PyPI lists them once its index has caught up.
+      - name: PyPI holds this run's files
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          want="$(sort assembled/dist.sha256)"
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            held="$(.github/scripts/release-line.sh pypi "$VERSION")"
+            if [[ "$held" == "$want" ]]; then
+              echo "PyPI holds exactly this run's files of $VERSION."
+              exit 0
+            fi
+            echo "Attempt $attempt: PyPI lists other files of $VERSION than this run's; looking again in 30 s."
+            sleep 30
+          done
+          echo "::error::PyPI's files of $VERSION are not this run's:"
+          diff <(echo "$want") <(echo "$held") || true
+          exit 1
+
+  # The tag, the line's branch at a first beta, and the GitHub release, from this run's files, in
+  # environment `release`: its secrets are the release App's key, and only the App can create `v*`
+  # tags and `release/*` branches. Each step first looks at what a failed attempt left and goes on
+  # from there, and publishing the release is the last.
+  release:
+    name: publish the release
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: release
+    permissions:
+      contents: write # the draft release, its files, and its publication
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/release-notes
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: assembled/
+
+      # The draft release of the tag, holding this run's files and only those, by sha256: what a
+      # failed attempt left half uploaded, or a file not this run's, goes. A release already
+      # published is checked, and nothing is done again.
+      - name: The release, as a draft, with this run's files
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          tag="v$VERSION" repo="$GITHUB_REPOSITORY"
+          (cd assembled/release && sha256sum --check --strict ../release.sha256)
+          want="$(sort assembled/release.sha256)"
+          assets() {
+            gh api --paginate "repos/$repo/releases/$1/assets?per_page=100" \
+              --jq '.[] | [.id, .name, .state, (.digest // "")] | @tsv'
+          }
+          held() { assets "$1" | awk -F'\t' '$3 == "uploaded" { sub("^sha256:", "", $4); print $4 "  " $2 }' | sort; }
+          found="$(gh api --paginate "repos/$repo/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$tag\") | \"\(.id) \(.draft)\"")"
+          if [[ "$(wc -l <<< "$found")" -gt 1 ]]; then
+            echo "::error::GitHub has more than one release of $tag: $found"
+            exit 1
+          fi
+          id="${found%% *}"
+          if [[ "$found" == *" false" ]]; then
+            target="$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)"
+            target="$(gh api "repos/$repo/git/tags/$target" --jq '.object.sha')"
+            if [[ "$target" != "$SHA" || "$(held "$id")" != "$want" ]]; then
+              echo "::error::The published release of $tag is not this run's: its commit or its files differ."
+              exit 1
+            fi
+            echo "The release of $tag is published, with this run's files on $SHA."
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$id" ]]; then
+            id="$(gh api "repos/$repo/releases" -f tag_name="$tag" -f target_commitish="$SHA" -f name="$tag" \
+              -F draft=true -F "body=@.github/release-notes/$VERSION.md" --jq .id)"
+          fi
+          # A draft this run did not make is never changed: its commit, title and notes must be this
+          # release's.
+          gh api "repos/$repo/releases/$id" > "$RUNNER_TEMP/draft.json"
+          if ! jq -e --arg sha "$SHA" --arg tag "$tag" --rawfile notes ".github/release-notes/$VERSION.md" \
+            '.target_commitish == $sha and .name == $tag and (.body | rtrimstr("\n")) == ($notes | rtrimstr("\n"))' \
+            "$RUNNER_TEMP/draft.json" > /dev/null; then
+            echo "::error::A draft release of $tag that is not this run's exists: its commit, title or notes differ."
+            exit 1
+          fi
+          while IFS=$'\t' read -r asset name state digest; do
+            if [[ -n "$asset" && ("$state" != uploaded || ! "$want" =~ (^|$'\n')"${digest#sha256:}  $name"($'\n'|$)) ]]
+            then
+              gh api -X DELETE "repos/$repo/releases/assets/$asset"
+            fi
+          done < <(assets "$id")
+          for name in $(comm -13 <(held "$id") <(echo "$want") | sed 's/^[0-9a-f]*  //'); do
+            gh release upload "$tag" "assembled/release/$name" --repo "$repo"
+          done
+          if [[ "$(held "$id")" != "$want" ]]; then
+            echo "::error::The draft of $tag does not hold exactly this run's files."
+            exit 1
+          fi
+          echo "The draft of $tag holds exactly this run's files."
+
+      - id: app
+        if: steps.draft.outputs.done != 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
+      # The one step that makes the tag. It is an annotated tag the release App makes, unsigned,
+      # its message its name; a tag signed with a bot's key would change this step alone. A tag a
+      # failed attempt made passes only as this release's.
+      - name: The tag
+        if: steps.draft.outputs.done != 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          tag="v$VERSION" repo="$GITHUB_REPOSITORY"
+          found="$(gh api "repos/$repo/git/matching-refs/tags/$tag" \
+            --jq "map(select(.ref == \"refs/tags/$tag\")) | .[0] // empty | \"\(.object.type) \(.object.sha)\"")"
+          if [[ -z "$found" ]]; then
+            object="$(gh api "repos/$repo/git/tags" -f tag="$tag" -f message="$tag" -f object="$SHA" -f type=commit \
+              --jq .sha)"
+            gh api "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$object" > /dev/null
+            found="tag $object"
+          fi
+          object="${found#tag }" ours=false
+          if [[ "$found" == "tag $object" ]]; then
+            ours="$(gh api "repos/$repo/git/tags/$object" \
+              --jq ".tag == \"$tag\" and .object.type == \"commit\" and .object.sha == \"$SHA\"
+                and (.message | rtrimstr(\"\n\")) == \"$tag\"")"
+          fi
+          if [[ "$ours" != true ]]; then
+            echo "::error::$tag is not this release's annotated tag on $SHA (\"$found\")."
+            exit 1
+          fi
+          echo "$tag is the annotated tag $object on $SHA."
+
+      # A first beta starts its line at its commit (release-line.sh's rule: a beta goes on `main`
+      # while `release/X.Y` does not exist). A branch a failed attempt made passes only at that
+      # commit.
+      - name: The line's branch, at a first beta
+        if: >-
+          steps.draft.outputs.done != 'true' && needs.plan.outputs.branch == 'main'
+          && contains(needs.plan.outputs.version, '-beta.')
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          line="release/$(cut -d. -f1-2 <<< "$VERSION")" repo="$GITHUB_REPOSITORY"
+          at="$(gh api "repos/$repo/git/matching-refs/heads/$line" \
+            --jq "map(select(.ref == \"refs/heads/$line\")) | .[0].object.sha // empty")"
+          if [[ -z "$at" ]]; then
+            gh api "repos/$repo/git/refs" -f ref="refs/heads/$line" -f sha="$SHA" > /dev/null
+            at="$SHA"
+          fi
+          if [[ "$at" != "$SHA" ]]; then
+            echo "::error::$line exists at $at, not at this first beta's $SHA."
+            exit 1
+          fi
+          echo "$line starts at $SHA."
+
+      # Last: the release, out of draft. A pre-release is never the latest; a stable version is
+      # when no published stable release is newer -- GitHub's releases, never bare tags.
+      - name: Publish
+        if: steps.draft.outputs.done != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          tag="v$VERSION" prerelease=false latest=false
+          if [[ "$tag" == *-* ]]; then
+            prerelease=true
+          else
+            stable="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')"
+            newest="$(printf '%s\n%s\n' "$stable" "$tag" | sed '/^$/d' | sort -V | tail -n 1)"
+            [[ "$newest" != "$tag" ]] || latest=true
+          fi
+          gh release edit "$tag" --tag "$tag" --verify-tag --draft=false --prerelease="$prerelease" \
+            --latest="$latest" --repo "$GITHUB_REPOSITORY"
