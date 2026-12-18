@@ -52,6 +52,7 @@ from hmz.flows import (
     allow,
     flow,
 )
+from hmz.model.budget import Counting, Strictness
 from hmz.runtime.flowing.declaring import Grant
 from hmz.runtime.flowing.fakes import (
     FakeAgentDriver,
@@ -1415,6 +1416,7 @@ class Strict:
 
     lock: threading.Lock
     capped: dict[int, object]
+    strict: Strictness = Strictness.EXACT
 
     def uncountable(self, said: str) -> CostUnknown:
         return CostUnknown(said)
@@ -1426,24 +1428,39 @@ class Counted:
 
     run: Strict
     own: Budget | None
-    complete: bool
+    counting: Counting
     parent: Counted | None = None
 
 
-def test_a_turn_under_a_limit_that_counts_no_more_is_held_back_before_it_is_sent() -> (
-    None
-):
-    # What another turn spent under the epic's cost landed after this turn was checked.
-    run = Strict(threading.Lock(), {})
-    epic = Counted(run, Budget(cost=1), complete=False)
+@pytest.mark.parametrize(
+    ("strict", "counting", "fired"),
+    [
+        (Strictness.EXACT, Counting.UNKNOWN, True),
+        (Strictness.EXACT, Counting.ACCOUNTED, True),
+        (Strictness.ACCOUNTED, Counting.UNKNOWN, True),
+        (Strictness.ACCOUNTED, Counting.ACCOUNTED, False),
+    ],
+)
+def test_a_turn_under_a_limit_that_counts_no_more_is_held_back_before_it_is_sent(
+    strict: Strictness, counting: Counting, fired: bool
+) -> None:
+    # What another turn spent under the epic's cost landed after this turn was checked: a
+    # limit counts no more what its strictness does not take.
+    run = Strict(threading.Lock(), {}, strict)
+    epic = Counted(run, Budget(cost=1), counting)
+    handle = object()
     held = Uncounted(
-        cast("Any", Counted(run, None, False, epic)),
-        cast("Any", object()),
+        cast("Any", Counted(run, None, counting, epic)),
+        cast("Any", handle),
         None,
         "worker",
     )
 
-    assert held.fired
+    assert held.fired is fired
+    if not fired:
+        assert run.capped == {id(handle): held}
+        held.check()
+        return
     assert run.capped == {}
     with pytest.raises(CostUnknown, match="worker: stopped"):
         held.check()

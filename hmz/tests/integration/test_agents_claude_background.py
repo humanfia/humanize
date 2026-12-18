@@ -28,6 +28,7 @@ from hmz.flows import (
 from hmz.flows.hooks import StopHookParams, StopHookResult
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.model.accounts import Provider
+from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, standins
@@ -831,7 +832,9 @@ def test_a_held_reply_carries_what_subagents_are_still_writing(
     agent = driver.ClaudeCodeAgent(CONFIG)
     session = agent.new()
     told: list[bool] = []
-    session.bills(lambda _: lambda _charged, exact: told.append(exact))
+    session.bills(
+        lambda _: lambda _charged, counting: told.append(counting is Counting.EXACT)
+    )
     for event in session.stream(prompt):
         if event.text == "holding":
             session.interrupt(why="enough")
@@ -850,7 +853,9 @@ def test_a_gateways_name_for_the_routed_model_it_is_bound_to_is_that_model(
     )
     session = agent.new()
     told: list[bool] = []
-    session.bills(lambda _: lambda _charged, exact: told.append(exact))
+    session.bills(
+        lambda _: lambda _charged, counting: told.append(counting is Counting.EXACT)
+    )
     for event in session.stream("cut-routed"):
         if event.text == "holding":
             session.interrupt(why="enough")
@@ -967,7 +972,7 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
 ) -> None:
     session = driver.ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting: told.append(charged))
 
     with pytest.raises(Unrecoverable, match="failed turn"):
         session("failure-child")

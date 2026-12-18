@@ -119,8 +119,11 @@ _FOLDED = "this chat has folded away; carry it on with chat.start"
 #: pick an epic up once, exclusively and strictly, which the ones before 4.4 did not.
 _NAMING = (4, 5)
 
-#: The first protocol whose runners hold strict cost caps as their epics run.
-_STRICT = (4, 9)
+#: The first protocol whose runners read strict cost caps as this daemon does: `"accounted"`
+#: among them, and a value that is none of true, false or `"accounted"` as exact. A runner
+#: before it reads both as off, so while this machine holds finite cost limits strictly at
+#: all, it is refused a start.
+_STRICTNESS = (4, 10)
 
 
 def _names_starts(said: Mapping[str, Any]) -> None:
@@ -137,7 +140,7 @@ def _names_starts(said: Mapping[str, Any]) -> None:
     """
     from semver import Version
 
-    from hmz.runtime.runner import strict
+    from hmz.runtime.runner import strictness
 
     spoken = str(said.get("protocol") or "")
     if not spoken:
@@ -152,7 +155,7 @@ def _names_starts(said: Mapping[str, Any]) -> None:
             f"This host's runner speaks protocol {spoken}, which cannot say what a start "
             "is called: stop the host, and start the epic again.",
         )
-    if (version.major, version.minor) < _STRICT and strict().on:
+    if (version.major, version.minor) < _STRICTNESS and strictness().on:
         raise _refused(
             409,
             f"This host's runner speaks protocol {spoken}, which cannot hold strict cost "

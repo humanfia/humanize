@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.rpc import Call, Handler
+    from hmz.runtime.runner import StrictCostCaps
 
 __all__ = [
     "METHODS",
@@ -480,7 +481,18 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         "budget": json.loads(runner.budget.model_dump_json()),
         "backup": list(runner.backup),
         "unreadable": unreadable,
-        "strict_cost_caps": runner.strict_cost_caps._asdict(),
+        "strict_cost_caps": _strict(runner.strict_cost_caps),
+    }
+
+
+def _strict(caps: StrictCostCaps) -> dict[str, Any]:
+    """How strictly a run holds its finite cost limits, as `flows.check` answers it."""
+    from hmz.model.budget import Strictness
+
+    return {
+        "on": caps.on,
+        "by": caps.by,
+        "accounted": caps.level is Strictness.ACCOUNTED,
     }
 
 

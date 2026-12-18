@@ -196,13 +196,17 @@ class StrictCostCaps:
     """Whether strict cost caps are in effect, and which layer of the settings decided it.
 
     Attributes:
-      on: The machine's `strict_cost_caps` setting, as a run reads it.
-      by: `settings` where `settings.toml` says `true` or `false`, `default` where it says
-        neither; or whatever names the layer a distribution of hmz decided it in instead.
+      on: Whether the machine's `strict_cost_caps` setting holds finite cost limits strictly,
+        as a run reads it: `true`, `"accounted"`, or any value but `false`.
+      by: `settings` where `settings.toml` says anything, `default` where it says nothing;
+        or whatever names the layer a distribution of hmz decided it in instead.
+      accounted: Whether a strict cost limit also holds what is accounted rather than exact
+        (`"accounted"`); False from a daemon too old to say.
     """
 
     on: bool
     by: str
+    accounted: bool = False
 
 
 class Runner:
@@ -822,9 +826,11 @@ class Run:
         self._names: dict[str, str] = dict(runner.checked.get("names") or {})
         self._epic = ""
         self._usage: Any = None
-        # Whether its cost is all the run spent, as the same snapshot says beside it: an
-        # older daemon, which says nothing of it, counted nothing it could not price apart.
+        # Whether its cost is all the run spent, exactly and where what is accounted counts
+        # too, as the same snapshot says beside it: an older daemon, which says nothing of
+        # it, counted nothing it could not price apart, and nothing accounted at all.
         self._complete = True
+        self._accounted = True
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
@@ -904,15 +910,18 @@ class Run:
     def usage(self) -> Usage:
         """What the epic has spent so far, as the latest `usage` snapshot says.
 
-        Its `cost_complete` as the snapshot says beside it.
+        Its `cost_complete` and `cost_accounted` as the snapshot says beside it; an older
+        daemon's, which says no `cost_accounted`, as `cost_complete` says.
         """
         from hmz.flows import Usage
 
         with self._lock:
-            usage, complete = self._usage, self._complete
+            usage, complete, accounted = self._usage, self._complete, self._accounted
         if usage is None:
             return Usage()
-        return Usage.model_validate({**usage, "cost_complete": complete})
+        return Usage.model_validate(
+            {**usage, "cost_complete": complete, "cost_accounted": accounted}
+        )
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -963,7 +972,11 @@ class Run:
         if not isinstance(said, dict):
             return None
         held = cast("dict[str, Any]", said)
-        return StrictCostCaps(on=held.get("on") is True, by=str(held.get("by") or ""))
+        return StrictCostCaps(
+            on=held.get("on") is True,
+            by=str(held.get("by") or ""),
+            accounted=held.get("accounted") is True,
+        )
 
     def unreadable(self) -> str:
         """Every limit of the budget nothing the epic drives can enforce, in words, or ""."""
@@ -1287,6 +1300,8 @@ class Run:
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
                 self._complete = message.get("cost_complete") is not False
+                said = message.get("cost_accounted")
+                self._accounted = self._complete if said is None else said is True
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])

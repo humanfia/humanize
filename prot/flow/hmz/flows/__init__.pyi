@@ -2094,8 +2094,9 @@ class Budget(pydantic.BaseModel):
     of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
     survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
     counted as no money and leaves `Usage.cost_complete` false, never a cost of 0. Under
-    strict cost caps, a finite `cost` over a turn that spends what cannot be counted
-    raises `CostUnknown`, whatever its grace.
+    strict cost caps, a finite `cost` over a turn that spends what cannot be counted as
+    they take it -- exactly, or under `strict_cost_caps = "accounted"` exactly or as
+    accounted (`Usage.cost_accounted`) -- raises `CostUnknown`, whatever its grace.
 
     Frozen; refuses undeclared keys; a `Graceful` whose fields agree reads as that
     `bool`.
@@ -2132,7 +2133,15 @@ class Usage(pydantic.BaseModel):
     spending. A try that failed having said its totals spent what they say.
     What was spent is otherwise not known, and `cost` is only what could be counted of
     it. Once false it stays false for whatever this counts. A `Usage` given no
-    `cost_complete` is complete.
+    `cost_complete` is complete, unless it is given a `cost_accounted` that is false.
+    `cost_accounted` says whether `cost` is all the turns cost where what is accounted
+    counts as well as what is exact: true wherever `cost_complete` is, and also where
+    some of what they spent was counted from the backend's own per-response records under
+    controls hmz verified -- each response priced at the model its record names, what the
+    records cannot see being a residual hmz states, never a bound. Otherwise false, and
+    false from then on, as `cost_complete` is. A `Usage` given no `cost_accounted` is as
+    its `cost_complete` says; one given `cost_complete` true and `cost_accounted` false is
+    refused (`pydantic.ValidationError`).
 
     Frozen; refuses undeclared keys.
     """
@@ -2142,6 +2151,7 @@ class Usage(pydantic.BaseModel):
     cost: float = 0.0
     output_tokens: int = 0
     cost_complete: bool = True
+    cost_accounted: bool = True
 
 def load(ref: str) -> Flow:
     """The flow `ref` names, resolved relative to the calling module.
@@ -2247,9 +2257,11 @@ class CostUnknown(FlowRuntimeError):
     """What a turn spent cannot be counted, under strict cost caps and a finite cost limit.
 
     Strict cost caps are the machine's `strict_cost_caps` setting. Where they are on and a
-    turn spends what cannot be counted -- a model or a kind of token the price list gives no
-    price, a spend its harness reports against no model -- while any finite `cost` is over
-    it, the turn is stopped at once and raises this, whatever the limit's grace; every
+    turn spends what cannot be counted as they take it -- a model or a kind of token the
+    price list gives no price, a spend its harness reports against no model; or, unless
+    they are `"accounted"`, a spend that is accounted rather than exact
+    (`Usage.cost_accounted`) -- while any finite `cost` is over it, the turn is stopped at
+    once and raises this, whatever the limit's grace; every
     later `run` under that limit raises it before it starts, since the limit can hold
     nothing any more. An epic whose own budget's `cost` is finite ends refused once this
     is raised in it, even where the flow catches it; under a tighter limit alone, the flow

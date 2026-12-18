@@ -291,7 +291,11 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, `cost_complete` among it (see `hmz.flows.Usage`)."""
+        """What the epic has spent so far, `cost_complete` and `cost_accounted` among it.
+
+        See `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
+        `cost_complete` says.
+        """
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -1740,11 +1744,12 @@ class Ran(tuple[Any, ...]):
     as its last figure says (its `usage` as it ended, else its last `spending`: as it
     began, or as a turn of it last began or ended), or `None` where none says one: its
     `output_tokens` and `seconds` summed over those that say them, and its `cost`, in US
-    dollars, only where every time it was opened says one -- a figure says no cost
-    while a turn of it is under way, nor once it has spent what could not be priced --
-    so that one without `cost` spent what is not known; `spent_before` is what its line
-    spent before it, in US dollars, as its `began` says (`0.0` for an epic that picked
-    none up, `None` for one that picked one up without counting it); `backed` is as
+    dollars, only where every time it was opened says one exactly -- a figure says no
+    cost while a turn of it is under way, nor once it has spent what could not be priced,
+    and an accounted cost is no cost here -- so that one without `cost` spent what is not
+    known exactly; `spent_before` is what its line spent before it, in US dollars, as its
+    `began` says (`0.0` for an epic that picked none up, `None` for one that picked one up
+    without counting it exactly); `backed` is as
     `Backups.state` says it; `unread` says why not every session it opened can be read --
     a record of it that cannot be read whole, or a line of one opening a session or
     calling a flow that is not one, or that the daemon says nothing of it -- `""` for
@@ -1893,14 +1898,18 @@ class Checked:
 class StrictCostCaps:
     """Whether strict cost caps are in effect, and which layer of the settings decided it.
 
-    `on` is the machine's `strict_cost_caps` setting as a run reads it. `by` is
-    `"settings"` where `settings.toml` says `true` or `false`, and `"default"` where it
-    says neither; a distribution of hmz may decide it in a layer of its own and name
-    that layer instead, such as the path of a policy file, so `by` is any non-empty text.
+    `on` is whether the machine's `strict_cost_caps` setting holds finite cost limits
+    strictly, as a run reads it: `true`, `"accounted"`, or any value but `false`.
+    `accounted` is whether they also hold what is accounted rather than exact
+    (`"accounted"`, `hmz.flows.Usage.cost_accounted`); False from a daemon too old to say.
+    `by` is `"settings"` where `settings.toml` says anything, and `"default"` where it says
+    nothing; a distribution of hmz may decide it in a layer of its own and name that layer
+    instead, such as the path of a policy file, so `by` is any non-empty text.
     """
 
     on: bool
     by: str
+    accounted: bool = False
 
 @type_check_only
 @dataclass(frozen=True)

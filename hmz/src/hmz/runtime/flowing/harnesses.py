@@ -43,8 +43,10 @@ tokens quoted at that model off the price list the run read as it started
 (:meth:`hmz.coganchor.prices.Listing.quote`). What of it nothing prices is counted as no money,
 and leaves what was spent not known from then on (`Usage.cost_complete`), never $0: a model,
 a kind or a long-context tier the list has no price for, a charge its conversation cannot say
-exactly (`Attempt.exact`), an agent that does not report every token at the model that served
-it (`AgentBase.attributes`), a turn let go of while its CLI may still be spending. A turn
+exactly (`Attempt.counting`), an agent that does not report every token at the model that served
+it (`AgentBase.counting`), a turn let go of while its CLI may still be spending. A charge its
+conversation counts from its backend's own per-response records is accounted rather than exact
+(`Usage.cost_accounted`), which a cost limit holds only under strict cost caps that take it. A turn
 reaching a graceful limit runs to its end and answers as usual, whatever it spends, the engine
 refusing the next; one reaching a limit that is not graceful is cut off at once -- the CLI stops
 spending -- and raises the :class:`~hmz.flows.BudgetExceeded` leaf. Each limit is graceful or
@@ -115,6 +117,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookResult,
 )
+from hmz.model.budget import Counting
 
 from . import harnessing
 from .specs import spelled
@@ -640,24 +643,24 @@ class FlowHarness:
             self._made, config, skills, parent, cwd, carry_on
         )
 
-    def attributes(self, nous: str) -> bool | None:
-        """Whether the agent taking this driver's turns at a nous says what each model spends.
+    def counting(self, nous: str) -> Counting | None:
+        """How well the agent taking this driver's turns at a nous can know what it spends.
 
         Asked before any session of it: of an agent made as every session's is, and let go
-        (:meth:`hmz.coganchor.agents.AgentBase.attributes_at`), so that nothing is started and
+        (:meth:`hmz.coganchor.agents.AgentBase.counting_at`), so that nothing is started and
         nothing installed.
 
         Args:
           nous: The concrete nous, its own among them.
 
         Returns:
-          Whether it does, or None for a nous no agent can take a turn of this one's at.
+          How well, or None for a nous no agent can take a turn of this one's at.
 
         Raises:
           ValueError: For a harness driver there that will not load, or whose dependencies
             are not installed.
         """
-        return self._kind(self._config, name=self._name).attributes_at(nous)
+        return self._kind(self._config, name=self._name).counting_at(nous)
 
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
@@ -1391,15 +1394,16 @@ class _Booked:
     Attributes:
       cost: Its charge priced, in US dollars.
       written: The tokens it wrote, output and reasoning.
-      exact: Whether its conversation could say exactly what it spent, as it last said: a
-        charge that is not is not the whole of what was spent, nor a bound on it either way
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), which a
-        strict cap may not take as the whole of it.
+      counting: How well its conversation could say what it spent, as it last said, never
+        better than its agent claims (:attr:`~hmz.coganchor.agents.AgentBase.counting`): a
+        charge not known is not the whole of what was spent, nor a bound on it either way
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), and a strict cap takes an
+        accounted one only where its strictness does.
     """
 
     cost: float = 0.0
     written: float = 0.0
-    exact: bool = True
+    counting: Counting = Counting.EXACT
 
 
 class HarnessSession:
@@ -1416,8 +1420,8 @@ class HarnessSession:
         "_carry_on",
         "_clis",
         "_closed",
-        "_complete",
         "_cost",
+        "_counting",
         "_driver",
         "_duration",
         "_flying",
@@ -1505,8 +1509,9 @@ class HarnessSession:
         self._booking = threading.Lock()
         # What the session has spent.
         self._cost = 0.0
-        #: Whether `_cost` is all it spent, as `Usage.cost_complete`: never again, once not.
-        self._complete = True
+        #: How well `_cost` is known, as `Usage.cost_complete` and `Usage.cost_accounted`
+        #: say it: never better again, once worse.
+        self._counting = Counting.EXACT
         self._tokens = 0
         self._duration = 0.0
         self._written = 0.0
@@ -1551,7 +1556,10 @@ class HarnessSession:
                 duration=datetime.timedelta(seconds=self._duration),
                 cost=self._cost,
                 output_tokens=self._tokens,
-                cost_complete=self._complete and math.isfinite(self._cost),
+                cost_complete=self._counting is Counting.EXACT
+                and math.isfinite(self._cost),
+                cost_accounted=self._counting >= Counting.ACCOUNTED
+                and math.isfinite(self._cost),
             )
 
     def keep(self, sessions: Path) -> Kept:
@@ -2078,27 +2086,29 @@ class HarnessSession:
 
     def _billing(
         self, agent: AgentBase
-    ) -> Callable[[Mapping[str, Tokens], bool], None]:
+    ) -> Callable[[Mapping[str, Tokens], Counting], None]:
         """Where an attempt opening now is charged: the turn in flight, or else the last one.
 
         Asked by the conversation as each of its attempts opens (:meth:`SessionBase.bills`),
         so that what an attempt reports after its turn ended is still that turn's; told the
-        agent it is taken at, a stand-in's included. One that does not report every token at
-        the model that served it (`AgentBase.attributes`) leaves what that turn spent not
-        known, whatever its reports are priced at.
+        agent it is taken at, a stand-in's included. Its charges are known no better than the
+        agent claims (`AgentBase.counting`): one that does not report every token at the model
+        that served it, and counts nothing from its backend's own records, leaves what that
+        turn spent not known, whatever its reports are priced at.
         """
         with self._lock:
             turn = self._turn or self._turned
-        if not agent.attributes:
+        counting = agent.counting
+        if counting is Counting.UNKNOWN:
             self._unknown(turn)
-        return functools.partial(self._charged, turn, _Booked())
+        return functools.partial(self._charged, turn, _Booked(counting=counting))
 
     def _charged(
         self,
         turn: _Turn | None,
         booked: _Booked,
         charged: Mapping[str, Tokens],
-        exact: bool,  # noqa: FBT001 -- as a `Charge` is told it
+        counting: Counting,
     ) -> None:
         """Counts what an attempt of this session now comes to, and checks its turn's limits.
 
@@ -2122,15 +2132,16 @@ class HarnessSession:
             under it reached it (:meth:`Call.leaves`); and a charge some of which the list
             does not price leaves what was spent not known for good, whatever is told after
             it.
-          exact: Whether that is exactly what it spent, as its conversation says: kept on the
-            attempt's booking, once false for good (:attr:`_Booked.exact`). A charge that is
-            not leaves what was spent not known, as a price list's gap does.
+          counting: How well that is known, as its conversation says: kept on the attempt's
+            booking, never better again once worse (:attr:`_Booked.counting`). A charge not
+            known leaves what was spent not known, as a price list's gap does; an accounted
+            one leaves it accounted.
         """
-        booked.exact = booked.exact and exact
+        booked.counting = min(booked.counting, counting)
         if turn is None:
             return
         cost, priced = self._priced(charged)
-        complete = priced and booked.exact
+        quality = booked.counting if priced else Counting.UNKNOWN
         writing = sum(
             one.output + one.get("reasoning", 0.0) for one in charged.values()
         )
@@ -2146,7 +2157,7 @@ class HarnessSession:
                 tokens = int(written) - int(self._written)
                 self._written = written
                 self._cost += dollars
-                self._complete = self._complete and complete
+                self._counting = min(self._counting, quality)
                 self._tokens += tokens
                 duration = 0.0
                 if turn is self._turn:
@@ -2176,7 +2187,7 @@ class HarnessSession:
                     if over is not None and self._reaches(over) and self._running:
                         returned = self._returned
             turn.sink.add(
-                cost=dollars, output_tokens=tokens, duration=duration, complete=complete
+                cost=dollars, output_tokens=tokens, duration=duration, counting=quality
             )
         if returned is not None:
             self._cut("its budget is spent", returned)
@@ -2223,10 +2234,12 @@ class HarnessSession:
           turn: The turn it is of, or None for the turn in flight.
         """
         with self._lock:
-            self._complete = False
+            self._counting = Counting.UNKNOWN
             turn = turn or self._turn
         if turn is not None:
-            turn.sink.add(cost=0.0, output_tokens=0, duration=0.0, complete=False)
+            turn.sink.add(
+                cost=0.0, output_tokens=0, duration=0.0, counting=Counting.UNKNOWN
+            )
 
     def _deadline(self, turn: _Turn) -> None:
         """The deadline of a turn, where it is not graceful, on the loop: ends it now."""

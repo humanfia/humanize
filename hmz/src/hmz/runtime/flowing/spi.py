@@ -67,6 +67,7 @@ from hmz.flows import (
     TemporaryClonedDirEnvMixin,
 )
 from hmz.model.asks import Ask, OutworlderDriver
+from hmz.model.budget import Counting
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
@@ -479,7 +480,7 @@ class UsageSink(Protocol):
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
         """Adds what was spent since the last call.
 
@@ -489,9 +490,11 @@ class UsageSink(Protocol):
             falls by as much, and a budget it spent stays spent.
           output_tokens: Tokens the agent wrote.
           duration: Seconds of the turn's wall time.
-          complete: Whether `cost` is all of what was spent came to; False where some of it
-            could not be priced, or may go on being spent where nothing counts it, which
-            leaves what every flow above the turn spent not known from then on.
+          counting: How well `cost` is all of what was spent came to: exact; accounted,
+            counted from a backend's own per-response records, which leaves what every flow
+            above the turn spent accounted from then on; or not known, where some of it could
+            not be priced, or may go on being spent where nothing counts it, which leaves it
+            not known from then on.
         """
         ...
 

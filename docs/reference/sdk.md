@@ -162,7 +162,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
-| `strict_cost_caps` | `StrictCostCaps` or `None` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic, as the daemon's check read them: `on` (`bool`), and `by` (`str`), the layer of the settings that decided it, `"settings"` where `settings.toml` sets `strict_cost_caps` and `"default"` where it does not. A distribution of hmz may name a layer of its own in `by`. `None` where no check answered, as for a `git+` flow. The start reads the setting again. |
+| `strict_cost_caps` | `StrictCostCaps` or `None` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic, as the daemon's check read them: `on` (`bool`); `accounted` (`bool`), whether they also hold spending that is accounted rather than exact, `False` from a daemon too old to say; and `by` (`str`), the layer of the settings that decided it, `"settings"` where `settings.toml` sets `strict_cost_caps` and `"default"` where it does not. A distribution of hmz may name a layer of its own in `by`. `None` where no check answered, as for a `git+` flow. The start reads the setting again. |
 
 | Method | Returns | What it does |
 | --- | --- | --- |

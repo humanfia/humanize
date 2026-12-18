@@ -110,7 +110,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
-| `strict_cost_caps` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+| `strict_cost_caps` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic (`on`), whether they also hold accounted spending (`accounted`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
 
 A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
 

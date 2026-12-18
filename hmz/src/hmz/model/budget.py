@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import datetime
 import decimal
+import enum
 import math
 import re
-from typing import TYPE_CHECKING, Any, Self
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Self, cast
 
 import pydantic
 
@@ -32,9 +34,11 @@ if TYPE_CHECKING:
 __all__ = [
     "Budget",
     "BudgetExceeded",
+    "Counting",
     "FlowException",
     "FlowRuntimeError",
     "Graceful",
+    "Strictness",
     "Usage",
     "parse_budget",
     "parse_params",
@@ -127,6 +131,51 @@ _GRACEFUL = Graceful()
 _HARD = Graceful(duration=False, cost=False, output_tokens=False)
 
 
+class Counting(enum.IntEnum):
+    """How well what was spent is known: each figure is as good as the worst of what made it.
+
+    Ordered, worst first, so that what several spends come to is the least of them, and a
+    figure only ever degrades.
+
+    Attributes:
+      UNKNOWN: Not known: some of it could not be priced, or was not reported at the model
+        that served it, or may be spent where nothing counts it.
+      ACCOUNTED: Counted from a backend's own per-response records under controls Humanize
+        verified, each response priced at the model its record names; what the records cannot
+        see is a stated residual, never a bound.
+      EXACT: Every token reported at the model that served it, at a price the run's list
+        gives it.
+    """
+
+    UNKNOWN = 0
+    ACCOUNTED = 1
+    EXACT = 2
+
+
+class Strictness(enum.Enum):
+    """How a machine holds a finite cost limit: its `strict_cost_caps` setting, as read.
+
+    Attributes:
+      OFF: A cost limit that cannot hold what is spent against it is said once, and the run
+        goes on.
+      EXACT: Such a limit refuses the run, and holds only what is known exactly
+        (:attr:`Counting.EXACT`).
+      ACCOUNTED: The same, and it also holds what is accounted (:attr:`Counting.ACCOUNTED`).
+    """
+
+    OFF = "off"
+    EXACT = "exact"
+    ACCOUNTED = "accounted"
+
+    def holds(self, counting: Counting) -> bool:
+        """Whether a strict cost limit can hold spending known this well; anything, when off."""
+        if self is Strictness.EXACT:
+            return counting is Counting.EXACT
+        if self is Strictness.ACCOUNTED:
+            return counting >= Counting.ACCOUNTED
+        return True
+
+
 class Usage(pydantic.BaseModel):
     """What has been spent so far.
 
@@ -145,6 +194,12 @@ class Usage(pydantic.BaseModel):
         spent, among others), or was spent in a turn given up on while its CLI could still
         be spending; and false from then on, for everything it counts: what a run spent is
         not known once any of it is not, and is never $0.
+      cost_accounted: Whether `cost` is all the turns cost where what is accounted counts as
+        well as what is exact (:class:`Counting`): true wherever `cost_complete` is, and also
+        where some of it was counted from a backend's own per-response records under
+        controls Humanize verified. False, and false from then on, as `cost_complete` is,
+        for spending neither exact nor accounted. Not given, it is as `cost_complete` says:
+        nothing is taken for accounted that did not say it was.
     """
 
     model_config = pydantic.ConfigDict(
@@ -155,6 +210,32 @@ class Usage(pydantic.BaseModel):
     cost: float = 0.0
     output_tokens: int = 0
     cost_complete: bool = True
+    cost_accounted: bool = True
+
+    @pydantic.model_validator(mode="before")
+    @classmethod
+    def _as_said(cls, data: object) -> object:
+        """Either flag not given, as the other one says, where only one of them is.
+
+        A `cost_accounted` not given is as `cost_complete` says, and a `cost_complete` not
+        given beside a `cost_accounted` that is false is false: neither ever claims more than
+        what was said.
+        """
+        if not isinstance(data, Mapping):
+            return data
+        given = dict(cast("Mapping[str, Any]", data))
+        if "cost_accounted" not in given and "cost_complete" in given:
+            given["cost_accounted"] = given["cost_complete"]
+        if "cost_complete" not in given and given.get("cost_accounted") is False:
+            given["cost_complete"] = False
+        return given
+
+    @pydantic.model_validator(mode="after")
+    def _complete_is_accounted(self) -> Self:
+        if self.cost_complete and not self.cost_accounted:
+            msg = "a cost that is complete is accounted too: cost_complete implies it"
+            raise ValueError(msg)
+        return self
 
 
 class FlowException(Exception):  # noqa: N818 -- the root the flow API's spec names

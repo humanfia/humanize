@@ -65,6 +65,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.flows import engine as flows_engine
+from hmz.model.budget import Counting, Strictness
 
 from .declaring import (
     AgentRole,
@@ -998,8 +999,8 @@ class Call:
     __slots__ = (
         "_record",
         "clock",
-        "complete",
         "cost",
+        "counting",
         "deadline",
         "default",
         "depth",
@@ -1042,8 +1043,9 @@ class Call:
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
         self.peak = 0.0
-        #: Whether `cost` is all it and every call under it spent, as `Usage.cost_complete`.
-        self.complete = True
+        #: How well `cost` is all it and every call under it spent: `Usage.cost_complete`
+        #: where exact, `Usage.cost_accounted` where accounted too; only ever lower.
+        self.counting = Counting.EXACT
         self.tokens = 0
         self.secs = 0.0
         self.live = 1
@@ -1134,13 +1136,15 @@ class Call:
     def usage(self) -> Usage:
         with self.run.lock:
             cost, tokens, secs = self.cost, self.tokens, self.secs
-            complete = self.complete
+            counting = self.counting
+        # A sum past what a float holds is no sum of dollars, however it was priced.
+        finite = math.isfinite(cost)
         return Usage.model_construct(
             duration=datetime.timedelta(seconds=secs),
             cost=cost,
             output_tokens=tokens,
-            # A sum past what a float holds is no sum of dollars, however it was priced.
-            cost_complete=complete and math.isfinite(cost),
+            cost_complete=counting is Counting.EXACT and finite,
+            cost_accounted=counting >= Counting.ACCOUNTED and finite,
         )
 
     # --------------------------------------------------------------- what views ask
@@ -1180,7 +1184,7 @@ class Call:
         # turn mid-turn when reached -- where the budget that leaves it is not graceful for
         # it, each limit on its own: a hard limit stays hard under a graceful one, and the
         # other way round.
-        if self.run.strict:
+        if self.run.strict is not Strictness.OFF:
             self._counted()
         cost = tokens = until = cut = _INF
         cost_hard = tokens_hard = until_hard = False
@@ -1268,7 +1272,8 @@ class Call:
         """Refuses a turn under a finite cost that cannot count what was spent against it.
 
         Under strict cost caps such a cost holds nothing more, however much the spend came to
-        -- a sum no number holds among them -- and wherever under it it was spent.
+        -- a sum no number holds among them -- and wherever under it it was spent: spending
+        known less well than their strictness takes (:meth:`Strictness.holds`).
 
         Raises:
           FlowCancelled: If the call's caller, or the run, is over.
@@ -1284,7 +1289,7 @@ class Call:
                 own is not None
                 and own.cost is not None
                 and math.isfinite(own.cost)
-                and not node.complete
+                and not self.run.strict.holds(node.counting)
             ):
                 raise self.run.uncountable(
                     f"{self.ref}: what has been spent cannot be counted, so "
@@ -1653,7 +1658,7 @@ class Run:
         local: EnvDriver | None,
         recorder: Recorder | None,
         reading: Mapping[str, Nous] | None = None,
-        strict: bool = False,
+        strict: Strictness = Strictness.OFF,
     ) -> None:
         """A run about to start, on the loop running now.
 
@@ -1723,8 +1728,9 @@ class Run:
         #: Whether what the run spent as a turn of it ended could not be written down: it
         #: then takes no further turn, which nothing could hold a cost cap to afterwards.
         self.unaccounted = False
-        #: Whether its finite cost limits are held strictly: one that cannot count what is
-        #: spent against it stops the turn spending it and holds no further turn.
+        #: How strictly its finite cost limits are held: under strict cost caps, one that
+        #: cannot count what is spent against it as its strictness takes stops the turn
+        #: spending it and holds no further turn.
         self.strict = strict
         #: The first `CostUnknown` a finite cost limit of the run raised, under strict cost
         #: caps: what its end says, where the epic's own budget was one of them.
@@ -2236,7 +2242,7 @@ async def run_flow(
     pools: Mapping[str, EnvSource] | None = None,
     attempt: str = "",
     reading: Mapping[str, Nous] | None = None,
-    strict: bool = False,
+    strict: Strictness = Strictness.OFF,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2268,9 +2274,9 @@ async def run_flow(
       reading: The reading of the nous book (`hmz.coganchor.nous.book`) every session the
         run opens walks its turns through, or None for the book as it stands as each turn
         begins.
-      strict: Whether every finite cost limit of the run is held strictly: a turn under one
-        that spends what cannot be counted is stopped at once and raises `CostUnknown`, as
-        does every later turn under it.
+      strict: How strictly every finite cost limit of the run is held: under strict cost
+        caps, a turn under one that spends what cannot be counted as the strictness takes is
+        stopped at once and raises `CostUnknown`, as does every later turn under it.
 
     Returns:
       What the flow returned.
@@ -2404,11 +2410,11 @@ def _uncounted(run: Run, top: Call, ref: str) -> CostUnknown | None:
     """
     own = top.own
     if (
-        not run.strict
+        run.strict is Strictness.OFF
         or own is None
         or own.cost is None
         or not math.isfinite(own.cost)
-        or top.complete
+        or run.strict.holds(top.counting)
     ):
         return None
     with run.lock:

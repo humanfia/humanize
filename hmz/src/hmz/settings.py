@@ -45,6 +45,7 @@ __all__ = [
     "SETTINGS",
     "SPELLED",
     "Switched",
+    "at",
     "changes",
     "from_yaml",
     "number",
@@ -150,7 +151,7 @@ def switched(*key: str, otherwise: bool) -> Switched:
       key: The key, and the keys of the tables it is in before it, outermost first.
       otherwise: What it is where the file says neither `true` nor `false`.
     """
-    said = _at(key)
+    said = at(*key)
     if isinstance(said, bool):
         return Switched(said, SETTINGS)
     return Switched(otherwise, DEFAULT)
@@ -168,7 +169,7 @@ def switch(*key: str, otherwise: bool) -> bool:
 
 def number(*key: str) -> float | None:
     """A setting that is a number, or None where the file says none."""
-    said = _at(key)
+    said = at(*key)
     if isinstance(said, bool) or not isinstance(said, int | float):
         return None
     return float(said)
@@ -176,7 +177,7 @@ def number(*key: str) -> float | None:
 
 def text(*key: str) -> str:
     """A setting that is text, stripped: "" where the file says none."""
-    said = _at(key)
+    said = at(*key)
     return said.strip() if isinstance(said, str) else ""
 
 
@@ -191,14 +192,21 @@ def source(*key: str, otherwise: str) -> str:
       What the file says, `otherwise` where it says nothing, and "" -- fetching turned off --
       where it says `false` or "".
     """
-    said = _at(key)
+    said = at(*key)
     if said is False:
         return ""
     return said.strip() if isinstance(said, str) else otherwise
 
 
-def _at(key: tuple[str, ...]) -> object:
-    """What the file holds under a key, nested in the tables before it; None for nothing."""
+def at(*key: str) -> object:
+    """What the file holds under a key, nested in the tables before it; None for nothing.
+
+    As written, for a setting whose reader gives each value its meaning itself: one that is
+    not merely on or off, say, which :func:`switched` would read as unset.
+
+    Args:
+      key: The key, and the keys of the tables it is in before it, outermost first.
+    """
     held: Any = read()
     for one in key:
         if not isinstance(held, dict):

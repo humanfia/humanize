@@ -6,7 +6,8 @@ import copy
 import datetime
 import math
 import pickle
-from typing import Any
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
 
 import pydantic
 import pytest
@@ -22,6 +23,9 @@ from hmz.model.budget import (
     parse_budget,
     parse_params,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 # --------------------------------------------------------------------------------- Budget
 
@@ -109,6 +113,28 @@ def test_usage_cannot_be_changed_nor_take_more() -> None:
         usage.cost = 2.0
     with pytest.raises(pydantic.ValidationError):
         Usage.model_validate({"turns": 1})
+
+
+@pytest.mark.parametrize(
+    ("given", "flags"),
+    [
+        ({}, (True, True)),
+        ({"cost_complete": False}, (False, False)),
+        (MappingProxyType({"cost_complete": False}), (False, False)),
+        ({"cost_accounted": False}, (False, False)),
+        ({"cost_complete": False, "cost_accounted": True}, (False, True)),
+    ],
+)
+def test_usage_claims_no_more_than_was_said_of_how_well_it_is_known(
+    given: Mapping[str, Any], flags: tuple[bool, bool]
+) -> None:
+    usage = Usage.model_validate(given)
+    assert (usage.cost_complete, usage.cost_accounted) == flags
+
+
+def test_usage_complete_is_accounted_too() -> None:
+    with pytest.raises(pydantic.ValidationError, match="implies"):
+        Usage(cost_complete=True, cost_accounted=False)
 
 
 def test_usage_survives_json() -> None:
