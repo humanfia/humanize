@@ -1195,6 +1195,7 @@ class KimiCodeCLISession(SessionBase):
         """
         with self._lock:
             server = self._agent.server
+            self._runs_in(server._argv)  # as for a turn
             since = self._latest(server, session)
             server.call(
                 "POST",
@@ -1700,6 +1701,8 @@ class KimiCodeCLISession(SessionBase):
                 while not server.hold():
                     server = self._agent.server
                 holding = server
+                # This turn runs on it: what holds the daemon holds the session.
+                self._runs_in(server._argv)
                 turn["model"] = server.alias(str(turn["model"]))
                 fresh = self._id is None and self._forked_from is None
                 # A session of its own per attempt while this one is unopened: an opening turn that

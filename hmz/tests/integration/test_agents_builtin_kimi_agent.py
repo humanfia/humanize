@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 import websockets.sync.client
 
-from hmz.coganchor import fence
+from hmz.coganchor import controller, fence
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -1079,6 +1079,50 @@ def test_a_fork_kimi_names_is_the_runs_though_the_fork_fails(
     assert run.said == [(_SESSION, ""), ("k-2", _SESSION)]
     assert agent.opened == [_SESSION]
     assert child.named == "k-2"
+
+
+def test_a_fork_cut_beside_its_daemon_leaves_the_session_held_by_the_daemon(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    setting(KEEPING, value=False)
+    # `kimi web` saying where it listens, and `kimi fork` which session it cut.
+    spawning(
+        monkeypatch,
+        opening=["Kimi server: http://127.0.0.1:5494/#token=tok\n", "Forked to k-2\n"],
+    )
+    standing_in = controller.shared()
+    started = standing_in.start_turn
+
+    def fenced(cog: Any, argv: list[str], **asked: Any) -> Any:
+        turned = started(cog, argv, **asked)
+        # As the controller answers each fence it put up: the daemon's, and the fork's.
+        turned.backend = "bwrap" if "fork" in argv else "landlock"
+        return turned
+
+    monkeypatch.setattr(standing_in, "start_turn", fenced)
+    agent = made(fence=_WRITES)
+    # Hung on, so that every process of the agent calls back: the fork, run once to its end,
+    # is then a turn of the controller's as the daemon is.
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _occasion: Verdict())
+    agent.epic = run = Run(tmp_path)
+    parent = agent.new(tmp_path)
+    _turn(parent)
+    child = parent.fork()
+    assert isinstance(child, KimiCodeCLISession)
+    daemon.sessions["k-2"] = dict(daemon.sessions[_SESSION])
+    daemon.active = "k-2"
+
+    _turn(child)
+
+    # Both conversations are the daemon's, as the daemon was held: the fork held nothing.
+    assert [(one, (holder or {}).get("backend")) for one, holder in run.holders] == [
+        (_SESSION, "landlock"),
+        ("k-2", "landlock"),
+    ]
 
 
 def test_a_goal_that_fails_after_working_is_the_runs(

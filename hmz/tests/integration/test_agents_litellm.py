@@ -8,6 +8,7 @@ again with the new prompt on the end.
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 from typing import TYPE_CHECKING
 
@@ -16,6 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed
+from hmz.coganchor.fence import Fence
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -23,9 +25,11 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
 from hmz.model.reflective import ReflectiveTool
 from tests.homes import setting
 from tests.integration.doubles_agents import Endpoint, kinds, serving
+from tests.unit.coganchor.agents.doubles_core import Run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 CONFIG = LiteLLMAgentConfig(model="openai/stand-in", effort="")
 
@@ -74,6 +78,28 @@ def test_a_second_turn_sends_the_conversation_so_far(endpoint: Endpoint) -> None
         {"role": "user", "content": "two"},
     ]
     assert agent.opened == [session.id]
+
+
+def test_a_session_of_a_restricted_agent_is_held_by_the_agent_itself(
+    endpoint: Endpoint, tmp_path: Path
+) -> None:
+    del endpoint
+    fence = Fence.of(
+        rules=[("/", "read"), (".", "write")],
+        online=False,
+        workdir=str(tmp_path),
+        home=str(tmp_path),
+    )
+    agent = LiteLLMAgent(dataclasses.replace(CONFIG, fence=fence))
+    agent.epic = run = Run(tmp_path)
+    session = agent.new()
+
+    session("one")
+    session("two")
+
+    # Its turns run nothing a fence could hold, and leave nothing within anything's reach:
+    # said once, as it was opened, and never again.
+    assert run.holders == [(session.id, {"kind": "native", "limitations": []})]
 
 
 def test_a_fork_carries_the_conversation_and_goes_its_own_way(

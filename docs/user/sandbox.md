@@ -180,6 +180,10 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
   processes to act on its behalf.
+- Each session's record says what held it to its permission, as `coganchor` said the fence
+  went up, and what that leaves within the agent's reach on each machine: `holder` in the
+  session's `opened` event, and a `held` event where that changes later (see
+  [Events and records](../reference/events.md#keys-of-holder)).
 - Under Landlock, a fenced program can list your other processes, as `ps` does. On any
   kernel it can lower their scheduling and I/O priority, change their scheduling policy
   and CPU affinity, and through `/proc` change what their owner may change there, such as

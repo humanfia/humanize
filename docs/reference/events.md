@@ -149,6 +149,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | --- | --- | --- |
 | `began` | The epic begins. Always first. | See below. |
 | `opened` | A session's harness first states the session's id. | See below. |
+| `held` | What holds a session to its permission changes after its `opened`: a later turn runs on a process held otherwise, or a supervised session's commands are fenced by a backend not yet said. | `name` (the session's, as its `opened` gives it) and `holder`, as in `opened`. |
 | `called` | The flow calls a flow. | `flow` (the called flow's reference), `task`, `epic` (the file name of the call record). |
 | `returned` | That call ends, however it ends. | `flow` and `epic`, equal to those of its `called`. |
 | `spending` | As the epic begins, as one of its turns begins while no other is under way, and each time one of its turns ends. | As `usage`: what the budget had counted so far. |
@@ -198,12 +199,28 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `where` | The directory that holds the session's files: `sessions/<cli>` inside the epic directory, or an absolute path. |
 | `parent` | The session this one was forked from. Only for a fork. |
 | `harness` | Where the harness ran: `local` for Humanize's own on this machine, `env` for the CLI installed in the env, or `<driver>[@<provider>]` of the machine Humanize carried its own to. Only where the env is on another machine. |
+| `holder` | What held the session to its permission as its id was stated: see below. Absent where that is not known -- as for a session whose process its harness driver started itself, outside the session bases the engine provides -- and in records written before it was said. |
 
-A session whose harness never stated an id has no `opened`.
+A session whose harness never stated an id has no `opened`. Its holder is that of its last `held`, else its `opened`'s.
+
+### Keys of `holder`
+
+| Key | Value |
+| --- | --- |
+| `kind` | `none`: the permission held nothing, or the fence drawn where its CLI ran held nothing. `native`: the CLI's own sandbox held all of it (`sandbox.native`), or its turns run nothing a fence could hold. `fence`: a fence around the CLI where it ran, on this machine or the one it ran on. `supervised`: the CLI ran here, walled in here, and the commands it ran on another machine were fenced there. |
+| `backend` | What put the fence up around the CLI, or walled in a supervised CLI here: `landlock`, `bwrap` or `seatbelt`, as `coganchor` said it. Absent where it was not said. |
+| `there` | Of a supervised session: what fenced each command it ran on the other machine, each once, in the order first said; `open` where that machine's drawing of the fence held nothing. For sessions that share one server (Codex's app server, Kimi's daemon), what fenced the commands of that server's turns. |
+| `limitations` | What the holder leaves within the agent's reach, each `{code, where}`: `where` is `here` (this machine) or `there` (the machine the work is on). See below. |
+
+| `code` | What stays within reach | Listed for |
+| --- | --- | --- |
+| `local-endpoints` | Endpoints other processes on that machine serve, such as Unix-domain sockets and, on a Mac, its services, where the agent can reach them, short of what the backend keeps out: Seatbelt refuses connections beneath Humanize's machine directory, save the turn's own callback socket, and beneath the ssh control directories named to it; Landlock from ABI 6 keeps out abstract Unix sockets of processes outside the fence; bubblewrap shows only the paths it mounts. | `fence` and `supervised`, on each machine whose fence holds something |
+| `host-network` | That machine's network: what listens on its loopback, and under bubblewrap its abstract Unix sockets. | The same, where the network is left on |
+| `cli-sandbox` | What the CLI's own sandbox does not hold: the CLI itself, what it starts besides the commands it runs (MCP servers, hooks), and what anything reads. Humanize's exclusions of its own stores do not apply. | `native`, of a CLI that starts a program |
 
 ### Events of a call record
 
-A call record holds only `began`, `opened`, `called`, `returned` and `ended`. Its `began` has `flow`, `task`, `workspace`, `resumable` and `under` (the file name of the calling flow's record). Nested calls write to the called flow's record. Match each `returned` to its `called` by `epic` to reconstruct the call tree.
+A call record holds only `began`, `opened`, `held`, `called`, `returned` and `ended`. Its `began` has `flow`, `task`, `workspace`, `resumable` and `under` (the file name of the calling flow's record). Nested calls write to the called flow's record. Match each `returned` to its `called` by `epic` to reconstruct the call tree.
 
 ### Events of a chat record
 
@@ -212,6 +229,7 @@ A call record holds only `began`, `opened`, `called`, `returned` and `ended`. It
 | `began` | The chat begins. Always first, and written once. | `task` (the first message), `workspace`, `pid` (as in an epic record), `agents` (one object, whose `agent` is `assistant`), and where they apply `backup`, `prefer`, `permission`, `workdir`, `env`, `title`, `adopted`, `forked`. |
 | `set` | The chat's preference, agent, permission, env or title changes, or it is archived or put back. | Any of `prefer`, `agents`, `permission` (here also `workspace-write`), `env`, `title`, `archived` (a boolean). |
 | `opened` | As in an epic record. | As in an epic record. |
+| `held` | As in an epic record. | As in an epic record. |
 | `reopened` | The chat is carried on. | `task`, the message that carried it on, and `pid`, the process carrying it on. |
 | `usage` | Just before each `ended`. | As in an epic record. |
 | `ended` | The chat folds away. | `how`: `stopped` or `failed`. |

@@ -834,19 +834,18 @@ class DshSession(SessionBase):
             # home it would have added are added here too.
             # Spawned by the SDK rather than from here: what the controller holds the runtime
             # under is carried by a process of this interpreter's that the SDK can spawn.
-            launch = spawnable(
-                self._agent.spawned(
-                    [
-                        *_runtime_args(),
-                        "--profile",
-                        _PROFILE,
-                        "--patch",
-                        str(Path(written.name) / _PATCH),
-                        *reset,
-                    ],
-                    self.cwd,
-                )
+            built = self._agent.spawned(
+                [
+                    *_runtime_args(),
+                    "--profile",
+                    _PROFILE,
+                    "--patch",
+                    str(Path(written.name) / _PATCH),
+                    *reset,
+                ],
+                self.cwd,
             )
+            launch = spawnable(built)
             if env is not None:
                 launch = [
                     env,
@@ -910,6 +909,8 @@ class DshSession(SessionBase):
         self._runtime_offered = offered
         self._as, self._pathed = self._agent.node().name, pathed
         self._reaper = weakref.finalize(self, harness.close)
+        # Its turns run in this runtime from here: what holds it holds the session.
+        self._runs_in(built)
         return harness
 
     @staticmethod

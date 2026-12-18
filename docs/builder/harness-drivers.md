@@ -137,6 +137,11 @@ home built for one run (`merged`, `merger`), the preload that watches a Node CLI
 (`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.model`, and nothing else of hmz's.
 
+A session's record says what held it to its permission: whatever holds the process its turns
+run in, which the session bases above know. A session whose process your driver starts itself
+-- with `popen`, or with `spawnable` for a program another one spawns -- outside those bases is
+written down with no holder (see [Keys of `holder`](../reference/events.md#keys-of-holder)).
+
 ### What a turn spends
 
 Budgets and cost figures count what your driver reports, attempt by attempt. Each try of a

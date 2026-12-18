@@ -522,6 +522,8 @@ class AcpSession(SessionBase):
         self._telling = self._agent.toolbox.names()
         try:
             link.start()
+            # Its turns run in this process from here: what holds it holds the session.
+            self._runs_in(argv)
             self._agreed(
                 self._settle(
                     link,

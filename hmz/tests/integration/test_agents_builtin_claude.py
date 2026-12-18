@@ -851,9 +851,19 @@ def test_a_session_claude_names_is_the_runs_even_where_the_process_goes_away(
         def keeps(self) -> Path:
             return tmp_path
 
-        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-            del agent, parent
+        def opened(
+            self,
+            agent: AgentBase,
+            session: str,
+            parent: str = "",
+            *,
+            holder: object = None,
+        ) -> None:
+            del agent, parent, holder
             said.append(session)
+
+        def held(self, agent: AgentBase, session: str, holder: object) -> None:
+            del agent, session, holder
 
     def leaves(proc: Process, session: str) -> None:
         del session
