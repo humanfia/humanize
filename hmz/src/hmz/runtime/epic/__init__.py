@@ -98,29 +98,43 @@ from hmz.model.epics import (
 )
 from hmz.places import data
 
+# What the modules below offer the rest of Humanize, which imports it from here: a module
+# imported by its own name while another thread is importing this package waits for this
+# package holding that module's import lock, which this package's own import of the module
+# then waits for, and CPython fails one of the two imports as a deadlock.
 from .lines import (
     ACCOUNTING,
     HELD,
     SPENT_BEFORE_ACCOUNTED,
     Taking,
     Uncarried,
+    Unreadable,
+    Unsaved,
     alone,
+    attempted,
     before,
     certified,
+    checked,
+    claims,
     foreign,
     going,
     guard,
     hold,
+    line,
     liveness,
+    newest,
     outlay,
+    picking,
     picks_up,
+    predecessor,
     recorded,
     resumed,
     synced,
     taking,
+    unclaimed,
 )
-from .replay import HEADER, framed, replayable, replayed
-from .spend import figures, spending, tallied
+from .replay import HEADER, LOST, VERSION, Past, framed, replayable, replayed
+from .spend import ACCOUNTED_COST, figures, spending, tallied
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -130,11 +144,13 @@ if TYPE_CHECKING:
     from hmz.runtime.tracing.profile import Profiler, Sampler
 
 __all__ = [
+    "ACCOUNTED_COST",
     "AUTO_TITLE",
     "BACKED",
     "CHATTED",
     "JOURNAL",
     "LOCAL",
+    "LOST",
     "MANIFEST",
     "MIGRATED",
     "RECORD",
@@ -142,12 +158,17 @@ __all__ = [
     "RESUME",
     "SESSIONS",
     "TRACES",
+    "VERSION",
     "Epic",
+    "Past",
     "Sub",
     "Taking",
     "Uncarried",
+    "Unreadable",
+    "Unsaved",
     "adopted",
     "appended",
+    "attempted",
     "began_record",
     "called",
     "carried",
@@ -155,7 +176,9 @@ __all__ = [
     "chat_began",
     "chats",
     "chatted",
+    "checked",
     "checked_event_paths",
+    "claims",
     "ending",
     "epics",
     "foreign",
@@ -164,22 +187,30 @@ __all__ = [
     "harnessed",
     "historical",
     "journal",
+    "line",
     "liveness",
     "logs",
     "looked_up",
+    "newest",
     "note",
     "opened",
     "outlay",
+    "picking",
     "picks_up",
+    "predecessor",
     "read",
+    "recorded",
     "records",
+    "replayable",
     "resumed",
     "sessions",
     "settled",
     "spending",
     "state",
+    "synced",
     "taking",
     "tree",
+    "unclaimed",
     "under",
     "where",
 ]

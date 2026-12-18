@@ -782,7 +782,7 @@ def one(
       RpcError: 404 for a name no epic has, 503 for one whose record cannot be read now.
     """
     from hmz.model.epics import Liveness
-    from hmz.runtime.epic.lines import (
+    from hmz.runtime.epic import (
         Uncarried,
         Unreadable,
         Unsaved,
@@ -874,7 +874,7 @@ def attempt(workspace: str, named: str) -> dict[str, Any]:
       else ""), and `why` (what could not be looked at, for unknown; else "").
     """
     from hmz.daemon import routing
-    from hmz.runtime.epic.lines import attempted
+    from hmz.runtime.epic import attempted
 
     if (other := where.named_for(named)) and other != where.daemon_id():
         # Made for another daemon, on another machine, store or directory: what it reserved and
@@ -897,7 +897,7 @@ def taken(workspace: str, named: str) -> str:
     Found under way at a host of the workspace, or made an epic there: one name, one start.
     """
     from hmz.daemon import routing
-    from hmz.runtime.epic.lines import attempted
+    from hmz.runtime.epic import attempted
 
     hosts = routing.serving.hosts if routing.serving is not None else None
     if (
@@ -910,7 +910,7 @@ def taken(workspace: str, named: str) -> str:
 
 def _found(workspace: str, named: str, hosts: Any, unseen: list[str]) -> dict[str, Any]:
     """Where a start is, past this daemon's reservations: at a host, then among the epics."""
-    from hmz.runtime.epic.lines import attempted
+    from hmz.runtime.epic import attempted
 
     if any(named in _starting(one) for one in _statuses(workspace, hosts, unseen)):
         return _attempt("pending")
@@ -940,7 +940,7 @@ def _put(epic: Path, began: dict[str, Any], named: str, workspace: Path) -> bool
       named: What the start is called.
       workspace: Its workspace.
     """
-    from hmz.runtime.epic.lines import attempted, picking
+    from hmz.runtime.epic import attempted, picking
 
     if not began.get("picked_up"):
         return True
