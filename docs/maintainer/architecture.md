@@ -60,6 +60,13 @@ the wheel as `hmz/rpc/openrpc.json`, so that an install's `rpc.discover` can ret
 `coganchor/proto/node.proto` is `prot/coganchor/node.proto`, copied where the crate's
 build reads it.
 
+Each protocol's version is said once, by what answers to it: the daemon's in
+`hmz/src/hmz/rpc/hello.py`, the controller's in `coganchor/src/controller/mod.rs`, the node
+channel's in `coganchor/src/node/control.rs`. `tools/protocol_versions.py` writes it wherever
+else it is stated: the protocol documents, the page's client, Humanize's own controller client,
+the docs. Change the owner's line, run the tool, and
+`hmz/tests/integration/test_core_protocol_versions.py` holds every copy to it.
+
 ### coganchor
 
 The daemon side (the daemon, its flow runners, a flow's runtime) reaches cogs and anchors
