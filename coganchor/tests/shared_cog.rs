@@ -42,7 +42,12 @@ impl Machine {
     /// `attach cog` run as `program`, a control channel to the shared cog, greeted and
     /// configured.
     fn attach(&self, program: &Path, idle: &str) -> Channel {
-        let mut child = Command::new(program)
+        self.attached(Command::new(program), idle)
+    }
+
+    /// [`Machine::attach`], `coganchor` run by `command`.
+    fn attached(&self, mut command: Command, idle: &str) -> Channel {
+        let mut child = command
             .args(["attach", "cog", "--idle", idle])
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .stdin(Stdio::piped())
@@ -104,12 +109,26 @@ impl Channel {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.send(method, params);
+        self.answer(id)
+    }
+
+    /// Sends `method`, its answer read by [`Channel::answer`]: the id of the call.
+    fn send(&mut self, method: &str, params: Value) -> u64 {
         let id = self.next;
         self.next += 1;
         let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         let stdin = self.stdin.as_mut().unwrap();
         stdin.write_all(format!("{line}\n").as_bytes()).unwrap();
         stdin.flush().unwrap();
+        id
+    }
+
+    /// The whole answer to the call `id`, read already or now.
+    fn answer(&mut self, id: u64) -> Value {
+        if let Some(at) = self.heard.iter().position(|said| said["id"] == id) {
+            return self.heard.remove(at);
+        }
         loop {
             let said = self.read();
             if said.get("id") == Some(&json!(id)) {
@@ -353,7 +372,8 @@ fn turns_held_to_different_fences_run_side_by_side() {
     let unheld = try_both("c");
     a.plain("x", &["sh", "-c", &in_x], json!({"fence": fence(&x)}));
     a.plain("y", &["sh", "-c", &in_y], json!({"fence": fence(&y)}));
-    a.plain("none", &["sh", "-c", &unheld], json!({}));
+    let open = a.plain("none", &["sh", "-c", &unheld], json!({}));
+    assert!(open.get("backend").is_none(), "{open}");
     let (out, exited) = a.ended("x");
     assert_eq!(out, "x\n", "{exited}");
     assert_eq!(a.ended("y").0, "y\n");
@@ -397,6 +417,137 @@ fn a_turn_bubblewrap_fences_is_answered_nothing_from_beyond_its_fence() {
     answered_nothing_from_beyond_its_fence("bwrap");
 }
 
+/// A turn bubblewrap is slow to fence -- PID 1 inside waits before it becomes the relay, as a
+/// mount that hangs would hold it -- is stopped at once all the same, rather than once its fence
+/// is up, and is said to be fenced by nothing: its fence never went up.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_turn_stopped_while_bubblewrap_puts_its_fence_up_ends_at_once_unfenced() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    // PID 1 of the program's fence alone, the one bubblewrap is told to say what it started on,
+    // sleeps before it becomes what it was to be: what follows the first `--`.
+    let slow = r#"case " $* " in *" --info-fd "*) ;; *) exec "$REAL" "$@";; esac
+n=$#
+seen=
+for one in "$@"; do
+  set -- "$@" "$one"
+  if [ -z "$seen" ] && [ "$one" = -- ]; then
+    set -- "$@" /bin/sh -c 'sleep 60; exec "$@"' sh
+    seen=1
+  fi
+done
+shift "$n"
+exec "$REAL" "$@"
+"#;
+    let Some(mut wrapper) = coganchor::fence::bubblewrap::program()
+        .ok()
+        .and_then(|real| common::bwrap_stood_in(&root, slow, &real, Path::new(BIN)))
+    else {
+        eprintln!("skipped: bubblewrap cannot hold paths here");
+        return;
+    };
+    wrapper.arg(BIN);
+    let machine = Machine::new();
+    let mut a = machine.attached(wrapper, "600");
+    let fence = json!({
+        "read": ["/"], "write": [root], "online": true,
+        "hosts": [], "tmp": "", "drawn": [], "listen": [],
+    });
+    let started = a.send(
+        "turn.start",
+        json!({
+            "turn": "slow",
+            "options": {"plain": true, "fence": fence, "sandbox": "bwrap"},
+            "argv": ["sh", "-c", "echo ran"],
+            // A home of its own: root's, which a root of a user namespace finds otherwise, is
+            // not its to look into.
+            "env": {"PATH": "/usr/bin:/bin", "HOME": root},
+        }),
+    );
+    // Well into putting its fence up, which takes it a minute.
+    std::thread::sleep(Duration::from_secs(1));
+    let stopped = Instant::now();
+    a.ok("turn.stop", json!({"turn": "slow"}));
+    let (out, exited) = a.ended("slow");
+    assert!(
+        stopped.elapsed() < Duration::from_secs(10),
+        "stopped only after {:?}",
+        stopped.elapsed()
+    );
+    assert_eq!(out, "", "{exited}");
+    assert_eq!(exited["signal"], 9, "{exited}");
+    let answer = a.answer(started);
+    assert!(answer["result"].get("backend").is_none(), "{answer}");
+    a.close();
+}
+
+/// A supervised turn is said to be walled in by Landlock once its agent has stopped itself
+/// behind its walls, and by nothing where the agent died before it could: its walls never went
+/// up.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_supervised_turn_is_said_walled_in_only_once_its_walls_are_up() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use coganchor::fence::policy::{LINUX_DEVICES, LINUX_SYSTEM};
+
+    if !common::landlock_runs(coganchor::fence::landlock::able().fs) {
+        return;
+    }
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let account = root.join("account");
+    std::fs::create_dir(&account).unwrap();
+    std::fs::write(account.join("auth.json"), "own\n").unwrap();
+    let mut write: Vec<String> = LINUX_DEVICES.iter().map(|one| (*one).into()).collect();
+    write.push(account.display().to_string());
+    let fence = json!({
+        "read": LINUX_SYSTEM, "write": write, "online": true,
+        "hosts": [], "tmp": "", "drawn": [[account, "write"]], "listen": [],
+    });
+    let named = root.join("own").display().to_string();
+    let map = [format!("{named}={}", account.join("auth.json").display())];
+    let options = json!({"fence": fence, "map": map, "sandbox": "landlock"});
+    let mut a = machine.attach(Path::new(BIN), "600");
+    let walled = a.plain("walled", &["cat", &named], options.clone());
+    let (out, exited) = a.ended("walled");
+    assert_eq!(out, "own\n", "{walled} {exited}");
+    assert_eq!(walled["backend"], "landlock", "{walled}");
+    // Started in a directory it may not enter, it dies before it walls itself in. A root
+    // enters it all the same.
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipped in part: root enters any directory");
+        a.close();
+        return;
+    }
+    let shut = root.join("shut");
+    std::fs::create_dir(&shut).unwrap();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let mut options = options;
+    options["plain"] = Value::Bool(true);
+    let unwalled = a.ok(
+        "turn.start",
+        json!({
+            "turn": "unwalled",
+            "options": options,
+            "argv": ["cat", named],
+            "cwd": shut,
+            "env": {"PATH": "/usr/bin:/bin"},
+        }),
+    );
+    let (out, exited) = a.ended("unwalled");
+    assert_eq!(out, "", "{exited}");
+    assert_ne!(exited["exit_code"], 0, "{exited}");
+    assert!(unwalled.get("backend").is_none(), "{unwalled} {exited}");
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+    a.close();
+}
+
 /// A fenced turn's mapped credentials are answered from nowhere beyond its fence, the fence put
 /// up by `sandbox`.
 #[cfg(all(
@@ -436,12 +587,13 @@ fn answered_nothing_from_beyond_its_fence(sandbox: &str) {
         named[0],
         named.join(" ")
     );
-    a.plain(
+    let started = a.plain(
         "fenced",
         &["sh", "-c", &reading],
         json!({"fence": fence, "map": map, "sandbox": sandbox}),
     );
 
+    assert_eq!(started["backend"], sandbox, "{started}");
     let (out, exited) = a.ended("fenced");
     let (devpts, out) = out.split_once('\n').unwrap_or_default();
     if sandbox == "landlock" {

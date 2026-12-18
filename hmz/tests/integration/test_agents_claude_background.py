@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,6 +12,7 @@ from pydantic import BaseModel
 
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
+from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -28,6 +31,7 @@ from hmz.flows import (
 from hmz.flows.hooks import StopHookParams, StopHookResult
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.harnessdrivers.builtin.claude import claude_reading
+from hmz.harnessdrivers.builtin.claude.background import Background
 from hmz.model.accounts import Provider
 from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
@@ -35,7 +39,7 @@ from tests.homes import setting
 from tests.integration.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Usage
@@ -506,7 +510,10 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     cli = standins(tmp_path, monkeypatch, SWITCH)
     monkeypatch.setenv(SWITCH, "0")
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 5)
-    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.5)
+    # What a stand-in confirms of the stops it is sent is confirmed within this: a round trip
+    # through a Python program, which a loaded host can make longer than a second. A turn that
+    # is confirmed does not wait it out, and one that never is does, as it would a short one.
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     cli.install("claude", CLAUDE)
     return cli
 
@@ -925,6 +932,113 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
     assert claude.said() == ["version", prompt, "stop a"] + (
         ["stop b"] if prompt == "timeout" else []
     )
+
+
+def _turn_with(claude: Standins) -> tuple[driver.ClaudeCodeSession, Background]:
+    """A session with a turn's work open, as its reader has it, and no process."""
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    work = Background({})
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._ours = True  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    return session, work
+
+
+@pytest.mark.parametrize(
+    ("outstanding", "overdue"),
+    [(False, False), (True, False), (False, True)],
+    ids=["answer", "work-left", "answer-after-the-deadline"],
+)
+def test_a_result_settles_the_turn_only_where_it_leaves_nothing_outstanding_in_time(
+    claude: Standins, outstanding: bool, overdue: bool
+) -> None:
+    session, work = _turn_with(claude)
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    line = json.dumps({"type": "result", "subtype": "success", "result": "hi"})
+
+    list(session._read(line))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.settled is not (outstanding or overdue)
+    if work.timer is not None:
+        work.timer.cancel()
+
+
+@pytest.mark.parametrize(
+    ("answer_in", "outstanding", "overdue", "fails"),
+    [
+        (False, False, False, False),
+        (False, False, True, True),
+        (False, True, False, True),
+        (True, True, False, True),
+        (True, False, False, False),
+        (True, False, True, False),
+    ],
+    ids=[
+        "nothing-yet",
+        "overdue",
+        "owed",
+        "answer-in-work-started-since",
+        "answer-in",
+        "answer-in-and-a-lapse-after",
+    ],
+)
+def test_a_turn_fails_for_what_is_owed_or_a_deadline_only_until_its_answer_is_in(
+    claude: Standins, answer_in: bool, outstanding: bool, overdue: bool, fails: bool
+) -> None:
+    _, work = _turn_with(claude)
+    work.answer_in = answer_in
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.unfinished is fails
+
+
+@pytest.mark.parametrize(
+    "outstanding", [False, True], ids=["overdue", "overdue-work-left"]
+)
+def test_an_attempt_ending_cuts_a_process_a_stop_request_is_held_up_on(
+    claude: Standins, monkeypatch: pytest.MonkeyPatch, outstanding: bool
+) -> None:
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.05)
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    cut = threading.Event()
+    work = Background({})
+    # The wait timer's thread, writing a stop request to a process that does not read: it goes
+    # on until the process is cut, and the cleanup that would cut it is cancelled with the
+    # attempt.
+    writing = threading.Event()
+
+    def held() -> None:
+        writing.set()
+        cut.wait()
+
+    work.timer = threading.Timer(0, held)
+    work.timer.daemon = True
+    work.timer.start()
+    assert writing.wait(10)
+    work.cleanup = threading.Timer(60, cut.set)
+    work.overdue = True
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(session, "_cuts", cut.set)
+    # Shutting takes the lock that write is held under: it comes after the cut, or never.
+    monkeypatch.setattr(
+        session, "_shut", lambda: cut.is_set() or pytest.fail("shut first")
+    )
+
+    def nothing(self: object, prompt: str, schema: object = None) -> Iterator[object]:
+        return iter(())
+
+    monkeypatch.setattr(StreamSessionBase, "_stream", nothing)
+
+    with pytest.raises(Unrecoverable):
+        list(session._attempt("go", None))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert cut.is_set()
+    assert not work.timer.is_alive()
 
 
 def test_a_stop_hook_does_not_restart_the_wait(

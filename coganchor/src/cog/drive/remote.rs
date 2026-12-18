@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::client::{Event, Exchange, RemoteClient};
+use crate::fence::seat::Started;
 use crate::proto::{CHUNK_SIZE, Meta, RemoteError, Stream};
 
 /// How long a short command may take (`_SETTLING`): generous, since each is a round trip to a
@@ -48,6 +49,13 @@ pub(crate) trait Remote {
     fn onward(&self, feed: Arc<dyn Feed>) -> std::io::Result<Option<Onward>> {
         let _ = feed;
         Ok(None)
+    }
+
+    /// The CLI's fence there was put up with `backend`, or `open` for one that holds nothing
+    /// there, as the target said before the CLI wrote anything; `None` where its output, or its
+    /// end, came first, so that nothing will be said.
+    fn fenced(&self, backend: Option<&str>) {
+        let _ = backend;
     }
 }
 
@@ -172,7 +180,7 @@ pub(super) fn exchanged(
         let left = until.saturating_duration_since(Instant::now());
         match running.events.recv_timeout(left.min(LOOKING)) {
             Ok(Event::Chunk(Stream::Stdout, data)) => said.extend_from_slice(&data),
-            Ok(Event::Chunk(..) | Event::End(_)) => {}
+            Ok(Event::Chunk(..) | Event::End(_) | Event::Fenced(_)) => {}
             Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
             Ok(Event::Done(Ok(result))) => return Ok((status(&result), said)),
             Ok(Event::Done(Err(error))) => return Err(error.into()),
@@ -247,24 +255,36 @@ pub(super) fn drives(
                 drop(over);
             })?;
     }
+    // What fenced it is said once, before anything it writes: as the target says it, or as
+    // nothing where what it writes comes first.
+    let mut told = false;
+    let mut tell = |backend: Option<&str>| {
+        if !std::mem::replace(&mut told, true) {
+            remote.fenced(backend);
+        }
+    };
     let outcome = loop {
         if remote.interrupts() != seen {
             break Err(Interrupted.into());
         }
         match running.events.recv_timeout(LOOKING) {
             Ok(Event::Chunk(Stream::Stderr, data)) => {
+                tell(None);
                 let _ = io.stderr.write_all(&data);
                 let _ = io.stderr.flush();
             }
             Ok(Event::Chunk(_, data)) => {
+                tell(None);
                 let _ = io.stdout.write_all(&data);
                 let _ = io.stdout.flush();
             }
+            Ok(Event::Fenced(backend)) => tell(Some(&backend)),
             Ok(Event::End(_)) | Err(RecvTimeoutError::Timeout) => {}
             Ok(Event::Done(result)) => break result.map(|said| status(&said)).map_err(Into::into),
             Err(RecvTimeoutError::Disconnected) => break Err(lost().into()),
         }
     };
+    tell(None);
     done.store(true, Ordering::SeqCst);
     drop(onward);
     let _ = ended.recv_timeout(LOOKING * 2);
@@ -427,10 +447,11 @@ impl Drop for Onward {
     }
 }
 
-/// A connection with the turn's signals beside it.
+/// A connection with the turn's signals beside it, and whoever is told what fenced its CLI.
 pub(crate) struct Watched<'a> {
     pub remote: &'a dyn Remote,
     pub signals: &'a Signals,
+    pub started: Option<&'a Started>,
 }
 
 impl Remote for Watched<'_> {
@@ -452,6 +473,15 @@ impl Remote for Watched<'_> {
 
     fn onward(&self, feed: Arc<dyn Feed>) -> std::io::Result<Option<Onward>> {
         self.signals.onward(feed).map(Some)
+    }
+
+    fn fenced(&self, backend: Option<&str>) {
+        if let Some(started) = self.started {
+            if let Some(backend) = backend {
+                started.reported(backend, false);
+            }
+            started.release();
+        }
     }
 }
 

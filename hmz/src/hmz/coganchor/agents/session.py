@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         Iterable,
         Iterator,
         Mapping,
+        Sequence,
     )
     from pathlib import Path
 
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
+    from hmz.coganchor.holding import Holding
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer, Run
@@ -545,6 +547,15 @@ class SessionBase(ABC):
         #: The backend's name for this conversation that the run was told of, once it has been:
         #: as the backend says it, which is before the turn naming it lands.
         self._recorded_as: str | None = None
+        #: What holds the process this session's turns now run in (:meth:`_runs_in`): its
+        #: own, or the server's its turns run on; None while they have run in none.
+        self._held_by: Holding | None = None
+        #: What fenced the commands its processes ran on another machine, as its record says
+        #: it: each once, in the order first said, whichever of them said it.
+        self._fenced_there: list[str] = []
+        #: What the run last wrote down as holding this session (:meth:`_holder`), against
+        #: which the end of each try at a turn tells whether that has changed.
+        self._holder_said: dict[str, Any] | None = None
         #: What the attempt now opening this conversation, or the last one, goes by: the name
         #: its backend gave it. Nothing for an attempt yet to be given one -- each attempt at
         #: a conversation not opened opens one of its own.
@@ -1953,7 +1964,7 @@ class SessionBase(ABC):
 
         session = self._standing_for or self
         if not session._checked_fence and self._agent.config.fence is not None:
-            withdrawn, unseated = self._agent._withheld()
+            withdrawn, unseated, apart = self._agent._withheld()
             if withdrawn:
                 paths = ", ".join(
                     f"{root} (to protect {store})" for root, store in withdrawn.items()
@@ -1968,6 +1979,19 @@ class SessionBase(ABC):
                     "cannot open one: the machine cannot give it pseudo-terminals of its own. "
                     "Allow unprivileged user namespaces there, or use bubblewrap, installed "
                     "where your user can neither write nor own it."
+                )
+            if apart:
+                closed = ", ".join(
+                    f"{root} (to keep {kept})" for root, kept in apart.items()
+                )
+                session._narrates(
+                    f"Landlock closes these directories to new entries during each turn to "
+                    f"keep what is in them read-only: {closed}. A CLI that saves its sessions "
+                    "or databases there may lose them and be unable to resume, as Codex "
+                    "installed by its standalone installer records no thread. Where "
+                    "bubblewrap can hold the fence, auto uses it and keeps them open; Codex "
+                    "installed from npm keeps its program out of ~/.codex once the standalone "
+                    "install is gone: ~/.codex/packages and the codex command it left on PATH."
                 )
             session._checked_fence = True
         again_, deadline = step.rule, step.deadline
@@ -2060,6 +2084,9 @@ class SessionBase(ABC):
                     # reported settled by no end, whatever an earlier answer's end settled:
                     # what its last requests spent, nothing will say.
                     trying.inexact()
+                # What held the session as this try went, which a try in a process held
+                # otherwise, or commands fenced there by a backend not yet said, changed.
+                self._reheld()
             self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure
@@ -2904,8 +2931,13 @@ class SessionBase(ABC):
             self._named_as = session_id
             if epic is None or session_id == self._recorded_as:
                 return
+            # What held it as the turn that named it went: that turn's process, or the
+            # server its turns run on, as coganchor said its fence went up.
+            holder = self._holder()
             try:
-                epic.opened(self._agent, session_id, self._forked_from or "")
+                epic.opened(
+                    self._agent, session_id, self._forked_from or "", holder=holder
+                )
             except OSError as why:
                 if strictly:
                     raise Unrecoverable(
@@ -2916,6 +2948,63 @@ class SessionBase(ABC):
                     ) from why
                 return
             self._recorded_as = session_id
+            self._holder_said = holder
+
+    def _reheld(self) -> None:
+        """Writes down what holds this session now, as a try at a turn of it ends, where changed.
+
+        A later try may run in a process held otherwise -- a server started again under a
+        permission hook that takes a CLI's own sandbox away, an agent configured anew -- and a
+        supervised session's commands say what fenced each as they run. Written as `held`,
+        once the session is written down at all; a write that fails is tried again as the
+        next try ends. Where what holds it cannot be said yet -- a native CLI on another
+        machine that has not said its fence there went up -- what was said last stands.
+        """
+        epic, named = self._agent.epic, self._recorded_as
+        if epic is None or named is None:
+            return
+        with self._recording:
+            holder = self._holder()
+            if holder is None or holder == self._holder_said:
+                return
+            with contextlib.suppress(OSError):
+                epic.held(self._agent, named, holder)
+                self._holder_said = holder
+
+    def _runs_in(self, launch: Sequence[str]) -> None:
+        """Takes the process `launch` started as the one this session's turns run in from now.
+
+        What holds that process -- its launch's holding, as :meth:`AgentBase.spawned` decided
+        it and the process's turn said its fence went up -- is what this session's record says
+        holds it (:meth:`_holder`). Told by whatever starts or takes a process for a turn of
+        this session, once that process is up: its own, or the server its turns run on. Never
+        of a command run once beside them, which holds no session.
+
+        Args:
+          launch: What the process was started from (:meth:`AgentBase.spawned`).
+        """
+        from hmz.coganchor.launch import Launch
+
+        if (holding := Launch.of(launch).holding) is not None:
+            self._held_by = holding
+
+    def _holder(self) -> dict[str, Any] | None:
+        """What holds this session now, as its record says it.
+
+        What holds the process its turns run in (:meth:`_runs_in`), with what fenced their
+        commands there as every process it ran in said it; for a session no process was said
+        to, the agent's own where its turns run in none, and not known otherwise
+        (:meth:`AgentBase.holder`). Asked under :attr:`_recording`.
+
+        Returns:
+          `{kind, backend?, there?, limitations}`, or None where that cannot be said.
+        """
+        if self._held_by is None:
+            return self._agent.holder()
+        said = self._held_by.record(self._fenced_there)
+        if said is not None and "there" in said:
+            self._fenced_there = list(said["there"])
+        return said
 
     @property
     def forks(self) -> bool:
@@ -3089,6 +3178,11 @@ class SessionBase(ABC):
         it in finds it whole; and then wherever a fork working in `cwd` looks for it. The files
         it was copied from are left as they were.
 
+        Outside the agent's fence: a file is read only where it lies under where the
+        conversation was kept, which is no link, as that led when the copy began -- each a
+        regular file reached through no link (:func:`_naming`) -- and written only where the
+        agent's fence lets it write, through no link (:func:`~hmz.coganchor.beneath.brought`).
+
         A file there already is left as it is, and must be the same. Where an agent keeps its
         sessions holds one copy of a conversation: one a session there may still be going on
         in, or a fork cut from it read back from -- and, for an agent no run keeps sessions
@@ -3100,23 +3194,45 @@ class SessionBase(ABC):
           cwd: The directory the fork works in.
 
         Raises:
-          RuntimeError: If a file of the conversation is kept there already, and differs.
+          RuntimeError: If a file of the conversation is kept there already, and differs, where
+            it was kept is a link or no directory, or it cannot be copied as the agent's fence
+            reads and writes.
         """
         import filecmp
-        import stat
+        from pathlib import Path
 
-        from hmz import atomic
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
 
         source = self._recalled_from
         if source is None:
             return
         into = self._agent.kept()
         assert into is not None  # noqa: S101 -- a backend that forks has a home
+        # Its directory's links followed, its own name never: a link put in its place after
+        # this leads what is copied outside it, where nothing is read.
+        root = os.path.join(os.path.realpath(source.parent), source.name)  # noqa: PTH118
+        kept = Path(root)
+        if not kept.is_dir(follow_symlinks=False):
+            raise RuntimeError(
+                f"{self._agent.backend}: conversation {self.id} is kept at {source}, "
+                "which is a link or no directory"
+            )
         copies = [
             (path, target)
-            for path in _naming(source, self.id)
-            if (target := into / path.relative_to(source)).resolve() != path.resolve()
+            for path in _naming(kept, self.id)
+            if (target := into / path.relative_to(kept)).resolve() != path.resolve()
         ]
+
+        def kept_there(path: str) -> bool:
+            return path == root or path.startswith(f"{root}/")
+
+        def same(path: Path, target: Path) -> bool:
+            # Two regular files alike, neither name a link; anything else there differs.
+            return all(
+                one.is_file(follow_symlinks=False) for one in (path, target)
+            ) and filecmp.cmp(path, target, shallow=False)
 
         def refused(target: Path) -> RuntimeError:
             return RuntimeError(
@@ -3124,20 +3240,29 @@ class SessionBase(ABC):
                 f"{target} already, which carrying this one on would replace"
             )
 
-        for path, target in copies:
-            if target.exists() and not filecmp.cmp(path, target, shallow=False):
-                raise refused(target)
-        for path, target in copies:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("rb") as reading:
-                mode = stat.S_IMODE(os.fstat(reading.fileno()).st_mode)
+        try:
+            # Where the agent keeps sessions is Humanize's own to make: its fence writes inside it
+            # and nothing above it, which the copies would otherwise have to make. Judged once it
+            # is there, so that the fence's grant of it is reached where it leads.
+            into.mkdir(parents=True, exist_ok=True)
+            writable = _within(self._agent.fenced(), write=True)
+            for path, target in copies:
+                if target.exists(follow_symlinks=False) and not same(path, target):
+                    raise refused(target)
+            for path, target in copies:
                 try:
-                    atomic.creates(target, reading, mode=mode)
+                    brought(path, target, kept_there, writable)
                 except FileExistsError:
                     # Made while this was looking: by a fork bringing in the same, or not.
-                    if not filecmp.cmp(path, target, shallow=False):
+                    if not same(path, target):
                         raise refused(target) from None
-        self._carry(cwd)
+            self._carry(cwd)
+        except OSError as why:
+            # Not copied as the fence reads and writes, or not there to copy: the conversation
+            # is not carried on, which is no connection gone.
+            raise RuntimeError(
+                f"{self._agent.backend}: conversation {self.id} cannot be carried on: {why}"
+            ) from why
 
     def keep(self, into: str | os.PathLike[str]) -> None:
         """Copies this conversation, as it stands, into a directory of its own.
@@ -3148,6 +3273,13 @@ class SessionBase(ABC):
         and nothing else, no other conversation and nothing the CLI signs in with. The files
         it was copied from are left as they were, and go on with the conversation.
 
+        Outside the agent's fence: `into` is reached through no link a program its fence holds
+        could have made, what is missing of it made (:meth:`~hmz.coganchor.fence.Fence.reach`)
+        -- a run keeps such a copy beside the sessions its agent writes; under a fence that
+        writes `/`, which follows any link, where its links lead, through one only to where that
+        fence writes -- and each file is read where the fence lets the agent read it and written
+        inside that, through no link either way (:func:`~hmz.coganchor.beneath.brought`).
+
         Args:
           into: Where to copy it: a directory that is not there yet, or is empty.
 
@@ -3156,9 +3288,16 @@ class SessionBase(ABC):
             the copy on.
           RuntimeError: If no turn has landed yet, or nothing where its agent keeps
             sessions is this conversation.
+          OSError: If a file of it could not be copied, or not as the agent's fence reads it,
+            or `into` leads through a link a fenced program could have made.
+          ValueError: If its agent's fence cannot be drawn, as for an account gone since.
         """
-        import shutil
+        import errno
         from pathlib import Path
+
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
 
         if not self.forks:
             raise NotImplementedError(
@@ -3176,11 +3315,73 @@ class SessionBase(ABC):
             raise RuntimeError(
                 f"{self._agent.backend}: no conversation {seed} under {source}"
             )
-        at = Path(into)
+        fence = self._agent.fenced()
+        root = os.path.abspath(into)  # noqa: PTH100
+        if fence is None or os.sep in fence.write:
+            # A fence that writes `/` follows every link to reach a path, and refuses one it
+            # carves out, as Humanize's own stores are: the copy goes where the links lead, but
+            # through one, which any program it holds could have made, only where it writes.
+            writes = _within(fence, write=True)
+            led = os.path.realpath(root)
+            if led != root and not writes(led):
+                raise PermissionError(
+                    errno.EACCES,
+                    f"it leads to {led}, which its fence does not write",
+                    root,
+                )
+            Path(root).mkdir(parents=True, exist_ok=True)
+            if (made := os.path.realpath(root)) != led and not writes(made):
+                raise PermissionError(
+                    errno.EACCES,
+                    f"it leads to {made}, which its fence does not write",
+                    root,
+                )
+            root = made
+        else:
+            # Where it was reached, links followed: a link put in its place since then leads
+            # the copies outside it, which they are not written to.
+            try:
+                held, root = fence.reach(root, make=True)
+            except ValueError as why:
+                raise PermissionError(errno.EACCES, str(why), root) from why
+            if held is not None:
+                os.close(held)
+
+        def inside(path: str) -> bool:
+            return path == root or path.startswith(f"{root}/")
+
+        readable = _within(fence, write=False)
         for path in files:
-            target = at / path.relative_to(source)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
+            brought(path, Path(root) / path.relative_to(source), readable, inside)
+
+    def _brought(
+        self, files: Sequence[tuple[Path, Path]], *, replace: bool = False
+    ) -> None:
+        """Copies files of this conversation, each from where it is to where it goes, for its CLI.
+
+        Outside the agent's fence, as it lets the agent read and write
+        (:func:`~hmz.coganchor.beneath.brought`): each a regular file reached through no link,
+        read where the fence lets the agent read it, and written through no link where it lets
+        the agent write -- where its CLI keeps sessions, which the agent writes, and so could
+        have put a link in.
+
+        Args:
+          files: Each file, and where its copy goes: absolute paths.
+          replace: Whether a copy is written over what is there already, rather than refused.
+
+        Raises:
+          OSError: If one could not be copied, or not as the fence reads and writes it.
+        """
+        if not files:
+            return
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
+
+        fence = self._agent.fenced()
+        readable, writable = _within(fence, write=False), _within(fence, write=True)
+        for source, into in files:
+            brought(source, into, readable, writable, replace=replace)
 
     def _carry(self, cwd: str) -> None:
         """Puts this conversation where a fork of it opened in another directory will look.
@@ -3320,6 +3521,7 @@ class SessionBase(ABC):
                 return ""
             finally:
                 self._pursuing = False
+                self._reheld()
 
     def _pursue(self, objective: str) -> str:
         """Runs the session under a goal, which each backend reaches for its own way.
@@ -3335,6 +3537,23 @@ class SessionBase(ABC):
         raise NotImplementedError(f"{type(self).__name__} has no goal feature")
 
 
+def names_session(where: str, session_id: str) -> bool:
+    """Whether a path under a CLI's kept sessions is named for a session, by its id.
+
+    As a whole word of the path: bounded by what is no letter or digit -- the `/` before a
+    directory, the `.` after a file's stem, the `-` before the id in Codex's
+    `rollout-<time>-<id>.jsonl` -- so that a short id is not found inside the name of the
+    project directory a CLI keeps its sessions under, which is its workspace's path spelled.
+    """
+    at = where.find(session_id)
+    while at >= 0:
+        end = at + len(session_id)
+        if not where[at - 1 : at].isalnum() and not where[end : end + 1].isalnum():
+            return True
+        at = where.find(session_id, at + 1)
+    return False
+
+
 def _naming(at: Path, session_id: str) -> list[Path]:
     """Every file under a CLI's kept sessions that is one conversation's, lineage and all.
 
@@ -3343,21 +3562,34 @@ def _naming(at: Path, session_id: str) -> list[Path]:
     `thread/fork`, which a resumed or carried-on thread is -- says so on its first line, as
     `forked_from_id`, and is read back only with the one it came from beside it: so the
     files of every conversation up that line are its files too.
+
+    Each is a regular file reached through no link beneath `at`: a CLI keeps a conversation's
+    files as files, and a link among them -- one a fenced agent could have put where it writes
+    its sessions -- is no conversation's file, nor is anything in a directory reached through
+    one.
     """
     found: list[Path] = []
     seen: set[str] = set()
     wanted = [session_id]
-    files = [
-        path
-        for path in sorted(at.rglob("*"))
-        if path.is_file() and KEPT not in path.relative_to(at).parts
-    ]
+    files: list[Path] = []
+    for held, directories, names in at.walk():
+        directories[:] = [one for one in directories if one != KEPT]
+        files += [
+            path
+            for name in names
+            if (path := held / name).is_file(follow_symlinks=False)
+        ]
+    files.sort()
     while wanted:
         one = wanted.pop()
         if one in seen:
             continue
         seen.add(one)
-        mine = [path for path in files if one in path.relative_to(at).as_posix()]
+        mine = [
+            path
+            for path in files
+            if names_session(path.relative_to(at).as_posix(), one)
+        ]
         found += [path for path in mine if path not in found]
         wanted += [parent for path in mine if (parent := _forked_from(path))]
     return found

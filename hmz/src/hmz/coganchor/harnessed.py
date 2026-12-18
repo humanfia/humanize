@@ -132,7 +132,11 @@ class CanReadTraces(Protocol):
         """The sessions asked for, read off the CLI's home.
 
         Args:
-          home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it.
+          home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it, its own
+            links followed. An agent's fence may write there, so a file under it is read on a
+            descriptor opened through no link (:func:`hmz.runtime.tracing.session.records`,
+            :func:`hmz.coganchor.beneath.opened`), and a database opened by its name is
+            checked first (:func:`hmz.coganchor.beneath.reached`).
           workspace: The workspace whose sessions are wanted, absolute, or None for every one.
           sessions: The ids to keep, as `<harness>:<id>` keys, or None for every session.
           window: The epoch seconds a record must fall within, both ends included.
@@ -224,10 +228,17 @@ class Mirroring:
 
     Attributes:
       state_paths: Its own state: `~/...` paths always served from this machine, its
-        `AgentProfile.state_paths`.
+        `AgentProfile.state_paths`, which a fenced turn of it writes.
       programs: The programs of its own runtime beside the one started, as
         `programs(program, shebang)` -- the program's resolved path and the command its `#!`
-        line names -- as Codex's driver lists its Node and native CLI; None for none.
+        line names -- as Codex's driver lists its Node and native CLI; None for none. A
+        directory among them is the tree itself, a store of every version its installer
+        keeps. A fenced turn never writes any of them, nor the one started, nor the tree each
+        was installed in, nor a link on the way to it, wherever they are among its state.
+        What it names that is not there is left out, but for a store the CLI fills on its
+        first run, directly in its state, which a fenced turn here makes empty before it
+        starts. Asked with an empty program, for a CLI not installed here, it names every
+        store the CLI may keep, whether or not it is here; only absolute paths count.
       launched: Prefixes of the names of other programs that are this CLI: an SDK starting a
         bundled executable rather than the CLI, as `dsh-jsonrpc-agent-` is DeepSeek's.
     """

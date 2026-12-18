@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import fence
+from hmz.coganchor import controller, fence
 from hmz.coganchor.agents import driver
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
@@ -18,6 +19,7 @@ from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
 )
 from hmz.harnessdrivers.engine import Failed, Fence, Loaded, Unserved
 from tests import standing
+from tests.unit.coganchor.agents.doubles_core import Run
 from tests.unit.coganchor.agents.doubles_u4 import fenceable
 from tests.unit.coganchor.agents.doubles_u5 import (
     configured,
@@ -343,6 +345,39 @@ def test_what_the_agent_may_do_is_a_table_in_the_environment(
     _turn(agent.new(tmp_path))
 
     assert _permitted(spawned[0].env) == table
+
+
+def test_each_turn_is_written_down_as_held_by_what_held_its_own_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    spawned = spawning(monkeypatch, opening=_TURN)
+    standing_in = controller.shared()
+    started = standing_in.start_turn
+
+    def fenced(*asked: Any, **said: Any) -> Any:
+        turned = started(*asked, **said)
+        turned.backend = "landlock"  # as the controller answers the fence it put up
+        return turned
+
+    monkeypatch.setattr(standing_in, "start_turn", fenced)
+    agent = _agent(fence=Fence(online=False))
+    heard(agent)
+    agent.epic = run = Run(tmp_path)
+    session = agent.new(tmp_path)
+
+    _turn(session)
+    agent.reconfigure(replace(agent.config, fence=None))
+    _turn(session)
+
+    # A turn of the controller's, fenced; then the CLI started as it is, which nothing holds:
+    # the session as the process of its last turn was held, never as an earlier one was.
+    assert [one.launch is not None for one in spawned] == [True, False]
+    exposed = [{"code": "local-endpoints", "where": "here"}]
+    assert run.holders == [
+        ("ses_1", {"kind": "fence", "backend": "landlock", "limitations": exposed}),
+        ("ses_1", {"kind": "none", "limitations": []}),
+    ]
 
 
 def test_an_error_event_fails_the_turn_whatever_it_exited_with(

@@ -95,20 +95,41 @@ THEIR_CACHE = Path(THEIRS["HOME"]) / ".cache"
 
 #: Where the suite keeps its directories apart from every temporary directory, where it does:
 #: the directory `HMZ_TEST_HOMES` names, else `THEIR_CACHE` on a CI runner, else none.
-APART_IN = Path(HOMES).resolve() if HOMES else (THEIR_CACHE if ON_CI else None)
+APART_IN = (
+    Path(HOMES).resolve() if HOMES else (THEIR_CACHE.resolve() if ON_CI else None)
+)
+
+
+def _temporary_choice() -> tuple[str, Path]:
+    """The temporary directory `tempfile` would use, and what names it.
+
+    The same candidates in the same order (`TMPDIR`, `TEMP`, `TMP`, `/tmp`, `/var/tmp`,
+    `/usr/tmp`, the working directory) and the same need of one -- a directory that can be
+    made entries in -- but not its way of trying one, `tempfile.gettempdir`, which writes a
+    file into it: one in the real home would be written to before the suite had looked at
+    where it is. Resolved, links and `..` followed, so that the place looked at is the place
+    used.
+
+    Returns:
+      The variable, or the place, that named it, and the directory.
+    """
+    named = [(name, os.environ.get(name)) for name in ("TMPDIR", "TEMP", "TMP")]
+    named += [(path, path) for path in ("/tmp", "/var/tmp", "/usr/tmp")]
+    named.append(("the working directory", str(Path.cwd())))
+    for name, value in named:
+        if not value:
+            continue
+        # As `tempfile` reads it: the name made absolute and normalised, then looked at.
+        where = os.path.abspath(value)  # noqa: PTH100 -- `..` read lexically, as `tempfile`
+        with contextlib.suppress(OSError):
+            if Path(where).is_dir() and os.access(where, os.W_OK | os.X_OK):
+                return name, Path(where).resolve()
+    return "/tmp", Path("/tmp").resolve()
 
 
 def _tmpdir() -> Path:
-    """The temporary directory the environment names (`TMPDIR`, `TEMP`, `TMP`), else `/tmp`.
-
-    Not `tempfile.gettempdir`, which writes a file into each candidate to try it: one in the
-    real home would be written to before the suite had looked at where it is. Resolved, links
-    and `..` followed, so that the place looked at is the place used.
-    """
-    for name in ("TMPDIR", "TEMP", "TMP"):
-        if value := os.environ.get(name):
-            return Path(value).resolve()
-    return Path("/tmp").resolve()
+    """The temporary directory (:func:`_temporary_choice`)."""
+    return _temporary_choice()[1]
 
 
 #: The temporary directories a fence writes, as this run began: `/tmp`, `/var/tmp` and `TMPDIR`.
@@ -117,6 +138,34 @@ _TEMPORARIES = (Path("/tmp"), Path("/var/tmp"), _tmpdir())
 #: The home of whoever runs the suite, with every link and `..` followed: what no directory of
 #: the suite's may be within, but on a CI runner (`ON_CI`).
 _REAL_HOME = Path(THEIRS["HOME"]).resolve()
+
+
+def guards_the_home() -> bool:
+    """Whether the real home is one the suite keeps out of.
+
+    Not `/`, which a container with no passwd entry has, nor a place within the system's
+    temporary directories (`/tmp`, `/var/tmp`), which every run writes to; but where the
+    temporary directory chosen is the home, or has it within, it is the home's own, and a
+    directory a variable names that has the home within is nobody's but theirs: guarded.
+    """
+    if len(_REAL_HOME.parts) <= 1:
+        return False
+    if _in_real_home(_tmpdir()):
+        return True
+    return not any(
+        one.resolve() != _REAL_HOME and _REAL_HOME.is_relative_to(one.resolve())
+        for one in _TEMPORARIES[:2]
+    )
+
+
+def _holds_the_real_home(place: Path) -> bool:
+    """Whether `place` is the real home or a directory that has it within, as it is on disk."""
+    resolved = place.resolve()
+    for one in (_REAL_HOME, *_REAL_HOME.parents):
+        with contextlib.suppress(OSError):
+            if resolved.samefile(one):
+                return True
+    return False
 
 
 def _in_real_home(place: Path) -> bool:
@@ -136,7 +185,7 @@ def _in_real_home(place: Path) -> bool:
 #: A directory a session made, by the process that made it and the host and process namespace
 #: it ran in: pytest's base (`hmzp`), or one process's session directory (`hmzs`). Short, as a
 #: socket's path under one must be.
-_SESSION = re.compile(r"hmz[ps](\d+)x([0-9a-f]{6})-")
+_SESSION = re.compile(r"hmz[psq](\d+)x([0-9a-f]{6})-")
 
 
 def _here() -> str:
@@ -211,7 +260,8 @@ def _swept(places: Iterable[Path]) -> None:
     no longer there is no session's any more. Another host's are left alone.
     """
     here = _here()
-    for place in places:
+    # And `/tmp`, where a session keeps its socket directories if its own are too long (`_sockets`).
+    for place in (*places, Path("/tmp")):
         with contextlib.suppress(OSError):
             for one in place.iterdir():
                 made = _SESSION.match(one.name)
@@ -238,14 +288,22 @@ def _keeps_out_of_the_real_home(config: pytest.Config) -> None:
     Raises:
       pytest.UsageError: Naming the variable or option that put the run there.
     """
-    if ON_CI:
+    if (base := config.option.basetemp) and _holds_the_real_home(Path(base)):
+        # Anywhere, whatever else is not guarded: pytest empties a base before it uses it.
+        raise pytest.UsageError(
+            f"--basetemp={base} is your home, {_REAL_HOME}, or has it within: pytest would "
+            "empty it"
+        )
+    if ON_CI or len(_REAL_HOME.parts) <= 1:
         return
-    named = [
-        ("TMPDIR (or TEMP, or TMP)", _tmpdir()),
-        ("--basetemp", config.option.basetemp),
-    ]
+    # What a run is told of, whatever else the home is exempt from: a base or a place for the
+    # homes within it is the home's own to lose.
+    named = [("--basetemp", config.option.basetemp)]
     if HOMES:
         named.append(("HMZ_TEST_HOMES", HOMES))
+    if guards_the_home():
+        what, tmpdir = _temporary_choice()
+        named.append((what, tmpdir))
     for what, place in named:
         if place and _in_real_home(Path(place)):
             raise pytest.UsageError(
@@ -268,9 +326,19 @@ def pytest_configure(config: pytest.Config) -> None:
     if config.option.basetemp:
         # As it was looked at: resolved, so that what is swept and made is what was checked. A
         # link itself is no base: pytest would empty what it leads to.
-        if Path(config.option.basetemp).is_symlink():
-            raise pytest.UsageError(f"--basetemp={config.option.basetemp} is a link")
-        config.option.basetemp = str(Path(config.option.basetemp).resolve())
+        given = Path(config.option.basetemp).absolute()
+        # Nor one that is a link read the other way: a `..` after a link names, lexically,
+        # the link itself or what it is beside, and followed on disk, what it leads to.
+        named = Path(os.path.normpath(given))
+        if (
+            given.is_symlink()
+            or named.is_symlink()
+            or named.resolve() != given.resolve()
+        ):
+            raise pytest.UsageError(
+                f"--basetemp={config.option.basetemp} goes through a link"
+            )
+        config.option.basetemp = str(given.resolve())
         _swept([Path(config.option.basetemp).parent])
         return
     _swept(_places())
@@ -299,14 +367,14 @@ def _in_temporary(place: Path) -> bool:
 
 
 @pytest.fixture
-def apart(_temporary: Path) -> None:
+def apart(_temporary: Path, _sockets: Path) -> None:
     """Skips a test of a fence that writes a temporary directory, where the suite's are in one.
 
     Landlock refuses such a fence while a store of Humanize's -- the machine directory, a home
     -- is in that directory, and the suite keeps them apart from every temporary directory on
     a CI runner alone (:data:`ON_CI`): a test that needs the fence held is for there.
     """
-    if _in_temporary(_temporary):
+    if _in_temporary(_temporary) or _in_temporary(_sockets):
         pytest.skip(
             "the suite's homes and machine directories are in a temporary directory here, "
             "which Landlock refuses a fence that writes it: set HMZ_TEST_HOMES to a directory "
@@ -518,12 +586,45 @@ def _temporary(
         worker = hasattr(pytestconfig, "workerinput")
         beside = base.parent.parent if worker else base.parent
         prefix = f"hmzs{os.getpid()}x{_here()}-"
-    if not ON_CI and _in_real_home(beside):
-        # What a worker was told of, as the controller was (`_keeps_out_of_the_real_home`).
-        pytest.exit(f"{beside} is in your home, which the suite never writes into", 4)
+    if not ON_CI and guards_the_home() and _in_real_home(beside):
+        # What a worker was told of, as the controller was (`_keeps_out_of_the_real_home`): not
+        # an exit, which leaves the controller to crash without a word of why.
+        pytest.fail(
+            f"{beside} is in your home, which the suite never writes into",
+            pytrace=False,
+        )
     held = Path(tempfile.mkdtemp(prefix=prefix, dir=beside))
     (held / "run").mkdir()
     try:
+        yield held
+    finally:
+        shutil.rmtree(held, ignore_errors=True)
+
+
+#: The longest the suite's own sockets begin below its session directory:
+#: `run/<test>/hmz/edge-<digits>.sock`, the longest a machine directory holds.
+_SOCKET_TAIL = len("/run/99999/hmz/") + len("edge-0123456789abcdef.sock")
+
+
+@pytest.fixture(scope="session")
+def _sockets(_temporary: Path) -> Iterator[Path]:
+    """Where each test's `TMPDIR` and runtime directory are made, short enough for sockets.
+
+    The session's own, where a socket's path fits below it (`hmz.reach.unix.LONGEST`, which
+    the daemon holds a path to); else a short one in `/tmp` of this session's alone, as the
+    daemon makes its own there: a long `--basetemp` would otherwise leave the daemon, the
+    relay and the controller no path to bind, which fails as a refusal and never as a skip.
+    A fence that writes `/tmp` is then refused by Landlock while a machine directory is in it,
+    which `apart` reads as it does of the homes: `HMZ_TEST_HOMES` names a short place apart.
+    """
+    from hmz.reach.unix import LONGEST
+
+    if len(os.fsencode(_temporary)) + _SOCKET_TAIL <= LONGEST:
+        yield _temporary
+        return
+    held = Path(tempfile.mkdtemp(prefix=f"hmzq{os.getpid()}x{_here()}-", dir="/tmp"))
+    try:
+        (held / "run").mkdir()
         yield held
     finally:
         shutil.rmtree(held, ignore_errors=True)
@@ -659,10 +760,13 @@ class _TheirHome:
 
 @pytest.fixture(scope="session")
 def _their_home(
-    _suite_places: None, _temporary: Path, tmp_path_factory: pytest.TempPathFactory
+    _suite_places: None,
+    _temporary: Path,
+    _sockets: Path,
+    tmp_path_factory: pytest.TempPathFactory,
 ) -> Iterator[_TheirHome]:
     """The home of whoever runs the suite, looked at once more after the last test."""
-    places = (_temporary, tmp_path_factory.getbasetemp())
+    places = (_temporary, _sockets, tmp_path_factory.getbasetemp())
     held = _TheirHome(
         frozenset(str(one) for place in places for one in (place, place.resolve()))
     )
@@ -681,14 +785,14 @@ _tests = itertools.count(1)
 
 
 @pytest.fixture(autouse=True)
-def _machine_temp(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A `TMPDIR` per test, and a runtime directory beside it, so each finds its own daemon."""
     test = f"{next(_tests)}"
-    held = _temporary / test
+    held = _sockets / test
     held.mkdir()
     monkeypatch.setenv("TMPDIR", str(held))
     monkeypatch.setattr(tempfile, "tempdir", str(held))
-    run = _temporary / "run" / test
+    run = _sockets / "run" / test
     run.mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 

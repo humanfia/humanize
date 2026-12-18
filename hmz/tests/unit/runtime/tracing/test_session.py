@@ -42,6 +42,19 @@ def test_records_replaces_undecodable_bytes(tmp_path: Path) -> None:
     assert list(records(path)) == [{"a": "�"}]
 
 
+def test_records_holds_nothing_a_link_among_the_logs_leads_to(tmp_path: Path) -> None:
+    """A link an agent left where a CLI keeps its logs, at a log's name or on the way to it."""
+    elsewhere = jsonl(tmp_path / "elsewhere" / "log.jsonl", [{"secret": 1}])
+    home = tmp_path / "home"
+    jsonl(home / "projects" / "own.jsonl", [{"own": 1}])
+    (home / "projects" / "left.jsonl").symlink_to(elsewhere)
+    (home / "linked").symlink_to(elsewhere.parent)
+
+    assert list(records(home / "projects" / "own.jsonl")) == [{"own": 1}]
+    assert list(records(home / "projects" / "left.jsonl")) == []
+    assert list(records(home / "linked" / "log.jsonl")) == []
+
+
 @pytest.mark.parametrize(
     ("text", "limit", "expected"),
     [

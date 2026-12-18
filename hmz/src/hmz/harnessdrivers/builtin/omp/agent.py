@@ -49,6 +49,11 @@ if TYPE_CHECKING:
 #: The command omp is installed as.
 _COMMAND = "omp"
 
+#: What tells omp where to unpack the native addons it loads. What it unpacks in its home is
+#: part of its program, which a fence keeps to reading (:func:`.omp_driver.natives`); a fenced
+#: turn unpacks them into a directory of its agent's own instead (`AgentBase.unpacked`).
+NATIVES = "PI_NATIVES_DIR"
+
 #: The approval mode omp is run at under any fence. omp has no sandbox, so nothing it is told
 #: keeps an edit inside the workspace or a command off the network, and it has no way to be
 #: started without a tool: every tool it runs, extensions' and MCP servers' included, says which
@@ -189,9 +194,18 @@ class OhMyPiSession(PiSession):
 
         Neither the compile cache nor the preload pi's driver puts in `NODE_OPTIONS`: omp
         reads neither, and what would read them is the programs a turn of it starts, which are
-        the agent's tools rather than the agent.
+        the agent's tools rather than the agent. And, for a turn held to a fence on this
+        machine, where to unpack its native addons (:data:`NATIVES`).
         """
-        return super(PiSession, self)._environment()
+        said = dict(super(PiSession, self)._environment())
+        fence, anchor = self._agent.config.fence, self._agent.anchor
+        if (
+            fence is not None
+            and not fence.open
+            and (anchor is None or not anchor.native)
+        ):
+            said[NATIVES] = str(self._agent.unpacked())
+        return said
 
     def _write(self, text: str, ticket: str = "") -> str:
         """Renders one thing to say as pi's driver does, after whatever the process must hear.

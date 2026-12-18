@@ -573,8 +573,19 @@ class Runner:
 
         from hmz.model.epics import Liveness
 
-        from .epic import Uncarried, certified, liveness, outlay, resumed, under
-        from .epic.lines import Unreadable, Unsaved, checked, newest, picking
+        from .epic import (
+            Uncarried,
+            Unreadable,
+            Unsaved,
+            certified,
+            checked,
+            liveness,
+            newest,
+            outlay,
+            picking,
+            resumed,
+            under,
+        )
 
         if resume is False:
             return None
@@ -1250,8 +1261,8 @@ class Runner:
             FlowException,
             ParamsError,
             RequirementError,
+            errors,
         )
-        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
         from hmz.runtime.flowing.harnesses import FlowHarness
 
@@ -1340,7 +1351,7 @@ class Runner:
                     # Written down as its end is said: stopped for one stopped or spent,
                     # failed for any other, named alike.
                     how, typed, within = ending(why)
-                    epic.raised("" if typed is None else named(typed, within))
+                    epic.raised("" if typed is None else errors.named(typed, within))
                     if how in ("stopped", "budget"):
                         epic.stopped()
                     # Refused by the engine before the flow was called -- the drivers do not
@@ -1968,7 +1979,7 @@ def spent(
       settled: Whether no turn of it was under way: what one spends is in no figure until it
         ends, so a figure written while one is says no cost, which is what is not known.
     """
-    from .epic.spend import ACCOUNTED_COST
+    from .epic import ACCOUNTED_COST
 
     cost = usage.cost
     # Lasting a crash of the machine: what the run goes on to keep is never on disk without

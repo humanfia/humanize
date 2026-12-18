@@ -41,6 +41,7 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    reached,
     summarize,
     title_of,
     truncate,
@@ -81,12 +82,14 @@ def collect(
         One session per conversation, with sub-sessions linked to their parent.
     """
     path = home / database
-    if not path.is_file():
+    if not reached(path):
+        # Only a regular file reached through no link: the home is one an agent's fence may
+        # write, and a link left there is no store of the CLI's.
         return []
     try:
         # `mode=ro` rather than a copy: the database is opencode's own and may be
         # being written to, and nothing here may be what alters it.
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     except sqlite3.Error:
         # A database half-written, or one this build of SQLite will not open, is
         # a backend with nothing to say rather than a trace that stops.

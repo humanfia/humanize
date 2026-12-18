@@ -105,8 +105,9 @@ service Fs {
 service Exec {
   // The client's first message is `start` (a missing or malformed one, or a later one, is
   // EINVAL); every later one is `stdin`, `signal`, `resize` or `hold`, each ignored once the
-  // command has exited. The server sends `output` messages and, last, once every output has ended
-  // and the command has exited, one `exited`, then status OK. A program that cannot be started
+  // command has exited. The server sends, for a command whose `start` draws a fence, at most one
+  // `fenced` before anything else; `output` messages; and, last, once every output has ended and the
+  // command has exited, one `exited`, then status OK. A program that cannot be started
   // fails the call with its errno. A client ending the call before `exited` has the command's
   // process group killed.
   rpc Run(stream ExecIn) returns (stream ExecOut);
@@ -325,10 +326,22 @@ message ExecExited {
   }
 }
 
+// What the fence drawn on the anchor's machine for the command was put up with, once it is up
+// there: `landlock`, `bwrap` or `seatbelt`; `open` where that fence holds nothing there, and the
+// command runs as it is. None is sent for a `start` with no fence, nor where the fence could not
+// be put up there: the command then fails as `ExecStart.fence` says, or exits 126. On a Mac,
+// `seatbelt` is sent once `sandbox-exec`, which applies the fence's profile, has started: a
+// profile it then refuses ends the command, its program never run, by `sandbox-exec`'s own
+// status.
+message ExecFenced {
+  string backend = 1;
+}
+
 message ExecOut {
   oneof msg {
     ExecOutput output = 1;
     ExecExited exited = 2;
+    ExecFenced fenced = 3;
   }
 }
 

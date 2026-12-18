@@ -295,7 +295,8 @@ pub struct Fence {
     /// there, each as named and as it resolves -- whether a writable workdir writes them or a
     /// rule does: a write of one that Landlock would take back refuses the fence, unless a build
     /// Humanize shipped to a machine it reaches holds it, which reports it like any other
-    /// withdrawal.
+    /// withdrawal. A link in one is taken as one a fenced program could have made, whatever
+    /// the fence writes (`Fence::written`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub temporary: Vec<String>,
     /// Additional private paths of the caller on this machine (e.g. an SDK daemon).
@@ -517,16 +518,7 @@ impl Fence {
         if writing.contains(&dots[0]) {
             writing.extend(temporary.iter().cloned());
         }
-        // The home written as the home, and not as a workdir it happens to be inside.
-        let users_rules: Vec<(String, String)> = drawn
-            .iter()
-            .filter(|(path, _)| anchor_of(path) != WORKDIR)
-            .cloned()
-            .collect();
-        if !homed.is_empty()
-            && deepest(&held, &homed) == WRITE
-            && deepest(&compiled(&users_rules, &dots, &homed)?, &homed) == WRITE
-        {
+        if writes_home(&drawn, &dots, &homed)? {
             writing.extend(users());
         }
         // Granted before the rules are set against them, so that a rule carves out what it
@@ -773,11 +765,11 @@ impl Fence {
 
     /// Reaches a path this fence writes from `/`, one name at a time (`Fence.reach`).
     ///
-    /// A symbolic link is followed only where no fenced program could have made it: in a
-    /// directory that neither this fence writes, nor holds one it writes, nor is
-    /// [`TEMPORARY`], `$TMPDIR` or the scratch, told by device and inode. A fence that writes
-    /// `/` follows every link -- but where it carves something out, a link made anywhere could
-    /// lead into that, so what it leads to has to be what this fence writes, as it is spelled
+    /// A symbolic link is followed only where no fenced program could have made it: in a directory
+    /// that neither this fence writes, nor holds one it writes, nor is one of its temporary
+    /// directories (`Fence::temporaries`) or the scratch, told by device and inode. A fence that
+    /// writes `/` follows every link -- but where it carves something out, a link made anywhere
+    /// could lead into that, so what it leads to has to be what this fence writes, as it is spelled
     /// once reached. `make` makes what is missing on the way, `0700`.
     ///
     /// Returns a descriptor holding what was reached (`O_PATH`, Linux only; `None` elsewhere
@@ -891,15 +883,176 @@ impl Fence {
         Ok((held, joined(&at, None)))
     }
 
+    /// Where a path this fence reads leads, or `None` where it leads through a link a fenced
+    /// program could have made.
+    ///
+    /// Walked from `/` one name at a time, as [`Fence::reach`] walks a write. A symbolic link is
+    /// one a fenced program could have made where this user may change its directory, owning it or
+    /// allowed to write it, and the directory is one such a program may change: this fence writes
+    /// it or a directory above it, or it is one of its temporary directories
+    /// (`Fence::temporaries`) or the scratch or beneath one, told by device and inode
+    /// (`Fence::written`); unless a carve-out of this fence, or a place among `guarded`, such as
+    /// one of Humanize's own stores, lies on the way below the deepest of those: the deeper
+    /// decides, and at one depth the write, as for any path. Such a link is followed only where
+    /// this fence keeps it, as it reaches it, or where it is the first link on the way to a place
+    /// among `guarded` as that is named (`held_way`): no program it holds can change either. A
+    /// read that leads through any other such link is not this fence's to grant: what it leads to
+    /// is whatever the program put there; nor is one whose directory on the way a link replaced
+    /// since it was looked at. A name that is not there, or that this process cannot look at, ends
+    /// the walk, the rest joined as it is said: there is no link beyond it that this process could
+    /// follow either. Past a `..` there, which would step back over a name never found, there is no
+    /// lead.
+    ///
+    /// For a fence as drawn: one already protected holds in `keep` and `deny` the spellings
+    /// where its carve-outs and Humanize's stores led as it was judged, which this would take as
+    /// places named.
+    pub fn lead(&self, path: &str, guarded: &[String]) -> Option<String> {
+        let mut todo: VecDeque<OsString> = names(OsStr::new(path)).into();
+        let mut at: Vec<OsString> = Vec::new();
+        let mut written: Option<HashSet<(u64, u64)>> = None;
+        let kept: HashSet<String> = self.keep.iter().map(|one| normpath(one)).collect();
+        // What the fence carves out, and the places no fence lets a program change, as named
+        // and where they lead as every fence holds them; and each entry on the way to a place
+        // among `guarded` down to its first link, a link there one no fence lets a program
+        // change either ([`held_way`]): looked up at the first link, as what it writes is.
+        let mut ways: Option<(HashSet<String>, HashSet<Entry>)> = None;
+        let mut fd = openat(cwd(), "/", search(), Mode::empty()).ok()?;
+        let mut chain = vec![identity(&fstat(&fd).ok()?)];
+        // Whether each name of `at` was spelled as its directory holds it when the walk entered
+        // it ([`FOLDS`]).
+        let mut exact: Vec<bool> = Vec::new();
+        let mut links = 0;
+        let everything = self.write.iter().any(|one| one == "/");
+        // The rest as it is said, where the walk ends early; none at all past a `..`, which
+        // would step back over a name never found.
+        let rest = |at: &[OsString], todo: VecDeque<OsString>| {
+            if todo.iter().any(|one| one == "..") {
+                return None;
+            }
+            let mut whole: Vec<OsString> = at.to_vec();
+            whole.extend(todo);
+            Some(normpath(&joined(&whole, None)))
+        };
+        while let Some(name) = todo.pop_front() {
+            if name == ".." {
+                if !at.is_empty() {
+                    fd = openat(&fd, "..", search(), Mode::empty()).ok()?;
+                    at.pop();
+                    chain.pop();
+                    exact.pop();
+                }
+                continue;
+            }
+            let Ok(held) = fstatat(&fd, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW) else {
+                todo.push_front(name);
+                return rest(&at, todo);
+            };
+            if held.st_mode & libc::S_IFMT == libc::S_IFLNK {
+                let written = written.get_or_insert_with(|| self.written());
+                // The deepest directory on the way that is written, and the deepest carved out:
+                // the deeper decides, and at one depth the write. Where nothing on the way is
+                // written, the link is no fenced program's, and nothing more is asked.
+                let writes = chain
+                    .iter()
+                    .rposition(|one| written.contains(one))
+                    .or(everything.then_some(0));
+                if let Some(writes) = writes {
+                    let (fixed, onward) = ways.get_or_insert_with(|| {
+                        let mut fixed = HashSet::new();
+                        let mut onward = HashSet::new();
+                        for (index, one) in guarded
+                            .iter()
+                            .chain(&self.keep)
+                            .chain(&self.deny)
+                            .enumerate()
+                        {
+                            let (held, led) = held_way(one);
+                            fixed.insert(normpath(one));
+                            fixed.extend(led);
+                            if index < guarded.len() {
+                                onward.extend(held);
+                            }
+                        }
+                        (fixed, onward)
+                    });
+                    // A place matched by its spelling only where each name on the way to it was
+                    // spelled as the volume holds it.
+                    let carved = (0..chain.len()).rposition(|depth| {
+                        fixed.contains(&joined(&at[..depth], None))
+                            && exact[..depth].iter().all(|one| *one)
+                    });
+                    let here = chain
+                        .last()
+                        .map(|dir| (*dir, name.clone(), identity(&held)));
+                    let keeps = kept.contains(&joined(&at, Some(&name)))
+                        && exact.iter().all(|one| *one)
+                        && (!FOLDS || spelled_in(&fd, &name));
+                    if carved.is_none_or(|carved| writes >= carved)
+                        && !keeps
+                        && !here.is_some_and(|here| onward.contains(&here))
+                        && changeable(&fd)
+                    {
+                        return None;
+                    }
+                }
+                links += 1;
+                if links > LINKS {
+                    return None;
+                }
+                // Read from the link judged: one swapped in since is no lead at all.
+                let led = nix::fcntl::readlinkat(&fd, name.as_os_str()).ok()?;
+                let again = fstatat(&fd, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW).ok()?;
+                if identity(&again) != identity(&held) {
+                    return None;
+                }
+                if led.as_bytes().starts_with(b"/") {
+                    fd = openat(cwd(), "/", search(), Mode::empty()).ok()?;
+                    at.clear();
+                    chain.truncate(1);
+                    exact.clear();
+                }
+                for one in names(&led).into_iter().rev() {
+                    todo.push_front(one);
+                }
+                continue;
+            }
+            if todo.is_empty() {
+                return Some(joined(&at, Some(&name)));
+            }
+            // A directory on the way, entered through no link swapped in since it was looked at:
+            // one swapped in is no lead at all.
+            let next = match openat(
+                &fd,
+                name.as_os_str(),
+                search() | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW,
+                Mode::empty(),
+            ) {
+                Ok(next) => next,
+                Err(Errno::ELOOP | Errno::ENOTDIR) => return None,
+                Err(_) => {
+                    todo.push_front(name);
+                    return rest(&at, todo);
+                }
+            };
+            let spelled = !FOLDS || spelled_in(&fd, &name);
+            fd = next;
+            at.push(name);
+            exact.push(spelled);
+            chain.push(identity(&fstat(&fd).ok()?));
+        }
+        Some(joined(&at, None))
+    }
+
     /// What a fenced program could change, a directory or one above it being among which
     /// makes a link in it one such a program could have made: the directories this fence
-    /// writes, looked up as they stand now (`Fence._written`).
-    fn written(&self) -> HashSet<(u64, u64)> {
+    /// writes, its temporary directories whatever it writes ([`Fence::temporaries`]) and its
+    /// scratch, looked up as they stand now (`Fence._written`).
+    pub(crate) fn written(&self) -> HashSet<(u64, u64)> {
         let tmp = (!self.tmp.is_empty()).then(|| self.tmp.clone());
         self.write
             .iter()
             .cloned()
-            .chain(temporary())
+            .chain(self.temporaries())
             .chain(tmp)
             .filter_map(|root| nix::sys::stat::stat(root.as_str()).ok())
             .map(|seen| identity(&seen))
@@ -972,6 +1125,26 @@ fn resolved(path: &str, dots: &[String], home: &str) -> Vec<String> {
 /// How many names deep a path is (`_depth`).
 pub(crate) fn depth(path: &str) -> usize {
     names(OsStr::new(path)).len()
+}
+
+/// Whether last-wins `rules` write the home `home` as the home: by a rule at it or above it,
+/// and not only as part of a workdir among `dots` it is inside -- which writes everything the
+/// user may change ([`users`]).
+pub(crate) fn writes_home(
+    rules: &[(String, String)],
+    dots: &[String],
+    home: &str,
+) -> Result<bool, String> {
+    if home.is_empty() {
+        return Ok(false);
+    }
+    let homed: Vec<(String, String)> = rules
+        .iter()
+        .filter(|(path, _)| anchor_of(path) != WORKDIR)
+        .cloned()
+        .collect();
+    Ok(deepest(&compiled(rules, dots, home)?, home) == WRITE
+        && deepest(&compiled(&homed, dots, home)?, home) == WRITE)
 }
 
 /// What last-wins rules come to: each path a rule lands on, with its access, in the order
@@ -1051,6 +1224,148 @@ fn holding(
         let _ = (name, shown, directory, seen);
         Ok(None)
     }
+}
+
+/// A name in a directory, and what is there: the directory and the entry each told by device and
+/// inode.
+type Entry = ((u64, u64), OsString, (u64, u64));
+
+/// How the fences hold `place` -- a carve-out, or one of Humanize's stores -- at its name: each
+/// name on its way as it is named, with the directory it is in and what is there, each told by
+/// device and inode, down to and including the first link, such as a home's `.local` kept on
+/// another disk; and where `place` leads, where it leads through that link and no other.
+///
+/// Every fence holds the whole way to a store ([`super::ways`]), but this takes a way no further
+/// than its first link: where `place` leads through another link is not told, and nothing
+/// beneath it counts as held. Nor is a name that a volume finds under another spelling, as a
+/// Mac's does when it folds case ([`FOLDS`]).
+fn held_way(place: &str) -> (Vec<Entry>, Option<String>) {
+    use nix::sys::stat::{SFlag, lstat, stat};
+
+    let parts = names(OsStr::new(place));
+    let mut held = Vec::new();
+    let mut dir = String::from("/");
+    let mut linked = false;
+    for (depth, name) in parts.iter().enumerate() {
+        let Ok(seen) = stat(dir.as_str()) else {
+            return (held, None);
+        };
+        let next = joined_to(&dir, &name.to_string_lossy());
+        let rest = |at: &str| {
+            let mut whole = vec![OsString::from(at)];
+            whole.extend(parts[depth + 1..].iter().cloned());
+            normpath(
+                &whole
+                    .iter()
+                    .map(|one| one.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/"),
+            )
+        };
+        let there = match lstat(next.as_str()) {
+            Ok(there) => there,
+            // Nothing there under any spelling: the rest is said as it is, nothing beneath it a
+            // link.
+            Err(Errno::ENOENT | Errno::ENOTDIR) => return (held, Some(rest(&next))),
+            Err(_) => return (held, None),
+        };
+        // What was found must be spelled so: one the volume finds under another spelling is not
+        // taken as held ([`FOLDS`]).
+        if FOLDS && !spelled_so(&dir, name) {
+            return (held, None);
+        }
+        if !linked {
+            held.push((identity(&seen), name.clone(), identity(&there)));
+        }
+        let kind = SFlag::from_bits_truncate(there.st_mode) & SFlag::S_IFMT;
+        if kind == SFlag::S_IFLNK {
+            if linked {
+                return (held, None);
+            }
+            linked = true;
+            // Where the link leads must lead nowhere further through a link of its own, and be
+            // read from the link judged.
+            let led = realpath(&next);
+            let Ok(target) = nix::fcntl::readlink(next.as_str()) else {
+                return (held, None);
+            };
+            if lstat(next.as_str()).map(|again| identity(&again)) != Ok(identity(&there)) {
+                return (held, None);
+            }
+            let target = target.to_string_lossy().into_owned();
+            let spelled = if target.starts_with('/') {
+                normpath(&target)
+            } else {
+                normpath(&joined_to(&dir, &target))
+            };
+            if spelled != led {
+                return (held, None);
+            }
+            dir = led;
+        } else if kind == SFlag::S_IFDIR {
+            dir = next;
+        } else {
+            // No directory: nothing is beneath it.
+            return (held, Some(rest(&next)));
+        }
+    }
+    (held, Some(dir))
+}
+
+/// Whether this machine's volumes may find a name under another spelling, as a Mac's volumes fold
+/// case and normalize names: there, each name a judgement rests on must be spelled as its
+/// directory holds it ([`spelled_so`], [`spelled_in`]).
+const FOLDS: bool = cfg!(target_os = "macos");
+
+/// Whether the directory at `dir` holds an entry spelled `name`, byte for byte. Where names
+/// fold, no other entry answers the same lookup, so one spelled exactly is the one found. A
+/// directory that cannot be listed holds nothing so spelled.
+fn spelled_so(dir: &str, name: &OsStr) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        for entry in entries {
+            match entry {
+                Ok(entry) if entry.file_name() == name => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+        false
+    })
+}
+
+/// [`spelled_so`] for the directory `dir` holds open.
+fn spelled_in(dir: &impl AsFd, name: &OsStr) -> bool {
+    let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+    let Ok(mut listed) = nix::dir::Dir::openat(dir.as_fd(), ".", flags, Mode::empty()) else {
+        return false;
+    };
+    for entry in listed.iter() {
+        match entry {
+            Ok(entry) if entry.file_name().to_bytes() == name.as_bytes() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// Whether this user may change the directory `directory` holds, as a fenced program of theirs
+/// could: owning it, or allowed to write and search it. Where that cannot be told, it may.
+fn changeable(directory: &impl AsFd) -> bool {
+    use nix::unistd::{AccessFlags, faccessat, getuid};
+
+    if fstat(directory).is_ok_and(|seen| seen.st_uid == getuid().as_raw()) {
+        return true;
+    }
+    !matches!(
+        faccessat(
+            directory,
+            ".",
+            AccessFlags::W_OK | AccessFlags::X_OK,
+            AtFlags::empty()
+        ),
+        Err(Errno::EACCES | Errno::EPERM | Errno::EROFS)
+    )
 }
 
 /// The device and inode of what `seen` describes.
@@ -1171,7 +1486,7 @@ pub fn temporary() -> Vec<String> {
 /// Everything the user the fence is drawn as may change (`_users`): the whole filesystem,
 /// held by its own permissions, for anyone but root; for root, its scratch and runtime
 /// directory.
-fn users() -> Vec<String> {
+pub(crate) fn users() -> Vec<String> {
     let uid = nix::unistd::geteuid().as_raw();
     if uid != 0 {
         return vec!["/".into()];
@@ -1642,6 +1957,258 @@ mod tests {
             .reach(&state.join("scratch").to_string_lossy(), false)
             .unwrap();
         assert_eq!(at, root.join("elsewhere").to_string_lossy());
+    }
+
+    #[test]
+    fn a_read_leads_only_through_links_no_fenced_program_could_have_made() {
+        let (_dir, root) = reachable();
+        for one in ["state/plain", "elsewhere", "secret"] {
+            std::fs::create_dir_all(root.join(one)).unwrap();
+        }
+        let state = root.join("state");
+        let secret = shown(&root.join("secret"));
+        std::os::unix::fs::symlink(&secret, state.join("planted")).unwrap();
+        std::os::unix::fs::symlink(&secret, state.join("kept")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("elsewhere/link")).unwrap();
+        let fence = Fence {
+            write: paths(&[&shown(&state)]),
+            keep: paths(&[&shown(&state.join("kept"))]),
+            ..Fence::default()
+        };
+        // Through a link where the fence writes: no lead, to it or through it.
+        assert_eq!(fence.lead(&shown(&state.join("planted")), &[]), None);
+        assert_eq!(fence.lead(&shown(&state.join("planted/key")), &[]), None);
+        // Through one the fence keeps, which no program it holds can change, or one outside
+        // what it writes: where it leads.
+        assert_eq!(
+            fence.lead(&shown(&state.join("kept")), &[]),
+            Some(secret.clone())
+        );
+        let elsewhere = shown(&root.join("elsewhere/link"));
+        assert_eq!(fence.lead(&elsewhere, &[]), Some(secret.clone()));
+        // Through none: as it is, and a name not there with the rest as it is said.
+        let plain = shown(&state.join("plain"));
+        assert_eq!(fence.lead(&plain, &[]), Some(plain.clone()));
+        let gone = shown(&state.join("plain/gone/deeper"));
+        assert_eq!(fence.lead(&gone, &[]), Some(gone.clone()));
+        // A fence that writes everything follows no link but those it keeps.
+        let everything = Fence {
+            write: paths(&["/"]),
+            ..fence.clone()
+        };
+        assert_eq!(everything.lead(&elsewhere, &[]), None);
+        assert_eq!(
+            everything.lead(&shown(&state.join("kept")), &[]),
+            Some(secret.clone())
+        );
+        // But one where no program the fence holds may change anything is followed: carved out
+        // of the fence, among the places it is told no fence lets a program change, or in a
+        // directory this user may not change, as a fence of everything has `/etc`.
+        std::fs::create_dir_all(state.join("carved")).unwrap();
+        std::os::unix::fs::symlink(&secret, state.join("carved/link")).unwrap();
+        let carved = shown(&state.join("carved/link"));
+        let keeping = Fence {
+            keep: paths(&[&shown(&state.join("carved"))]),
+            ..fence.clone()
+        };
+        assert_eq!(fence.lead(&carved, &[]), None);
+        assert_eq!(keeping.lead(&carved, &[]), Some(secret.clone()));
+        let store = [shown(&state.join("carved"))];
+        assert_eq!(fence.lead(&carved, &store), Some(secret.clone()));
+        if nix::unistd::geteuid().as_raw() != 0 && std::fs::read_link("/etc/localtime").is_ok() {
+            assert!(everything.lead("/etc/localtime", &[]).is_some());
+        }
+        // Not where the fence writes beneath the carve-out again: the deeper decides.
+        let reopened = Fence {
+            write: paths(&[&shown(&state), &shown(&state.join("carved"))]),
+            ..keeping.clone()
+        };
+        assert_eq!(reopened.lead(&carved, &[]), None);
+        assert_eq!(reopened.lead(&carved, &store), None);
+        std::fs::create_dir(state.join("carved/sub")).unwrap();
+        std::os::unix::fs::symlink(&secret, state.join("carved/sub/link")).unwrap();
+        let deeper = Fence {
+            write: paths(&[&shown(&state), &shown(&state.join("carved/sub"))]),
+            ..keeping.clone()
+        };
+        assert_eq!(
+            deeper.lead(&shown(&state.join("carved/sub/link")), &[]),
+            None
+        );
+        assert_eq!(deeper.lead(&carved, &[]), Some(secret.clone()));
+        let beneath = Fence {
+            write: paths(&[&shown(&state.join("carved"))]),
+            deny: paths(&[&shown(&state)]),
+            ..Fence::default()
+        };
+        assert_eq!(beneath.lead(&carved, &[]), None);
+        // A `..` past a name never found steps back over nothing: no lead.
+        std::os::unix::fs::symlink("gone/../../secret", root.join("elsewhere/dots")).unwrap();
+        assert_eq!(fence.lead(&shown(&root.join("elsewhere/dots")), &[]), None);
+        // Nor does any fence follow one in a temporary directory, which any program may write,
+        // where nothing there is carved out.
+        let scratch = tempfile::tempdir().unwrap();
+        let tmp = std::fs::canonicalize(scratch.path()).unwrap();
+        std::os::unix::fs::symlink(&secret, tmp.join("link")).unwrap();
+        assert_eq!(Fence::default().lead(&shown(&tmp.join("link")), &[]), None);
+        // Nor one in a temporary directory where the fence was drawn (`temporary`), which
+        // another process's `TMPDIR` named, though this process names another.
+        std::fs::create_dir(root.join("theirs")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("theirs/link")).unwrap();
+        let theirs = shown(&root.join("theirs/link"));
+        assert_eq!(Fence::default().lead(&theirs, &[]), Some(secret.clone()));
+        let drawn_there = Fence {
+            temporary: paths(&[&shown(&root.join("theirs"))]),
+            ..Fence::default()
+        };
+        assert_eq!(drawn_there.lead(&theirs, &[]), None);
+    }
+
+    #[test]
+    fn a_link_on_the_way_to_a_store_leads_where_the_user_put_it() {
+        // A home whose `.local` is kept on another disk, a store in it, and a fence that
+        // writes the home.
+        let (_dir, root) = reachable();
+        let home = root.join("home");
+        let disk = root.join("disk/.local");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(disk.join("share/hmz/flows/skills/notes")).unwrap();
+        std::os::unix::fs::symlink(&disk, home.join(".local")).unwrap();
+        std::os::unix::fs::symlink(root.join("disk"), home.join("other")).unwrap();
+        let store = shown(&home.join(".local/share/hmz"));
+        let skill = shown(&home.join(".local/share/hmz/flows/skills/notes"));
+        let fence = Fence {
+            write: paths(&[&shown(&home)]),
+            ..Fence::default()
+        };
+        assert_eq!(
+            fence.lead(&skill, std::slice::from_ref(&store)),
+            Some(shown(&disk.join("share/hmz/flows/skills/notes")))
+        );
+        // Not another link where the fence writes, a `.local` in another directory among them,
+        // nor that one where no store lies beyond it.
+        std::fs::create_dir(home.join("sub")).unwrap();
+        std::os::unix::fs::symlink(&disk, home.join("sub/.local")).unwrap();
+        for other in ["other/.local", "sub/.local/share"] {
+            assert_eq!(
+                fence.lead(&shown(&home.join(other)), std::slice::from_ref(&store)),
+                None
+            );
+        }
+        assert_eq!(fence.lead(&skill, &[]), None);
+        // Nor a link past the first on the way, where the fence writes it: every backend holds
+        // that link too, but a lead goes no further than the first link on a store's way.
+        let big = root.join("big");
+        std::fs::create_dir_all(big.join("share/hmz/flows/skills/notes")).unwrap();
+        std::fs::rename(disk.join("share"), root.join("old-share")).unwrap();
+        std::os::unix::fs::symlink(big.join("share"), disk.join("share")).unwrap();
+        let both = Fence {
+            write: paths(&[&shown(&home), &shown(&root.join("disk"))]),
+            ..Fence::default()
+        };
+        assert_eq!(both.lead(&skill, std::slice::from_ref(&store)), None);
+        assert_eq!(
+            fence.lead(&skill, std::slice::from_ref(&store)),
+            Some(shown(&big.join("share/hmz/flows/skills/notes")))
+        );
+        // Nor is the store taken to be where it leads past that link: a link a program could
+        // have made where it really lies is not followed either.
+        std::os::unix::fs::symlink(&disk, big.join("share/hmz/flows/skills/planted")).unwrap();
+        let all = Fence {
+            write: paths(&[&shown(&home), &shown(&root.join("disk")), &shown(&big)]),
+            ..Fence::default()
+        };
+        assert_eq!(
+            all.lead(
+                &shown(&big.join("share/hmz/flows/skills/planted")),
+                std::slice::from_ref(&store)
+            ),
+            None
+        );
+    }
+
+    /// On a Mac, whose volume may fold case and normalize names, a name found under another
+    /// spelling is not where a store is held, and a fenced program has none to make on a store's
+    /// way: each it could make is made first, as Humanize spells it. A volume that finds no name
+    /// under another spelling has nothing to show here.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_store_found_under_another_spelling_is_not_held() {
+        let (_dir, root) = reachable();
+        let home = root.join("home");
+        std::fs::create_dir_all(home.join("flows/skills")).unwrap();
+        std::fs::create_dir_all(root.join("secret")).unwrap();
+        std::os::unix::fs::symlink(home.join("flows/skills"), home.join(".HMZ")).unwrap();
+        std::os::unix::fs::symlink(root.join("secret"), home.join("flows/skills/notes")).unwrap();
+        let store = shown(&home.join(".hmz"));
+        let fence = Fence {
+            write: paths(&[&shown(&home)]),
+            ..Fence::default()
+        };
+        if std::fs::symlink_metadata(home.join(".hmz")).is_ok() {
+            assert_eq!(held_way(&store).1, None);
+            assert_eq!(
+                fence.lead(
+                    &shown(&home.join("flows/skills/notes")),
+                    std::slice::from_ref(&store)
+                ),
+                None
+            );
+            // Nor a carve-out matched by its spelling where a name on the way to it is spelled
+            // otherwise: a directory made as `.HMZ` holds no store named `.hmz`.
+            std::fs::remove_file(home.join(".HMZ")).unwrap();
+            std::fs::create_dir_all(home.join(".HMZ/flows/skills")).unwrap();
+            std::os::unix::fs::symlink(root.join("secret"), home.join(".HMZ/flows/skills/notes"))
+                .unwrap();
+            assert_eq!(
+                fence.lead(
+                    &shown(&home.join(".hmz/flows/skills/notes")),
+                    std::slice::from_ref(&store)
+                ),
+                None
+            );
+        }
+        // Nor a link kept by a rule where a name on its way, or its own name, is spelled
+        // otherwise: in another case, or in another normal form of the same letters.
+        for (rule, made) in [
+            ("kept/x", "KEPT/x"),
+            ("caf\u{e9}/x", "cafe\u{301}/x"),
+            ("own/x", "own/X"),
+        ] {
+            let link = home.join(made);
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(root.join("secret"), &link).unwrap();
+            let named = home.join(rule);
+            if std::fs::symlink_metadata(&named).is_err() {
+                continue;
+            }
+            let keeping = Fence {
+                keep: paths(&[&shown(&named)]),
+                ..fence.clone()
+            };
+            assert_eq!(
+                keeping.lead(&shown(&named), std::slice::from_ref(&store)),
+                None,
+                "{rule}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_counts_as_spelled_only_byte_for_byte() {
+        let (_dir, root) = reachable();
+        std::fs::create_dir(root.join("share")).unwrap();
+        let at = shown(&root);
+        let held = openat(cwd(), at.as_str(), search(), Mode::empty()).unwrap();
+        for (name, spelled) in [
+            ("share", true),
+            ("\u{17f}hare", false),
+            ("SHARE", false),
+            ("gone", false),
+        ] {
+            assert_eq!(spelled_so(&at, OsStr::new(name)), spelled, "{name}");
+            assert_eq!(spelled_in(&held, OsStr::new(name)), spelled, "{name}");
+        }
     }
 
     #[test]

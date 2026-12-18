@@ -1,5 +1,5 @@
 //! Where a program runs: its streams, terminal, environment and working directory, and who
-//! is told its pid.
+//! is told its pid and what fenced it.
 //!
 //! A program run by `coganchor cog --plain` or `internal fence` has this process's own
 //! ([`Seat::own`]): the process stands for the program, passing on the signals meant for it
@@ -13,17 +13,52 @@
 //! the thread doing so ([`hold`], [`var_os`], [`current_dir`]). And descriptors a turn makes
 //! without close-on-exec in the same call are made apart from any fork ([`making`],
 //! [`forking`]), so that no program another turn starts meanwhile holds one.
+//!
+//! A helper started outside every fence for a program -- `cog --plain` for `procs.run`, and
+//! `bwrap` -- starts from `/` ([`rooted`]) with an environment of its own, and the program's
+//! environment and directory go to what starts the program on a pipe ([`hand`], [`handed`]),
+//! so that nothing meant for the program reaches the helper.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::{CString, OsStr, OsString};
-use std::io;
-use std::os::fd::{BorrowedFd, RawFd};
+use std::fmt;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use crate::fence::Backend;
+
+/// Told what fenced a turn's program on another machine, as that machine said it --
+/// `landlock`, `bwrap`, `seatbelt`, or [`OPEN`] -- and whether it was a command the program ran
+/// there rather than the program itself.
+type Listener = Box<dyn Fn(&str, bool) + Send + Sync>;
+
+/// What a fence that holds nothing is said as, where what put a fence up is said: the program
+/// runs as it is.
+pub const OPEN: &str = "open";
+
+/// Who is told what fenced a turn's program on another machine, and what was told already:
+/// each backend once for the program, and once for the commands it ran.
+#[derive(Default)]
+struct Reports {
+    listener: OnceLock<Listener>,
+    said: Mutex<HashSet<(String, bool)>>,
+}
+
+impl fmt::Debug for Reports {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reports")
+            .field("listening", &self.listener.get().is_some())
+            .finish_non_exhaustive()
+    }
+}
 
 /// A program's pid once it is forked, and what it was asked before it was: the signals sent
 /// to it, which it is then sent, and whether it was ended, which it then is.
@@ -36,11 +71,36 @@ pub struct Started {
     /// Signals sent before it was forked; locked while it is told.
     pending: Mutex<Vec<i32>>,
     ended: AtomicBool,
+    /// What put its fence up here, once the fence is up.
+    backend: OnceLock<Backend>,
+    /// Whether its pid was told before its fence was up, and whether the fence went up is not
+    /// yet known ([`Started::settling`]).
+    settling: AtomicBool,
+    /// Where that is said once the fence is up, or [`OPEN`] for a fence that holds nothing,
+    /// where its caller named a descriptor for it (`internal fence --fenced-fd`): one line, and
+    /// the descriptor closed.
+    report: Mutex<Option<File>>,
+    /// Who is told what fenced it, or a command it ran, on another machine.
+    reports: Reports,
+    /// Whether what it writes is held back until what fenced it on another machine is told
+    /// ([`Started::hold`]).
+    held: Mutex<bool>,
+    /// Told once that is let go of.
+    let_go: Condvar,
 }
 
 impl Started {
     pub fn new() -> Arc<Started> {
         Arc::new(Started::default())
+    }
+
+    /// One whose fence's backend is said on `report` once the fence is up ([`Started::settle`]),
+    /// or [`OPEN`] where its fence holds nothing ([`Started::open`]).
+    pub fn reporting(report: File) -> Arc<Started> {
+        Arc::new(Started {
+            report: Mutex::new(Some(report)),
+            ..Started::default()
+        })
     }
 
     /// Its pid: 0 before it is forked, or once it has been waited for.
@@ -56,6 +116,94 @@ impl Started {
     /// Whether it was ended, forked or not.
     pub fn is_ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst)
+    }
+
+    /// Its pid is about to be told before its fence is up, so that whatever it is sent reaches
+    /// it while the fence goes up: whether the fence went up, and with what, is known once
+    /// [`Started::settle`] says so.
+    pub fn settling(&self) {
+        self.settling.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether its fence went up here is known: put up by `backend`, once nothing of the setup
+    /// was left to fail, and said where a report is named -- the first said holds -- or, where
+    /// `None`, not, and then nothing is said, the report closed.
+    pub fn settle(&self, backend: Option<Backend>) {
+        match backend {
+            Some(backend) if self.backend.set(backend).is_ok() => self.say(backend.name()),
+            _ => drop(self.report.lock().unwrap_or_else(|e| e.into_inner()).take()),
+        }
+        self.settling.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether what put its fence up is known, or nothing was to be: false only between
+    /// [`Started::settling`] and [`Started::settle`].
+    pub fn settled(&self) -> bool {
+        !self.settling.load(Ordering::SeqCst)
+    }
+
+    /// Its fence holds nothing, and it runs as it is: said as [`OPEN`] where a report is
+    /// named. What put no fence up here is no backend of its.
+    pub fn open(&self) {
+        self.say(OPEN);
+    }
+
+    /// Says on the report, where one is named, what its fence was put up with: one line, and
+    /// then the report is closed, so that nothing the program starts could write to it.
+    fn say(&self, said: &str) {
+        let report = self.report.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut report) = report {
+            let _ = writeln!(report, "{said}");
+        }
+    }
+
+    /// Tells `listener` what fenced the program, or the commands it ran, on another machine
+    /// ([`Started::reported`]): the first listener stays.
+    pub fn listen(&self, listener: impl Fn(&str, bool) + Send + Sync + 'static) {
+        let _ = self.reports.listener.set(Box::new(listener));
+    }
+
+    /// Holds back what the program writes until [`Started::release`]: what fenced it on another
+    /// machine, which comes before anything it writes there, is to be told before anything
+    /// written meanwhile here, such as its terminal's echo of what it was sent.
+    pub fn hold(&self) {
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+
+    /// Lets what the program writes go on, held back or not.
+    pub fn release(&self) {
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        self.let_go.notify_all();
+    }
+
+    /// Waits while what the program writes is held back.
+    pub fn released(&self) {
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.let_go
+                .wait_while(held, |held| *held)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+
+    /// The program (`command` false), or a command it ran (`command` true), was fenced on
+    /// another machine with `backend`, or there [`OPEN`]: told to whoever listens, once for
+    /// each backend of either.
+    pub fn reported(&self, backend: &str, command: bool) {
+        let Some(listener) = self.reports.listener.get() else {
+            return;
+        };
+        // Told while what was told is held: another command reporting the same backend at
+        // once waits here, and so writes nothing before it is told.
+        let mut said = self.reports.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.insert((backend.to_owned(), command)) {
+            listener(backend, command);
+        }
+    }
+
+    /// What put its fence up here, or `None` where it has none here.
+    pub fn backend(&self) -> Option<Backend> {
+        self.backend.get().copied()
     }
 
     /// The program is `pid`: sent what it was sent before, and killed if it was ended.
@@ -183,6 +331,212 @@ pub fn forking() -> RwLockWriteGuard<'static, ()> {
     FDS.write().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The most bytes a pipe handing a seat may say ([`handed`]): more than any environment a
+/// program can be started with.
+const HANDED_MOST: u64 = 64 << 20;
+
+/// How long the writing end of a pipe handing a seat waits for its reader to take more before
+/// it gives up ([`hand`]).
+const HANDING: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A close-on-exec pipe to hand a helper its program's seat on ([`hand`]): the end the helper
+/// alone is to inherit (`--seat FD`), and the end to hand it on. Made atomically close-on-exec
+/// where the system can; elsewhere apart from any fork that holds [`forking`].
+///
+/// # Errors
+/// Where no pipe can be had.
+pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(target_os = "linux")]
+    {
+        nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _making = making();
+        crate::detach::pipe(false)
+    }
+}
+
+/// Hands a helper, on `to`, the environment `env` and the directory `cwd` of the program it
+/// starts: the helper, which runs outside every fence, then starts with an environment and a
+/// directory of its own, and nothing meant for the program -- a loader's variable among it --
+/// reaches the helper.
+///
+/// Eight bytes, big-endian, say how many follow: the directory, absolute, then each
+/// `NAME=VALUE`, each ended by a NUL, a name given twice -- the name being what comes before the
+/// first `=` -- once, with its last value. A thread of its own writes them and closes `to`, so
+/// that the pipe never fills while nothing reads; the helper takes exactly as many as were said
+/// ([`handed`]), never waiting for the pipe to end, which a copy of `to` that another fork took
+/// meanwhile would keep from ending. The thread gives up once the reader has taken nothing for
+/// [`HANDING`], so that a helper gone before it read leaves no thread behind, even where a copy
+/// of the reading end another fork took meanwhile keeps the pipe open.
+///
+/// # Errors
+/// Where a name, a value or the directory holds a NUL, as starting a program with it fails,
+/// or no thread can be had.
+pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result<()> {
+    /// A name as the reader takes it: what comes before the first `=` of `NAME=VALUE`.
+    fn named(name: &OsStr) -> &[u8] {
+        let name = name.as_bytes();
+        &name[..name
+            .iter()
+            .position(|byte| *byte == b'=')
+            .unwrap_or(name.len())]
+    }
+    let last: std::collections::HashMap<&[u8], usize> = env
+        .iter()
+        .enumerate()
+        .map(|(at, (name, _))| (named(name), at))
+        .collect();
+    // Every name and value checked, those a later one replaces too, as starting a program with
+    // them all would check them.
+    let given = std::iter::once(cwd.as_os_str()).chain(
+        env.iter()
+            .flat_map(|(name, value)| [name.as_os_str(), value.as_os_str()]),
+    );
+    for one in given {
+        if one.as_bytes().contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nul byte found in provided data",
+            ));
+        }
+    }
+    let words = std::iter::once(cwd.as_os_str().as_bytes().to_vec()).chain(
+        env.iter()
+            .enumerate()
+            .filter(|(at, (name, _))| last.get(named(name)) == Some(at))
+            .map(|(_, (name, value))| [name.as_bytes(), b"=", value.as_bytes()].concat()),
+    );
+    let mut said = Vec::new();
+    for word in words {
+        said.extend_from_slice(&word);
+        said.push(0);
+    }
+    let mut framed = (said.len() as u64).to_be_bytes().to_vec();
+    framed.extend_from_slice(&said);
+    std::thread::Builder::new()
+        .name("hmz-seat".into())
+        .spawn(move || written(to, &framed))?;
+    Ok(())
+}
+
+/// Writes `said` on `to`, giving up once its reader has taken nothing for [`HANDING`], or is
+/// gone: either is no error here, the helper saying so itself.
+fn written(to: OwnedFd, said: &[u8]) {
+    use nix::errno::Errno;
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use std::os::fd::AsFd;
+    use std::time::Instant;
+
+    if fcntl(&to, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).is_err() {
+        return;
+    }
+    let mut file = std::fs::File::from(to);
+    let mut at = 0;
+    let mut until = Instant::now() + HANDING;
+    while at < said.len() {
+        match file.write(&said[at..]) {
+            Ok(0) => return,
+            Ok(wrote) => {
+                at += wrote;
+                until = Instant::now() + HANDING;
+            }
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
+            Err(why) if why.kind() == io::ErrorKind::WouldBlock => {
+                let left = until.saturating_duration_since(Instant::now());
+                let Ok(left) = PollTimeout::try_from(left) else {
+                    return;
+                };
+                let mut ready = [PollFd::new(file.as_fd(), PollFlags::POLLOUT)];
+                match poll(&mut ready, left) {
+                    Ok(0) => return,
+                    Ok(_) | Err(Errno::EINTR) => {}
+                    Err(_) => return,
+                }
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+/// The environment and the directory a pipe handed this process ([`hand`]) on `fd`, which
+/// it holds above its standard streams: read, and the pipe closed. The environment's `PATH`
+/// is kept as every mode keeps its own ([`crate::cog::statepaths::kept_absolute`]), the
+/// environment standing for the one the helper would otherwise have passed on.
+///
+/// # Errors
+/// Where `fd` is no such pipe, or what it says is not what [`hand`] writes.
+pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
+    let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat only writes what it says of the descriptor into `held`.
+    let piped = fd > libc::STDERR_FILENO
+        && unsafe { libc::fstat(fd, held.as_mut_ptr()) } == 0
+        // SAFETY: fstat said it, filling `held` in.
+        && unsafe { held.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFIFO;
+    if !piped {
+        return Err(io::Error::other(format!(
+            "--seat {fd} is not a pipe this process holds"
+        )));
+    }
+    // SAFETY: an open pipe handed to this process for this alone, owned from here on.
+    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let unlike = || io::Error::new(io::ErrorKind::InvalidData, "what --seat says is no seat");
+    let mut length = [0u8; 8];
+    file.read_exact(&mut length)?;
+    let length = u64::from_be_bytes(length);
+    if length > HANDED_MOST {
+        return Err(unlike());
+    }
+    let mut said = vec![0u8; usize::try_from(length).map_err(|_| unlike())?];
+    file.read_exact(&mut said)?;
+    let said = said.strip_suffix(&[0]).ok_or_else(unlike)?;
+    let mut words = said.split(|byte| *byte == 0);
+    let cwd = words
+        .next()
+        .map(|cwd| PathBuf::from(OsStr::from_bytes(cwd)))
+        .filter(|cwd| cwd.is_absolute())
+        .ok_or_else(unlike)?;
+    let mut env: Vec<(OsString, OsString)> = Vec::new();
+    let mut named = std::collections::HashSet::new();
+    for word in words {
+        let at = word
+            .iter()
+            .position(|byte| *byte == b'=')
+            .ok_or_else(unlike)?;
+        let name = OsStr::from_bytes(&word[..at]);
+        // One value a name: which of two a program would see is not for a reader to choose.
+        if !named.insert(name) {
+            return Err(unlike());
+        }
+        env.push((
+            name.to_owned(),
+            OsStr::from_bytes(&word[at + 1..]).to_owned(),
+        ));
+    }
+    let kept = crate::cog::statepaths::kept_absolute;
+    match env.iter_mut().find(|(name, _)| name == "PATH") {
+        Some(slot) => slot.1 = kept(&slot.1),
+        None => env.push(("PATH".into(), kept(OsStr::new("")))),
+    }
+    Ok((env, cwd))
+}
+
+/// Run in a helper's child last, as the helper is started: from `/`, leaving the directory it
+/// was started in -- the program's, entered first, so that a directory the program cannot
+/// start in is refused as it always was.
+///
+/// # Errors
+/// Where `/` cannot be entered.
+pub fn rooted() -> io::Result<()> {
+    // SAFETY: chdir is async-signal-safe, and the path is a literal.
+    if unsafe { libc::chdir(c"/".as_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Where a program runs.
 #[derive(Clone, Debug, Default)]
 pub struct Seat {
@@ -224,6 +578,28 @@ impl Seat {
             cwd,
             started: Some(started),
             callback: None,
+        }
+    }
+
+    /// Its pid is told before its fence is up ([`Started::settling`]).
+    pub fn settling(&self) {
+        if let Some(started) = &self.started {
+            started.settling();
+        }
+    }
+
+    /// Whether its fence went up here, and with what, said to whoever started it
+    /// ([`Started::settle`]).
+    pub fn settle(&self, backend: Option<Backend>) {
+        if let Some(started) = &self.started {
+            started.settle(backend);
+        }
+    }
+
+    /// Its fence holds nothing, and it runs as it is ([`Started::open`]).
+    pub fn open(&self) {
+        if let Some(started) = &self.started {
+            started.open();
         }
     }
 

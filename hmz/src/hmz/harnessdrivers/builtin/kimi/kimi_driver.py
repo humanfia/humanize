@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.harnessdrivers import (
@@ -37,7 +38,6 @@ from .kimi_agent import KimiCodeCLIAgent, KimiCodeCLIAgentConfig
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from pathlib import Path
 
     from hmz.harnessdrivers.engine import AgentConfig, Session
 
@@ -458,8 +458,11 @@ class KimiDriver:
         return Tallying(kinds=_KINDS, spent=_spent, written=_written)
 
     def mirroring(self) -> Mirroring:
-        """Its home, `~/.kimi-code`, and `~/.kimi`."""
-        return Mirroring(state_paths=("~/.kimi-code", "~/.kimi"))
+        """Its home, `~/.kimi-code`, and `~/.kimi`.
+
+        And the CLI itself, which its own installer keeps in that home (:func:`_installed`).
+        """
+        return Mirroring(state_paths=("~/.kimi-code", "~/.kimi"), programs=_installed)
 
     def flowing(self) -> Flowing:
         """Started at `yolo` while a hook only asking reaches is hung."""
@@ -472,3 +475,21 @@ class KimiDriver:
             missing="Kimi Code is installed, but the websockets package is not",
             requirement="'websockets>=17.4,<18'",
         )
+
+
+def _installed(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Where Kimi Code's own installer puts `kimi`: `bin` under its home.
+
+    Args:
+      program: The program started, or "" for a Kimi Code not installed here.
+      shebang: The command its `#!` line names, which says nothing here.
+
+    Returns:
+      The directory, beside the backup of the version before that the installer keeps, under
+      `~/.kimi-code` and under the home `KIMI_CODE_HOME` names instead: where that installer
+      made it, or, asked with no program, wherever it might have.
+    """
+    del shebang
+    homes = (Path.home() / PROFILE.home_dir, PROFILE.directory())
+    stores = [home / "bin" for home in dict.fromkeys(homes)]
+    return [str(one) for one in stores if not program or one.is_dir()]

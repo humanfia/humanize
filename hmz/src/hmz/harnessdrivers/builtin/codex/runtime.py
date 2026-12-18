@@ -9,15 +9,32 @@ from __future__ import annotations
 import os
 import shutil
 
+from .profile import PROFILE
+
 __all__ = ["programs"]
 
 #: Where Codex's npm package keeps the native CLI it hands over to, under the package.
 _VENDOR_BIN = os.path.join("vendor", "x86_64-unknown-linux-musl", "bin")
 
+#: Where its standalone installer keeps every release it installed, under its home: a store
+#: per program -- the CLI, the app server's daemon -- each with the link naming the release
+#: that runs, which it updates itself by moving.
+_PACKAGES = "packages"
+
 
 def programs(program: str, shebang: tuple[str, ...]) -> list[str]:
-    """Return the Node, native CLI and code-mode host that implement Codex."""
-    kept: list[str] = []
+    """Return the Node, native CLI and code-mode host that implement Codex.
+
+    And the stores its standalone installer keeps every release in, whichever program was
+    started: under `~/.codex`, and under the home `CODEX_HOME` names instead, where that
+    installer made them -- or, asked with no program, for a Codex not installed here, wherever
+    it might have.
+    """
+    homes = (os.path.expanduser(f"~/{PROFILE.home_dir}"), str(PROFILE.directory()))
+    stores = [os.path.join(home, _PACKAGES) for home in dict.fromkeys(homes)]
+    if not program:
+        return stores
+    kept = [store for store in stores if os.path.isdir(store)]
     node = next((part for part in shebang if os.path.basename(part) == "node"), None)
     if node:
         found = shutil.which(node) if os.path.sep not in node else node

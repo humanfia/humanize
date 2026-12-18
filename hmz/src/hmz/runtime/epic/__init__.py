@@ -74,7 +74,7 @@ import shutil
 import threading
 import uuid
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from hmz.atomic import appended
@@ -98,43 +98,59 @@ from hmz.model.epics import (
 )
 from hmz.places import data
 
+# What the modules below offer the rest of Humanize, which imports it from here: a module
+# imported by its own name while another thread is importing this package waits for this
+# package holding that module's import lock, which this package's own import of the module
+# then waits for, and CPython fails one of the two imports as a deadlock.
 from .lines import (
     ACCOUNTING,
     HELD,
     SPENT_BEFORE_ACCOUNTED,
     Taking,
     Uncarried,
+    Unreadable,
+    Unsaved,
     alone,
+    attempted,
     before,
     certified,
+    checked,
+    claims,
     foreign,
     going,
     guard,
     hold,
+    line,
     liveness,
+    newest,
     outlay,
+    picking,
     picks_up,
+    predecessor,
     recorded,
     resumed,
     synced,
     taking,
+    unclaimed,
 )
-from .replay import HEADER, framed, replayable, replayed
-from .spend import figures, spending, tallied
+from .replay import HEADER, LOST, VERSION, Past, framed, replayable, replayed
+from .spend import ACCOUNTED_COST, figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
     from hmz.runtime.tracing.profile import Profiler, Sampler
 
 __all__ = [
+    "ACCOUNTED_COST",
     "AUTO_TITLE",
     "BACKED",
     "CHATTED",
     "JOURNAL",
     "LOCAL",
+    "LOST",
     "MANIFEST",
     "MIGRATED",
     "RECORD",
@@ -142,12 +158,17 @@ __all__ = [
     "RESUME",
     "SESSIONS",
     "TRACES",
+    "VERSION",
     "Epic",
+    "Past",
     "Sub",
     "Taking",
     "Uncarried",
+    "Unreadable",
+    "Unsaved",
     "adopted",
     "appended",
+    "attempted",
     "began_record",
     "called",
     "carried",
@@ -155,7 +176,9 @@ __all__ = [
     "chat_began",
     "chats",
     "chatted",
+    "checked",
     "checked_event_paths",
+    "claims",
     "ending",
     "epics",
     "foreign",
@@ -164,22 +187,30 @@ __all__ = [
     "harnessed",
     "historical",
     "journal",
+    "line",
     "liveness",
     "logs",
     "looked_up",
+    "newest",
     "note",
     "opened",
     "outlay",
+    "picking",
     "picks_up",
+    "predecessor",
     "read",
+    "recorded",
     "records",
+    "replayable",
     "resumed",
     "sessions",
     "settled",
     "spending",
     "state",
+    "synced",
     "taking",
     "tree",
+    "unclaimed",
     "under",
     "where",
 ]
@@ -956,20 +987,30 @@ class Epic:
         self.write("called", flow=flow, task=task, epic=record)
         return Sub(self, record, flow, task, resumable=resumable)
 
-    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
         """Writes down a session one of the agents has just opened.
 
         Which agent it was, which CLI took its turns and which account they were taken as:
         the backend's own log says none of those, and two agents at one configuration are one
         agent to anything reading the logs alone. And which conversation it was cut from,
         where it was cut from one: a fork's log opens on an agent that already knows things,
-        and nothing but the run can say where it knew them from.
+        and nothing but the run can say where it knew them from. And what held it to its
+        fence, which no log says either.
 
         Args:
           agent: Whose session it is.
           session: The backend's id for it, which is what a trace of the run is gathered by.
           parent: The id of the conversation it was forked from, or "" for one that
             started from nothing.
+          holder: What held it as it was opened, as the session's record says it, or None where
+            that is not known.
         """
         machine = agent.config.machine
         self.session(
@@ -980,6 +1021,24 @@ class Epic:
             parent,
             agent.kept(),
             harness=harnessed(machine) if machine is not None else "",
+            holder=holder,
+        )
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        """Writes down that what holds a session one of the agents opened is now `holder`.
+
+        Keyed as its `opened` is, by its name. A reader takes a session's holder from its
+        last `held`, else from its `opened`.
+
+        Args:
+          agent: Whose session it is.
+          session: The backend's id for it.
+          holder: What holds it now, as the session's record says it.
+        """
+        self.write(
+            "held",
+            name=called(agent.id, agent.backend, _provider(agent), session),
+            holder=dict(holder),
         )
 
     def session(
@@ -992,6 +1051,7 @@ class Epic:
         where: Path | None = None,
         *,
         harness: str = "",
+        holder: Mapping[str, Any] | None = None,
     ) -> None:
         """Writes down a session, as :meth:`opened` does, for one no coganchor agent opened.
 
@@ -1005,6 +1065,8 @@ class Epic:
             None for this run's own directory for that CLI.
           harness: Where its harness ran, for a session whose work was on another machine,
             or "" for one whose work was here.
+          holder: What held it to its fence as it was opened, or None where that is not
+            known.
         """
         at = where if where is not None else self.keeps / backend
         self.write(
@@ -1022,6 +1084,7 @@ class Epic:
             # Said only where there is one, so that the ordinary line stays the line it was.
             **({"parent": parent} if parent else {}),
             **({"harness": harness} if harness else {}),
+            **({"holder": dict(holder)} if holder is not None else {}),
         )
 
     def write(self, event: str, **said: Any) -> None:
@@ -1237,8 +1300,9 @@ def forked(chat: Path) -> Path:
     """A new chat that goes on from a copy of the conversation one chat has kept so far.
 
     The sessions the chat keeps are copied whole, and the new chat's record says it began
-    as that one stands, opened those sessions, and rests: carried on, it goes on from the
-    copy, and the chat it was forked from is as it was.
+    as that one stands, opened those sessions -- held as that one's record says they were
+    held -- and rests: carried on, it goes on from the copy, and the chat it was forked from
+    is as it was.
 
     Args:
       chat: The chat's directory.
@@ -1285,13 +1349,9 @@ def forked(chat: Path) -> Path:
             **({"workdir": ran.workdir} if ran.workdir else {}),
             **({"env": ran.env} if ran.env else {}),
         },
-        # Each session it kept, as it was opened: what carrying the copy on goes on from.
-        *(
-            one
-            for one in _events(chat)
-            if one.get("event") == "opened"
-            and not Path(str(one.get("where") or "")).is_absolute()
-        ),
+        # Each session it kept, as it was opened and held: what carrying the copy on goes
+        # on from.
+        *_kept(_events(chat)),
         _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
@@ -1299,6 +1359,22 @@ def forked(chat: Path) -> Path:
         "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
     )
     return at
+
+
+def _kept(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The `opened` of each session a chat keeps, with every `held` of it, in their order."""
+    kept: list[dict[str, Any]] = []
+    names: set[object] = set()
+    for one in events:
+        if (
+            one.get("event") == "opened"
+            and not Path(str(one.get("where") or "")).is_absolute()
+        ):
+            names.add(one.get("name"))
+            kept.append(one)
+        elif one.get("event") == "held" and one.get("name") in names:
+            kept.append(one)
+    return kept
 
 
 def _unspent() -> dict[str, Any]:
@@ -1330,6 +1406,10 @@ def adopted(
     its home, and the chat's record says it began as that session stands, opened it, and
     rests: carried on, it goes on from the copy, and the files copied are as they were.
 
+    Each copied through no link (:func:`~hmz.coganchor.beneath.brought`), only where it lies
+    under the CLI's home, as that home's own links lead, and only into the chat's directory;
+    a link there is never followed.
+
     Args:
       workspace: The workspace the chat is of.
       agent: The chat's assistant, of the harness whose session it is.
@@ -1343,6 +1423,8 @@ def adopted(
     Raises:
       ValueError: Where a file of the session cannot be copied.
     """
+    from hmz.coganchor.beneath import brought
+
     at = (
         data()
         / "chats"
@@ -1350,10 +1432,19 @@ def adopted(
         / f"{_stamp()}-{uuid.uuid4().hex[:6]}"
     )
     kept = at / SESSIONS / agent.backend
+
+    def within(root: str) -> Callable[[str], bool]:
+        return lambda path: path == root or path.startswith(f"{root}/")
+
+    try:
+        at.mkdir(parents=True)
+    except OSError as why:
+        raise ValueError(f"{session} cannot be continued: {why}") from why
+    chat = os.path.realpath(at)
     try:
         for under, source in files.items():
-            (kept / under).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, kept / under)
+            home = os.path.realpath(source.parents[len(PurePosixPath(under).parts) - 1])
+            brought(source, kept / under, within(home), within(chat))
     except OSError as why:
         shutil.rmtree(at, ignore_errors=True)
         raise ValueError(f"{session} cannot be continued: {why}") from why
@@ -2096,11 +2187,16 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
     Returns:
       Each by where it is under :func:`where` -- the CLI's own layout, such as
       `projects/<dir>/<id>.jsonl` -- and nothing at all for a backend that logs none or a
-      session whose logs have gone. For an epic written before sessions were kept, each link
-      that still leads somewhere, by the name the link is under. Sessions brought in by
-      an import can supply only files inside the epic. A session opened here afterwards
-      can use its local CLI home.
+      session whose logs have gone. Each a regular file reached through no link below where
+      the session is kept, as that directory's own links lead: an agent's fence may write
+      there, and a link it left is no log of the session's, wherever it leads. For an epic
+      written before sessions were kept, each link that leads to a file inside the epic, or
+      inside the session's CLI home for an epic of this machine's, by the name the link is
+      under. Sessions brought in by an import can supply only files inside the epic. A
+      session opened here afterwards can use its local CLI home.
     """
+    from hmz.coganchor.beneath import reached
+
     home = where(epic, session)
     at = home.resolve()
     root = epic.resolve()
@@ -2118,16 +2214,24 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
 
     if not at.is_relative_to(root) and not local():
         return {}
-    if home == epic / SESSIONS / session.name:
-        patterns = ("*",)  # A link per log in the original layout.
-    else:
-        profile = backends.named(session.backend)
-        patterns = profile.logged(session.ident) if profile is not None else ()
+    profile = backends.named(session.backend)
     held: dict[str, Path] = {}
-    for pattern in patterns:
+    if home == epic / SESSIONS / session.name:
+        # A link per log in the original layout, made by Humanize where no agent writes, and
+        # followed: to a file inside the epic, or inside the CLI's home where the session was
+        # this machine's, as that home's own links lead.
+        inside = [root]
+        if profile is not None and local():
+            inside.append(profile.directory().resolve())
+        with contextlib.suppress(OSError, ValueError):
+            for one in sorted(at.glob("*")):
+                source = one.resolve()
+                if any(map(source.is_relative_to, inside)) and reached(source):
+                    held[one.name] = source
+        return held
+    for pattern in profile.logged(session.ident) if profile is not None else ():
         with contextlib.suppress(OSError, ValueError):
             for one in sorted(at.glob(pattern)):
-                source = one.resolve()
-                if (source.is_relative_to(root) or local()) and source.is_file():
-                    held[one.relative_to(at).as_posix()] = source
+                if reached(one):
+                    held[one.relative_to(at).as_posix()] = one
     return held

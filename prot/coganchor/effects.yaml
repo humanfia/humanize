@@ -6,6 +6,8 @@
 # {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
 # {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
 # {mount:devpts} is each place /proc/self/mountinfo lists a devpts as mounted at.
+# {seat:env} and {seat:cwd} are the environment and the directory a `--seat` pipe hands over (`cog --plain`, `internal fence --relay`).
+# {self:env} is this process's own environment, every variable of it.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -33,6 +35,9 @@ filesystem:
     - /var/spool/abrt  # the same
     - /cores  # the same, on macOS
     - "{fence:readable}/**"  # what a fence lets its program read
+    - "{client:cwd}"  # procs.run's working directory: resolved where it leads (every name on the way looked up, links followed) by the controller, for the plain cog it hands it to (`--seat`)
+    - "{seat:cwd}"  # the directory `cog --plain --seat` is handed: resolved where it leads by the cog
+    - "{fence:cwd}"  # a fenced program's working directory, and the directory its PWD names: looked at, and the first resolved where it leads, by the wrapper outside a bubblewrap fence, to name it as bubblewrap does
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
     - "{self}"  # metadata: whether a path names this very program, told by device and inode; read whole where it is named as a shipped build, to tell by its digest whether it is one
@@ -123,13 +128,14 @@ filesystem:
     - /proc/self/gid_map  # the same: the user's own gid
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
   create:
-    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, mode 0700
+    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, or a store a program under a Seatbelt fence could make, made before its profile is drawn; mode 0700
     - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs
-    - ${XDG_STATE_HOME}/hmz/  # bubblewrap covers future state files with one directory
-    - ${HOME}/.hmz/  # bubblewrap reservation only under a writable grant
-    - ${HUMANIZE_HOME}/  # bubblewrap reservation only under a writable grant
-    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap reservations only under a writable grant
-    - "{fence:private-ancestor}/"  # missing ancestors of these mount points, mode 0700
+    - ${XDG_STATE_HOME}/hmz/  # likewise; one directory covers future state files
+    - ${HOME}/.hmz/  # bubblewrap or Seatbelt reservation only under a writable grant
+    - ${HUMANIZE_HOME}/  # bubblewrap or Seatbelt reservation only under a writable grant
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap or Seatbelt reservations only under a writable grant
+    - ${HOME}/Library/{Application Support,WebKit,Caches}/ai.humanfia.hmz/  # macOS: a desktop store a program under a Seatbelt fence could make, made before its profile is drawn
+    - "{fence:private-ancestor}/"  # missing ancestors of these stores, mode 0700
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -186,7 +192,8 @@ filesystem:
     - "{file}.hmz-*.tmp"
     - "{target:xdg-cache-home-ancestor}/"  # each missing ancestor of the target's ${XDG_CACHE_HOME} made by mkdir -p
     - ${XDG_CACHE_HOME}/  # on a target where the cache home is missing
-    # Also a bubblewrap mount point, mode 0700, on any machine.
+    # Also a bubblewrap mount point, or a store a program under a Seatbelt fence could make, made
+    # before its profile is drawn; mode 0700, on any machine.
     - ${XDG_CACHE_HOME}/hmz/  # on a target: mkdir -p, with -m 700 in a container or on an exec:// target with owned=1
     - /tmp/hmz/  # in a container
     - /tmp/hmz-*/  # in a docker container naming a user
@@ -295,6 +302,7 @@ env:
     - NO_PROXY
     - no_proxy
     - REQUEST_METHOD
+    - PWD  # the program's, by the wrapper outside a bubblewrap fence: the name its working directory is entered by inside, as bubblewrap names it
     - UV_CACHE_DIR
     - npm_config_cache
     - PIP_CACHE_DIR
@@ -302,6 +310,7 @@ env:
     - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn
     - HMZ_PRELOAD_IN  # by the preload, in a Node program of a turn with `--preload`
     - "{client:preload}"  # the same: the variable it was loaded through
+    - "{self:env}"  # the controller's, where `turns.start` or `procs.run` is given no `env`: read whole, for the program (procs.run's through its plain cog's `--seat`)
   write:
     - TMPDIR
     - PATH  # `--path`, ahead of the PATH the agent would otherwise have; and this program's own as it starts, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
@@ -330,6 +339,7 @@ env:
     - "{client:preload}"  # the variable `--preload` names, `--require` added to it; by the preload, its `--require` taken out again in a program it is not about
     - HMZ_PRELOAD_IN  # by the preload, for what its program starts; removed by it in a program it is not about
     - "{client:env}"  # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
+    - "{seat:env}"  # on the program `cog --plain --seat` or `internal fence --relay --seat` starts; and its PATH, HOME, TMPDIR, TEMP, TMP and XDG_RUNTIME_DIR, as `cog --plain`'s own, those missing or (TMPDIR, TEMP, TMP) not absolute removed
     - "{arg:home-variable}"  # the variable `--home` names, on an agent with a virtual home
     - DOCKER_HOST  # removed, for an endpoint other than `local`
     - DOCKER_CONTEXT
@@ -381,6 +391,9 @@ subprocess:
     - fd:{info-fd}  # bubblewrap's --info-fd
     - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
     - fd:{arg:inward}  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
+    - fd:{arg:ready}  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
+    - fd:{arg:seat}  # `cog --plain --seat` and `internal fence --relay --seat`: the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence), the helper (`cog --plain`, bubblewrap) itself started from / with no environment
+    - fd:{arg:fenced-fd}  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor that runs it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:

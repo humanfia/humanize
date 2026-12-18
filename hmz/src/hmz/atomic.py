@@ -93,7 +93,11 @@ def creates(
     """
     beside = _written(at, said, mode, dir_fd)
     try:
-        os.link(beside, at, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        # The name as it is, never followed: a link put in place of what was written is linked
+        # as itself, or refused where the file system links no symbolic link, and never made a
+        # second name for what it leads to -- as `os.link` does by default given a directory to
+        # resolve the names in, on a Mac, and from Python 3.14.
+        os.link(beside, at, src_dir_fd=dir_fd, dst_dir_fd=dir_fd, follow_symlinks=False)
     finally:
         _unlinked(beside, dir_fd)
 

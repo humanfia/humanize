@@ -1195,6 +1195,7 @@ class KimiCodeCLISession(SessionBase):
         """
         with self._lock:
             server = self._agent.server
+            self._runs_in(server._argv)  # as for a turn
             since = self._latest(server, session)
             server.call(
                 "POST",
@@ -1700,6 +1701,8 @@ class KimiCodeCLISession(SessionBase):
                 while not server.hold():
                     server = self._agent.server
                 holding = server
+                # This turn runs on it: what holds the daemon holds the session.
+                self._runs_in(server._argv)
                 turn["model"] = server.alias(str(turn["model"]))
                 fresh = self._id is None and self._forked_from is None
                 # A session of its own per attempt while this one is unopened: an opening turn that
@@ -2130,7 +2133,12 @@ _MCP_PREFIX = "mcp__"
 
 
 @merger
-def _served(home: Path, servers: dict[str, Any]) -> None:
+def _served(
+    home: Path,
+    servers: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts the flow's tools into a virtual home's copy of the user's `mcp.json`, as a server.
 
     Kimi Code takes no MCP server on its command line or in a session's body. It reads them
@@ -2143,11 +2151,14 @@ def _served(home: Path, servers: dict[str, Any]) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       servers: The entries to add, by the name each is to have.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the file is there and is not a JSON object holding servers, which
         Kimi Code would refuse too: it is somebody's to correct.
     """
+    del readable, writable
     at = home / _MCP
     said: Any = {}
     try:

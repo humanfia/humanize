@@ -150,6 +150,17 @@ def test_reads_steps_by_field_number(tmp_path: Path) -> None:
     assert (tool.start, tool.end) == (T0 + 6, T0 + 6)
 
 
+def test_a_home_whose_path_holds_a_hash_is_read(tmp_path: Path) -> None:
+    """Each database is opened by its path's own URI: a `#` there is part of the name."""
+    home = tmp_path / "#2 Archive"
+    conversation(home, "root", [("U", "D", stamp(1, T0 + 1))])
+    summaries(home, [{"conversation_id": "root", "title": "Saved title"}])
+
+    [session] = agy.collect(home, None, None, ALL)
+    assert session.actions
+    assert session.title.endswith("Saved title")
+
+
 def test_nested_conversations_and_the_workspace_map(tmp_path: Path) -> None:
     conversation(tmp_path, "root", [("U", "D", stamp(1, T0 + 1))])
     conversation(tmp_path, "nested", [])

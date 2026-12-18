@@ -12,6 +12,7 @@
   "allOf": [
     {"if": {"properties": {"event": {"const": "began"}}}, "then": {"$ref": "#/$defs/began"}},
     {"if": {"properties": {"event": {"const": "opened"}}}, "then": {"$ref": "#/$defs/opened"}},
+    {"if": {"properties": {"event": {"const": "held"}}}, "then": {"$ref": "#/$defs/held"}},
     {"if": {"properties": {"event": {"const": "called"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "returned"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "usage"}}}, "then": {"$ref": "#/$defs/usage"}},
@@ -87,7 +88,38 @@
         "name": {"type": "string", "description": "<agent>-<backend>@<provider>-<session>."},
         "where": {"type": "string", "description": "The directory that holds the session's files: relative to the epic's directory, or absolute."},
         "parent": {"type": "string", "description": "The session this one was forked from, for a fork."},
-        "harness": {"type": "string", "description": "Where the harness ran, where the env is on another machine."}
+        "harness": {"type": "string", "description": "Where the harness ran, where the env is on another machine."},
+        "holder": {"$ref": "#/$defs/holder", "description": "What held the session to its permission as its id was stated. Absent where that is not known, and in records written before it was said."}
+      }
+    },
+    "held": {
+      "description": "What holds a session to its permission changed after its opened: a later turn ran on a process held otherwise, or a supervised session's commands were fenced by a backend not yet said. A session's holder is that of its last held, else its opened's.",
+      "required": ["at", "name", "holder"],
+      "properties": {
+        "name": {"type": "string", "description": "The session's name, as its opened gives it."},
+        "holder": {"$ref": "#/$defs/holder"}
+      }
+    },
+    "holder": {
+      "description": "What held a session to its permission, as coganchor said the fence went up.",
+      "type": "object",
+      "required": ["kind", "limitations"],
+      "properties": {
+        "kind": {"enum": ["none", "native", "fence", "supervised"], "description": "none: the permission held nothing, or the fence drawn where its CLI ran held nothing; native: the CLI's own sandbox held all of it, or its turns run nothing a fence could hold; fence: a fence around the CLI where it ran, here or on the machine it ran on; supervised: the CLI here, walled in here, and the commands it ran on another machine fenced there."},
+        "backend": {"type": "string", "description": "What put the fence up around the CLI, or walled in a supervised CLI here: landlock, bwrap or seatbelt. Absent where that was not said."},
+        "there": {"type": "array", "items": {"type": "string"}, "description": "Of a supervised session: what fenced each command it ran on the other machine, each once, in the order first said; open where that machine's drawing of the fence held nothing. For sessions that share one server (Codex's app server, Kimi's daemon), what fenced the commands of that server's turns."},
+        "limitations": {
+          "type": "array",
+          "description": "What the holder leaves within the agent's reach, on each machine it holds it on.",
+          "items": {
+            "type": "object",
+            "required": ["code", "where"],
+            "properties": {
+              "code": {"enum": ["local-endpoints", "host-network", "cli-sandbox"], "description": "local-endpoints: endpoints other processes on that machine serve stay reachable where the agent can reach them, short of what the backend keeps out; host-network: the agent shares that machine's network, so what listens on its loopback stays reachable; cli-sandbox: the CLI's own sandbox holds the commands it runs, not the CLI, what it starts besides, or what anything reads."},
+              "where": {"enum": ["here", "there"], "description": "here: this machine; there: the machine the work is on."}
+            }
+          }
+        }
       }
     },
     "called": {

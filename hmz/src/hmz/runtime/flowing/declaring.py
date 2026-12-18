@@ -51,8 +51,8 @@ from hmz.flows import (
     Outworlder,
     Permission,
     ReflectiveTool,
+    collecting,
 )
-from hmz.flows.collecting import RoleCollection
 from hmz.model import BUDGET
 
 from .manifest import NAME
@@ -1075,9 +1075,9 @@ def _keys(
     """
     annotations: dict[str, tuple[type, Any]] = {}
     for one in reversed(collection.__mro__):
-        if one.__module__ == RoleCollection.__module__ or one in _OWN_COLLECTIONS:
+        if one.__module__ == collecting.__name__ or one in _OWN_COLLECTIONS:
             continue
-        if not issubclass(one, RoleCollection):
+        if not issubclass(one, collecting.RoleCollection):
             continue
         for name, said in _own_annotations(cast("type", one)).items():
             annotations[name] = (one, said)
@@ -1118,7 +1118,7 @@ def _keys(
             )
         if declared is None:
             continue
-        if name in RoleCollection.RESERVED:
+        if name in collecting.RoleCollection.RESERVED:
             raise FlowDefinitionError(
                 f"{collection.__qualname__}.{name}: a role may not be named {name!r}, "
                 "which the collection reads as a mapping"

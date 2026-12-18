@@ -70,9 +70,9 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def forecast(
         policy: fence.Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[fence.Fence, dict[str, str], bool]:
+    ) -> tuple[fence.Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
-        return policy, {}, False
+        return policy, {}, False, {}
 
     monkeypatch.setattr(fence, "forecast", forecast)
 
@@ -230,6 +230,9 @@ class _Turned:
     def __init__(self, proc: Any) -> None:
         self.proc = proc
         self.pid: int | None = getattr(proc, "pid", None)
+        # Fenced nowhere: the controller says no backend for it, here or anywhere else.
+        self.backend = ""
+        self.fenced: tuple[tuple[str, bool], ...] = ()
         self.stdout: Any = io.BufferedReader(_Out(proc.stdout))
         self.stderr: Any = io.BufferedReader(_Out(getattr(proc, "stderr", None)))
         self.stdin: Any = (

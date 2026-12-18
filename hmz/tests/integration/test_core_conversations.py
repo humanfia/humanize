@@ -16,6 +16,7 @@ the chat's directory already holds.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -240,6 +241,24 @@ def test_a_chat_talks_in_the_project_and_is_written_down_as_one(
     assert session.ident == start["session"]
     assert ran.spent is not None
     assert ran.spent["output_tokens"] == 14
+
+
+def test_a_chat_session_is_written_down_with_the_fence_that_held_it(
+    project: Path,
+) -> None:
+    ended = _chat(project, Person(), "hello there")
+
+    lines = (ended.at / CHATTED).read_text().splitlines()
+    (opened,) = [one for one in map(json.loads, lines) if one["event"] == "opened"]
+    holder = opened["holder"]
+    # Held to the default permission by a fence around the CLI here, put up by the backend
+    # the cog said it chose; the network left on.
+    assert holder["kind"] == "fence"
+    assert holder["backend"] in ("landlock", "bwrap", "seatbelt")
+    assert holder["limitations"] == [
+        {"code": "local-endpoints", "where": "here"},
+        {"code": "host-network", "where": "here"},
+    ]
 
 
 def test_a_chat_whose_first_turn_fails_ends_failed_with_what_the_cli_said(
