@@ -97,8 +97,8 @@ exists() {
   echo "$said"
 }
 
-# The files PyPI holds of the version $1, as `sha256  name` lines, sorted: none when it has no such release.
-# Sets `pep440`, the version as PyPI writes it.
+# Sets `held`, the files PyPI holds of the version $1 as `sha256  name` lines, sorted; `listed`, whether PyPI has a
+# release of it at all, files or none; and `pep440`, the version as PyPI writes it.
 pypi() {
   local answer status body
   parse "$1"
@@ -107,10 +107,11 @@ pypi() {
   if answer="$(curl -s -w '\n%{http_code}' "https://pypi.org/pypi/hmz/$pep440/json")"; then
     status="${answer##*$'\n'}" body="${answer%$'\n'*}"
   fi
-  held=""
-  if [[ "$status" == 200 ]] && jq -e 'type == "object" and (.urls | type) == "array" and all(.urls[];
-    (.filename | type) == "string" and (.digests.sha256 | type) == "string")' <<< "$body" > /dev/null; then
-    held="$(jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' <<< "$body" | sort)"
+  held="" listed=false
+  if [[ "$status" == 200 ]] && jq -se 'length == 1 and (.[0] | type == "object" and (.urls | type) == "array"
+    and all(.urls[]; (.filename | type) == "string" and (.digests.sha256 | type) == "string"))' <<< "$body" \
+    > /dev/null; then
+    held="$(jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' <<< "$body" | sort)" listed=true
   elif [[ "$status" != 404 ]]; then
     echo "::error::PyPI did not say which files of hmz $pep440 it holds (HTTP $status, or not its JSON)."
     exit 1
@@ -145,7 +146,7 @@ case "${1:-}" in
       exit 1
     fi
     pypi "$version"
-    if [[ -n "$held" ]]; then
+    if $listed; then
       echo "::error::PyPI has hmz $pep440 already: a version is released once."
       exit 1
     fi
