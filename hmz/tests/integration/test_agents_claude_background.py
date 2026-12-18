@@ -916,6 +916,9 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
 ) -> None:
     setting("watchdog", value=0)
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
+    # What a stand-in confirms of the stops it is sent is confirmed within this, and the one
+    # that never confirms is waited out for it: room for the one that does on a loaded host.
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     session = driver.ClaudeCodeAgent(CONFIG).new()
     if why:
         with pytest.raises(Unrecoverable, match=why):
@@ -1048,6 +1051,9 @@ async def test_the_flow_sees_the_last_answer_and_can_cancel_the_wait(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.5)
+    # The stand-in confirms the stop of a, and never of b, within this: room for a on a loaded
+    # host, where the round trip took longer than the half second the fixture gives.
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         waiting,
