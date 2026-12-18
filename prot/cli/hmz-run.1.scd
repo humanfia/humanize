@@ -90,8 +90,9 @@ unknown backup target; an env that cannot be reached or lacks the resources
 its role declares; an agent role whose CLI refuses the permission it declares
 wherever it runs, or that nothing could hold to it, nor to any narrower
 permission, at any place its sessions can work that is known by then (this
-machine's directories, and another machine only for a harness supervised from
-here), before any env is reached, whether or not the flow would open it;
+machine's directories; another machine only for a harness supervised from
+here, or where every runtime there says its machines cannot fence), before any
+env is reached, whether or not the flow would open it;
 a skill that cannot be fetched; the daemon's own refusal.
 Under strict cost caps (*strict_cost_caps* in the settings) with a finite
 *budget.cost*, that includes a route an agent's turns can be taken at, its own or

@@ -6,6 +6,7 @@ import asyncio
 import concurrent.futures
 import dataclasses
 import io
+import re
 import signal
 import threading
 import time
@@ -885,6 +886,37 @@ async def test_asking_nothing_carries_a_harness_here_where_the_machine_has_no_cl
     )
 
     assert _cli(session).config.machine == SHADOW
+
+
+async def test_a_session_held_to_a_fence_is_refused_where_its_runtime_cannot_fence(
+    coganchor: type[CLI], asking: Asking, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = dataclasses.replace(_on(SHADOW, AUTO), unfenced=True)
+    monkeypatch.setattr(
+        harnessing, "fenced", returning(SimpleNamespace(open=False, online=True))
+    )
+
+    refused = (
+        "ssh@[box]: claude cannot be held to its permission there: that runtime says its "
+        "machines cannot fence"
+    )
+    # Before the machine is asked anything: no way there holds it.
+    with pytest.raises(HarnessSandboxed, match=re.escape(refused)):
+        await open_agent(_spec()).open(
+            there, permission=Permission(), skills=(), hooks=HookTable()
+        )
+    assert asking.asked == [], "the machine not asked"
+    # And what a chat standing by there is asked before it opens anything.
+    assert open_agent(_spec()).unfenced_on(Permission(), there) == refused
+    # One whose fence there holds nothing lands as it did.
+    monkeypatch.setattr(
+        harnessing, "fenced", returning(SimpleNamespace(open=True, online=True))
+    )
+    assert open_agent(_spec()).unfenced_on(Permission(), there) == ""
+    session = await open_agent(_spec()).open(
+        there, permission=Permission(), skills=(), hooks=HookTable()
+    )
+    assert _cli(session).config.machine is not None
 
 
 async def test_asking_nothing_carries_a_harness_here_for_a_hook_that_gates_tools(

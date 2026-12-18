@@ -78,9 +78,37 @@ A driver may also be any of these, each a method more, which hmz finds by lookin
 | `CanDiscover` | `discover(source="") -> list[Config]` | Finds runtimes already set up on this machine, such as the hosts of an ssh config, to offer as new ones. `source` is passed only when somebody names a place to look, so a driver that looks in one place may take no argument. |
 | `CanAddress` | `address(address) -> Config` | Reads a machine nobody saved, written in brackets, as the runtime it would be. |
 | `CanExec` | `exec(handle, argv, stdin, stdout, stderr) -> int` | Runs a command on a machine no command line reaches. See [A machine only an SDK reaches](#a-machine-only-an-sdk-reaches). |
+| `CanDeclareUnfenced` | `unfenced(config) -> bool \| None` | Says whether no machine of a runtime can fence what an agent runs there: `True`, none can; `False`, every one can; `None`, not known. See [Say a runtime cannot fence](#say-a-runtime-cannot-fence). |
 
 Every method may be called while another is running, for another name, and must be
-cancellable.
+cancellable. `unfenced` is the exception to the rest: a plain method, not `async`.
+
+### Say a runtime cannot fence
+
+A restricted agent on another machine is held there by a fence that machine puts up: around
+its coding agent where the agent runs there, and around the commands it runs where it is
+supervised from this machine. A platform that gives no process what a fence is made of can
+never do that. A driver of such a platform says so with `unfenced(config)`, and hmz then
+refuses an agent held to a restricted permission on that runtime: a chat in such an
+environment before its machine is brought up, or as it is placed there where that cannot be
+told before (a machine named in brackets, a workdir that may be `/`); a session as it is
+placed there, before that machine is asked anything (an epic's environments are brought up as
+it starts, and a pool's as it acquires); and an epic as it starts where every place its role
+could work elsewhere says so and this machine cannot hold it either. `hmz flow check` then
+predicts `start` for that role.
+
+- Answer only from `config`. `unfenced` does no I/O, does not block, and is called on
+  whichever thread asks, not on the driver's loop. hmz asks it before any machine of the
+  runtime is up, where the runtime is written down, and again as each session is placed on
+  one; for a machine named in brackets only then, of the config `address` read it as.
+- hmz may import and make the driver only to ask it, so a check of an epic naming it may load
+  your package into the daemon: keep making it cheap. It never waits to ask: a driver whose
+  `dependencies` are not installed yet, or that is being made meanwhile, declares nothing.
+  So on the first run, whose start installs them, its sessions are refused only as they are
+  placed.
+- Answering `True` or `False` promises that no sandbox of the runtime answers `local`.
+  A driver whose sandboxes may be this machine answers `None`.
+- An exception, or any value other than `True`, `False` or `None`, is read as `None`.
 
 ### Config
 

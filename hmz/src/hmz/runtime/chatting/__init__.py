@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from hmz.runtime.epic import Epic
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
     from hmz.runtime.flowing.harnesses import Listener
-    from hmz.runtime.flowing.specs import AgentSpec
+    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import HookTable, Kept, Placement
     from hmz.runtime.flowing.viewing import HeldEnv
     from hmz.runtime.runner import Opened
@@ -333,17 +333,21 @@ class Chat:
 
         Asked of a chat carried on before its first message sets the preset it is carried on
         with (:meth:`permits`), so that one refused stands by as it was: what :meth:`run`
-        knows of a chat before it opens anything, asked where this one is now.
+        knows of a chat before it opens anything, asked where this one is now -- and on
+        another machine, what its runtime says of it now that it is placed there
+        (:meth:`~hmz.runtime.flowing.harnesses.FlowHarness.unfenced_on`).
 
         Args:
           permission: A preset: `read-only`, `workspace-write` or `danger-full-access`.
 
         Raises:
-          Refused: Where nothing could hold it there: what its CLI, or this machine, says of
-            the grant.
+          Refused: Where nothing could hold it there: what its CLI, this machine, or the
+            runtime it is placed on says of the grant.
           ValueError: For anything but a preset.
         """
         from hmz.flows import Permission
+        from hmz.model import Refused
+        from hmz.runtime.flowing.harnesses import FlowHarness
 
         grant = Permission(preset=preset(permission), network=True)
         driver, local = self._driver, self._local
@@ -352,8 +356,12 @@ class Chat:
         placement = local.placement()
         if placement.machine is None:
             _held(driver, grant, "", Path(str(placement.workdir)).expanduser())
-        else:
-            _held(driver, grant, self._env, self.spec.workspace.resolve())
+            return
+        _held(driver, grant, self._env, self.spec.workspace.resolve())
+        if isinstance(driver, FlowHarness) and (
+            why := driver.unfenced_on(grant, placement)
+        ):
+            raise Refused(why)
 
     @property
     def driven(self) -> Drove | None:
@@ -1886,8 +1894,12 @@ def _held(
     grant, which holds wherever it works; and where the place is this machine -- `workdir`
     where no env is named, an env Humanize's own `local` driver opens
     (:func:`hmz.runtime.flowing.environments.here`), or anywhere for a harness that works
-    nowhere -- that nothing here could hold it. An env anywhere else is held as the conversation
-    is placed there; a driver not Humanize's own holds its own sessions.
+    nowhere -- that nothing here could hold it. An env anywhere else is refused where its
+    runtime says its machines cannot fence and its fence there holds something
+    (`FlowHarness.unfenced_at`), so far as that is known before it is brought up -- not for
+    a machine named in brackets, nor where the fence holds nothing at `/` for a workdir that
+    may be `/` --, and else held as the conversation is placed there; a driver not Humanize's
+    own holds its own sessions.
 
     Args:
       driver: The assistant.
@@ -1902,30 +1914,37 @@ def _held(
         grant.
     """
     from hmz.model import Refused
-    from hmz.runtime.flowing.environments import afar, here
+    from hmz.runtime.flowing.environments import afar, here, rooted, unfenced
     from hmz.runtime.flowing.harnesses import FlowHarness
-    from hmz.runtime.flowing.specs import parse_envs
+    from hmz.runtime.flowing.specs import parse_envs, spelled
 
     if not isinstance(driver, FlowHarness):
         return
+    root = PurePosixPath("/")
     at: Path | None = workdir
-    rooted = False
+    there: EnvSpec | None = None
     if env:
         try:
             (spec,) = parse_envs([f"workspace={env}"])
         except ValueError:
             return  # refused as it is opened, in the words that refuse it
-        at = Path(spec.workdir).expanduser() if here(spec) else None
-        # At `/`, where a driver not Humanize's own may put it anywhere, or it works there on
-        # another machine.
-        rooted = at is None and (
-            not afar(spec) or PurePosixPath(spec.workdir) == PurePosixPath("/")
-        )
+        if here(spec):
+            at = Path(spec.workdir).expanduser()
+        else:
+            at, there = None, spec
     dirs = [] if at is None or made else [PurePosixPath(at.absolute())]
-    if rooted:
-        dirs.append(PurePosixPath("/"))
+    # At `/`, where a driver not Humanize's own may put it anywhere, or it works there on
+    # another machine.
+    if there is not None and (not afar(there, falling=False) or rooted(there.workdir)):
+        dirs.append(root)
     if why := driver.unheld(permission, dirs, elsewhere=at is None):
         raise Refused(why)
+    # A chat never falls back to another runtime: what the one it names declares is all.
+    if there is not None and unfenced(there) is True:
+        where = spelled(there.driver, there.provider)
+        workdir_there = None if made else PurePosixPath(there.workdir)
+        if why := driver.unfenced_at(permission, workdir_there, where):
+            raise Refused(why)
 
 
 async def _env_at(env: str) -> EnvDriver:

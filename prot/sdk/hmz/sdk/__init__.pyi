@@ -1914,9 +1914,11 @@ class Predicted:
     fence could hold: a built-in harness whose turns work nowhere), `"refused"` (nothing could
     hold it: the CLI refuses the permission wherever it runs; `why` says why, and is `""`
     otherwise), or what the check cannot tell: `"placement"`, where the session may work on
-    another machine, which could change it, and `"start"`, where the daemon's machine decides,
-    which the check asks nothing. The start may refuse the role already; what remains is found
-    as the session is placed and opens, or as its route is first used.
+    another machine, which could change it (unless every runtime there says its machines
+    cannot fence, which leaves it to the daemon's machine: `"start"`), and `"start"`, where
+    the daemon's machine decides, which the check asks nothing. The start may refuse the role
+    already; what remains is found as the session is placed and opens, or as its route is
+    first used.
     """
 
     route: str

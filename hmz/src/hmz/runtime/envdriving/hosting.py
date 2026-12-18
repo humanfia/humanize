@@ -30,6 +30,8 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import inspect
+import logging
 import os
 import threading
 from typing import TYPE_CHECKING, Any, cast
@@ -38,6 +40,7 @@ import pydantic
 
 from hmz.envdrivers import (
     CanAddress,
+    CanDeclareUnfenced,
     CanDiscover,
     CanExec,
     CanSweep,
@@ -50,7 +53,7 @@ from hmz.envdrivers.bridge import BRIDGED, target
 from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
 
 from .loaded import made
-from .sites import prepared
+from .sites import prepared, site
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Mapping
@@ -60,6 +63,8 @@ if TYPE_CHECKING:
     from .finding import Driver
 
 __all__ = ["Host", "hosted", "stop_all"]
+
+_log = logging.getLogger(__name__)
 
 
 def _failed(error: BaseException) -> BaseException:
@@ -83,6 +88,8 @@ class Host:
         self._lock = threading.Lock()
         self._made: EnvDriver[Any] | None = None
         self._site = ""
+        #: Whether a declaration made as a coroutine has been told of in the log.
+        self._told = False
         self._loop: asyncio.AbstractEventLoop | None = None
         #: Every call being carried out, on the host's loop.
         self._carrying: set[asyncio.Task[Any]] = set()
@@ -122,6 +129,64 @@ class Host:
                     daemon=True,
                 ).start()
             return self._made, loop
+
+    def unfenced(self, config: Mapping[str, Any]) -> bool | None:
+        """Whether the driver declares that no machine of a runtime can fence what runs there.
+
+        What it says as :class:`~hmz.envdrivers.CanDeclareUnfenced`, asked here on the
+        caller's thread, as that says it may be: True, False, or None where it is not known.
+        Asked of the driver as it is, nothing installed for it and never waiting for it: one
+        whose dependencies are not installed yet, that is being made or installed meanwhile,
+        that cannot be made, or that declares nothing answers None, and so does one whose
+        answer raises or is no boolean -- a coroutine among them, closed unrun and told of
+        once in the log.
+
+        Args:
+          config: The runtime's settings, its name under `name`.
+        """
+        driver = self._as_it_is()
+        if not isinstance(driver, CanDeclareUnfenced):
+            return None
+        try:
+            said = cast("CanDeclareUnfenced[Any]", driver).unfenced(
+                _config(driver, config)
+            )
+        except Exception:  # noqa: BLE001 -- a declaration that fails declares nothing
+            return None
+        if inspect.iscoroutine(said):
+            said.close()
+            if not self._told:
+                self._told = True
+                _log.warning(
+                    "the env driver %s declares unfenced as a coroutine, which is read as "
+                    "declaring nothing: make it a plain method",
+                    self.driver.id,
+                )
+            return None
+        return said if isinstance(said, bool) else None
+
+    def _as_it_is(self) -> EnvDriver[Any] | None:
+        """The driver, made where what it depends on is installed already; None otherwise.
+
+        Never waits for one being made: the lock held is the driver being made, what it
+        depends on being installed, or it being let go of, meanwhile.
+        """
+        found = self._made
+        if found is not None:
+            return found
+        if not self._lock.acquire(blocking=False):
+            return None
+        try:
+            if self._made is None:
+                try:
+                    self._made = made(self.driver, prepare=False)
+                except (OSError, ValueError):
+                    return None
+                at = site(self.driver)
+                self._site = str(at) if at is not None else ""
+            return self._made
+        finally:
+            self._lock.release()
 
     def forgotten(self) -> None:
         """Lets go of the driver and its loop, in a child forked from this process.
