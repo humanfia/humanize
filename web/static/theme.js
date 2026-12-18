@@ -28,7 +28,7 @@
     const pair = read('hmz-pair') || 'humanize'
     const theme = shown || made.find((one) => one.pair === pair && one.base === base) || { id: base, base, colors: {} }
     const root = document.documentElement
-    for (const name of [...root.style]) if (name.startsWith('--')) root.style.removeProperty(name)
+    for (const name of [...root.style]) if (name.startsWith('--') && !name.startsWith('--vv-')) root.style.removeProperty(name)
     root.dataset.theme = theme.base
     for (const [name, value] of Object.entries(theme.colors || {})) root.style.setProperty(`--${name}`, value)
     return theme
