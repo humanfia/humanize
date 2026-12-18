@@ -134,7 +134,7 @@ pub fn drive(
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
     // one copy of it out at a time, and that copy brought back over the original at the end.
-    let refreshing = refreshing(&config.projects)?;
+    let refreshing = refreshing(&config.projects, here(config.fence.as_ref()).as_ref())?;
     let _held = if refreshing.is_empty() {
         None
     } else {
@@ -321,6 +321,8 @@ fn turn(
 ) -> anyhow::Result<i32> {
     let mut environ = environ;
     let workspace = &config.workspace;
+    // What is carried from here is judged by the CLI's fence as it holds here.
+    let judged = here(config.fence.as_ref());
     remote.start()?;
     if remote.interrupts() > 0 {
         return Err(Interrupted.into());
@@ -358,6 +360,7 @@ fn turn(
         left.projected = projected(
             remote,
             &config.projects,
+            judged.as_ref(),
             &left.session,
             workspace,
             refreshing,
@@ -387,6 +390,7 @@ fn turn(
             &left.session,
             workspace,
             &left.projected,
+            judged.as_ref(),
             helping(left.fence.as_ref(), &left.program).as_ref(),
             &mut left.linked,
         )?);
@@ -718,6 +722,29 @@ fn fenced(remote: &dyn Remote, fence: Option<&Fence>, home: &str) -> anyhow::Res
     told(fence, home).map(Some)
 }
 
+/// The CLI's fence as it holds on this machine, by which what a native turn carries from here
+/// is judged ([`Source::at`]): what it writes here, the writes its rules ask for among them,
+/// which the target is told apart ([`told`]) -- and the device files every drawn fence writes
+/// and, where they write the home as the home, everything the user may change, as
+/// [`Fence::of`] draws it here.
+fn here(fence: Option<&Fence>) -> Option<Fence> {
+    use crate::fence::policy::{DEVICES, users, writes_home};
+
+    fence.map(|one| {
+        let mut write: Vec<String> = one.write.iter().chain(&one.requested).cloned().collect();
+        write.extend(DEVICES.iter().map(|one| (*one).to_owned()));
+        // Judged without the workdir, whose writes are among `requested`: a rule there taking
+        // the home back is not seen, which only counts more links as a fenced program's.
+        if writes_home(&one.drawn, &[], &home()).unwrap_or(true) {
+            write.extend(users());
+        }
+        Fence {
+            write,
+            ..one.clone()
+        }
+    })
+}
+
 /// What the target is told of a fence for a CLI that runs there (`abroad.told`, native): the
 /// rules, each `[path, access]` in the order they are said, `online`, the model's `hosts`, the
 /// state the CLI writes under this machine's home as `~/...`, `programs`, what of its program
@@ -877,13 +904,14 @@ fn put(pairs: &mut Vec<(String, String)>, name: &str, value: String) {
 fn projected(
     remote: &dyn Remote,
     projects: &[(String, String)],
+    here: Option<&Fence>,
     session: &str,
     workspace: &str,
     refreshing: &BTreeSet<PathBuf>,
     lent: &mut Vec<Lent>,
 ) -> anyhow::Result<Vec<(String, String)>> {
     let landed = |variable: &str| join(session, &variable.to_lowercase());
-    carried(projects, |variable, parts, here, one| {
+    carried(projects, here, |variable, parts, here, one| {
         let at = joined(&landed(variable), parts.iter().map(String::as_str));
         let (status, said) = ran(remote, &sh(WRITE_PRIVATELY, &[&at]), workspace, &one.said)?;
         if status != 0 {
@@ -914,9 +942,12 @@ fn projected(
 
 /// The sign-ins that refresh themselves among what a turn projects (`_lending.refreshing`,
 /// looking inside), each by its path, found as [`projected`] finds and reads what it carries.
-fn refreshing(projects: &[(String, String)]) -> anyhow::Result<BTreeSet<PathBuf>> {
+fn refreshing(
+    projects: &[(String, String)],
+    here: Option<&Fence>,
+) -> anyhow::Result<BTreeSet<PathBuf>> {
     let mut found = BTreeSet::new();
-    carried(projects, |_, _, here, one| {
+    carried(projects, here, |_, _, here, one| {
         if local::refreshes(&one.said) {
             found.insert(here);
         }
@@ -927,16 +958,21 @@ fn refreshing(projects: &[(String, String)]) -> anyhow::Result<BTreeSet<PathBuf>
 
 /// Each file `projects` carries to the target, given to `each` with its variable, its parts
 /// beneath its directory and its path here, read through no link as a credential is
-/// ([`Source::read`]); a directory missing is nothing to carry. Where a directory cannot be
-/// opened or listed, or a file read, the turn fails ([`unread`]).
+/// ([`Source::read`]), each directory reached as the CLI's fence here reads it (`here`); a
+/// directory missing is nothing to carry. Where a directory cannot be opened or listed, leads
+/// through a link a program that fence holds could have made, or a file cannot be read, the
+/// turn fails ([`unread`]).
 fn carried(
     projects: &[(String, String)],
+    here: Option<&Fence>,
     mut each: impl FnMut(&str, &[String], PathBuf, Carried) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     for (variable, whence) in projects {
         let what = format!("{variable} for the target");
         let unsaid = |at: &Path, why: std::io::Error| unread(&what, at, &why);
-        let Some(source) = Source::at(whence).map_err(|why| unsaid(Path::new(whence), why))? else {
+        let Some(source) =
+            Source::at(whence, here).map_err(|why| unsaid(Path::new(whence), why))?
+        else {
             continue;
         };
         let files = source
@@ -956,7 +992,7 @@ fn carried(
 /// The turn's failure where a file it was to carry to the target as `what` could not be read
 /// here, worded as the target's failures are: why, and the file.
 fn unread(what: &str, here: &Path, why: &std::io::Error) -> anyhow::Error {
-    let errno = why.raw_os_error().unwrap_or(libc::EACCES);
+    let errno = crate::fence::policy::errno_of(why).unwrap_or(libc::EACCES);
     let said = RemoteError::from_io(why, None).strerror;
     RemoteError::new(errno, format!("could not read {what}: {said}"))
         .with_filename(here.display().to_string())
@@ -967,13 +1003,17 @@ fn unread(what: &str, here: &Path, why: &std::io::Error) -> anyhow::Error {
 /// skills into it (`_homed`), noting in `linked` what the home linked to the user's own
 /// ([`Left::linked`]); answers the variables to start the CLI with. Built held to `fence`, the
 /// CLI's as far as it is drawn ([`helping`]): what is copied into the home from the user's,
-/// which the CLI may have changed in an earlier turn, is only what the CLI may read.
+/// which the CLI may have changed in an earlier turn, is only what the CLI may read. Each
+/// skill is read here as the CLI's fence on this machine reads it (`here`): one that leads
+/// through a link a program that fence holds could have made is not carried.
+#[allow(clippy::too_many_arguments)]
 fn homed(
     remote: &dyn Remote,
     spec: &Spec,
     session: &str,
     workspace: &str,
     projected: &[(String, String)],
+    here: Option<&Fence>,
     fence: Option<&Meta>,
     linked: &mut Vec<u8>,
 ) -> anyhow::Result<Vec<(String, String)>> {
@@ -1009,7 +1049,25 @@ fn homed(
     }
     for (name, whence) in &spec.skills {
         let what = format!("the skill {name}");
-        let found = Source::at(whence).map_err(|why| unread(&what, Path::new(whence), &why))?;
+        // A skill a fenced program may have put a link at, which the CLI's fence refuses
+        // (`ELOOP` or `ENOTDIR`: the walk does not follow the way to it), is a turn that runs
+        // without it, as one that could not be written is.
+        let found = match Source::at(whence, here) {
+            Err(why)
+                if here.is_some()
+                    && matches!(
+                        crate::fence::policy::errno_of(&why),
+                        Some(libc::ELOOP | libc::ENOTDIR)
+                    ) =>
+            {
+                warn!(
+                    "could not carry {whence}: {}",
+                    crate::fence::policy::spelled(&why)
+                );
+                continue;
+            }
+            found => found.map_err(|why| unread(&what, Path::new(whence), &why))?,
+        };
         let Some(source) = found else {
             continue;
         };

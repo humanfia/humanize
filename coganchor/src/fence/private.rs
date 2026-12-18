@@ -138,6 +138,24 @@ impl Store {
     }
 }
 
+/// Where Humanize's own stores on this machine are, as places no fence lets a program change,
+/// which [`Fence::lead`] takes no link in, nor the first link on the way to one, for one such a
+/// program could have made.
+///
+/// # Errors
+/// Where a store cannot be placed.
+pub(crate) fn guarded() -> io::Result<Vec<String>> {
+    guarded_by(&stores(|name| seat::var_os(name))?)
+}
+
+/// The paths of `stores`, made absolute.
+fn guarded_by(stores: &[Store]) -> io::Result<Vec<String>> {
+    stores
+        .iter()
+        .map(|store| Ok(absolute(as_text(&store.path())?)))
+        .collect()
+}
+
 /// Every store of Humanize's on this machine, in the catalogue's order, each with its kind and
 /// the path the environment `var` names it at: a turn's where one is held, this process's own
 /// otherwise. Nothing is made and no link followed; the machine directories are placed by both
@@ -222,17 +240,18 @@ fn reached() -> bool {
 pub(crate) type Withdrawn = BTreeMap<String, String>;
 
 /// Where each path a fence names leads: every link followed, and a tail that is not there yet
-/// resolved through its nearest existing ancestor ([`realpath`]). Bubblewrap mounts a grant
-/// where it leads and Landlock opens one following its links, so every store is judged there,
-/// as resolved once when the fence is protected. Procfs is held as named: `/proc/self` would
-/// lead to this process, not the fenced one.
+/// resolved through its nearest existing ancestor ([`realpath`]); a read, as its fence reads it
+/// (`read`, from [`Fence::lead`]). Bubblewrap mounts a grant where it leads and Landlock opens
+/// one following its links, so every store is judged there, as resolved once when the fence is
+/// protected. Procfs is held as named: `/proc/self` would lead to this process, not the fenced
+/// one.
 struct Leads(BTreeMap<String, String>);
 
 impl Leads {
-    fn of(fence: &Fence) -> Leads {
+    fn of(fence: &Fence, read: &BTreeMap<String, String>) -> Leads {
         let tmp = (!fence.tmp.is_empty()).then_some(&fence.tmp);
         let led = |path: &String| {
-            let real = realpath(path);
+            let real = read.get(path).cloned().unwrap_or_else(|| realpath(path));
             let held = if under(&real, PROC) { path } else { &real };
             (path.clone(), held.clone())
         };
@@ -347,11 +366,11 @@ impl Fence {
         Ok((method, held, Withdrawn::new()))
     }
 
-    /// The temporary directories this fence writes with its workdir: those it names
-    /// (`temporary`, drawn where its rules were), those a fence drawn here would
+    /// The temporary directories of this fence, which its workdir writes where it is written:
+    /// those it names (`temporary`, drawn where its rules were), those a fence drawn here would
     /// ([`super::policy::temporary`]) and the one the turn's environment names, each as named
     /// and where it leads.
-    fn temporaries(&self) -> Vec<String> {
+    pub(crate) fn temporaries(&self) -> Vec<String> {
         let named = seat::var_os("TMPDIR")
             .map(|said| said.to_string_lossy().into_owned())
             .filter(|said| said.starts_with('/'));
@@ -586,28 +605,44 @@ impl Fence {
     }
 
     fn protection(&self, backend: Backend) -> io::Result<(Self, Withdrawn)> {
-        let mut held = self.clone();
         let mut withdrawn = Withdrawn::new();
         if self.open() {
-            return Ok((held, withdrawn));
+            return Ok((self.clone(), withdrawn));
         }
-        let leads = Leads::of(self);
-        let led = self.led(&leads);
+        let stores = stores(|name| seat::var_os(name))?;
+        let guarded = guarded_by(&stores)?;
+        // A read is granted where it leads only through links no program this fence holds
+        // could have made ([`Fence::lead`]); one that leads through any other is not granted at
+        // all, neither as named nor where it led.
+        let mut read = BTreeMap::new();
+        let mut trusted = self.clone();
+        trusted.read.retain(|one| {
+            self.lead(one, &guarded)
+                .map(|to| read.insert(one.clone(), to))
+                .is_some()
+        });
+        let this = &trusted;
+        let mut held = trusted.clone();
+        let mut leads = Leads::of(this, &read);
+        let led = this.led(&leads);
         // Caller-supplied paths never authorize mkdir. These include the
         // SDK's existing private stores and the user's original machine.
-        for path in &self.private {
+        for path in &this.private {
             held.exclude(path, &realpath(path), backend, &leads, &mut withdrawn)?;
         }
         // Whole directories cover new and atomically replaced files too.
         // Named entries beneath them also protect links to external files.
-        for store in stores(|name| seat::var_os(name))? {
+        for store in stores {
             let path = store.path();
             let named = as_text(&path)?;
             let at = absolute(named);
             let legacy = store.kind.legacy();
             // As named, or through a grant whose links lead above it.
-            let reaches =
-                |write: bool| self.allows(&at, write) || led.allows(&realpath(&at), write);
+            let reaches = |write: bool| {
+                this.allows(&at, write)
+                    || led.allows(&at, write)
+                    || led.allows(&realpath(&at), write)
+            };
             let real = match path.canonicalize() {
                 Ok(real) => as_text(&real)?.to_owned(),
                 Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
@@ -618,7 +653,7 @@ impl Fence {
                 // Mount over directories only. Never seed an empty settings,
                 // history or sign-in file. The containing store hides those.
                 Err(_) if (store.whole() || legacy) && reaches(false) => {
-                    let Some(reserved) = bubblewrap::reserve(self, &led, &at, legacy)? else {
+                    let Some(reserved) = bubblewrap::reserve(this, &led, &at, legacy)? else {
                         continue;
                     };
                     reserved
@@ -630,6 +665,21 @@ impl Fence {
                 .map_err(|why| store.refusing(why))?;
         }
         held.withhold(CRASHES, &leads)?;
+        // A write Landlock withdrew to a read is read where it leads only as any read is.
+        let withdrawn_reads: Vec<String> = held
+            .read
+            .iter()
+            .filter(|one| this.write.contains(one) && !this.read.contains(one))
+            .cloned()
+            .collect();
+        for root in withdrawn_reads {
+            match this.lead(&root, &guarded) {
+                Some(to) => {
+                    leads.0.insert(root, to);
+                }
+                None => held.read.retain(|one| *one != root),
+            }
+        }
         Ok((held.with_leads(&leads), withdrawn))
     }
 
@@ -761,8 +811,10 @@ impl Fence {
             ));
         }
         if backend == Backend::Landlock {
+            // A write that holds the store as it is named, or where it leads, wherever the
+            // write itself leads: Landlock grants a write where it leads.
             self.write.retain(|root| {
-                let cause = if under(at, root) {
+                let cause = if under(at, root) || under(at, leads.to(root)) {
                     at
                 } else if under(real, root) || under(real, leads.to(root)) {
                     real
@@ -924,11 +976,17 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn at(home: &Path) -> seat::Holding {
+        held_at(home, home)
+    }
+
+    /// [`at`], with the turn's `TMPDIR` at `tmp`: for a home that is no temporary directory,
+    /// as the one the turn names is ([`Fence::temporaries`]).
+    fn held_at(home: &Path, tmp: &Path) -> seat::Holding {
         seat::hold(
             Some(vec![
                 ("HOME".into(), home.as_os_str().to_owned()),
                 ("XDG_RUNTIME_DIR".into(), home.as_os_str().to_owned()),
-                ("TMPDIR".into(), home.as_os_str().to_owned()),
+                ("TMPDIR".into(), tmp.as_os_str().to_owned()),
             ]),
             None,
         )
@@ -967,7 +1025,8 @@ mod tests {
                 .collect();
             let fence = Fence::of(&rules, true, "/w", "/h", "", &[], &[], &[]).unwrap();
             let mut held = fence.clone();
-            held.withhold(&crashes, &Leads::of(&fence)).unwrap();
+            held.withhold(&crashes, &Leads::of(&fence, &BTreeMap::new()))
+                .unwrap();
             held
         };
         let wide = held(&[
@@ -992,7 +1051,7 @@ mod tests {
                 tmp: tmp.clone(),
                 ..Fence::default()
             };
-            let leads = Leads::of(&scratched);
+            let leads = Leads::of(&scratched, &BTreeMap::new());
             let refused = scratched.withhold(&crashes, &leads).unwrap_err();
             assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied, "{tmp}");
         }
@@ -1161,9 +1220,11 @@ mod tests {
 
     #[test]
     fn landlock_withdraws_a_write_whose_link_leads_above_a_store() {
-        let tmp = tempfile::tempdir().unwrap();
+        // Not under a temporary directory, which every fence counts as written.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let home = fs::canonicalize(tmp.path()).unwrap();
-        let _held = at(&home);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _held = held_at(&home, elsewhere.path());
         let path = |name: &str| home.join(name).to_string_lossy().into_owned();
         fs::create_dir_all(home.join(".config/hmz")).unwrap();
         fs::write(home.join(".config/other"), "").unwrap();
@@ -1180,6 +1241,133 @@ mod tests {
             wrap::expanded(&held).unwrap(),
             (vec![path(".config/other")], vec![])
         );
+        // A link a fenced program could have made, in what the fence writes, is withdrawn as
+        // well, and then read nowhere it leads.
+        fs::create_dir(home.join("work")).unwrap();
+        std::os::unix::fs::symlink(home.join(".config"), home.join("work/settings")).unwrap();
+        let planted = Fence {
+            write: vec![path("work"), path("work/settings")],
+            requested: vec![path("work/settings")],
+            ..Fence::default()
+        };
+        let (held, lost) = planted.protection(Backend::Landlock).unwrap();
+        assert_eq!(lost.get(&path("work/settings")), Some(&path(".config/hmz")));
+        assert!(!held.allows(&path(".config/other"), false));
+    }
+
+    #[test]
+    fn landlock_withdraws_a_write_that_leads_over_a_store_as_it_is_named() {
+        // A data directory named through a link to another disk, and a write named through a
+        // link to the directory that link is in.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["home", "other", "data", "disk/xdg/hmz"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("disk/xdg"), root.join("data/xdg")).unwrap();
+        std::os::unix::fs::symlink(root.join("data"), root.join("w")).unwrap();
+        let env = |name: &str, at: &str| (OsString::from(name), OsString::from(path(at)));
+        let _held = seat::hold(
+            Some(vec![
+                env("HOME", "home"),
+                env("XDG_DATA_HOME", "data/xdg"),
+                env("XDG_CONFIG_HOME", "other/config"),
+                env("XDG_STATE_HOME", "other/state"),
+                env("XDG_CACHE_HOME", "other/cache"),
+                env("XDG_RUNTIME_DIR", "other"),
+                env("TMPDIR", "other"),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            write: vec![path("w")],
+            requested: vec![path("w")],
+            ..Fence::default()
+        };
+        let (_, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert!(
+            lost.get(&path("w"))
+                .is_some_and(|cause| cause.starts_with(&path("data/xdg/hmz"))),
+            "{lost:?}"
+        );
+    }
+
+    #[test]
+    fn a_missing_store_reached_through_a_write_that_leads_over_it_is_held() {
+        // An earlier release's home named beneath a link, missing, and a write named through a
+        // link to the directory that link is in.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["home", "other", "data", "disk/xdg"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("disk/xdg"), root.join("data/xdg")).unwrap();
+        std::os::unix::fs::symlink(root.join("data"), root.join("w")).unwrap();
+        let env = |name: &str, at: &str| (OsString::from(name), OsString::from(path(at)));
+        let _held = seat::hold(
+            Some(vec![
+                env("HOME", "home"),
+                env("HUMANIZE_HOME", "data/xdg/old"),
+                env("XDG_DATA_HOME", "other/data"),
+                env("XDG_CONFIG_HOME", "other/config"),
+                env("XDG_STATE_HOME", "other/state"),
+                env("XDG_CACHE_HOME", "other/cache"),
+                env("XDG_RUNTIME_DIR", "other"),
+                env("TMPDIR", "other"),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            write: vec![path("w")],
+            requested: vec![path("w")],
+            ..Fence::default()
+        };
+        let (_, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert!(
+            lost.get(&path("w"))
+                .is_some_and(|cause| cause.starts_with(&path("data/xdg/old"))),
+            "{lost:?}"
+        );
+    }
+
+    /// A read is granted where it leads only through links no program the fence holds could
+    /// have made: one through a link where the fence writes is not granted at all, as named or
+    /// where it led, and a carve-out there holds; one through a link elsewhere is granted where
+    /// it leads.
+    #[test]
+    fn a_read_through_a_link_a_fenced_program_could_have_made_is_not_granted() {
+        // Not under a temporary directory, which every fence counts as written.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _held = held_at(&root, elsewhere.path());
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for one in ["work/flow/skills", "secret", "shared/skill"] {
+            fs::create_dir_all(root.join(one)).unwrap();
+        }
+        fs::write(root.join("secret/key"), "").unwrap();
+        std::os::unix::fs::symlink(root.join("secret"), root.join("work/flow/skills/notes"))
+            .unwrap();
+        std::os::unix::fs::symlink(root.join("shared/skill"), root.join("linked")).unwrap();
+        let fence = Fence {
+            read: vec![path("work/flow/skills/notes"), path("linked")],
+            write: vec![path("work")],
+            requested: vec![path("work")],
+            deny: vec![path("secret")],
+            ..Fence::default()
+        };
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.read.contains(&path("work/flow/skills/notes")));
+        assert!(!held.read.contains(&path("secret")));
+        assert!(!held.allows(&path("secret/key"), false));
+        assert!(held.read.contains(&path("shared/skill")));
+        // Nor through one in the directory the turn names as its `TMPDIR`.
+        drop(_held);
+        let _held = at(&root);
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.read.contains(&path("shared/skill")));
     }
 
     /// A path kept to reading that is a link grants nothing where it leads: what it leads to,

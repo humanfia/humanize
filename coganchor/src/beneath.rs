@@ -199,6 +199,16 @@ impl Root {
         })
     }
 
+    /// The directory `path` was found to lead to, `lead`, held open: reached from `/` one
+    /// component at a time, none of them a link, nothing made; named as `path` names it.
+    pub(crate) fn led(path: &Path, lead: &Path) -> io::Result<Root> {
+        Ok(Root {
+            fd: unlinked(lead, &|_, _| false)?,
+            named: path.to_path_buf(),
+            parts: Root::spelled(path)?,
+        })
+    }
+
     /// The directory at `path`, held open as this machine reaches it: its path is this
     /// machine's own setting, so the links in it are followed (as macOS's `/var` and `/tmp`
     /// are). Nothing is made.

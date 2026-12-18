@@ -28,7 +28,7 @@ pub mod seatbelt;
 pub mod wrap;
 
 pub use policy::Fence;
-pub(crate) use private::Outside;
+pub(crate) use private::{Outside, guarded};
 
 use crate::cli::FenceArgs;
 

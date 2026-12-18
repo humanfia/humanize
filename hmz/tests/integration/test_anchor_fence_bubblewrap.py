@@ -426,19 +426,41 @@ def test_an_uncreatable_store_only_stops_a_fence_that_could_create_it(
 
 
 @pytest.mark.parametrize("into", [".", "providers/other"])
-def test_a_read_through_a_link_into_a_store_is_refused(
+def test_a_read_through_a_link_into_a_store_is_refused_or_not_granted(
     tmp_path: Path, into: str
 ) -> None:
-    """A link the rule names, or one an earlier turn left, leads where bubblewrap mounts it."""
+    """A link the rule names leads where bubblewrap mounts it: into a store, the fence refuses.
+
+    One a fenced program could have made, as one in a temporary directory is, is not granted at
+    all: the fence comes up, and the store stays out of reach.
+    """
     _fenced_here(net=False)
     store = data()
     (store / "providers/other").mkdir(parents=True)
     (store / "providers/other/auth.json").write_text("other")
-    (tmp_path / "report").symlink_to(store / into)
-
-    done = _run_true(Fence(read=("/", str(tmp_path / "report"))), tmp_path)
-    assert done.returncode == 126, done.stdout
-    assert "cannot grant a private Humanize store" in done.stderr
+    # Where no fenced program could have made it: in no directory the fence writes, nor in a
+    # temporary one.
+    shm = Path("/dev/shm")
+    temporary = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
+    if (
+        shm.is_dir()
+        and os.access(shm, os.W_OK)
+        and not shm.resolve().is_relative_to(temporary)
+    ):
+        with tempfile.TemporaryDirectory(dir=shm) as named:
+            report = Path(named) / "report"
+            report.symlink_to(store / into)
+            done = _run_true(Fence(read=("/", str(report))), tmp_path)
+            assert done.returncode == 126, done.stdout
+            assert "cannot grant a private Humanize store" in done.stderr
+    secret = str(store / "providers/other/auth.json")
+    with tempfile.TemporaryDirectory() as planted:
+        report = Path(planted) / "report"
+        report.symlink_to(store / into)
+        done = _run_true(Fence(read=("/", str(report))), tmp_path, "cat", secret)
+    assert done.returncode == 1, done.stderr
+    assert secret in done.stderr
+    assert "other" not in done.stdout
 
 
 def test_a_write_through_a_link_cannot_move_a_store_aside(

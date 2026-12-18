@@ -435,7 +435,12 @@ against the turn's *cwd* where it has one.
 	Repeatable, under *--native*; _dir_ absolute. A project directory kept for
 	the program. Each regular file beneath _dir_ is carried to the target,
 	read from _dir_ one component at a time through no symbolic link; a
-	symbolic link beneath it is not carried. The turn fails on a file larger
+	symbolic link beneath it is not carried. With *--fence*, _dir_ is reached
+	as that fence reads it on this machine, the writes its rules ask for
+	included, with the device files every drawn fence writes and, where its
+	rules write the home, everything the user may change: where it leads
+	through a symbolic link a program the fence holds could have made, the
+	turn fails. The turn fails on a file larger
 	than 1 MiB, one that is no longer a regular file when it is read, or one
 	that is a store of Humanize's own. A file holding a refresh token is
 	written back from the target's copy as the turn ends, in the directory it
@@ -470,7 +475,9 @@ against the turn's *cwd* where it has one.
 	*--native* it is built in the turn's directory on the target, and the
 	files of each *skills* directory are carried there as those of a
 	*--project* directory are, whatever their size; a relative *skills* path
-	is taken from the turn's directory.
+	is taken from the turn's directory. A *skills* directory that leads
+	through a symbolic link a program the *--fence* holds could have made is
+	not carried, and the turn runs without it.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the
