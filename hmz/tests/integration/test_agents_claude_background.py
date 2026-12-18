@@ -41,7 +41,10 @@ if TYPE_CHECKING:
 
 SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 CONFIG = driver.ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
-pytestmark = pytest.mark.timeout(20)
+# A turn here runs a stand-in Python program, and the flow tests run several: a test of the
+# module takes 9 to 13 s of a loaded CI runner's 8 workers on 4 vCPUs, and its timeout ends the
+# worker itself (the run's `--timeout-method=thread`), so it is far past what a test takes.
+pytestmark = pytest.mark.timeout(60)
 
 CLAUDE = r"""
 import time
