@@ -25,7 +25,8 @@ with no schema to read it against).
 What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
 a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
 held closed as a strict structured output takes it -- beside :func:`supervises`, whether a
-turn can be supervised on this machine at all.
+turn can be supervised on this machine at all, and :func:`open_everywhere`, whether a fence
+holds nothing on any machine it is drawn on, rather than on this one alone.
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
@@ -80,6 +81,7 @@ from hmz.coganchor.agents.base import (
     SessionBase,
     StreamSessionBase,
     identifying,
+    open_everywhere,
 )
 from hmz.coganchor.agents.config import (
     CUTOFFS,
@@ -239,6 +241,7 @@ __all__ = [
     "models",
     "named",
     "natives",
+    "open_everywhere",
     "popen",
     "prices",
     "program",

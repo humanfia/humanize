@@ -155,6 +155,7 @@ Where the agent's CLI runs decides where the fences run. The flow chooses it for
 | Humanize's own, carried to another machine | nothing can be fenced: only a role with **Full access** and the network may run so |
 
 - The remote machine chooses its own backend and ignores your local `sandbox.backend` setting.
+- Each machine applies the permission as its own user, so a rule that writes your home can grant different access on different machines. Unless the permission's rules grant everything on any machine, as **Full access** with the network does, the other machine needs Seatbelt, Landlock or bubblewrap, whoever the work runs as there, and Humanize refuses the turn where it has none.
 - The remote machine keeps the CLI's own program read-only as this one does, as much of it as is there when the turn starts (see [What the fence holds](#what-the-fence-holds)).
 - With the network cut and the CLI on this machine, the commands on the other machine reach no host at all. With the CLI installed on the other machine, they share the CLI's fence and its allowed hosts.
 - With the CLI installed on the other machine, the sign-in files and the configuration home a turn carries there are kept in that machine's machine directory. That turn's fence may write them, and other fences on that machine are kept out of them as they are kept out of the rest of the machine directory.

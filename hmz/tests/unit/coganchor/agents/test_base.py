@@ -1624,6 +1624,77 @@ def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
     assert Scripted(AgentConfig(model="m", effort="", fence=Fence(write=("/w",))))
 
 
+@pytest.mark.usefixtures("serving")
+def test_a_fence_open_here_alone_is_held_on_the_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fence open here only through the home is held on the target all the same.
+
+    Its rules write the home, which is everything a user other than root may change. The anchor
+    that runs the turn carries them, for the target to draw again as its own user, and a harness
+    on another machine, which no fence holds, is refused it. Drawn as root, the rules it carries
+    hold something. Rules that leave a fence open wherever they are drawn need nothing there.
+    """
+    from hmz.coganchor.agents.config import Unfenced
+    from hmz.coganchor.launch import Launch
+
+    if os.geteuid() == 0:
+        pytest.skip("drawn as root, the home writes only root's own directories")
+    far = controlled(monkeypatch)
+    far.dirs.add(str(tmp_path))
+    ran: list[AnchorConfig] = []
+
+    def command(self: AnchorConfig, argv: list[str], **_: object) -> Launch:
+        ran.append(self)
+        return Launch(argv)
+
+    monkeypatch.setattr(AnchorConfig, "command", command)
+    home = tmp_path / "h"
+    native = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    )
+    supervised = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path))
+    )
+    harnessed = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
+    )
+    sent: Fence | None = None
+    for rules, held in (
+        ([("/", READ), ("~", WRITE)], True),
+        ([("~", WRITE)], True),
+        ([("/", WRITE)], False),
+    ):
+        walls = Fence.of(rules=rules, online=True, workdir=tmp_path, home=home)
+        assert walls.open
+        for machine in (native, supervised):
+            agent = Scripted(
+                AgentConfig(model="m", effort="", fence=walls, machine=machine)
+            )
+            agent.spawned(["cli"])
+            told = ran.pop().fence
+            assert (told is not None) is held, (rules, machine)
+            if told is not None:
+                # The rules themselves, for the target to draw again as its own user.
+                assert (told.drawn, told.online) == (walls.drawn, walls.online)
+                sent = told
+        if held:
+            with pytest.raises(
+                Unfenced, match="cannot hold a harness that runs on another"
+            ):
+                Scripted(
+                    AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
+                )
+        else:
+            assert Scripted(
+                AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
+            )
+    assert sent is not None
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    rooted = Fence.of(rules=sent.drawn, online=sent.online, workdir=tmp_path, home=home)
+    assert not rooted.open
+
+
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     agent = Scripted()
     was = agent.config

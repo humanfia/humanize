@@ -111,6 +111,7 @@ from hmz.harnessdrivers.engine import (
     Usage,
     merged,
     merger,
+    open_everywhere,
     strict,
 )
 from hmz.harnessdrivers.engine import acp_bridged as _bridged
@@ -1547,9 +1548,14 @@ def _fenced(agent: AgentBase, config: AgentConfig) -> bool:
       config: What it is to run at.
 
     Returns:
-      Whether there is a fence and something of it is left for the wrapper to hold.
+      Whether there is a fence and something of it is left for the wrapper to hold: on another
+      machine, one that machine draws again as its own user may hold what holds nothing here
+      (:func:`~hmz.harnessdrivers.engine.open_everywhere`).
     """
-    return config.fence is not None and not agent.natively(config.fence).open
+    if config.fence is None:
+        return False
+    rest = agent.natively(config.fence)
+    return not (open_everywhere(rest) if config.machine is not None else rest.open)
 
 
 def _locks(agent: AgentBase) -> str:
