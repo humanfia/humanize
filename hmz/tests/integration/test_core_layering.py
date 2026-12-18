@@ -359,21 +359,6 @@ EDGES: dict[str, set[str]] = {
     },
 }
 
-#: The packages still imported around, by the name of a module their own import imports, from
-#: outside them: each one that still is, every one to be taken away and to come off once it is.
-BYPASSED = frozenset(
-    {
-        "hmz.coganchor.agents",
-        "hmz.coganchor.machines",
-        "hmz.flows",
-        "hmz.harnessdrivers",
-        "hmz.reach",
-        "hmz.rpc",
-        "hmz.runtime.envdriving",
-        "hmz.runtime.tracing",
-    }
-)
-
 
 def _module(source: Path) -> str:
     parts = source.relative_to(SRC).with_suffix("").parts
@@ -1080,6 +1065,31 @@ def _typing(test: ast.expr) -> bool:
     )
 
 
+class _Runnable(ast.NodeTransformer):
+    """A module as it runs, to be read for what it imports by name, by the lock each takes first.
+
+    Nothing under `TYPE_CHECKING`, which never runs; and `__import__` of a name with a `fromlist`
+    as of that name alone, whose `fromlist` is imported once it has been, under no lock of theirs.
+    """
+
+    def visit_If(self, node: ast.If) -> ast.AST | list[ast.stmt]:
+        if _typing(node.test):
+            return [cast("ast.stmt", self.visit(one)) for one in node.orelse]
+        return self.generic_visit(node)
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        if _loader(node.func) == "__import__":
+            nothing = ast.Tuple([], ast.Load())
+            # Its fourth argument, or a keyword.
+            if len(node.args) > 3:
+                node.args[3] = nothing
+            for one in node.keywords:
+                if one.arg == "fromlist":
+                    one.value = nothing
+        return node
+
+
 def _run(
     nodes: Iterable[ast.AST], *, called: bool
 ) -> Iterator[ast.Import | ast.ImportFrom]:
@@ -1148,12 +1158,12 @@ def test_what_a_package_imports_beneath_it_is_imported_through_it() -> None:
     of `lines` then waits for that lock in turn: CPython fails one of the two imports as a
     deadlock. `from hmz.runtime.epic import synced` takes the package's lock first, as the
     package's own imports do. So such a module, however deep, or a package between it and the
-    package that the package's import also imports, is imported by its own name only inside the
+    package that the package's import also imports, is imported by its own name -- in an import
+    statement, or by name, as a lazy front door's table hands its names out -- only inside the
     package, whose modules run on the thread importing it or once it has been imported, or under
-    `TYPE_CHECKING`, which never runs. `BYPASSED` names each package still imported around. What
-    a package's import imports is read off the import statements it runs, as written: one made
-    inside a function called as it is imported, by `import_module` or by a statement, is not
-    followed.
+    `TYPE_CHECKING`, which never runs. What a package's import imports is read off the import
+    statements it runs, as written: one made inside a function called as it is imported, by
+    `import_module` or by a statement, is not followed.
     """
     imports = {
         package: beneath
@@ -1164,19 +1174,27 @@ def test_what_a_package_imports_beneath_it_is_imported_through_it() -> None:
     bypassed: dict[str, set[str]] = {}
     for source in sorted(SRC.rglob("*.py")):
         module, package = _module(source), _package(source)
-        for node in _run(ast.parse(source.read_text()).body, called=True):
-            for first in _spelled(node, package):
-                # Held as it waits for whatever above it is being imported.
-                held = {first, *_ancestors(first)}
-                for outer, beneath in imports.items():
-                    if held & beneath and not _covers(outer, module):
-                        bypassed.setdefault(outer, set()).add(
-                            f"{module}: {ast.unparse(node)}"
-                        )
-    unlisted = {outer: bypassed[outer] for outer in set(bypassed) - BYPASSED}
-    assert not unlisted, f"import these through their package: {unlisted}"
-    owed = BYPASSED - set(bypassed)
-    assert not owed, f"imported through them now, so off BYPASSED: {owed}"
+        nodes = _run(ast.parse(source.read_text()).body, called=True)
+        by_name, _, handed = _by_name(
+            cast("ast.Module", _Runnable().visit(ast.parse(source.read_text()))),
+            package,
+        )
+        # Each import, by the module whose lock it takes first.
+        firsts = [
+            *(
+                (one, ast.unparse(node))
+                for node in nodes
+                for one in _spelled(node, package)
+            ),
+            *((one, f"by name {one}") for one in by_name | handed),
+        ]
+        for first, written in firsts:
+            # Held as it waits for whatever above it is being imported.
+            held = {first, *_ancestors(first)}
+            for outer, beneath in imports.items():
+                if held & beneath and not _covers(outer, module):
+                    bypassed.setdefault(outer, set()).add(f"{module}: {written}")
+    assert not bypassed, f"import these through their package: {bypassed}"
 
 
 def test_the_flow_api_names_nothing_outside_it() -> None:

@@ -1261,8 +1261,8 @@ class Runner:
             FlowException,
             ParamsError,
             RequirementError,
+            errors,
         )
-        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
         from hmz.runtime.flowing.harnesses import FlowHarness
 
@@ -1351,7 +1351,7 @@ class Runner:
                     # Written down as its end is said: stopped for one stopped or spent,
                     # failed for any other, named alike.
                     how, typed, within = ending(why)
-                    epic.raised("" if typed is None else named(typed, within))
+                    epic.raised("" if typed is None else errors.named(typed, within))
                     if how in ("stopped", "budget"):
                         epic.stopped()
                     # Refused by the engine before the flow was called -- the drivers do not

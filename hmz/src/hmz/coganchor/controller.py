@@ -35,7 +35,7 @@ import time
 import weakref
 from typing import IO, TYPE_CHECKING, Any, Literal, Protocol, Self, cast
 
-from hmz.rpc.errors import Closed, Code, RpcError
+from hmz.rpc import Closed, Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -566,7 +566,7 @@ class Controller:
 
         Only a handle opened on `peer`, the session the call came on, answers it.
         """
-        from hmz.rpc.errors import RpcError as Refused
+        from hmz.rpc import RpcError as Refused
 
         params = cast("dict[str, Any]", call.params)
         with self._lock:
