@@ -29,7 +29,12 @@ and *internal*. No mode, or an unknown one, is a usage error. The help lists
 *cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
 starting itself and is not an interface.
 
-Every mode first sets the process's core size limit (*RLIMIT_CORE*), soft and
+Every mode first drops the empty and relative entries of the process's *PATH*;
+a *PATH* that is unset or left with none becomes the system's standard search
+path, as *confstr*(3) gives it. Every program that inherits the process's
+environment inherits that *PATH*.
+
+Every mode then sets the process's core size limit (*RLIMIT_CORE*), soft and
 hard, to one byte, or to zero where its hard limit is zero; every program
 *coganchor* starts inherits it. Where the limit cannot be set, the mode logs
 why and goes on.
