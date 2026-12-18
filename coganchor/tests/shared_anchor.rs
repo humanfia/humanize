@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 
 /// A machine directory of a test's own: `hmz` under the `XDG_RUNTIME_DIR` it is given.
@@ -239,7 +241,7 @@ fn an_anchor_of_another_build_is_drained_and_replaced() {
     // Another build: the same program elsewhere, which its digest tells apart.
     let shelf = tempfile::tempdir().unwrap();
     let other = shelf.path().join("coganchor");
-    std::fs::copy(BIN, &other).unwrap();
+    common::copy_executable(BIN, &other);
 
     let mut old = machine.attach(&other, "600");
     let old_hello = old.serving(dir.path());
