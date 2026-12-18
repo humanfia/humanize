@@ -89,6 +89,7 @@ __all__ = [
     "natives",
     "needs",
     "stores",
+    "unconfined",
     "unheld",
 ]
 
@@ -1165,6 +1166,34 @@ def confined(
     if _deepest(held, _ROOT) == WRITE:
         return False
     return not (homed and _deepest(held, homed) == WRITE and _ROOT in _users())
+
+
+def unconfined(
+    rules: Iterable[tuple[str, str]], *, online: bool, home: str | os.PathLike[str]
+) -> bool:
+    """Whether a fence drawn from these rules holds nothing wherever it is drawn.
+
+    Where the network is on, `/` is written by a rule that is not of `.`, and every rule
+    writes: :meth:`Fence.of` then writes `/` at every workdir and carves nothing out, so the
+    fence is :attr:`Fence.open` wherever it is drawn. Some grants open everywhere are not
+    said so -- one whose home written writes `/` -- which is never one said so wrongly.
+
+    Args:
+      rules: The rules, as :meth:`Fence.of` takes them.
+      online: Whether the network is unrestricted.
+      home: The home directory of the user the agent runs as; "" for none.
+
+    Raises:
+      ValueError: If an access is not one of :data:`LEVELS`, or a path is not anchored.
+    """
+    drawn = [(_anchored(path), str(access)) for path, access in rules]
+    for _, access in drawn:
+        _rank(access)
+    if not online or any(access != WRITE for _, access in drawn):
+        return False
+    users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
+    homed = _normal((home,))[0] if home else ""
+    return _deepest(_compiled(users, dots=(), home=homed), _ROOT) == WRITE
 
 
 def enforceable(*, net: bool) -> bool:

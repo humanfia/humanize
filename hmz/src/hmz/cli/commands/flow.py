@@ -909,6 +909,13 @@ COMMANDS = (
                         "whether a cost limit also holds what is accounted rather "
                         "than exact",
                     ),
+                    Field(
+                        "holders",
+                        "object",
+                        "what would hold each agent role's agent, by role: its routes, "
+                        "own first, each with `route`, `holder` (`none`, `native`, "
+                        "`refused`, `placement` or `start`) and, if refused, `why`",
+                    ),
                 ),
                 methods=("flows.check",),
                 see=("flow show", "flow backends", "flow setup"),

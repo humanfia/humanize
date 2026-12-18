@@ -360,6 +360,16 @@ class Run:
         since.
         """
 
+    @property
+    def holders(self) -> dict[str, tuple[Predicted, ...]] | None:
+        """What would hold each agent role's agent, as the daemon's check predicts it.
+
+        By role: every role a driver of Humanize's own fills, each route a turn of it can be
+        taken at, its own first. `None` where no check answered: a `git+` flow, checked only
+        as it starts. A check refused for a role nothing could hold raises `Refused` instead,
+        whose `data["holders"]` holds the same in the daemon's words (`flows.check`).
+        """
+
     def unreadable(self) -> str:
         """In words, every budget limit nothing the epic drives can enforce; `""` for none.
 
@@ -1893,6 +1903,25 @@ class Checked:
     version: str
     short: tuple[str, ...]
     nodes: tuple[str, ...]
+
+@type_check_only
+@dataclass(frozen=True)
+class Predicted:
+    """What the daemon's check predicts would hold an agent at one route its turns can take.
+
+    `route` is `<nous> (via <role>[=<given>])`. `holder` is `"none"` (the permission holds
+    nothing wherever the role works), `"native"` (the agent taking the turn runs nothing a
+    fence could hold: a built-in harness whose turns work nowhere), `"refused"` (nothing could
+    hold it: the CLI refuses the permission wherever it runs; `why` says why, and is `""`
+    otherwise), or what the check cannot tell: `"placement"`, where the session may work on
+    another machine, which could change it, and `"start"`, where the daemon's machine decides,
+    which the check asks nothing. The start may refuse the role already; what remains is found
+    as the session is placed and opens, or as its route is first used.
+    """
+
+    route: str
+    holder: str
+    why: str = ""
 
 @type_check_only
 @dataclass(frozen=True)

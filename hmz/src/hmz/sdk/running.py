@@ -209,6 +209,26 @@ class StrictCostCaps:
     accounted: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Predicted:
+    """What the daemon's check predicts would hold an agent at one route its turns can take.
+
+    Attributes:
+      route: The route, `<nous> (via <role>[=<given>])`: the concrete nous a turn is taken at
+        and the role whose agent takes it.
+      holder: As `flows.check` says it: `none`, `native` or `refused`; or what the check
+        cannot tell, `placement` (the session may work on another machine) or `start` (the
+        daemon's machine decides, which the check asks nothing): the start may refuse the
+        role already, and what remains is found as the session is placed and opens, or as
+        its route is first used.
+      why: Why nothing could hold it, for `refused`; "" otherwise.
+    """
+
+    route: str
+    holder: str
+    why: str = ""
+
+
 class Runner:
     """An epic as the daemon checked it, and what it is to be started with.
 
@@ -988,6 +1008,31 @@ class Run:
             by=str(held.get("by") or ""),
             accounted=held.get("accounted") is True,
         )
+
+    @property
+    def holders(self) -> dict[str, tuple[Predicted, ...]] | None:
+        """What would hold each agent role's agent at each route, as the daemon's check says.
+
+        Every role a driver of Humanize's own fills, its own route first. None where no check
+        answered: a flow fetched from another machine, checked only as it starts. A check
+        refused for a role nothing could hold raised `Refused`, whose `data["holders"]` says
+        the same in the daemon's words.
+        """
+        said = self._runner.checked.get("holders")
+        if not isinstance(said, dict):
+            return None
+        held = cast("dict[str, object]", said)
+        return {
+            role: tuple(
+                Predicted(
+                    route=str(one.get("route") or ""),
+                    holder=str(one.get("holder") or ""),
+                    why=str(one.get("why") or ""),
+                )
+                for one in _objects(routes)
+            )
+            for role, routes in held.items()
+        }
 
     def unreadable(self) -> str:
         """Every limit of the budget nothing the epic drives can enforce, in words, or ""."""

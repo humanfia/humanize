@@ -63,7 +63,7 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harnesses import FlowHarness, Listener
+    from hmz.runtime.flowing.harnesses import FlowHarness, Listener, Prediction
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
@@ -158,6 +158,8 @@ class _Route(NamedTuple):
         the route (:attr:`hmz.coganchor.agents.AgentBase.uncounted`), or "" for nothing said.
       tier: The service tier its turns ask for, which the price list prices them at: `fast`,
         or "" for the standard one.
+      role: The role whose agent takes it.
+      nous: The concrete nous a turn is taken at.
     """
 
     said: str
@@ -165,6 +167,8 @@ class _Route(NamedTuple):
     counting: Counting
     why: str = ""
     tier: str = ""
+    role: str = ""
+    nous: str = ""
 
 
 def _said(routes: Iterable[_Route]) -> list[str]:
@@ -911,28 +915,60 @@ class Runner:
         if said:
             raise Refused(said)
 
-    def _holding(self, *, probing: bool) -> str:
-        """Why each agent role of the run could be held nowhere it works, "" for none.
+    def holders(self) -> dict[str, list[tuple[str, Prediction, str]]]:
+        """What would hold each agent role's agent, at each route a turn of it can be taken at.
 
-        Asked at every directory of this machine a session can work in that is known now --
-        the workspace, and each environment role's given an `-e` of this machine, whatever the
-        others are given; and `/`, where a session may work at `/` anywhere (:meth:`_rooted`) --
-        since a grant may come to another fence around another one: what a rule says of `.` is
-        said of wherever that is.
+        As a check that starts nothing tells it: of every role a driver of Humanize's own
+        fills, its own route -- the agent its admission asks, configured at its nous's entry
+        (:func:`hmz.coganchor.nous.entry`), whatever a walk comes to and whichever route a
+        balance picks first as it runs -- then each other route :meth:`_routes` names, under
+        the permission the role declares
+        (:meth:`hmz.runtime.flowing.harnesses.FlowHarness.predicted`): the route, the
+        prediction, and why where it is refused. A route at which no agent takes a turn, or
+        where something else refuses a session first, is left out.
+
+        Raises:
+          Refused: For a nous of the run's book no walk can start at.
         """
-        from hmz.runtime.flowing.environments import here
+        from hmz.coganchor import nous
+        from hmz.model.nous import spec
         from hmz.runtime.flowing.harnesses import FlowHarness
 
-        elsewhere = not self._here()
-        dirs = [
-            PurePosixPath(self._workspace.absolute()),
-            *(
-                PurePosixPath(Path(spec.workdir).expanduser().absolute())
-                for spec in self._asked.values()
-                if here(spec)
-            ),
-            *((PurePosixPath("/"),) if self._rooted() else ()),
-        ]
+        dirs, elsewhere = self._dirs()
+        routes = self._routes()
+        said: dict[str, list[tuple[str, Prediction, str]]] = {}
+        for role, root in self._roots.items():
+            driver = self._agents[role]
+            declared = self._declared.agent(role)
+            if not isinstance(driver, FlowHarness) or declared is None:
+                continue
+            given = root.nous or spec(root.cli, root.model, root.provider, root.effort)
+            try:
+                own = nous.entry(given, self._rules)
+            except ValueError as why:
+                raise Refused(f"{self._named}: {role!r}: {why}") from why
+            via = role if own == given else f"{role}={given}"
+            asked = [
+                (f"{own} (via {via})", ""),
+                *(
+                    (one.said, one.nous)
+                    for one in routes
+                    if one.role == role and one.nous != own
+                ),
+            ]
+            for route, at in asked:
+                predicted = driver.predicted(
+                    declared.permission, dirs, elsewhere=elsewhere, nous=at
+                )
+                if predicted is not None:
+                    said.setdefault(role, []).append((route, *predicted))
+        return said
+
+    def _holding(self, *, probing: bool) -> str:
+        """Why each agent role of the run could be held nowhere it works, "" for none."""
+        from hmz.runtime.flowing.harnesses import FlowHarness
+
+        dirs, elsewhere = self._dirs()
         said: list[str] = []
         for role, driver in self._agents.items():
             declared = self._declared.agent(role)
@@ -944,6 +980,28 @@ class Runner:
             if why:
                 said.append(f"{self._named}: {role!r}: {why}")
         return "; ".join(said)
+
+    def _dirs(self) -> tuple[list[PurePosixPath], bool]:
+        """The directories a session's fence may be drawn around, and whether it may be elsewhere.
+
+        Every directory known now -- the workspace, and each environment role's given an `-e`
+        of this machine, whatever the others are given; and `/`, where a session may work at
+        `/` anywhere (:meth:`_rooted`) -- since a grant may come to another fence around another
+        one: what a rule says of `.` is said of wherever that is. And whether a session may
+        work on another machine (:meth:`_here`).
+        """
+        from hmz.runtime.flowing.environments import here
+
+        dirs = [
+            PurePosixPath(self._workspace.absolute()),
+            *(
+                PurePosixPath(Path(spec.workdir).expanduser().absolute())
+                for spec in self._asked.values()
+                if here(spec)
+            ),
+            *((PurePosixPath("/"),) if self._rooted() else ()),
+        ]
+        return dirs, not self._here()
 
     def _here(self) -> bool:
         """Whether every place the run can hand a session is this machine, known before any is.
@@ -1086,7 +1144,9 @@ class Runner:
                         counting = Counting.UNKNOWN
                 via = role if one == given else f"{role}={given}"
                 model = parted(one.partition("/")[2])[0]
-                routes.append(_Route(f"{one} (via {via})", model, counting, why, tier))
+                routes.append(
+                    _Route(f"{one} (via {via})", model, counting, why, tier, role, one)
+                )
         self._reached = routes
         return routes
 

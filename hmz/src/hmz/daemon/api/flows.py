@@ -21,10 +21,11 @@ from .settings import remembered
 from .workspaces import place
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from hmz.rpc import Call, Handler
+    from hmz.runtime.flowing.harnesses import Prediction
     from hmz.runtime.runner import StrictCostCaps
 
 __all__ = [
@@ -466,7 +467,12 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
                 backup=backup,
             )
             try:
-                runner.unheld(probing=False)
+                holders = _holders(runner.holders())
+                try:
+                    runner.unheld(probing=False)
+                except Refused as why:
+                    # With every role's prediction, so that a client sees them all.
+                    raise Refused(str(why), data={"holders": holders}) from why
                 unreadable = runner.unreadable(fetch=False)
             finally:
                 # A driver starts nothing as it is made; what it holds goes all the same.
@@ -485,6 +491,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         "backup": list(runner.backup),
         "unreadable": unreadable,
         "strict_cost_caps": _strict(runner.strict_cost_caps),
+        "holders": holders,
     }
 
 
@@ -496,6 +503,19 @@ def _strict(caps: StrictCostCaps) -> dict[str, Any]:
         "on": caps.on,
         "by": caps.by,
         "accounted": caps.level is Strictness.ACCOUNTED,
+    }
+
+
+def _holders(
+    said: Mapping[str, Sequence[tuple[str, Prediction, str]]],
+) -> dict[str, Any]:
+    """Each role's predicted holders, as `flows.check` answers them: `{route, holder, why?}`."""
+    return {
+        role: [
+            {"route": route, "holder": str(holder), **({"why": why} if why else {})}
+            for route, holder, why in routes
+        ]
+        for role, routes in said.items()
     }
 
 

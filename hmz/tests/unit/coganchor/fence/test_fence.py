@@ -43,6 +43,7 @@ from hmz.coganchor.fence import (
     landlocked,
     natives,
     needs,
+    unconfined,
     unheld,
 )
 from hmz.places import config
@@ -121,7 +122,7 @@ def test_a_home_that_may_be_written_writes_whatever_the_user_may_change(
 
 @pytest.mark.parametrize("uid", [1000, 0])
 @pytest.mark.parametrize("tmpdir", ["", "/", "/srv/tmp"])
-def test_rules_confined_come_to_a_fence_at_every_workdir_but_the_root(
+def test_rules_said_confined_or_unconfined_are_so_at_every_workdir(
     monkeypatch: pytest.MonkeyPatch, uid: int, tmpdir: str
 ) -> None:
     monkeypatch.setattr("os.geteuid", lambda: uid)
@@ -144,6 +145,10 @@ def test_rules_confined_come_to_a_fence_at_every_workdir_but_the_root(
             for workdir in workdirs:
                 fence = Fence.of(rules=rules, online=True, workdir=workdir, home=home)
                 assert not fence.open, (rules, workdir)
+        if unconfined(rules, online=True, home=home):
+            for workdir in ("/", *workdirs):
+                fence = Fence.of(rules=rules, online=True, workdir=workdir, home=home)
+                assert fence.open, (rules, workdir)
 
 
 def test_rules_that_may_come_to_no_fence_at_some_workdir_are_not_confined(
