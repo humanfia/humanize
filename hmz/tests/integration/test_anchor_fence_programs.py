@@ -209,9 +209,13 @@ def test_a_turn_writes_its_clis_state_and_never_its_clis_program(
         policy=json.loads(fence.dumps()), sandbox=backend
     )
     selected = answer["backend"]
-    # Left to choose, bubblewrap where it can hold the fence: it keeps the state open.
-    if backend == "auto" and able(BWRAP)[0]:
-        assert selected == BWRAP
+    # Left to choose: on a Mac, Seatbelt, its only backend; on Linux, bubblewrap where it
+    # can hold the fence: it keeps the state open.
+    if backend == "auto":
+        if sys.platform == "darwin":
+            assert selected == "seatbelt"
+        elif able(BWRAP)[0]:
+            assert selected == BWRAP
 
     assert _turn(fence, backend, work, program, state) == {
         "save state": True,
