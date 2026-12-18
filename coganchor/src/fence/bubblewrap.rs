@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{DEV, LINKS, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
+use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
@@ -532,16 +532,36 @@ pub(super) fn reserve(
     path: &str,
     legacy: bool,
 ) -> io::Result<Option<String>> {
-    use crate::fence::policy::{errno_of, spelled};
-
     // A system link may lead to the user's real home. Check the links
     // before creating the resolved directory.
     pinnable(fence, led, path)?;
+    made(fence, led, path, legacy)
+}
+
+/// Make an absent store where it leads ([`super::seatbelt::realpath`]), with every directory
+/// missing on its way, mode 0700: where it was made, or `None` where it cannot be made and no
+/// fenced program could make it either, where a legacy store is skipped. A link on its way is
+/// trusted because every fence holds it: bubblewrap refuses one the user could replace, and
+/// Seatbelt holds each at its name ([`crate::fence::ways`]). It is reached as a write of the
+/// fence is, but not judged against the carve-outs, among which it is about to be one.
+pub(super) fn made(
+    fence: &Fence,
+    led: &Fence,
+    path: &str,
+    legacy: bool,
+) -> io::Result<Option<String>> {
+    use crate::fence::policy::{errno_of, spelled};
+
     let target = super::seatbelt::realpath(path);
     if legacy && !replaceable(fence, led, Path::new(&target))? {
         return Ok(None);
     }
-    match fence.reach(&target, true) {
+    let bare = Fence {
+        keep: Vec::new(),
+        deny: Vec::new(),
+        ..fence.clone()
+    };
+    match bare.reach(&target, true) {
         Ok((_, at)) => Ok(Some(at)),
         Err(why) => {
             if matches!(
@@ -562,7 +582,7 @@ pub(super) fn reserve(
 /// Can the fenced user change the directory entry, including by first changing
 /// the directory's mode? For a missing tree, check the parent of the first
 /// component the user would have to create. Judged as [`changes`] judges it.
-fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
+pub(super) fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
     use nix::errno::Errno;
     use nix::unistd::{AccessFlags, access, getuid};
     use std::os::unix::fs::MetadataExt;
@@ -659,54 +679,17 @@ fn host_path(path: &str) -> Option<String> {
 }
 
 /// Every name on the way to a path, the path included, that is a symbolic link, each where it
-/// is: beneath the directory the names before it lead to, links followed. A link's target is
-/// walked name by name, as the kernel walks it, so a link that it leads through is on the way
-/// too: a venv's `bin/python` leads to the Python uv installed through the link uv keeps for
-/// its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and
-/// a `/usr` mounted from this machine holds it already.
+/// is ([`super::ways`]): beneath the directory the names before it lead to, links followed. A
+/// link's target is walked name by name, as the kernel walks it, so a link that it leads through
+/// is on the way too: a venv's `bin/python` leads to the Python uv installed through the link uv
+/// keeps for its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to
+/// `usr/bin`, and a `/usr` mounted from this machine holds it already.
 pub(crate) fn links(path: &str) -> Vec<String> {
-    // The names still to walk, the next one last.
-    fn names(path: &str) -> impl Iterator<Item = String> + '_ {
-        path.split('/')
-            .filter(|one| !one.is_empty() && *one != ".")
-            .rev()
-            .map(str::to_owned)
-    }
-    let mut todo: Vec<String> = names(path).collect();
-    let mut at = String::new();
-    let mut found: Vec<String> = Vec::new();
-    let mut followed = 0;
-    while let Some(name) = todo.pop() {
-        if name == ".." {
-            at.truncate(at.rfind('/').unwrap_or(0));
-            continue;
-        }
-        let next = format!("{at}/{name}");
-        match std::fs::symlink_metadata(&next) {
-            Ok(held) if held.file_type().is_symlink() => {}
-            Ok(_) => {
-                at = next;
-                continue;
-            }
-            // It leads nowhere from here.
-            Err(_) => break,
-        }
-        followed += 1;
-        if followed > LINKS {
-            break;
-        }
-        let led = std::fs::read_link(&next);
-        if !found.contains(&next) {
-            found.push(next);
-        }
-        let Ok(led) = led else { break };
-        let led = led.to_string_lossy();
-        if led.starts_with('/') {
-            at.clear();
-        }
-        todo.extend(names(&led));
-    }
-    found
+    super::ways::walk(path)
+        .into_iter()
+        .filter(|step| step.link)
+        .map(|step| step.at)
+        .collect()
 }
 
 /// This machine's mounts that no grant of a fence holds again, each masked where one would

@@ -362,7 +362,8 @@ pub fn rules(
 /// Each carve-out, and each grant beneath one said again after it, shallowest first -- a
 /// carve-out before a grant at the same path, which the grant then wins -- and then what holds
 /// every carve-out at its name: neither it nor a directory on the way down to it taken from its
-/// name, and nothing made at any of them that is missing.
+/// name, nor any entry a lookup of it passes through, each link and each directory a link leads
+/// into ([`crate::fence::ways`]), and nothing made at any of them that is missing.
 fn carved(
     read: &[String],
     write: &[String],
@@ -405,7 +406,14 @@ fn carved(
         .collect();
     let mut ways: Vec<String> = Vec::new();
     for path in &cuts {
-        for one in above(path).into_iter().chain([(*path).clone()]) {
+        let walked = crate::fence::ways::walk(path)
+            .into_iter()
+            .map(|step| step.at);
+        for one in above(path)
+            .into_iter()
+            .chain([(*path).clone()])
+            .chain(walked)
+        {
             if !ways.contains(&one) {
                 ways.push(one);
             }

@@ -25,6 +25,7 @@ pub mod proxy;
 pub mod relay;
 pub mod seat;
 pub mod seatbelt;
+mod ways;
 pub mod wrap;
 
 pub use policy::Fence;
@@ -182,8 +183,9 @@ impl Backend {
 /// its program gets no pseudo-terminal, or the cause of refusal: for a policy that walls in a
 /// supervised agent (`supervised`), which no other backend could hold, a refusal that names none
 /// ([`Fence::prepared_as`]).
-/// Selecting a backend may create private mount points and test the mounts, and asks a child
-/// whether a user and mount namespace can be made ([`landlock::offered`]).
+/// Selecting a backend may make missing private stores -- bubblewrap's mount points, and under
+/// Seatbelt each a fenced program could make -- and test the mounts, and asks a child whether a
+/// user and mount namespace can be made ([`landlock::offered`]).
 pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_json::Value {
     // A supervised agent's wall is Landlock's alone, on Linux, whatever was asked.
     let asked = if supervised && cfg!(target_os = "linux") {
