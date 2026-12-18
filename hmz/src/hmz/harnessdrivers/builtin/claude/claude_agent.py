@@ -2249,7 +2249,9 @@ class ClaudeCodeSession(StreamSessionBase):
         fork opened elsewhere is given a copy there to be cut from; the copy is this
         conversation as it stands, which is what the fork carries on from. Each is written
         whole before it is moved into place, so that a fork reading one as another writes it
-        finds it whole.
+        finds it whole; and as the agent's fence lets it read and write, through no link
+        (:meth:`~hmz.harnessdrivers.engine.SessionBase._brought`), where it keeps its
+        conversations being a directory it writes.
 
         A conversation recalled from a copy of where it was kept stands as that copy has it:
         its own transcript there -- the longest, where it has more than one, another being one
@@ -2269,7 +2271,6 @@ class ClaudeCodeSession(StreamSessionBase):
         import filecmp
         import glob
 
-        from hmz import atomic
         from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
 
         anchor = self._agent.anchor
@@ -2293,9 +2294,17 @@ class ClaudeCodeSession(StreamSessionBase):
         name = f"{self.id}.jsonl"
         literal = glob.escape(name)
         found: Path | None
+        # Of its transcripts, only one a regular file reached through no link, as what carrying
+        # a kept conversation on brings in is (`_naming`).
         if (recalled := self._recalled_from) is not None:
-            copies = list(recalled.glob(f"projects/*/{literal}"))
-            longest = max(copies, key=lambda one: one.stat().st_size, default=None)
+            transcripts = [
+                one
+                for one in recalled.glob(f"projects/*/{literal}")
+                if one.is_file(follow_symlinks=False)
+            ]
+            longest = max(
+                transcripts, key=lambda one: one.lstat().st_size, default=None
+            )
             found = None if longest is None else projects / longest.parent.name / name
         else:
             # Where this conversation is held first: an earlier fork carried elsewhere left a
@@ -2304,22 +2313,31 @@ class ClaudeCodeSession(StreamSessionBase):
                 (
                     kept
                     for spelled in run(self.cwd)
-                    if (kept := projects / _project(spelled) / name).is_file()
+                    if (kept := projects / _project(spelled) / name).is_file(
+                        follow_symlinks=False
+                    )
                 ),
                 None,
-            ) or next(projects.glob(f"*/{literal}"), None)
-        if found is None or not found.is_file():
+            ) or next(
+                (
+                    one
+                    for one in projects.glob(f"*/{literal}")
+                    if one.is_file(follow_symlinks=False)
+                ),
+                None,
+            )
+        if found is None or not found.is_file(follow_symlinks=False):
             raise RuntimeError(f"claude: no conversation {self.id} under {projects}")
-        for spelled in run(cwd):
-            there = projects / _project(spelled)
-            there.mkdir(parents=True, exist_ok=True)
-            copy = there / name
-            if copy == found or (
-                copy.is_file() and filecmp.cmp(found, copy, shallow=False)
-            ):
-                continue
-            with found.open("rb") as reading:
-                atomic.writes(copy, reading)
+        copies = [
+            (found, copy)
+            for spelled in run(cwd)
+            if (copy := projects / _project(spelled) / name) != found
+            and not (
+                copy.is_file(follow_symlinks=False)
+                and filecmp.cmp(found, copy, shallow=False)
+            )
+        ]
+        self._brought(copies, replace=True)
 
     def _pursue(self, objective: str) -> str:
         """Runs the turn as Claude Code's own ``/goal``, which print mode expands like any other.

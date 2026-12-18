@@ -54,16 +54,27 @@ def _user(tmp_path: Path) -> Path:
 
 
 @merger
-def _settled(home: Path, said: dict[str, Any]) -> None:
+def _settled(
+    home: Path,
+    said: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """A driver's merge: what it says, over the copy of the user's `settings.json`."""
+    del readable, writable
     at = home / "settings.json"
     at.write_text(json.dumps(json.loads(at.read_text()) | said))
 
 
 @merger
-def _owned(home: Path, said: None) -> None:
+def _owned(
+    home: Path,
+    said: None,
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """A driver's merge putting a directory of its own where the user's is linked."""
-    del said
+    del said, readable, writable
     (home / "agents").unlink()
     (home / "agents").mkdir()
     (home / "agents" / "ours.md").write_text("ours\n")

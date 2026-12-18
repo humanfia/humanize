@@ -52,7 +52,7 @@ from hmz.harnessdrivers.engine import (
 from .agy_profile import PROFILE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from pydantic import BaseModel
 
@@ -314,7 +314,12 @@ def _defined(config: AgentConfig) -> str | None:
 
 
 @merger
-def _agents(home: Path, said: None = None) -> None:
+def _agents(
+    home: Path,
+    said: None,
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts Humanize's agents where agy finds them: in the virtual home a process starts in.
 
     Under agy's own home, beside the skills a flow lodges there, rather than in a directory
@@ -331,8 +336,10 @@ def _agents(home: Path, said: None = None) -> None:
       home: The virtual home (:meth:`AntigravityCLIAgent.virtual`), built moments ago and not
         yet started in -- wherever the CLI runs.
       said: Nothing: what goes there is :data:`_DEFINED`.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
     """
-    del said
+    del said, readable, writable
     into = home / "agents"
     theirs = into.resolve() if into.is_symlink() else None
     if theirs is not None:

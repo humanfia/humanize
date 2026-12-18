@@ -38,6 +38,7 @@ if TYPE_CHECKING:
         Iterable,
         Iterator,
         Mapping,
+        Sequence,
     )
     from pathlib import Path
 
@@ -2903,6 +2904,11 @@ class SessionBase(ABC):
         it in finds it whole; and then wherever a fork working in `cwd` looks for it. The files
         it was copied from are left as they were.
 
+        Outside the agent's fence: a file is read only where it lies under where the
+        conversation was kept, which is no link, as that led when the copy began -- each a
+        regular file reached through no link (:func:`_naming`) -- and written only where the
+        agent's fence lets it write, through no link (:func:`~hmz.coganchor.beneath.brought`).
+
         A file there already is left as it is, and must be the same. Where an agent keeps its
         sessions holds one copy of a conversation: one a session there may still be going on
         in, or a fork cut from it read back from -- and, for an agent no run keeps sessions
@@ -2914,23 +2920,45 @@ class SessionBase(ABC):
           cwd: The directory the fork works in.
 
         Raises:
-          RuntimeError: If a file of the conversation is kept there already, and differs.
+          RuntimeError: If a file of the conversation is kept there already, and differs, where
+            it was kept is a link or no directory, or it cannot be copied as the agent's fence
+            reads and writes.
         """
         import filecmp
-        import stat
+        from pathlib import Path
 
-        from hmz import atomic
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
 
         source = self._recalled_from
         if source is None:
             return
         into = self._agent.kept()
         assert into is not None  # noqa: S101 -- a backend that forks has a home
+        # Its directory's links followed, its own name never: a link put in its place after
+        # this leads what is copied outside it, where nothing is read.
+        root = os.path.join(os.path.realpath(source.parent), source.name)  # noqa: PTH118
+        kept = Path(root)
+        if not kept.is_dir(follow_symlinks=False):
+            raise RuntimeError(
+                f"{self._agent.backend}: conversation {self.id} is kept at {source}, "
+                "which is a link or no directory"
+            )
         copies = [
             (path, target)
-            for path in _naming(source, self.id)
-            if (target := into / path.relative_to(source)).resolve() != path.resolve()
+            for path in _naming(kept, self.id)
+            if (target := into / path.relative_to(kept)).resolve() != path.resolve()
         ]
+
+        def kept_there(path: str) -> bool:
+            return path == root or path.startswith(f"{root}/")
+
+        def same(path: Path, target: Path) -> bool:
+            # Two regular files alike, neither name a link; anything else there differs.
+            return all(
+                one.is_file(follow_symlinks=False) for one in (path, target)
+            ) and filecmp.cmp(path, target, shallow=False)
 
         def refused(target: Path) -> RuntimeError:
             return RuntimeError(
@@ -2938,20 +2966,29 @@ class SessionBase(ABC):
                 f"{target} already, which carrying this one on would replace"
             )
 
-        for path, target in copies:
-            if target.exists() and not filecmp.cmp(path, target, shallow=False):
-                raise refused(target)
-        for path, target in copies:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("rb") as reading:
-                mode = stat.S_IMODE(os.fstat(reading.fileno()).st_mode)
+        try:
+            # Where the agent keeps sessions is Humanize's own to make: its fence writes inside it
+            # and nothing above it, which the copies would otherwise have to make. Judged once it
+            # is there, so that the fence's grant of it is reached where it leads.
+            into.mkdir(parents=True, exist_ok=True)
+            writable = _within(self._agent.fenced(), write=True)
+            for path, target in copies:
+                if target.exists(follow_symlinks=False) and not same(path, target):
+                    raise refused(target)
+            for path, target in copies:
                 try:
-                    atomic.creates(target, reading, mode=mode)
+                    brought(path, target, kept_there, writable)
                 except FileExistsError:
                     # Made while this was looking: by a fork bringing in the same, or not.
-                    if not filecmp.cmp(path, target, shallow=False):
+                    if not same(path, target):
                         raise refused(target) from None
-        self._carry(cwd)
+            self._carry(cwd)
+        except OSError as why:
+            # Not copied as the fence reads and writes, or not there to copy: the conversation
+            # is not carried on, which is no connection gone.
+            raise RuntimeError(
+                f"{self._agent.backend}: conversation {self.id} cannot be carried on: {why}"
+            ) from why
 
     def keep(self, into: str | os.PathLike[str]) -> None:
         """Copies this conversation, as it stands, into a directory of its own.
@@ -2962,6 +2999,13 @@ class SessionBase(ABC):
         and nothing else, no other conversation and nothing the CLI signs in with. The files
         it was copied from are left as they were, and go on with the conversation.
 
+        Outside the agent's fence: `into` is reached through no link a program its fence holds
+        could have made, what is missing of it made (:meth:`~hmz.coganchor.fence.Fence.reach`)
+        -- a run keeps such a copy beside the sessions its agent writes; under a fence that
+        writes `/`, which follows any link, where its links lead, through one only to where that
+        fence writes -- and each file is read where the fence lets the agent read it and written
+        inside that, through no link either way (:func:`~hmz.coganchor.beneath.brought`).
+
         Args:
           into: Where to copy it: a directory that is not there yet, or is empty.
 
@@ -2970,9 +3014,16 @@ class SessionBase(ABC):
             the copy on.
           RuntimeError: If no turn has landed yet, or nothing where its agent keeps
             sessions is this conversation.
+          OSError: If a file of it could not be copied, or not as the agent's fence reads it,
+            or `into` leads through a link a fenced program could have made.
+          ValueError: If its agent's fence cannot be drawn, as for an account gone since.
         """
-        import shutil
+        import errno
         from pathlib import Path
+
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
 
         if not self.forks:
             raise NotImplementedError(
@@ -2990,11 +3041,73 @@ class SessionBase(ABC):
             raise RuntimeError(
                 f"{self._agent.backend}: no conversation {seed} under {source}"
             )
-        at = Path(into)
+        fence = self._agent.fenced()
+        root = os.path.abspath(into)  # noqa: PTH100
+        if fence is None or os.sep in fence.write:
+            # A fence that writes `/` follows every link to reach a path, and refuses one it
+            # carves out, as Humanize's own stores are: the copy goes where the links lead, but
+            # through one, which any program it holds could have made, only where it writes.
+            writes = _within(fence, write=True)
+            led = os.path.realpath(root)
+            if led != root and not writes(led):
+                raise PermissionError(
+                    errno.EACCES,
+                    f"it leads to {led}, which its fence does not write",
+                    root,
+                )
+            Path(root).mkdir(parents=True, exist_ok=True)
+            if (made := os.path.realpath(root)) != led and not writes(made):
+                raise PermissionError(
+                    errno.EACCES,
+                    f"it leads to {made}, which its fence does not write",
+                    root,
+                )
+            root = made
+        else:
+            # Where it was reached, links followed: a link put in its place since then leads
+            # the copies outside it, which they are not written to.
+            try:
+                held, root = fence.reach(root, make=True)
+            except ValueError as why:
+                raise PermissionError(errno.EACCES, str(why), root) from why
+            if held is not None:
+                os.close(held)
+
+        def inside(path: str) -> bool:
+            return path == root or path.startswith(f"{root}/")
+
+        readable = _within(fence, write=False)
         for path in files:
-            target = at / path.relative_to(source)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(path, target)
+            brought(path, Path(root) / path.relative_to(source), readable, inside)
+
+    def _brought(
+        self, files: Sequence[tuple[Path, Path]], *, replace: bool = False
+    ) -> None:
+        """Copies files of this conversation, each from where it is to where it goes, for its CLI.
+
+        Outside the agent's fence, as it lets the agent read and write
+        (:func:`~hmz.coganchor.beneath.brought`): each a regular file reached through no link,
+        read where the fence lets the agent read it, and written through no link where it lets
+        the agent write -- where its CLI keeps sessions, which the agent writes, and so could
+        have put a link in.
+
+        Args:
+          files: Each file, and where its copy goes: absolute paths.
+          replace: Whether a copy is written over what is there already, rather than refused.
+
+        Raises:
+          OSError: If one could not be copied, or not as the fence reads and writes it.
+        """
+        if not files:
+            return
+        from hmz.coganchor.beneath import brought
+
+        from .base import _within
+
+        fence = self._agent.fenced()
+        readable, writable = _within(fence, write=False), _within(fence, write=True)
+        for source, into in files:
+            brought(source, into, readable, writable, replace=replace)
 
     def _carry(self, cwd: str) -> None:
         """Puts this conversation where a fork of it opened in another directory will look.
@@ -3125,15 +3238,24 @@ def _naming(at: Path, session_id: str) -> list[Path]:
     `thread/fork`, which a resumed or carried-on thread is -- says so on its first line, as
     `forked_from_id`, and is read back only with the one it came from beside it: so the
     files of every conversation up that line are its files too.
+
+    Each is a regular file reached through no link beneath `at`: a CLI keeps a conversation's
+    files as files, and a link among them -- one a fenced agent could have put where it writes
+    its sessions -- is no conversation's file, nor is anything in a directory reached through
+    one.
     """
     found: list[Path] = []
     seen: set[str] = set()
     wanted = [session_id]
-    files = [
-        path
-        for path in sorted(at.rglob("*"))
-        if path.is_file() and KEPT not in path.relative_to(at).parts
-    ]
+    files: list[Path] = []
+    for held, directories, names in at.walk():
+        directories[:] = [one for one in directories if one != KEPT]
+        files += [
+            path
+            for name in names
+            if (path := held / name).is_file(follow_symlinks=False)
+        ]
+    files.sort()
     while wanted:
         one = wanted.pop()
         if one in seen:

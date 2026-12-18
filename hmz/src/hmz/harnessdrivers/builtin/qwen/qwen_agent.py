@@ -76,7 +76,7 @@ from hmz.harnessdrivers.engine import (
 from hmz.places import machine
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from pydantic import BaseModel
 
@@ -330,7 +330,12 @@ def _managed(
 
 
 @merger
-def _merged(home: Path, given: dict[str, Any]) -> None:
+def _merged(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Merges what the run says into a virtual home's copy of the user's `settings.json`.
 
     What the run says wins for its own entries -- the effort, the `humanize` server, the
@@ -342,12 +347,15 @@ def _merged(home: Path, given: dict[str, Any]) -> None:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       given: `managed`, what the run says, as :func:`_managed` made it; and `headless`,
         whether to say what an unwatched turn defaults to at all.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the user's file is there and is not a JSON object -- Qwen Code takes
         comments in it, which this cannot keep. Refused rather than written over: a turn run
         against half of somebody's settings is a turn run against settings they never wrote.
     """
+    del readable, writable
     at, managed = home / _SETTINGS, cast("dict[str, Any]", given["managed"])
     try:
         raw: object = json.loads(at.read_text(encoding="utf-8"))

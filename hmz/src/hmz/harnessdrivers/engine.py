@@ -12,7 +12,10 @@ A harness driver's agent subclasses one of the bases here, and its sessions one 
 Around them: the :class:`Event` a turn yields and its kinds, the hooks a flow hangs on an
 agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers that start a
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
-one run (:func:`merged`, :func:`merger`), the flow's own tools served to a CLI
+one run (:func:`merged`, :func:`merger`, and what a merger copies the user's files with and
+makes a directory among them with, outside the agent's fence: :func:`copied` and
+:func:`unlinked`), the flow's own
+tools served to a CLI
 (:class:`Toolbox`, :func:`serve`),
 a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
 session readers a trace is built
@@ -130,6 +133,7 @@ from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
+from hmz.coganchor.beneath import copied, unlinked
 from hmz.coganchor.fence import Fence, inside, natives
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
@@ -221,6 +225,7 @@ __all__ = [
     "answers",
     "arriving",
     "backends",
+    "copied",
     "elsewhere",
     "ended",
     "identifying",
@@ -256,6 +261,7 @@ __all__ = [
     "text_of",
     "title_of",
     "truncate",
+    "unlinked",
     "wanted",
     "wire",
 ]

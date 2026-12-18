@@ -3198,7 +3198,7 @@ class AgentBase(ABC):
 
         Raises:
           NotImplementedError: If this backend has no fork to carry a conversation on with.
-          RuntimeError: If nothing under `kept` is the conversation.
+          RuntimeError: If nothing under `kept` is the conversation, or `kept` is a link.
         """
         from pathlib import Path
 
@@ -3209,6 +3209,14 @@ class AgentBase(ABC):
                 f"{self.backend} has no way of carrying a conversation into a second one"
             )
         source = Path(kept)
+        if source.is_symlink():
+            # Never followed: what it leads to is walked for the conversation's files, and a
+            # link an agent of an earlier run left there is no different from one the user made.
+            held.close()
+            raise RuntimeError(
+                f"{self.backend}: conversation {session_id} is kept at {source}, "
+                "which is a link"
+            )
         if not _naming(source, session_id):
             held.close()
             raise RuntimeError(

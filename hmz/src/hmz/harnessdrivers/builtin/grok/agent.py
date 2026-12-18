@@ -117,7 +117,7 @@ from hmz.harnessdrivers.engine import acp_bridged as _bridged
 from hmz.harnessdrivers.engine import ended as _ended
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
     import tomlkit
@@ -1688,7 +1688,12 @@ def _routed(
 
 
 @merger
-def _entered(home: Path, said: dict[str, Any]) -> None:
+def _entered(
+    home: Path,
+    said: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts one `[model.*]` entry into a virtual home's copy of a Grok Build `config.toml`.
 
     The copy is the process's own, so it is written outright; what the user wrote in their
@@ -1697,11 +1702,14 @@ def _entered(home: Path, said: dict[str, Any]) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       said: `named`, the entry's name, and `entry`, what it holds.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the file is there and is not TOML, which Grok Build would refuse
         too: it is somebody's to correct.
     """
+    del readable, writable
     import tomlkit
 
     at = home / "config.toml"

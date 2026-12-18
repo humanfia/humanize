@@ -3,7 +3,8 @@
 What Humanize reads or writes for an agent outside its fence -- the copies a virtual home is
 built with and what is written back from it (:mod:`hmz.coganchor.homes`), a file a client
 reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`), a directory copied for its CLI
-to load (:func:`copied`) -- is judged where its links lead, as the agent's fence reaches it.
+to load (:func:`copied`), a file of a conversation copied for it (:func:`brought`) -- is judged
+where its links lead, as the agent's fence reaches it.
 Then it is reached only through directories held open from `/` one name at a time, none of them
 a link (:func:`unlinked`), and a file is used only while its name there still holds the one
 judged (:meth:`Resolved.reopened`). So a link put in its way after the judgement -- by a program
@@ -35,10 +36,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
+from hmz.atomic import creates, writes
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-__all__ = ["Resolved", "copied", "unlinked"]
+__all__ = ["Resolved", "brought", "copied", "unlinked"]
 
 #: What a file or a directory is, whatever names it: its device and its inode.
 type _Identity = tuple[int, int]
@@ -353,6 +356,70 @@ def copied(source: str, into: Path, may: Callable[[str], bool]) -> None:
                     errno.EINVAL,
                     "neither a directory, a regular file nor a link",
                     there,
+                )
+
+
+def brought(
+    source: str | os.PathLike[str],
+    into: str | os.PathLike[str],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+    *,
+    replace: bool = False,
+) -> None:
+    """Copies the file at `source` to `into`, from where an agent may read to where it may write.
+
+    The file is reached through no link -- a link at its name is never followed, and only a
+    regular file is copied -- judged where it is by `readable` (:meth:`Resolved.allowed`), and
+    read while its name still holds the file judged (:meth:`Resolved.reopened`). Where it goes is
+    judged where its links lead by `writable`, which also says whether a directory missing on the
+    way may be made, and it is written there through no link, whole, before it is put in place
+    (:mod:`hmz.atomic`): where nothing is there yet, or, where `replace`, over what is. It keeps
+    its mode, and its times where they can be set once it is in place.
+
+    Args:
+      source: The file, absolute: the links in its directory followed, its own name never.
+      into: Where the copy goes, absolute.
+      readable: What the agent may read, judging a path where its links lead.
+      writable: What it may write, judging a path where its links lead.
+      replace: Whether to write over what is at `into`, rather than refuse it.
+
+    Raises:
+      PermissionError: Where `readable` keeps the agent from `source`, or `writable` from `into`.
+      FileNotFoundError: Where `source` is not there, or a directory missing on the way to
+        `into` is not one `writable` lets be made.
+      FileExistsError: Where something is at `into` already, and it is not to be replaced.
+      OSError: `ELOOP` where `source` is a link, `EINVAL` where it is neither that nor a regular
+        file, and whatever else the system said.
+    """
+    with Resolved.of(source) as found:
+        seen = found.entry()
+        if seen is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), found.at)
+        if not stat.S_ISREG(seen.st_mode):
+            why = errno.ELOOP if stat.S_ISLNK(seen.st_mode) else errno.EINVAL
+            raise OSError(why, "not a regular file reached through no link", found.at)
+        if not found.allowed(readable, seen):
+            raise PermissionError(errno.EACCES, "the agent may not read it", found.at)
+        with Resolved.of(into, make=writable) as target:
+            if not target.allowed(writable, target.entry()):
+                raise PermissionError(
+                    errno.EACCES, "the agent may not write it", target.at
+                )
+            with os.fdopen(found.reopened(seen), "rb") as reading:
+                (writes if replace else creates)(
+                    target.name,
+                    iter(lambda: reading.read(1 << 20), b""),
+                    mode=stat.S_IMODE(seen.st_mode),
+                    dir_fd=target.dir,
+                )
+            # The copy is in place, and stays the copy made where its times cannot be set.
+            with contextlib.suppress(OSError):
+                os.utime(
+                    target.name,
+                    dir_fd=target.dir,
+                    follow_symlinks=False,
+                    ns=(seen.st_atime_ns, seen.st_mtime_ns),
                 )
 
 

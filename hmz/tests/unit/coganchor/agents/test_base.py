@@ -1314,7 +1314,7 @@ def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
     run = _Run(tmp_path / "taken" / "epic")
     agent.epic = run
 
-    with pytest.raises(NotADirectoryError):
+    with pytest.raises(RuntimeError, match="cannot be carried on"):
         child("one")
     run.at = tmp_path / "epic"
     child("two")
@@ -1434,6 +1434,47 @@ def test_what_is_kept_beside_a_clis_sessions_is_no_conversation_of_them(
         if one.is_file()
     )
     assert kept == [f"projects/-where-it-was-had/{session.id}.jsonl"]
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_link_named_for_a_conversation_is_neither_kept_nor_brought_in(
+    tmp_path: Path,
+) -> None:
+    """A link among its files, as an agent could leave where its CLI keeps sessions, is none.
+
+    Not kept, wherever it leads; nor brought in from a kept copy by a fork carrying it on; nor
+    is a kept copy recalled through a link to it.
+    """
+    secret = tmp_path / "secret"
+    secret.write_text("not the agent's\n")
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = _Run(tmp_path / "epic")
+    session = agent.new(tmp_path)
+    session("the codeword is papaya")
+    home = agent.kept()
+    assert home is not None
+    project = home / "projects" / "-where-it-was-had"
+    project.mkdir(parents=True)
+    (project / f"{session.id}.jsonl").write_text(TOLD)
+    (project / f"{session.id}.key").symlink_to(secret)
+
+    session.keep(tmp_path / "snapshot")
+
+    kept = tmp_path / "snapshot" / "projects" / "-where-it-was-had"
+    assert sorted(one.name for one in kept.iterdir()) == [f"{session.id}.jsonl"]
+    (kept / f"{session.id}.again").symlink_to(secret)
+    later = Scripted(backend="claude", script=_forking())
+    later("a conversation of its own first, so that the fork is not named s-1 too")
+    child = later.recall(session.id, tmp_path / "snapshot").fork()
+    later.epic = _Run(tmp_path / "later")
+    child("what was the codeword?")
+    brought = later.kept()
+    assert brought is not None
+    landed = brought / "projects" / "-where-it-was-had"
+    assert sorted(one.name for one in landed.iterdir()) == [f"{session.id}.jsonl"]
+    (tmp_path / "linked").symlink_to(tmp_path / "snapshot")
+    with pytest.raises(RuntimeError, match="which is a link"):
+        later.recall(session.id, tmp_path / "linked")
 
 
 def test_a_conversation_is_kept_only_once_it_is_one(tmp_path: Path) -> None:

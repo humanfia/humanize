@@ -3227,7 +3227,12 @@ def _stop_all(servers: list[_AppServer]) -> None:
 
 
 @merger
-def _ruled(home: Path, names: list[str]) -> None:
+def _ruled(
+    home: Path,
+    names: list[str],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Lets Codex run the `cli`-mode tools named outside its sandbox, and nothing else.
 
     An execpolicy rule allowing a command is one Codex runs without its sandbox -- checked
@@ -3240,7 +3245,10 @@ def _ruled(home: Path, names: list[str]) -> None:
     Args:
       home: The virtual home, built moments ago and not yet started in.
       names: The `cli`-mode tools to rule, each as the one word that runs it.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
     """
+    del readable, writable
     into = home / "rules"
     theirs = into.resolve() if into.is_symlink() else None
     if theirs is not None:

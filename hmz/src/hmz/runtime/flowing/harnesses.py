@@ -1435,7 +1435,7 @@ class HarnessSession:
             self._session.keep(into)
         except NotImplementedError as refused:
             raise UnsupportedOperation(str(refused)) from refused
-        except (RuntimeError, OSError) as refused:
+        except (RuntimeError, OSError, ValueError) as refused:
             shutil.rmtree(into, ignore_errors=True)
             raise SessionError(f"the session cannot be kept: {refused}") from refused
         return Kept(harness, named, into)
