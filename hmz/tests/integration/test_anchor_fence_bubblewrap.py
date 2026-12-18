@@ -477,9 +477,28 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     _fenced_here(net=True)
     work = tmp_path / "work"
     work.mkdir()
-    port = _free()
+    # The port was free a moment ago: where another process takes it before the wrapper binds
+    # it outside, the wrapper says so and ends, and another is tried.
+    for _ in range(20):
+        port = _free()
+        held = _listening(work, tmp_path / "nobody", port)
+        try:
+            answered = _answered(held, port)
+            if _taken(held):
+                continue
+            assert answered == b"ping"
+            assert held.wait(30) == 0, held.stderr
+            return
+        finally:
+            held.kill()
+            held.wait()
+    pytest.fail("every port was taken before the wrapper bound it")
+
+
+def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
+    """A program fenced by bubblewrap with its network cut, echoing one connection at `port`."""
     fence = Fence.of(
-        rules=[(".", READ)], online=False, workdir=work, home=tmp_path / "nobody"
+        rules=[(".", READ)], online=False, workdir=work, home=home
     ).granting(listen=[port])
     serve = (
         "import socket\n"
@@ -487,7 +506,7 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
         f"s.bind(('127.0.0.1', {port})); s.listen()\n"
         "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
     )
-    held = subprocess.Popen(
+    return subprocess.Popen(
         [
             str(binary.here()),
             "internal",
@@ -505,21 +524,37 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
         stderr=subprocess.PIPE,
         text=True,
     )
+
+
+def _answered(held: subprocess.Popen[str], port: int) -> bytes | None:
+    """What a connection to `port` on this machine is answered, once anything listens there.
+
+    The bridge outside is up as soon as the wrapper is, and waits for the inside. None where
+    the wrapper ended before anything answered.
+    """
+    for _ in range(100):
+        if held.poll() is not None:
+            return None
+        try:
+            return _echoed(socket.create_connection(("127.0.0.1", port)))
+        except OSError:
+            time.sleep(0.1)
+    pytest.fail("nothing listened at the port outside")
+
+
+#: What the wrapper says, as it ends with 126, where another process holds the port it was to
+#: bind outside before the fence goes up.
+_TAKEN = "hmz internal fence: [Errno 98] Address already in use"
+
+
+def _taken(held: subprocess.Popen[str]) -> bool:
+    """Whether the wrapper ended for another process holding its port, as it says it did."""
     try:
-        # The bridge outside is up as soon as the wrapper is, and waits for the inside.
-        for _ in range(100):
-            try:
-                answered = _echoed(socket.create_connection(("127.0.0.1", port)))
-                break
-            except OSError:
-                time.sleep(0.1)
-        else:
-            pytest.fail("nothing listened at the port outside")
-        assert answered == b"ping"
-        assert held.wait(30) == 0, held.stderr
-    finally:
-        held.kill()
-        held.wait()
+        code = held.wait(10)
+    except subprocess.TimeoutExpired:
+        return False
+    said = held.stderr.read() if held.stderr is not None else ""
+    return code == 126 and _TAKEN in said.splitlines()
 
 
 def test_a_name_the_program_changes_beside_the_relay_sends_the_wrapper_nowhere(
