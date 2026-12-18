@@ -133,16 +133,31 @@ _ENV = "▤"
 _LIMITS = {"cost": "cost", "output": "output tokens", "time": "time"}
 
 
-def _progress(one: Mapping[str, Any]) -> str:
-    """How far along a call says it, as its row appends it to its name: `` where it says nothing.
+def _figure(value: object) -> str:
+    """One number a call reports of its progress, as its row shows it.
 
-    `done` of `total` where it gave a total, `done` alone where it gave none, and neither
-    from a host of a protocol before 4.14 -- which sends no such fields to read.
+    A float as its shortest text, without the point of a whole one (`7`, not `7.0`); anything
+    else as its text, which is how one that is not finite arrives (`Infinity`, as the line
+    encoder writes it) and may hold the brackets of markup.
+    """
+    if isinstance(value, float):
+        return repr(value).removesuffix(".0")
+    return escape(str(value))
+
+
+def _progress(one: Mapping[str, Any]) -> str:
+    """How far along a call says it is, as its row appends it to its name.
+
+    `done` of `total` where it gave a total, `done` alone where it gave none, and nothing where
+    it has reported nothing -- or comes from a host of a protocol before 4.14, which sends no
+    such fields to read.
     """
     done, total = one.get("done"), one.get("total")
     if done is None:
-        return "" if total is None else f" /{total:g}"
-    return f" {done:g}" if total is None else f" {done:g}/{total:g}"
+        return ""
+    if total is None:
+        return f" {_figure(done)}"
+    return f" {_figure(done)}/{_figure(total)}"
 
 
 def _flowing(started: str, calls: Sequence[Mapping[str, Any]]) -> list[str]:

@@ -262,7 +262,7 @@ export function lasting(seconds) {
  */
 export function progressOf(call) {
   const { done, total } = call
-  if (done == null) return total == null ? '' : `/${total}`
+  if (done == null) return ''
   return total == null ? `${done}` : `${done}/${total}`
 }
 
