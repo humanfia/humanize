@@ -6,13 +6,15 @@ down in here would be wrong the week after it was written -- so they are fetched
 OpenLLMPrices, which is one JSON file of them, and kept in Humanize's directory for this
 machine.
 
-Save one thing that list does not say: what a request costs at a service tier dearer than the
-standard one -- Claude's fast mode, twice every standard rate on the models it is sold for.
-OpenLLMPrices prices every model at its standard tier alone, and a token served faster is priced
-as itself or not at all, never at the standard rate and called the whole of it. So what the
-providers publish of their tiers is written down here (:data:`_SERVED`), with where it was read
-and when; a tier or a model it does not name leaves a request served there counted at no
-money, and not known.
+Save two things that list does not say. What a request costs at a service tier dearer than the
+standard one -- Claude's fast mode, and OpenAI's, twice every standard rate on the models they
+are sold for. OpenLLMPrices prices every model at its standard tier alone, and a token served
+faster is priced as itself or not at all, never at the standard rate and called the whole of
+it. So what the providers publish of their tiers is written down here (:data:`_SERVED`), with
+where it was read and when; a tier or a model it does not name leaves a request served there
+counted at no money, and not known. And what a request costs where it was served from a place
+its provider charges more for -- OpenAI's data-residency hosts (:data:`_PLACED`): a multiple of
+everything the request comes to.
 
 Two rules hold this whole module up. **Nothing here may cost a prompt its responsiveness**:
 `price` and `cost` read what was already kept and never reach for the network, and fetching
@@ -60,13 +62,17 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 __all__ = [
+    "OPENAI_RESIDENCY",
     "SOURCE",
     "Listing",
+    "Placed",
     "Price",
     "PriceError",
     "Quote",
+    "Served",
     "cost",
     "due",
+    "placed",
     "price",
     "read",
     "ready",
@@ -139,14 +145,53 @@ _HOUR = "cache_write_1h"
 #: Every kind a price is put against: the ones the list prices, and the ones billed as them.
 _PRICED = frozenset({*_CATEGORIES.values(), *_BILLED})
 
+
+@dataclass(frozen=True, slots=True)
+class Served:
+    """What one model costs at one service tier, as its provider publishes it.
+
+    Attributes:
+      multiple: Of each rate the list gives it at the standard tier.
+      of_line: Whether, past a long-context line, it is that multiple of the line's rate --
+        OpenAI's rule, "for the same context length" -- rather than of the standard rate
+        across the whole window, which is Anthropic's.
+    """
+
+    multiple: float
+    of_line: bool
+
+
+#: Each provider's fast tier, as :data:`_SERVED` gives it to the models whose pages say so:
+#: twice each standard rate, and past a long-context line by that provider's rule.
+_ANTHROPIC_FAST = Served(2.0, of_line=False)
+_OPENAI_FAST = Served(2.0, of_line=True)
+
+#: The OpenAI models whose own page says what Fast costs (:data:`_SERVED`), each in one of three
+#: wordings of one rule, read 2026-12-17: "Fast mode costs twice the Standard rate for the same
+#: context length" (GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.2 Astra), "Fast mode is priced at 2x the
+#: applicable rates" (GPT-6 Astra, GPT-6 Sol, GPT-6 Luna) and "Fast mode prices are 2x
+#: Standard" (GPT-6.1 Sol, GPT-6.1 Terra), each page pricing a prompt past 272K input tokens
+#: at its own long-context rates "for the full request". The GPT-5.6 models and GPT-5.5 say
+#: nothing of Fast, so a fast request of theirs is not known.
+_OPENAI_FAST_MODELS = (
+    "gpt-6.3-astra",
+    "gpt-6.2-sol",
+    "gpt-6.2-astra",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+)
+
 #: What a request served at a service tier dearer than the standard one costs, as a multiple of
 #: each rate the list gives it at the standard tier -- by the tier, as the provider names what
-#: it served, and by the model, as the list names it. Under every long-context line alone: what
-#: a tier costs past one, nothing here says (:meth:`Listing.tiered`). Each figure is the
-#: provider's own, as published where and when its comment says. A tier or a model not here
-#: has no price at all: a request served there counts for no money -- its standard price is
-#: no floor under what it cost, a Batch request costing half -- and is not known.
-_SERVED: Mapping[str, Mapping[str, float]] = MappingProxyType(
+#: it served, and by the model, as the list names it -- and past a long-context line by its
+#: provider's rule (:class:`Served`). Each figure is the provider's own, as published where and
+#: when its comment says. A tier or a model not here has no price at all: a request served
+#: there counts for no money -- its standard price is no floor under what it cost, a Batch
+#: request costing half -- and is not known.
+_SERVED: Mapping[str, Mapping[str, Served]] = MappingProxyType(
     {
         "fast": MappingProxyType(
             {
@@ -156,14 +201,55 @@ _SERVED: Mapping[str, Mapping[str, float]] = MappingProxyType(
                 # of it -- $8 and $40 a million input and output tokens on Claude Opus 5.5,
                 # $16 and $80 on Claude Fable 5.2 and Claude Mythos 5.2, $10 and $50 on Claude
                 # Opus 5: each twice that model's standard price.
-                "claude-opus-5-5": 2.0,
-                "claude-fable-5-2": 2.0,
-                "claude-mythos-5-2": 2.0,
-                "claude-opus-5": 2.0,
+                "claude-opus-5-5": _ANTHROPIC_FAST,
+                "claude-fable-5-2": _ANTHROPIC_FAST,
+                "claude-mythos-5-2": _ANTHROPIC_FAST,
+                "claude-opus-5": _ANTHROPIC_FAST,
+                # OpenAI, each model's own page under developers.openai.com/api/docs/models/
+                # (:data:`_OPENAI_FAST_MODELS`). Fast is what OpenAI renamed priority processing
+                # on July 30, 2026, and what Codex asks as `priority`.
+                **dict.fromkeys(_OPENAI_FAST_MODELS, _OPENAI_FAST),
             }
         ),
     }
 )
+
+
+@dataclass(frozen=True, slots=True)
+class Placed:
+    """What a request served from one place costs, as its provider publishes it.
+
+    Attributes:
+      multiple: Of everything the request comes to: every kind, every tier and every line of
+        it, its one-hour writes included.
+      before: The models it does not hold for, as the list names them: those its provider
+        released before the date its rule starts at, as far as anything here knows. Every
+        other model takes it, one whose release Humanize does not know among them -- which may
+        count more than such a request cost, and never less.
+    """
+
+    multiple: float
+    before: frozenset[str]
+
+
+#: Where a request is served from that its provider charges more for, by what Humanize calls
+#: the place (:func:`tiered`, `place`), as each provider publishes it where and when its
+#: comment says.
+OPENAI_RESIDENCY = "openai-residency"
+_PLACED: Mapping[str, Placed] = MappingProxyType(
+    {
+        # OpenAI, "Data residency", developers.openai.com/api/docs/guides/data-residency, read
+        # 2026-12-17: "Data residency endpoints are charged a 10% uplift for models released on
+        # or after March 5, 2026", a request reaching one by its host -- a regional prefix
+        # before api.openai.com (:func:`placed`). No model is known here to be older.
+        OPENAI_RESIDENCY: Placed(1.1, frozenset()),
+    }
+)
+
+#: The hosts taken for OpenAI's data-residency endpoints: a regional prefix before
+#: api.openai.com, as the same guide lists them (us, eu, au, in, jp, ca, sg, kr, gb, ae) -- and
+#: any other prefix there, so that a region added later is priced over rather than under.
+_RESIDENT = re.compile(r"[a-z0-9-]+\.api\.openai\.com")
 
 #: What a service tier is marked as whose name could be read as something else -- a number, as a
 #: long-context line is, or one with a mark's own `>` in it: a tier nothing here prices.
@@ -353,6 +439,7 @@ class Listing:
         *,
         hour: float = 0.0,
         tier: str = "",
+        place: str = "",
     ) -> dict[str, float]:
         """Which of one request's tokens the list prices at a tier other than the standard one.
 
@@ -369,6 +456,8 @@ class Listing:
             too.
           tier: The service tier it was served at, as its provider names it -- `fast` -- or ""
             for the standard one.
+          place: Where it was served from, as :data:`_PLACED` names a place its provider
+            charges more for -- :data:`OPENAI_RESIDENCY` -- or "" for anywhere else.
 
         Returns:
           Its tokens by kind, each under `<kind>><line>` for every line its prompt is past,
@@ -377,10 +466,11 @@ class Listing:
           a higher line than before, is told by what each of its marks rises by. A request
           served at a service tier has them under `<kind>><tier>` instead, priced at that
           tier's multiple of the standard rates -- and, past a line, under
-          `<kind>><tier>><line>` for every line it is past, which nothing here prices: what a
-          tier costs past a line, beside what the line costs, no provider here has said.
-          Empty for a request at the standard tier under every line, and for a model nobody
-          lists -- which :meth:`quote` is the one to say.
+          `<kind>><tier>><line>` for every line it is past, priced by its provider's rule for
+          a tier past a line (:class:`Served`). A request served from a place has every kind
+          of it under `<kind>>@<place>` too, which multiplies all it comes to. Empty for a
+          request at the standard tier under every line and from no such place, and for a
+          model nobody lists -- which :meth:`quote` is the one to say.
         """
         listed = self.price(model)
         if listed is None:
@@ -406,6 +496,14 @@ class Listing:
             }
             if hour > 0:
                 marked[f"{_HOUR}>{mark}"] = hour
+        if place:
+            marked |= {
+                f"{kind}>@{place}": tokens
+                for kind, tokens in request.items()
+                if kind in _PRICED and tokens > 0
+            }
+            if hour > 0:
+                marked[f"{_HOUR}>@{place}"] = hour
         return marked
 
     def quote(
@@ -433,10 +531,13 @@ class Listing:
             next is priced at that line, and what its rates charge beyond the standard ones is
             added -- nothing for a kind no tier up to it prices, which costs there what it
             costs below. What was served at a service tier this model has a price at is
-            priced at it, its multiple of the rate each kind was counted at; at any other, or
-            past a line, it counts for no money and is not known. One-hour writes past a line
-            or at a tier are counted in `hour` too, and what the line or the tier charges for
-            them beyond the standard one-hour surcharge is added the same way.
+            priced at it, its multiple of the rate each kind was counted at -- past a line, of
+            the line's rate or of the standard one, by its provider's rule (:class:`Served`);
+            at any other tier it counts for no money and is not known. One-hour writes past a
+            line or at a tier are counted in `hour` too, and what the line or the tier charges
+            for them beyond the standard one-hour surcharge is added the same way. What was
+            served from a place its provider charges more for (`<kind>>@<place>`) multiplies
+            all of it (:class:`Placed`), and a place nothing here knows is not known.
 
         Returns:
           The quote: complete, at nought dollars, for no tokens at all.
@@ -466,22 +567,29 @@ def _reckoned(
     priced = False
     missing: list[str] = []
     # What was served at a service tier nothing here prices this model at, or at one past a
-    # long-context line, by kind: priced at nothing, since its standard price is no floor
-    # under it -- a Batch request costs half.
+    # long-context line its provider has no rule here for, by kind: priced at nothing, since
+    # its standard price is no floor under it -- a Batch request costs half.
     unserved: dict[str, float] = {}
-    # A request served at a tier past a line is marked at every line it is past, so the most
-    # marked at any of them is all of those requests, which no line counts twice.
-    lined: dict[tuple[str, str], float] = {}
+    # What was served at a tier past a line, by kind and tier, and by line: a request is marked
+    # at every line it is past, so the most marked at any of them is all of those requests.
+    lined: dict[tuple[str, str], dict[str, float]] = {}
+    # Where requests were served from, by place: every kind of such a request is marked there.
+    places: dict[str, list[str]] = {}
     for marked, tokens in (tiered or {}).items():
         kind, _, mark = marked.partition(">")
-        if tokens > 0 and _serving(mark) and _multiple(listed, mark) is None:
-            tier, _, line = mark.partition(">")
-            if line:
-                lined[kind, tier] = max(lined.get((kind, tier), 0.0), tokens)
-            else:
-                unserved[kind] = unserved.get(kind, 0.0) + tokens
-    for (kind, _), tokens in lined.items():
-        unserved[kind] = unserved.get(kind, 0.0) + tokens
+        if mark.startswith("@"):
+            places.setdefault(mark[1:], []).append(marked)
+            continue
+        if tokens <= 0 or not _serving(mark):
+            continue
+        tier, _, line = mark.partition(">")
+        if line:
+            lined.setdefault((kind, tier), {})[line] = tokens
+        elif _served(listed, tier) is None:
+            unserved[kind] = unserved.get(kind, 0.0) + tokens
+    for (kind, tier), at_lines in lined.items():
+        if _served(listed, tier) is None:
+            unserved[kind] = unserved.get(kind, 0.0) + max(at_lines.values())
     for kind, tokens in usage.items():
         if tokens <= 0:
             continue
@@ -531,11 +639,13 @@ def _reckoned(
     past: dict[str, dict[int, float]] = {}
     for marked, tokens in (tiered or {}).items():
         kind, _, mark = marked.partition(">")
+        if mark.startswith("@") or ">" in mark:
+            continue  # a place, or a tier past a line: reckoned below
         if mark.isdigit() and int(mark) in at:
             past.setdefault(kind, {})[int(mark)] = tokens
             continue
-        multiple = _multiple(listed, mark)
-        if multiple is None:
+        served = _served(listed, mark)
+        if served is None:
             if tokens > 0:
                 # A line this list has no tier at, or a service tier nothing here prices
                 # this model at there: nothing here can price either, and what was served at
@@ -548,7 +658,49 @@ def _reckoned(
         rate = _surcharge(per) if kind == _HOUR else per.get(_named(per, kind))
         if rate is not None and tokens > 0:
             priced = True
-            total += _dollars(tokens, (multiple - 1.0) * rate)
+            total += _dollars(tokens, (served.multiple - 1.0) * rate)
+    for (kind, tier), at_lines in lined.items():
+        served = _served(listed, tier)
+        if served is None:
+            # Priced at nothing above, and named.
+            missing.extend(f"{kind}>{tier}>{line}" for line in at_lines)
+            continue
+        cheaper = _surcharge(per) if kind == _HOUR else per.get(_named(per, kind))
+        if not served.of_line:
+            # Anthropic's rule: the tier's multiple of the standard rate across the whole
+            # window, whatever line the prompt is past.
+            if cheaper is not None:
+                priced = True
+                total += _dollars(
+                    max(at_lines.values()), (served.multiple - 1.0) * cheaper
+                )
+            continue
+        # OpenAI's rule: the tier's multiple of the rate for the same context length, each band
+        # -- what ended past this line and short of the next -- at its own line's rate.
+        known = sorted(
+            int(line) for line in at_lines if line.isdigit() and int(line) in at
+        )
+        if len(known) != len(at_lines):
+            missing.extend(
+                f"{kind}>{tier}>{line}"
+                for line in at_lines
+                if not (line.isdigit() and int(line) in at)
+            )
+        for nth, line in enumerate(known):
+            above = at_lines[str(known[nth + 1])] if nth + 1 < len(known) else 0.0
+            band = at_lines[str(line)] - above
+            if not band:
+                continue
+            line_rate = (
+                _surcharge(at[line])
+                if kind == _HOUR
+                else at[line].get(_named(per, kind))
+            )
+            if line_rate is None or cheaper is None:
+                missing.append(f"{kind}>{tier}>{line}")
+                continue
+            priced = True
+            total += _dollars(band, served.multiple * line_rate - cheaper)
     for kind, marked in past.items():
         named = _named(per, kind)
         for nth, line in enumerate(lines):
@@ -576,6 +728,17 @@ def _reckoned(
                 # counted at.
                 priced = True
                 total += _dollars(band, dearer - cheaper)
+    # Served from a place its provider charges more for: that multiple of all of it, every
+    # kind, tier and line -- one place apiece, which two at once would not be.
+    if len(places) > 1:
+        missing.extend(mark for marks in places.values() for mark in marks)
+    elif places:
+        ((place, marks),) = places.items()
+        multiple = _place_multiple(listed, place)
+        if multiple is None:
+            missing.extend(marks)
+        else:
+            total *= multiple
     # A sum past what a float holds is no sum of dollars, however each part of it was priced.
     return Quote(total, not missing and math.isfinite(total), tuple(missing)), priced
 
@@ -619,7 +782,12 @@ def price(model: str) -> Price | None:
 
 
 def tiered(
-    request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
+    request: Mapping[str, float],
+    model: str,
+    *,
+    hour: float = 0.0,
+    tier: str = "",
+    place: str = "",
 ) -> dict[str, float]:
     """Which of one request's tokens the list kept now prices at a tier not the standard one.
 
@@ -630,7 +798,23 @@ def tiered(
         listing = read()
     except PriceError:
         return {}
-    return listing.tiered(request, model, hour=hour, tier=tier)
+    return listing.tiered(request, model, hour=hour, tier=tier, place=place)
+
+
+def placed(base_url: str) -> str:
+    """The place a request sent to an endpoint is served from, as :data:`_PLACED` names one.
+
+    Args:
+      base_url: Where the requests go, as a provider's settings name it.
+
+    Returns:
+      :data:`OPENAI_RESIDENCY` for one of OpenAI's data-residency hosts, and "" for any
+      other, which this module charges nothing more for.
+    """
+    from urllib.parse import urlsplit
+
+    host = (urlsplit(base_url).hostname or "").lower()
+    return OPENAI_RESIDENCY if _RESIDENT.fullmatch(host) else ""
 
 
 def cost(
@@ -672,22 +856,35 @@ def _serving(mark: str) -> bool:
     return mark[:1].isalpha()
 
 
-def _multiple(listed: Price, tier: str) -> float | None:
+def _served(listed: Price, tier: str) -> Served | None:
     """What a request of one model served at one service tier costs, by its standard rates.
 
-    The multiple :data:`_SERVED` gives that model at that tier, the model matched as the list
-    names it, its punctuation aside; None for a tier or a model it does not give, and for a
-    tier past a long-context line (`fast>200000`).
+    What :data:`_SERVED` gives that model at that tier, the model matched as the list names
+    it, its punctuation aside; None for a tier or a model it does not give.
     """
     served = _SERVED.get(tier, {})
     return next(
         (
-            multiple
-            for model, multiple in served.items()
+            said
+            for model, said in served.items()
             if _squash(model) == _squash(listed.model)
         ),
         None,
     )
+
+
+def _place_multiple(listed: Price, place: str) -> float | None:
+    """What all of a request of one model served from one place costs, as a multiple.
+
+    :data:`_PLACED`'s multiple, or 1 for a model it names as released before its rule; None
+    for a place nothing here knows.
+    """
+    said = _PLACED.get(place)
+    if said is None:
+        return None
+    if any(_squash(model) == _squash(listed.model) for model in said.before):
+        return 1.0
+    return said.multiple
 
 
 def _named(per: Mapping[str, float], kind: str) -> str:

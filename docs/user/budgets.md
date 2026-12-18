@@ -108,6 +108,32 @@ A check before the start, such as `hmz flow check` or the **New epic** page, rea
 
 To learn whether strict cost caps are on for an epic before you start it, and whether they hold accounted spending, read `strict_cost_caps` (`on` and `accounted`) in the output of `hmz flow check --json`, or `Run.strict_cost_caps` in the [SDK](../reference/sdk.md). A run reads the setting once, as it is checked or starts, and keeps what it read until it ends.
 
+A turn at a fast service tier is priced at that tier: an epic whose agent asks for `fast` on a model nobody gives a fast price does not start under strict cost caps, with a line such as `nobody lists a price for codex@gw/gpt-5.5 (via coder) at its fast tier`.
+
+### Accounted Codex turns {#accounted-codex}
+
+Under `strict_cost_caps = "accounted"`, a Codex agent whose account was made the `openai-gateway` or `azure` way is accounted. Its turns are counted from what Codex announces as each response completes and from the record it writes of each response in the session's log, priced at list prices. A turn counts as accounted once both agree, response by response, count for count; anything else, such as a response announced with no usage or one recorded but never announced, leaves the turn's spending not known. A response recorded at another model than the turn asked for is charged at both, the figure higher than the bill rather than lower.
+
+For such an agent, Humanize starts Codex with whatever it would spend outside those records switched off: Codex's own agents, its own web search (the agent keeps its network permission), image generation, audio transcription, goals, the connection retry that never gives up, compaction after a turn, and the provider's own request and stream retries and its WebSocket transport. A goal is turns Codex takes by itself, so such an agent cannot `pursue` one. It checks, as each session opens, that Codex runs with all of that as asked, for the session's own directory and under the requirements Codex runs with.
+
+Humanize refuses, in the epic's start sentence, a Codex agent that:
+
+- runs any other way: a ChatGPT sign-in (its figures are API-equivalent rather than billed, which Humanize does not tell apart yet), an OpenAI API key on Codex's built-in provider (which retries a billed request without saying so), an access token or a workload identity (how these are billed is not established), Bedrock, a local model, or the account the machine is already signed into;
+- turns on something switched off above: `own_agents=True`, `memory=True`, or one of those features.
+
+A session's turns are not known, and under a strict cost cap refused before anything is sent, when its check finds something else in force, such as a managed setting or a requirement that overrides one of those switches or names a reviewer other than Humanize for approvals; when it is a fork of another session, or a conversation picked up again by a Codex that did not open it, such as after Humanize restarted it, both of which Codex opens without announcing each response; and for a `/compact` or a `/review`. A word a flow puts into such a turn while a strict cost cap holds it is taken as the next turn instead, and otherwise leaves the turn's spending not known.
+
+What an accounted Codex turn cannot see, and so does not count:
+
+- A request resent below Codex: by a gateway or the upstream, by a sign-in refreshed, or by a redirect.
+- A compaction request refused for overflowing the model's context, which Codex tries again on a shorter history. Such a refusal is normally not billed.
+- A gateway's own prices: the figure is what OpenAI's list prices would bill, not the gateway's or an Azure deployment's invoice.
+- A model change the backend does not announce: the record names the model asked for, which is what is charged.
+- A fast turn's tier left off the request because Codex's own model list does not offer it there: priced fast all the same, so the figure is higher than the bill.
+- An OpenAI project whose own service tier setting is Fast. Codex sends no tier for a standard turn, and OpenAI then serves at the project's setting, at twice the price Humanize counts. Keep a project used this way at the standard tier.
+
+A custom provider pointed at one of OpenAI's data residency hosts, such as `https://eu.api.openai.com/v1`, is priced 10% higher, OpenAI's uplift there, for every model not known to predate it.
+
 ## Limits set by a flow
 
 A flow can add tighter limits of its own: a budget for a subflow it calls, or a time and output-token limit for a single turn. These limits are built into the flow. The tighter limit always wins, so a flow can never spend more than the epic's budget.

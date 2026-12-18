@@ -218,10 +218,28 @@ def sandboxing(fence: Fence | None, service_tier: str = "default") -> dict[str, 
     Returns:
       The settings to send with the thread. :func:`turning` is what a turn of it takes.
     """
-    service = "priority" if service_tier == "fast" else "default"
+    service = _PRIORITY if service_tier == _FAST else "default"
     if fence is None:
         return {"serviceTier": service}
     return {"serviceTier": service} | (_WRITING if fence.writes else _READING)
+
+
+#: The common tier that buys lower latency, as the price list names it too, and Codex's own
+#: word for it, which a thread and a turn are sent.
+_FAST = "fast"
+_PRIORITY = "priority"
+
+
+def served(settings: Mapping[str, Any]) -> str:
+    """The tier a call sent with these settings is priced at, as the price list names it.
+
+    Args:
+      settings: What the call was sent, :func:`sandboxing`'s `serviceTier` among them.
+
+    Returns:
+      `fast` for Codex's `priority`, and "" for the standard tier.
+    """
+    return _FAST if settings.get("serviceTier") == _PRIORITY else ""
 
 
 def turning(settings: Mapping[str, Any]) -> dict[str, Any]:

@@ -117,11 +117,24 @@ each spent, and for one nobody has checked; True only where the driver reports e
 the model that served it, as it lands or in what the attempt ends on. `AgentBase.counting` says
 how well what an agent's turns spend can be known before any turn: `EXACT` where it attributes,
 `UNKNOWN` otherwise, unless its driver counts its turns from its backend's own records for a
-configuration that can be, which answers `ACCOUNTED`; `AgentBase.counting_at(nous)` asks it of
-the agent a turn at a concrete nous is taken by, starting nothing. What an agent spends is taken
-for all it cost (`hmz.flows.Usage.cost_complete`) only where it is exact, and for all it cost
-where what is accounted counts too (`hmz.flows.Usage.cost_accounted`) only where it is exact or
-accounted.
+configuration that can be, which answers `ACCOUNTED`; `AgentBase.uncounted` says, in the words a
+run's admission says it after the route, what keeps it from what the run's strictness takes, or
+"" for nothing said, the engine's own answer. `AgentBase.strictness` (`Strictness`, `OFF` for an
+agent driven by hand) is how strictly the run the agent is part of holds its finite cost limits,
+set by whatever drives the flow before anything asks how well a turn can be counted, and given
+to every stand-in: a driver whose turns can be accounted configures them for it.
+`AgentBase.at(nous)` is the agent a turn at a concrete nous is taken by -- this one at its own,
+else the stand-in made there and kept nowhere, starting and installing nothing -- to be asked
+both. What an agent spends is taken for all it cost (`hmz.flows.Usage.cost_complete`) only where
+it is exact, and for all it cost where what is accounted counts too
+(`hmz.flows.Usage.cost_accounted`) only where it is exact or accounted.
+
+`SessionBase.strictly_capped` says whether the turn about to be taken is held to a finite cost
+limit under strict cost caps, as whatever drives the flow sets it before each turn or goal, and
+the engine tells a stand-in taking that turn. A driver that finds, before it sends anything,
+that it cannot count the turn as the run's strictness takes calls `Attempt.inexact()` and,
+where the turn is so capped, raises `Unrecoverable` rather than send what would only be
+stopped once it had begun to spend; a turn no such limit holds goes on, not known.
 """
 
 from typing import Any
@@ -180,6 +193,7 @@ __all__ = [
     "Skill",
     "Stopped",
     "StreamSessionBase",
+    "Strictness",
     "Toolbox",
     "Unfenced",
     "Unhooked",

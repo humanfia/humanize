@@ -27,7 +27,10 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.harnessdrivers.builtin.codex.settings import _Requirements
+from hmz.harnessdrivers.builtin.codex import accounted
+from hmz.harnessdrivers.builtin.codex.items import _FLEET, _NAMING, _OURS, shown
+from hmz.harnessdrivers.builtin.codex.ledger import DEADLINE
+from hmz.harnessdrivers.builtin.codex.settings import _Requirements, served
 from hmz.harnessdrivers.builtin.codex.settled import (
     REPORTING,
     agents_left,
@@ -60,6 +63,7 @@ if TYPE_CHECKING:
     )
 
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+    from hmz.harnessdrivers.builtin.codex.ledger import Ledger
     from hmz.harnessdrivers.engine import Attempt, Fence, Home
 
 
@@ -110,6 +114,11 @@ class _Running:
     #: turn, in another attempt, on another model.
     attempt: Attempt | None = None
     model: str = ""
+    #: Whether a strict cost cap holds the turn (`SessionBase.strictly_capped`): an accounted
+    #: turn's settlement then waits out the ledger's deadline for its rollout and says why a
+    #: turn it cannot settle is not known, where one nothing holds is neither held up nor
+    #: told about for a quality nobody reads (:meth:`_AppServer._settles`).
+    strictly_capped: bool = False
 
 
 #: What the server calls each of the ways it asks a client to approve something. All three are
@@ -191,43 +200,6 @@ _RECENT_TURNS = 16
 _STDERR_LINES = 32
 _STDERR_SECONDS = 0.2
 
-#: The items that are the agent talking rather than the agent doing something. They are shown
-#: as they complete, there being no words in one before that; everything else is shown as it
-#: starts, since watching a thing run is the point of showing it at all.
-_TALKING = ("agentMessage", "reasoning")
-
-#: The items that are not the agent working at all: what it was told, and what a hook dressed
-#: that up with. Showing one would be showing the prompt back.
-_OURS = ("userMessage", "hookPrompt")
-
-#: What an item says about itself that says nothing about what the agent did: an id names it,
-#: a status says how far along it is, and neither is worth a row of a transcript.
-_NAMING = ("id", "itemId", "status", "threadId", "turnId", "type")
-
-#: Where the words are in each kind of item, read off the schema the server generates for its
-#: own protocol -- the field that says what the agent reached for, rather than the first one it
-#: happens to serialise. An item of a kind that is not here is shown under whatever it does
-#: name itself with: the server grows kinds, and a new one is still work being done.
-_ABOUT = {
-    "collabAgentToolCall": "tool",
-    "commandExecution": "command",
-    "dynamicToolCall": "tool",
-    "fileChange": "changes",
-    "imageGeneration": "revisedPrompt",
-    "imageView": "path",
-    "mcpToolCall": "tool",
-    "plan": "text",
-    "subAgentActivity": "agentPath",
-    "webSearch": "query",
-}
-
-#: The item that is an agent of codex's own rather than a tool it ran. Read off the item's own
-#: kind rather than off what it is shown as: `dynamicToolCall` and `mcpToolCall` are shown as
-#: `Task` too, and neither of them has agents under it. `subAgentActivity` is not here either
-#: -- it is what one of these says while it works rather than one of them starting, and a row
-#: per activity would be a fleet of one agent drawn as ten.
-_FLEET = ("collabAgentToolCall",)
-
 #: The items that are an agent of Codex's own at work: one called up, and what one says while it
 #: works. A server started to run none may still show either, and Codex does not always show
 #: the first of them -- so both are read, off every message, before anything routes it.
@@ -247,18 +219,10 @@ _REROUTED = "model/rerouted"
 #: the try before it may have done its work and been cut off before it said what it spent.
 _RETRYING = "error"
 
-#: What the items every other backend also has are called there, so that one flow's transcript
-#: reads as one transcript -- and so an interface picks the icon it picks for that tool anywhere
-#: else. An item that is not here is shown under the name the server gave it.
-_CALLED = {
-    "collabAgentToolCall": "Task",
-    "commandExecution": "Bash",
-    "dynamicToolCall": "Task",
-    "fileChange": "Edit",
-    "imageView": "Read",
-    "mcpToolCall": "Task",
-    "webSearch": "WebSearch",
-}
+#: What an accounted thread is charged by as each response lands, in place of its running
+#: totals: the response completed, with its id and its usage
+#: (:mod:`hmz.harnessdrivers.builtin.codex.ledger`).
+_COMPLETED = "rawResponse/completed"
 
 
 class _AppServer:
@@ -367,6 +331,17 @@ class _AppServer:
         #: Whether it was started to keep Codex's own agents out (`CodexAgentConfig.own_agents`),
         #: which each thread opened on it is then asked to hold (:meth:`confirm_alone`).
         self.alone = False
+        #: Where its custom provider sends its turns and what each thread it opens with raw
+        #: events spent, for a server started with an accounted launch's controls
+        #: (:func:`~hmz.harnessdrivers.builtin.codex.accounted.controls`), set by whoever
+        #: started it before it is introduced to; None for any other.
+        self.route: accounted.Route | None = None
+        self.ledger: Ledger | None = None
+        #: Why an accounted server tells no thread what each response spent, where it refused
+        #: to be asked for raw events as it was introduced to; "" for one that took it.
+        self.refused = ""
+        #: The tier each thread's turns were last asked to run at, as the price list names it.
+        self._tiers: dict[str, str] = {}
         #: The threads picked back up or forked here that the server may still be saying again
         #: what they had spent -- which it does after answering the pick-up and before answering
         #: anything asked after it -- by the first call asked after (:meth:`_rose`).
@@ -403,9 +378,23 @@ class _AppServer:
             # every session it opens. The project's own name, so that a thread found in
             # Codex's logs says what drove it rather than what the layer driving it was once
             # called.
-            self.call(
-                "initialize", {"clientInfo": {"name": "humanize", "version": "0"}}
-            )
+            introduced: dict[str, Any] = {
+                "clientInfo": {"name": "humanize", "version": "0"}
+            }
+            try:
+                if self.ledger is None:
+                    self.call("initialize", introduced)
+                else:
+                    # Without which no thread is told what each response spent as it lands.
+                    asked = {"capabilities": {"experimentalApi": True}}
+                    self.call("initialize", introduced | asked)
+            except Failed as refused:
+                if self.ledger is None:
+                    raise
+                # Introduced without it: every turn here is then not known, and refused
+                # before it is sent where a strict cost cap holds it.
+                self.refused = f"its app server refused raw events ({refused})"
+                self.call("initialize", introduced)
             self._write({"jsonrpc": "2.0", "method": "initialized", "params": {}})
             with contextlib.suppress(Failed):
                 # What its requirements allow, asked before any thread is opened rather than
@@ -477,6 +466,32 @@ class _AppServer:
             )
         if said is not None:
             raise Unrecoverable(1, self._argv, "", said)
+
+    def unaccounted(self, cwd: str, model: str) -> str:
+        """Why a thread at `cwd` of this accounted server cannot be accounted, as Codex says.
+
+        Asked for each thread opened or picked up, before and after, as :meth:`confirm_alone`
+        is and for its reasons (:func:`~hmz.harnessdrivers.builtin.codex.accounted.unverified`).
+
+        Args:
+          cwd: Where the thread is opened.
+          model: The model it runs.
+
+        Returns:
+          What keeps it from being accounted, or "".
+        """
+        assert self.route is not None  # noqa: S101 -- asked only of an accounted server
+        try:
+            answer = self.call("configRequirements/read", None)
+            configured = self.call("config/read", {"cwd": cwd})
+            auth = self.call(
+                "getAuthStatus", {"includeToken": False, "refreshToken": False}
+            )
+        except Failed as failed:
+            return f"its app server did not say how a thread there is configured ({failed})"
+        return accounted.unverified(
+            configured, answer, auth, model=model, route=self.route
+        )
 
     @property
     def _agents(self) -> list[AgentBase]:
@@ -694,8 +709,9 @@ class _AppServer:
         thread = str(params["threadId"])
         ident = next(self._pending)
         with self._mailbox(ident=ident, thread=thread) as mailbox:
-            if model := params.get("model"):
-                with self._routing:  # bound as the start is answered, where it is read
+            with self._routing:  # bound as the start is answered, where it is read
+                self._tiers[thread] = served(params)
+                if model := params.get("model"):
                     self._accepting[ident] = (thread, str(model))
             try:
                 self._write(
@@ -741,16 +757,14 @@ class _AppServer:
                             named = str(told.get("turnId") or "")
                             if item.get("type") not in _OURS and named in ran:
                                 worked.add(named)
-                            for event in self._shown(
-                                message["method"], told, started, None
-                            ):
+                            for event in shown(message["method"], told, started, None):
                                 if event.kind == "text":
                                     said = event.text
                                 if heard is not None:
                                     heard(event)
                                 else:
                                     say(event.text, sys.stderr)
-                        case "thread/tokenUsage/updated":
+                        case "thread/tokenUsage/updated" | "rawResponse/completed":
                             if message.get("_usage") is not None:
                                 costed.add(str(told.get("turnId") or ""))
                         case "thread/goal/updated":
@@ -795,93 +809,6 @@ class _AppServer:
                     for turn in mine:
                         self._ends(thread, turn, spent_in)
 
-    def _shown(
-        self,
-        method: str,
-        told: Mapping[str, Any],
-        started: set[Any],
-        took: Callable[[str], str | None] | None,
-    ) -> Iterator[Event]:
-        """What one `item/started` or `item/completed` says the agent did, as events.
-
-        Read the same way for a turn and for a goal, which is turns of the model the server
-        starts itself: what the agent reaches for is shown either way.
-
-        Args:
-          method: Which of the two it is.
-          told: Its params.
-          started: The items already shown, by id, which this adds to.
-          took: The session's book of words put into the turn, or None for none.
-
-        Yields:
-          What it said: the agent's message as `text`, and the rest as a turn shows them.
-        """
-        item: dict[str, Any] = told.get("item") or {}
-        kind = str(item.get("type") or "")
-        done = method == "item/completed"
-        # Shown once apiece: as it starts, a thing worth showing being a thing
-        # worth watching run, and otherwise as it completes -- the server need not
-        # have started everything it finishes. An item that names itself with
-        # nothing is not the item shown before it, so it is shown rather than
-        # taken for one already seen.
-        marked = item.get("id")
-        twice = done and marked is not None and marked in started
-        if marked is not None:
-            started.add(marked)
-        if kind == "userMessage" and not done and took:
-            # A word put into this turn, come back around: the server says so
-            # once the model has it, under the name it was sent with.
-            # Everything else on a `userMessage` is the turn's own prompt,
-            # which nobody is waiting to hear about.
-            words = took(str(item.get("clientId") or ""))
-            if words is not None:
-                yield Event(kind="took", text=words)
-        elif kind == "agentMessage" and done:
-            yield Event(kind="text", text=str(item.get("text") or ""))
-        elif kind == "reasoning" and done:
-            # Reasoning is a list of parts rather than one text.
-            parts: list[Any] = item.get("content") or item.get("summary") or []
-            thought = " ".join(str(part) for part in parts)
-            if thought.strip():
-                yield Event(kind="reasoning", text=thought)
-        elif kind in _FLEET:
-            # An agent of its own rather than a tool it ran: both ends of it
-            # are said, since what is under this turn is a fleet and a fleet
-            # that never finished would read as one still working.
-            about = str(item.get(_ABOUT.get(kind, "")) or "")
-            yield Event(
-                kind="subagent-ends" if done else "subagent",
-                text=f"{_CALLED.get(kind, kind)} {about}".strip()[:120],
-                whose=str(marked or ""),
-            )
-        elif kind not in (*_TALKING, *_OURS) and not twice:
-            # Every other item is the agent reaching for something, and every
-            # one of them is shown: a turn spends its minutes here, and an
-            # item this has never heard of is still work being done rather
-            # than a silence to sit through.
-            named = item.get(_ABOUT.get(kind, ""))
-            if isinstance(named, list):
-                # One entry per file changed: the paths are the words.
-                listed = cast("list[Any]", named)
-                named = " ".join(
-                    str(cast("dict[str, Any]", part).get("path", part))
-                    if isinstance(part, dict)
-                    else str(part)
-                    for part in listed
-                )
-            about = str(named or "") or next(
-                (
-                    value
-                    for name, value in item.items()
-                    if name not in _NAMING and isinstance(value, str) and value.strip()
-                ),
-                "",
-            )
-            yield Event(
-                kind="tool",
-                text=f"{_CALLED.get(kind, kind)} {about}".strip()[:120],
-            )
-
     def turn(
         self,
         params: dict[str, Any],
@@ -915,8 +842,10 @@ class _AppServer:
         # The model it runs on: the one it is started with, or for a review -- started with
         # none -- the one the thread last ran on, and the session's own where it ran on none.
         model = str(params.get("model") or self._models.get(thread) or running.model)
+        tier = served(params) if "serviceTier" in params else ""
         with self._routing:
             running.model = model
+            self._tiers[thread] = tier
         with self._mailbox(ident=ident, thread=thread, running=running) as mailbox:
             self._write(
                 {
@@ -929,12 +858,22 @@ class _AppServer:
             said = ""
             failed: str | None = None
             costing = Usage()
+            #: What the records of an accounted turn owed beyond what was charged as it ran,
+            #: by the model each names, and whether it was settled at all.
+            owed: dict[str, Usage] = {}
+            settled = False
+            #: Whether the start was refused, which leaves no turn that could have spent.
+            refused = False
             started: set[Any] = set()  # the items this turn has already shown
             worked = False  # whether the model said or did anything in it
             try:
                 while (message := self._take(mailbox)) is not None:
                     if message.get("id") == ident and "method" not in message:
-                        self._answer(message, said)
+                        try:
+                            self._answer(message, said)
+                        except Failed:
+                            refused = True
+                            raise
                         running.answered = True
                         if not _turn_id(message.get("result")):
                             # Nothing on the stream could then be told apart as this turn's.
@@ -956,19 +895,20 @@ class _AppServer:
                                 # A review's findings, which the message after it repeats
                                 # on codex-cli 0.163.0 and which are the answer without one.
                                 said = str(reviewed.get("review") or said)
-                            for event in self._shown(
+                            for event in shown(
                                 message["method"], told, started, running.took
                             ):
                                 if event.kind == "text":
                                     said = event.text
                                 yield event
-                        case "thread/tokenUsage/updated":
+                        case "thread/tokenUsage/updated" | "rawResponse/completed":
                             # Charged where the stream was read, in the order it was said
                             # (:meth:`_route`): what is left here is what this turn says it
                             # cost, and its budget read as the request lands -- as the turn
                             # spends it rather than once it is over: a turn is minutes long,
                             # and a rate that only moved at the end of one would stand still
-                            # for all of them.
+                            # for all of them. An accounted thread's totals charge nothing:
+                            # each response it completes does.
                             if (risen := message.get("_usage")) is not None:
                                 costing = costing + risen
                                 if running.landed is not None:
@@ -986,15 +926,39 @@ class _AppServer:
                             else:
                                 # A reconnect error can precede a successful completion.
                                 failed = None
+                            if self.ledger is not None and self.ledger.holds(thread):
+                                owed = self._settles(
+                                    thread,
+                                    str(turn_said.get("id") or ""),
+                                    str(turn_said.get("status") or ""),
+                                    running,
+                                    tier,
+                                )
+                                settled = True
                             # The thread may fall idle before this arrives. Only completion
                             # says whether its turn succeeded, so idle cannot close a reader.
                             break
                         case _:  # the rest of the stream is not this turn's to show
                             pass
             finally:
-                if worked and not costing.total and running.attempt is not None:
+                # Left before it completed -- but not refused at its start, which began
+                # nothing -- an accounted turn is settled by nothing: what its records
+                # already hold is charged all the same, and it is not known.
+                left = (
+                    self.ledger is not None
+                    and self.ledger.holds(thread)
+                    and not settled
+                    and not refused
+                )
+                if left and running.turn is not None:
+                    with contextlib.suppress(Exception):
+                        self._owes(thread, running.turn, running, tier)
+                if running.attempt is not None and (
+                    (worked and not costing.total) or left
+                ):
                     # The model was reached, whether or not the turn then landed, and nothing
-                    # said what that cost: not known, never known to be nothing.
+                    # said what that cost: not known, never known to be nothing. Nor is an
+                    # accounted turn left before it completed, which nothing settles.
                     running.attempt.inexact()
                 # Both at once, so that nothing the stream says of this turn after it has
                 # ended can tell it that it is running again: it is remembered as over.
@@ -1034,13 +998,17 @@ class _AppServer:
             if failed is not None:
                 raise Failed(1, self._argv, said, failed)
             # What the turn cost is what its own requests cost, charged to the model it ran
-            # on -- not the rise across it, which is every turn the thread ran meanwhile.
-            spent = int(costing.total)
+            # on -- not the rise across it, which is every turn the thread ran meanwhile --
+            # and what its records owed beyond them, each at the model it names.
+            models = {model or "codex": costing} if costing.total else {}
+            for named, usage in owed.items():
+                models[named] = models[named] + usage if named in models else usage
             yield Event(
                 kind="result",
                 text=said.strip(),
-                tokens={model or "codex": spent} if spent > 0 else {},
-                spent=costing,
+                tokens={one: int(usage.total) for one, usage in models.items()},
+                spent=sum(models.values(), Usage()),
+                models=models if owed else {},
             )
 
     def operate(
@@ -1113,9 +1081,7 @@ class _AppServer:
                         continue
                     match message.get("method"):
                         case "item/started" | "item/completed":
-                            yield from self._shown(
-                                message["method"], told, started, None
-                            )
+                            yield from shown(message["method"], told, started, None)
                             item: dict[str, Any] = told.get("item") or {}
                             if (
                                 message["method"] == "item/completed"
@@ -1147,6 +1113,140 @@ class _AppServer:
                 with self._routing:
                     self._ends(thread, mine, spent_in)
             yield Event(kind="result", text=said or _DONE.get(method, ""))
+
+    def _settles(
+        self, thread: str, turn: str, status: str, running: _Running, tier: str
+    ) -> dict[str, Usage]:
+        """Settles an accounted turn as it completes: what its records owe, and how well known.
+
+        What the thread's records hold beyond what was charged as its responses landed is
+        charged (:meth:`Ledger.owed`): this turn's to its attempt, an earlier turn's to the
+        attempt it was taken in while that is remembered, each at the model it names. This
+        turn's attempt is then accounted where the ledger settles it, and not known otherwise.
+
+        Args:
+          thread: Its thread.
+          turn: The turn `turn/completed` named.
+          status: The status it named.
+          running: The turn, as it is being taken.
+          tier: The tier it asked for, as the price list names it.
+
+        Returns:
+          What this turn's records owed, by the model each names.
+        """
+        ledger = self.ledger
+        assert ledger is not None  # noqa: S101 -- asked only of an accounted thread
+        why = ledger.settle(
+            thread, turn, status, DEADLINE if running.strictly_capped else 0.0
+        )
+        owed = self._owes(thread, turn, running, tier)
+        # Decided again on what that last read found, which may say more.
+        why = why or ledger.settle(thread, turn, status, 0.0)
+        if running.attempt is not None:
+            (running.attempt.inexact if why else running.attempt.accounted)()
+        with self._routing:
+            owner = self._owners.get(thread)
+        session = owner() if owner is not None else None
+        if why and running.strictly_capped and session is not None:
+            session._narrates(f"codex: what this turn spent is not accounted: {why}")
+        return owed
+
+    def _owes(
+        self, thread: str, turn: str, running: _Running, tier: str
+    ) -> dict[str, Usage]:
+        """Charges what an accounted thread's records hold beyond what was charged live.
+
+        Asked as a turn of the thread completes, and as one is left before it does: a record
+        on disk is charged either way (:meth:`Ledger.owed`). This turn's go to its attempt; an
+        earlier turn's to the attempt it was taken in while that is remembered, and else to the
+        session's last -- which it then leaves not known, a record found after its turn settled
+        being evidence its settling did not have. Each at the model it names and the tier its
+        own turn asked for.
+
+        Args:
+          thread: Its thread.
+          turn: The turn under way.
+          running: That turn, as it is being taken.
+          tier: The tier it asked for, as the price list names it.
+
+        Returns:
+          What this turn's records owed, by the model each names.
+        """
+        assert self.ledger is not None  # noqa: S101 -- asked only of an accounted thread
+        with self._routing:
+            owner = self._owners.get(thread)
+        session = owner() if owner is not None else None
+        owed: dict[str, Usage] = {}
+        for one, named, kinds, asked in self.ledger.owed(thread):
+            mine = one == turn
+            with self._routing:
+                then = self._spent_in.get((thread, one))
+            attempt = running.attempt if mine else then[0] if then else None
+            at = (
+                tier
+                if mine
+                else self._tiers.get(thread, "")
+                if asked is None
+                else asked
+            )
+            usage = self._marked(kinds, named, at)
+            self._charges(thread, usage, late=True, whose=(attempt, named), owner=owner)
+            if mine:
+                owed[named] = owed[named] + usage if named in owed else usage
+                continue
+            late = attempt or (session._attempting() if session is not None else None)
+            if late is not None:
+                late.inexact()
+        return owed
+
+    def _marked(self, kinds: Mapping[str, float], model: str, tier: str) -> Usage:
+        """One response's usage, marked as the price list prices it: its tier and its place.
+
+        Args:
+          kinds: Its tokens by kind.
+          model: The model it is priced at.
+          tier: The tier it was asked at, as the price list names it, or "".
+
+        Returns:
+          The usage, with every long-context line, tier and place it is past or served at
+          beside its kinds (:meth:`~hmz.coganchor.prices.Listing.tiered`).
+        """
+        listing = self.prices
+        place = "" if self.route is None else self.route.place
+        tiered = (prices.tiered if listing is None else listing.tiered)(
+            kinds, model, tier=tier, place=place
+        )
+        return Usage(dict(kinds), tiered=tiered)
+
+    def _completed(
+        self, thread: str, turn: str, told: Mapping[str, Any], model: str
+    ) -> tuple[Usage | None, str]:
+        """What one `rawResponse/completed` of an accounted thread is charged as it lands.
+
+        Args:
+          thread: Its thread.
+          turn: Its turn.
+          told: The notification's params: the response's id and, where it says it, usage.
+          model: The model its turn asked for, which the notification does not name.
+
+        Returns:
+          The usage, or None for none said; and why the attempt it is of is not known from
+          now on, or "" (:meth:`Ledger.completed`).
+        """
+        ledger = self.ledger
+        assert ledger is not None  # noqa: S101 -- asked only of an accounted thread
+        stated = told.get("usage")
+        tier = self._tiers.get(thread, "")
+        said, why = ledger.completed(
+            thread,
+            turn,
+            str(told.get("responseId") or ""),
+            cast("dict[str, Any]", stated) if isinstance(stated, dict) else None,
+            (model, tier),
+        )
+        if said is None:
+            return None, why
+        return self._marked(said, model, tier), why
 
     def _rose(self, thread: str, told: Mapping[str, Any], model: str) -> Usage | None:
         """What one `thread/tokenUsage/updated` says the thread has spent since the last.
@@ -1480,6 +1580,8 @@ class _AppServer:
         held: list[dict[str, Any]] = []
         charging: tuple[Usage, bool, tuple[Attempt | None, str] | None] | None = None
         owner: weakref.ref[SessionBase] | None = None
+        #: Why what an accounted thread just said leaves an attempt of it not known, or "".
+        unknown = ""
         with self._routing:
             if (ident := message.get("id")) is not None:
                 # Whatever was asked after a thread was picked up is answered after the server
@@ -1505,21 +1607,29 @@ class _AppServer:
                         if active.turn is not None:
                             # Started: the thread runs on its model from here on.
                             self._models[name] = active.model
+                            if self.ledger is not None:
+                                asked = (active.model, self._tiers.get(name, ""))
+                                self.ledger.began(name, active.turn, asked)
                         held, active.pending = active.pending, []
                         break
                 reading = [answering]
             elif thread:
                 mailbox = self._listening.get(thread)
                 active = self._turning.get(thread)
-                usage = message.get("method") == "thread/tokenUsage/updated"
+                # What a thread is charged by: each response it completes, for one this
+                # server keeps a ledger of, and its running totals for any other.
+                kept = self.ledger is not None and self.ledger.holds(thread)
+                usage = message.get("method") == (
+                    _COMPLETED if kept else "thread/tokenUsage/updated"
+                )
                 late = turn in self._ended.get(thread, ())
                 if active is not None and active.starting:
                     if usage and "_usage" not in message:
                         # Read now, in the order it was said, and charged once the start
                         # names whose it is -- or as the turn ends, if it never does.
                         whose = self._spent_in.get((thread, turn)) if late else None
-                        message["_usage"] = self._rose(
-                            thread, told, whose[1] if whose else active.model
+                        self._spent(
+                            message, thread, turn, whose[1] if whose else active.model
                         )
                     active.pending.append(message)
                     return
@@ -1543,16 +1653,19 @@ class _AppServer:
                         ]
                         if starting:
                             whose = (None, starting[-1])
-                    risen = (
-                        message["_usage"]
-                        if "_usage" in message
-                        else self._rose(
+                    if "_usage" not in message:
+                        self._spent(
+                            message,
                             thread,
-                            told,
+                            turn,
                             whose[1] if whose else self._models.get(thread, ""),
                         )
-                    )
-                    message["_usage"] = risen
+                    risen = message["_usage"]
+                    unknown = message.pop("_unknown", "")
+                    if kept and not (active is not None and active.turn == turn):
+                        # A response of no turn of ours under way: one Codex took by itself,
+                        # or one said after its turn settled, which nothing settles now.
+                        unknown = unknown or "a response no turn of ours was taking"
                     if risen is not None:
                         charging = (risen, late, whose)
                         owner = self._owners.get(thread)
@@ -1567,8 +1680,27 @@ class _AppServer:
         if charging is not None:
             risen, late, whose = charging
             self._charges(thread, risen, late=late, whose=whose, owner=owner)
+        if unknown:
+            self._inexacts(thread, turn)
         for mailbox in reading:
             mailbox.put(message)
+
+    def _spent(
+        self, message: dict[str, Any], thread: str, turn: str, model: str
+    ) -> None:
+        """Reads what one message charging a thread says it spent, onto it, held with `_routing`.
+
+        Its `_usage`: what a response an accounted thread completed cost (:meth:`_completed`),
+        with why that leaves its attempt not known as its `_unknown`, or what the running
+        totals of any other thread rose by (:meth:`_rose`).
+        """
+        told: dict[str, Any] = message.get("params") or {}
+        if message.get("method") == _COMPLETED:
+            message["_usage"], message["_unknown"] = self._completed(
+                thread, turn, told, model
+            )
+        else:
+            message["_usage"] = self._rose(thread, told, model)
 
     def _pump(self) -> None:
         """Reads the server's whole stream, handing each message on to whoever it is for.
@@ -1638,7 +1770,22 @@ class _AppServer:
         if not (delegated or retried) and kind != _COMPACTING and method != _REROUTED:
             return
         thread = str(params.get("threadId") or "")
-        turn = str(params.get("turnId") or "")
+        if (
+            kind == _COMPACTING
+            and not (delegated or retried)
+            and self.ledger is not None
+            and self.ledger.holds(thread)
+        ):
+            return  # its records say what each compaction the turn waited for spent
+        self._inexacts(thread, str(params.get("turnId") or ""))
+
+    def _inexacts(self, thread: str, turn: str) -> None:
+        """Says that what an attempt of a thread spent is not known, from the stream's reader.
+
+        The attempt the turn named is of, and the one under way on the thread -- a turn's, a
+        goal's or an operation's -- each for good
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        """
         with self._routing:
             active = self._turning.get(thread)
             whose = self._whose(thread, turn, active)

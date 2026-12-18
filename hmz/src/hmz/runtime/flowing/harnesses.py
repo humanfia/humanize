@@ -117,7 +117,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookResult,
 )
-from hmz.model.budget import Counting
+from hmz.model.budget import Counting, Strictness
 
 from . import harnessing
 from .specs import spelled
@@ -393,6 +393,7 @@ class FlowHarness:
         "_sessions",
         "_spec",
         "prices",
+        "strictness",
     )
 
     def __init__(
@@ -440,6 +441,10 @@ class FlowHarness:
         #: started, set by that run before its first turn; None for the list as it is kept,
         #: read afresh each time -- a chat's.
         self.prices: Listing | None = None
+        #: How strictly the run it serves holds its finite cost limits, set by that run as it
+        #: is made, before anything asks how well a turn here can be counted: every agent
+        #: made here is told it (`AgentBase.strictness`). Off for a chat's.
+        self.strictness = Strictness.OFF
 
     @property
     def name(self) -> str:
@@ -643,24 +648,26 @@ class FlowHarness:
             self._made, config, skills, parent, cwd, carry_on
         )
 
-    def counting(self, nous: str) -> Counting | None:
-        """How well the agent taking this driver's turns at a nous can know what it spends.
+    def at(self, nous: str) -> AgentBase | None:
+        """The agent that would take this driver's turns at a nous, to be asked about them.
 
-        Asked before any session of it: of an agent made as every session's is, and let go
-        (:meth:`hmz.coganchor.agents.AgentBase.counting_at`), so that nothing is started and
-        nothing installed.
+        Made as every session's is, held as strictly as this driver's run, and let go
+        (:meth:`hmz.coganchor.agents.AgentBase.at`), so that nothing is started and nothing
+        installed: what a run's admission asks how well a turn there can be counted.
 
         Args:
           nous: The concrete nous, its own among them.
 
         Returns:
-          How well, or None for a nous no agent can take a turn of this one's at.
+          The agent, or None for a nous no agent can take a turn of this one's at.
 
         Raises:
           ValueError: For a harness driver there that will not load, or whose dependencies
             are not installed.
         """
-        return self._kind(self._config, name=self._name).counting_at(nous)
+        made = self._kind(self._config, name=self._name)
+        made.strictness = self.strictness
+        return made.at(nous)
 
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
@@ -1146,6 +1153,7 @@ class FlowHarness:
         self.crossed(config.machine, cwd)
         agent = self._made_as(config)
         agent.prices = self.prices
+        agent.strictness = self.strictness
         agent.loads(Loaded(name=one.name, at=one.at) for one in skills)
         for listener in self._listeners:
             agent.watch(listener)
@@ -2013,6 +2021,14 @@ class HarnessSession:
             if self._take != take or self._cutting():
                 return ""
             self._running = True
+            turn = self._turn
+        # As the engine holds the turn to it (`Uncounted`): a finite cost limit, under strict
+        # cost caps.
+        self._session.strictly_capped = (
+            self._driver.strictness is not Strictness.OFF
+            and turn is not None
+            and turn.limits.cost is not None
+        )
         if goal:
             return self._session.pursue(body)
         said = ""

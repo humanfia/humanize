@@ -194,10 +194,12 @@ class CodexAgentConfig(AgentConfig):
         shelves a command line of that name, so it never lets out a program of the machine's.
       own_agents: Whether Codex may run agents of its own, on threads of its own and at
         models of its own choosing, which nothing the app server reports says the spending of
-        by model. True, as a bare app server does. False starts the server with both of what
-        lets it (:data:`_AGENTS`, :data:`_MULTI_AGENT`) off, and what runs a model of its own
-        aside (:data:`_ASIDE`), and refuses each thread whose Codex will not say they are
-        off.
+        by model. None for Codex's own default: on, as a bare app server runs, but off where
+        the run holds its cost limits to accounted spending (`strict_cost_caps =
+        "accounted"`), whose turns Codex's own agents would spend outside. False starts the
+        server with both of what lets it (:data:`_AGENTS`, :data:`_MULTI_AGENT`) off, and
+        what runs a model of its own aside (:data:`_ASIDE`), and refuses each thread whose
+        Codex will not say they are off. True asks for them, which such a run refuses.
       strict_config: Whether the app server refuses a setting it does not recognise rather
         than passing over it -- `--strict-config`. False, as Codex's own default is. A flow
         that turns it on finds out at the first turn that a key it names has been renamed by
@@ -227,7 +229,7 @@ class CodexAgentConfig(AgentConfig):
 
     overrides: tuple[tuple[str, str], ...] = ()
     features: tuple[tuple[str, bool], ...] = ()
-    own_agents: bool = True
+    own_agents: bool | None = None
     strict_config: bool = False
     approvals: str = ""
     unsandboxed: tuple[str, ...] = ()
@@ -245,6 +247,6 @@ class CodexAgentConfig(AgentConfig):
         if not self.memory and any(name in _MEMORIES for name, _ in self.features):
             msg = "features names Codex's memory, which memory=False keeps out; drop it"
             raise ValueError(msg)
-        if not self.own_agents and _MULTI_AGENT in dict(self.features):
+        if self.own_agents is False and _MULTI_AGENT in dict(self.features):
             msg = f"features names {_MULTI_AGENT}, which own_agents=False keeps off; drop it"
             raise ValueError(msg)

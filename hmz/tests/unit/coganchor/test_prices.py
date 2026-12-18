@@ -1008,13 +1008,22 @@ _PAST = {"input": 300_000.0, "output": 100.0}
             0.0,
             ("input>fast", "output>fast"),
         ),
-        # Past a long-context line, where nothing here says what fast mode costs beside the
-        # line, likewise.
+        # Past a long-context line, at Anthropic's rule: twice the standard rates across the
+        # whole window, and nothing of the line's.
         (
             "claude-fable-5-2",
             [(_PAST, "fast", 0.0)],
-            0.0,
-            ("input>fast>200000", "output>fast>200000"),
+            2 * (300_000 * 8 + 100 * 40) / 1e6,
+            (),
+        ),
+        # And at OpenAI's: twice the rate for the same context length, under the line and past
+        # it.
+        ("gpt-6.3-astra", [(_SHORT, "fast", 0.0)], 2 * (1000 * 8 + 100 * 40) / 1e6, ()),
+        (
+            "gpt-6.3-astra",
+            [(_PAST, "fast", 0.0)],
+            2 * (300_000 * 16 + 100 * 60) / 1e6,
+            (),
         ),
     ],
 )
@@ -1026,19 +1035,7 @@ def test_a_request_at_a_dearer_tier_is_priced_at_its_published_multiple_or_not_k
     dollars: float,
     missing: tuple[str, ...],
 ) -> None:
-    listing = _with_hours(_written(5, "5m"), _written(8, "1h"))
-    listing["versions"][1]["models"].append(
-        {
-            "id": "claude-fable-5-2",
-            "pricingItems": [
-                _ranged("input", 8, "input <= 200k tokens"),
-                _ranged("output", 40, "input <= 200k tokens"),
-                _ranged("input", 16, "input > 200k tokens"),
-                _ranged("output", 60, "input > 200k tokens"),
-            ],
-        }
-    )
-    _source(tmp_path, monkeypatch, listing)
+    _source(tmp_path, monkeypatch, _served_listing())
     assert prices.refresh(wait=True)
     read = prices.read()
 
@@ -1053,6 +1050,81 @@ def test_a_request_at_a_dearer_tier_is_priced_at_its_published_multiple_or_not_k
     assert quote.dollars == pytest.approx(dollars)
     assert set(quote.missing) == set(missing)
     assert quote.complete == (not missing)
+
+
+def _served_listing() -> dict[str, Any]:
+    """The list the tier and place cases price by: lined Fable and GPT beside the hours."""
+    listing = _with_hours(_written(5, "5m"), _written(8, "1h"))
+    listing["versions"][1]["models"] += [
+        {
+            "id": "claude-fable-5-2",
+            "pricingItems": [
+                _ranged("input", 8, "input <= 200k tokens"),
+                _ranged("output", 40, "input <= 200k tokens"),
+                _ranged("input", 16, "input > 200k tokens"),
+                _ranged("output", 60, "input > 200k tokens"),
+            ],
+        },
+        {
+            "id": "gpt-6.3-astra",
+            "pricingItems": [
+                _ranged("input", 8, "input <= 272k tokens"),
+                _ranged("output", 40, "input <= 272k tokens"),
+                _ranged("input", 16, "input > 272k tokens"),
+                _ranged("output", 60, "input > 272k tokens"),
+            ],
+        },
+    ]
+    return listing
+
+
+@pytest.mark.parametrize(
+    ("tier", "place", "dollars", "missing"),
+    [
+        # From one of OpenAI's data-residency hosts: a tenth more of all of it, the fast tier
+        # past a line included; from nowhere it charges more for, as it is.
+        ("", prices.OPENAI_RESIDENCY, 1.1 * (1000 * 8 + 100 * 40) / 1e6, ()),
+        ("fast", prices.OPENAI_RESIDENCY, 1.1 * 2 * (1000 * 8 + 100 * 40) / 1e6, ()),
+        ("", "", (1000 * 8 + 100 * 40) / 1e6, ()),
+        # A place nothing here knows: not known, at what the rest came to.
+        ("", "elsewhere", (1000 * 8 + 100 * 40) / 1e6, ("input>@elsewhere",)),
+    ],
+)
+def test_a_request_from_a_dearer_place_is_priced_at_its_multiple_or_not_known(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tier: str,
+    place: str,
+    dollars: float,
+    missing: tuple[str, ...],
+) -> None:
+    _source(tmp_path, monkeypatch, _served_listing())
+    assert prices.refresh(wait=True)
+    read = prices.read()
+
+    marked = read.tiered(_SHORT, "gpt-6.3-astra", tier=tier, place=place)
+    quote = read.quote(_SHORT, "gpt-6.3-astra", tiered=marked)
+
+    assert quote.dollars == pytest.approx(dollars)
+    assert set(quote.missing) >= set(missing)
+    assert quote.complete == (not missing)
+
+
+@pytest.mark.parametrize(
+    ("base_url", "place"),
+    [
+        ("https://us.api.openai.com/v1", prices.OPENAI_RESIDENCY),
+        ("https://EU.api.openai.com/v1", prices.OPENAI_RESIDENCY),
+        ("https://xy.api.openai.com/v1", prices.OPENAI_RESIDENCY),
+        ("https://api.openai.com/v1", ""),
+        ("https://us.api.openai.com.example/v1", ""),
+        ("https://gateway.example/us.api.openai.com", ""),
+    ],
+)
+def test_a_data_residency_host_is_told_by_its_host_alone(
+    base_url: str, place: str
+) -> None:
+    assert prices.placed(base_url) == place
 
 
 # ------------------------------------------------------------------------------- a quote

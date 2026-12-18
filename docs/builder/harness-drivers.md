@@ -174,6 +174,19 @@ your driver names the serving model of every request, and the CLI spends on no m
 own choosing, such as its own subagents, that it does not report. Where it is `False`, what
 the agent's turns cost is never known: their `Usage.cost_complete` is `false`.
 
+Its `counting` property says how well what its turns spend can be known before any turn:
+`Counting.EXACT` where it attributes, `Counting.UNKNOWN` otherwise, unless your driver counts
+its turns from its backend's own record of each response, under controls it checks as each
+session opens. Such a driver answers `Counting.ACCOUNTED` where the agent's `strictness`, set
+by the run before anything asks, is `Strictness.ACCOUNTED` and its configuration can be
+counted so; calls `Attempt.accounted()` for each attempt it settles from those records, and
+`Attempt.inexact()` for one it cannot. Its `uncounted` property says what keeps the agent's
+turns from that, such as the way its account was made: the epic's start sentence says it after
+the route. Before it sends anything of a turn it finds it cannot count as the run's strictness
+takes, the driver calls `Attempt.inexact()`, and raises `Unrecoverable` where the session's
+`strictly_capped` says a strict cost cap holds the turn, rather than send what would only be
+stopped once it had begun to spend.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them

@@ -91,8 +91,10 @@ import threading
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers.builtin.codex import accounted
+from hmz.harnessdrivers.builtin.codex.ledger import Ledger
 from hmz.harnessdrivers.builtin.codex.server import (
     _KINDS,
     _AppServer,
@@ -120,11 +122,13 @@ from hmz.harnessdrivers.engine import (
     SUBAGENTS,
     AgentBase,
     AgentConfig,
+    Counting,
     Event,
     Failed,
     Moment,
     NativeCommand,
     SessionBase,
+    Strictness,
     Unrecoverable,
     Usage,
     Watchdog,
@@ -456,6 +460,9 @@ class CodexSession(SessionBase):
         #: Where this conversation's last turn of the model was sent, and the sandbox policy
         #: it was sent, which the thread keeps for the turns after -- a review's included.
         self._policed: tuple[_AppServer, str, str] | None = None
+        #: Why this conversation's thread, as it was last opened or picked up on an accounted
+        #: server, cannot be accounted, or "" (:meth:`_thread`).
+        self._unaccounted = ""
 
     @property
     def model(self) -> str:
@@ -741,6 +748,11 @@ class CodexSession(SessionBase):
                 # rather than to whichever the agent hands out by the time somebody types.
                 self._running.on = server
                 self._running.thread = thread
+                self._running.strictly_capped = self.strictly_capped
+                if server.ledger is not None and (
+                    why := server.refused or self._unaccounted
+                ):
+                    self._unaccountable(server, why)
                 if self._id is None:
                     # The run's from here, as its rollout is, whether or not the turn lands.
                     self._tells(thread)
@@ -752,6 +764,7 @@ class CodexSession(SessionBase):
                 said = ""
                 spent: Mapping[str, int] = {}
                 costing = Usage()
+                models: Mapping[str, Usage] = {}
                 # Under a clock: a turn here waits on a queue the server's reader fills, and
                 # an app server that has stopped filling it without stopping fills it never.
                 # The server's own process is what the clock looks at -- a wedge and a long
@@ -763,6 +776,7 @@ class CodexSession(SessionBase):
                         watch.saw()
                         if event.kind == "result":
                             said, spent, costing = event.text, event.tokens, event.spent
+                            models = event.models
                             continue
                         if not self._agent._watchers:
                             # On stderr, where every other backend puts its progress: a turn
@@ -790,7 +804,9 @@ class CodexSession(SessionBase):
                 # has had it already, as the turn said it.
                 say(said, sys.stdout)
             self._adopt(thread)  # a turn has landed, so the session is open
-            yield Event(kind="result", text=said, tokens=spent, spent=costing)
+            yield Event(
+                kind="result", text=said, tokens=spent, spent=costing, models=models
+            )
 
     def _served_on(
         self,
@@ -838,6 +854,10 @@ class CodexSession(SessionBase):
                             raise
                         self._thread(server)
                         self._steps(server)
+                        if server.ledger is not None and (
+                            why := server.refused or self._unaccounted
+                        ):
+                            self._unaccountable(server, why)
                         turned = self._turned(server)
                         policy = json.dumps(turned.get("sandboxPolicy"), sort_keys=True)
                 # Kept by the thread for every turn after, a review's among them.
@@ -861,12 +881,17 @@ class CodexSession(SessionBase):
                 # which the server charges it at. Codex runs it by a reviewer of its own, at
                 # the model it reviews with, whose counts reach the thread as the reviewer's
                 # own, whose spending nothing reports: not known exactly.
+                if server.ledger is not None:
+                    self._unaccountable(server, _REVIEWED)
                 self._attempting().inexact()
                 yield from server.turn(params, self._running, served.method)
             case "thread/name/set":
                 server.call(served.method, params)
                 yield Event(kind="result", text=f"renamed to {served.params['name']}")
             case _:
+                if server.ledger is not None and served.method != "thread/shellCommand":
+                    # A shell command reaches no model; a compaction asked for does.
+                    self._unaccountable(server, _COMPACTED)
                 spent_in = (self._attempting(), self.model)
                 yield from server.operate(served.method, params, spent_in)
 
@@ -881,11 +906,21 @@ class CodexSession(SessionBase):
         the `userMessage` item the turn plays back, which is a `took` event.
 
         Raises:
-          RuntimeError: If no turn is running, so there is none for the server to steer.
+          RuntimeError: If no turn is running, so there is none for the server to steer; or,
+            on a server launched accounted, if a strict cost cap holds the turn.
         """
         running = self._running
         if running.turn is None or running.thread is None or running.on is None:
             raise RuntimeError("no turn is running to be talked to")
+        if running.on.ledger is not None:
+            # Put in while a response may be in flight, which Codex may then leave
+            # unrecorded: refused before it is sent where a strict cost cap holds the turn --
+            # a flow's word is then taken as the next turn -- and otherwise the turn's cost is
+            # not known from here on.
+            if self.strictly_capped:
+                raise RuntimeError(_STEERED)
+            if running.attempt is not None:
+                running.attempt.inexact()
         ticket = self.steering(text)
         try:
             # The server the turn is on rather than the agent's now: they are the same one
@@ -1001,26 +1036,36 @@ class CodexSession(SessionBase):
 
             def opening(settings: dict[str, Any]) -> tuple[str, dict[str, Any]]:
                 opened = {"cwd": self._workspace(), "model": self.model, **settings}
-                return str(
-                    server.call(
-                        # Forked rather than started, for a session cut from another: the
-                        # server loads that thread and answers with a thread of its own
-                        # holding what it had got to, which is this session.
-                        "thread/fork",
-                        {"threadId": self._forked_from, **opened},
-                    )["thread"]["id"]
-                    if self._forked_from is not None
-                    else server.call("thread/start", opened)["thread"]["id"]
-                ), settings
+                if self._forked_from is not None:
+                    # Forked rather than started, for a session cut from another: the server
+                    # loads that thread and answers with a thread of its own holding what it
+                    # had got to, which is this session.
+                    forked = {"threadId": self._forked_from, **opened}
+                    return str(
+                        server.call("thread/fork", forked)["thread"]["id"]
+                    ), settings
+                if server.ledger is None or server.refused:
+                    return str(
+                        server.call("thread/start", opened)["thread"]["id"]
+                    ), settings
+                # Told what each response spends as it lands (:mod:`.ledger`); opened
+                # without it where it is refused, and then not accounted.
+                try:
+                    started = server.call(
+                        "thread/start", opened | {"experimentalRawEvents": True}
+                    )
+                except Failed as refused:
+                    started = server.call("thread/start", opened)
+                    why = f"its app server refused it raw events ({refused})"
+                    self._unaccounted = self._unaccounted or why
+                    return str(started["thread"]["id"]), settings
+                said = started["thread"]
+                server.ledger.opened(str(said["id"]), str(said.get("path") or ""))
+                self._unaccounted = self._unaccounted or accounted.unanswered(started)
+                return str(said["id"]), settings
 
-            alone = server.alone
-            if alone:
-                # Asked of every thread opened or picked up, which Codex configures afresh:
-                # before, for what outranks its command line now, and after, for what the
-                # workspace's own layer adds once Codex trusts it there.
-                server.confirm_alone(
-                    self._workspace(), forgets=not self._agent.config.memory
-                )
+            self._unaccounted = ""
+            self._confirms(server)
             started, settings = self._under(server, opening)
             server.holding(
                 started,
@@ -1028,10 +1073,9 @@ class CodexSession(SessionBase):
                 self,
                 replays=self._forked_from is not None,
             )
-            if alone:
-                server.confirm_alone(
-                    self._workspace(), forgets=not self._agent.config.memory
-                )
+            self._confirms(server)
+            if self._forked_from is not None:
+                self._unaccounted = self._unaccounted or _FORKED
             self._listed = None  # a conversation opens: its skills are asked for afresh
             return started
         if server.holds(thread, self._permitted(server)):
@@ -1042,22 +1086,68 @@ class CodexSession(SessionBase):
             return thread
 
         def resuming(settings: dict[str, Any]) -> dict[str, Any]:
-            server.call("thread/resume", {"threadId": thread, **settings})
+            resumed = server.call("thread/resume", {"threadId": thread, **settings})
+            if server.ledger is not None:
+                # A thread still loaded may be picked up under what it was loaded with.
+                said = (
+                    accounted.unanswered(cast("dict[str, Any]", resumed))
+                    if isinstance(resumed, dict)
+                    else "its thread/resume answer said nothing of it"
+                )
+                self._unaccounted = self._unaccounted or said
             return settings
 
         # Said again on the way back in: a thread picked up is picked up under the settings it
-        # was left with, and this session's are what its agent's fence says now.
-        if server.alone:
-            server.confirm_alone(
-                self._workspace(), forgets=not self._agent.config.memory
-            )
+        # was left with, and this session's are what its agent's fence says now. What kept it
+        # from being accounted stays for as long as the thread does.
+        self._confirms(server)
         server.holding(thread, self._under(server, resuming), self, replays=True)
-        if server.alone:
-            server.confirm_alone(
-                self._workspace(), forgets=not self._agent.config.memory
-            )
+        self._confirms(server)
+        if server.ledger is not None and not server.ledger.holds(thread):
+            self._unaccounted = self._unaccounted or _COLD
         self._listed = None
         return thread
+
+    def _confirms(self, server: _AppServer) -> None:
+        """Asks of a thread opened or picked up what its server was started to hold.
+
+        Asked of every one, which Codex configures afresh: before, for what outranks its
+        command line now, and after, for what the workspace's own layer adds once Codex trusts
+        it there. Codex's own agents and its memory kept out where the flow asked
+        (:meth:`_AppServer.confirm_alone`), refused whatever the run; and on a server started
+        accounted, what keeps the thread from being so (:meth:`_AppServer.unaccounted`), which
+        the next turn is refused for only where a strict cost cap holds it
+        (:meth:`_unaccountable`).
+
+        Args:
+          server: The server the thread is opened or picked up on.
+        """
+        config = self._agent.config
+        if server.alone and (
+            server.ledger is None or getattr(config, "own_agents", None) is False
+        ):
+            server.confirm_alone(self._workspace(), forgets=not config.memory)
+        if server.ledger is not None and not self._unaccounted:
+            self._unaccounted = server.unaccounted(self._workspace(), self.model)
+
+    def _unaccountable(self, server: _AppServer, why: str) -> None:
+        """What a call about to be made here does where it cannot be accounted.
+
+        What it spends is not known from the start; and where a strict cost cap holds the
+        turn (:attr:`~hmz.coganchor.agents.SessionBase.strictly_capped`), it is refused before
+        anything of it is sent, rather than sent to be stopped once it had begun to spend.
+
+        Args:
+          server: The server it would have been made on.
+          why: Why it cannot be accounted.
+
+        Raises:
+          Unrecoverable: Where a strict cost cap holds the turn.
+        """
+        self._attempting().inexact()
+        if self.strictly_capped:
+            said = f"codex: what this turn spends cannot be accounted: {why}"
+            raise Unrecoverable(1, server._argv, "", said)
 
     def _steps(self, server: _AppServer) -> None:
         """Says, once for the agent, that this machine's Codex will not run it as it wants.
@@ -1170,6 +1260,28 @@ class CodexSession(SessionBase):
 #: The execpolicy file of Humanize's in a virtual home's `rules/` (:func:`_ruled`).
 _RULES = "hmz.rules"
 
+#: Why a thread Codex opens without raw events is not accounted: forked from another, or picked
+#: up by an app server that did not open it -- one started again, say -- each of which Codex
+#: attaches with them off, whatever it is asked (:mod:`.ledger`).
+_FORKED = (
+    "it was forked from another conversation, which Codex opens without raw events"
+)
+_COLD = (
+    "it was picked up by an app server that did not open it, which Codex does without raw "
+    "events"
+)
+
+#: Why a call other than a turn of the model is not accounted on an accounted server: each is a
+#: turn Codex takes outside the one its ledger settles, or by a model of Codex's own.
+_REVIEWED = (
+    "a review is taken by a reviewer of Codex's own, whose spending nothing reports"
+)
+_COMPACTED = "a compaction asked for is a turn of its own, which nothing settles"
+_STEERED = (
+    "codex: a word put into a turn a strict cost cap holds cannot be accounted, since Codex "
+    "may leave a response it cuts off unrecorded"
+)
+
 
 def _stop_all(servers: list[_AppServer]) -> None:
     """Takes down every server of a list, which is what an agent's finalizer holds."""
@@ -1237,7 +1349,8 @@ class CodexAgent(AgentBase):
     # Not `attributes`: what Codex reports is each thread's running total rather than each
     # request at the model that served it, and some of what it spends is reported nowhere --
     # its own agents where they run, a request retried or cut off, a response the stream never
-    # finished -- so no setting here makes every token known at its model.
+    # finished -- so no setting here makes every token known at its model. What one of its
+    # custom providers spends can be accounted, off its per-response records (:attr:`counting`).
 
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent whose app server is not running yet.
@@ -1271,6 +1384,51 @@ class CodexAgent(AgentBase):
         #: it runs below, and :data:`_NATIVE`, so that it is told once whatever server found
         #: it out.
         self._stepping: set[str] = set()
+
+    @property
+    def counting(self) -> Counting:
+        """Accounted where the run takes what is accounted and nothing here keeps it from it.
+
+        Each turn then runs on a server launched accounted -- its controls on the command
+        line (:func:`~hmz.harnessdrivers.builtin.codex.accounted.controls`), each thread
+        verified as it opens and opted into raw events, each turn settled off its records
+        (:mod:`~hmz.harnessdrivers.builtin.codex.ledger`). Not known otherwise
+        (:attr:`uncounted`).
+        """
+        if self.strictness is Strictness.ACCOUNTED and not self.uncounted:
+            return Counting.ACCOUNTED
+        return Counting.UNKNOWN
+
+    @property
+    def goals_enabled(self) -> bool:
+        """Whether this agent may be run under a goal, which an accounted one may not.
+
+        A goal is turns Codex takes by itself, outside the turn the ledger settles, and an
+        ordinary turn's model can set one: an accounted launch turns the feature off
+        (:func:`~hmz.harnessdrivers.builtin.codex.accounted.controls`), and `pursue` is refused.
+        """
+        return super().goals_enabled and self.counting is not Counting.ACCOUNTED
+
+    @property
+    def uncounted(self) -> str:
+        """Why this agent's turns cannot be accounted, where the run takes what is, or "".
+
+        The way its account was made, or a setting of the flow's that turns on what Codex
+        spends outside its records (:func:`~hmz.harnessdrivers.builtin.codex.accounted.uncounted`).
+        "" under any other strictness, which asks nothing more of a Codex agent than that it
+        is not exact.
+
+        Raises:
+          ValueError: If this agent was configured with a provider there is no such thing as.
+        """
+        if self.strictness is not Strictness.ACCOUNTED:
+            return ""
+        return accounted.uncounted(
+            self.node().way,
+            own_agents=getattr(self.config, "own_agents", None),
+            memory=self.config.memory,
+            features=dict(getattr(self.config, "features", ())),
+        )
 
     def _stepped(self, refused: str) -> bool:
         """Notes that the agent has been told it runs below what it was meant to here.
@@ -1480,6 +1638,10 @@ class CodexAgent(AgentBase):
                     # Read off the command it was started with, which the agent's config may
                     # have moved on from since: listed only once that is said.
                     server.alone = f"{_AGENTS}=false" in knows[2]
+                    if accounted.launched(knows[2]):
+                        held = self.node()
+                        server.route = accounted.route(held.args)
+                        server.ledger = Ledger(self.kept())
                     self._forget_stopped()
                     if self._reaping is None:
                         self._reaping = weakref.finalize(self, _stop_all, self._owned)
@@ -1675,7 +1837,11 @@ class CodexAgent(AgentBase):
             for name in _MEMORIES:
                 argv += ["--disable", name]
             argv += ["-c", f"{_DRAWN}=false"]
-        if not getattr(self.config, "own_agents", True):
+        # Launched to be accounted where its turns can be (:attr:`counting`): with what Codex
+        # would spend outside its records off where the flow left it at its default.
+        accounting = self.counting is Counting.ACCOUNTED
+        own = getattr(self.config, "own_agents", None)
+        if own is False or (own is None and accounting):
             # And by both of what lets Codex run agents of its own, and what runs a model of
             # its own aside: as flags, which a workspace Codex trusts cannot outrank.
             argv += ["-c", f"{_AGENTS}=false", "--disable", _MULTI_AGENT]
@@ -1729,8 +1895,10 @@ class CodexAgent(AgentBase):
             # the target's own keeps its home there and captures there too.
             argv += ["--disable", _SHELL_SNAPSHOT]
         # Off where the fence cuts the network, whatever `web_search` says: the one tool the
-        # fence cannot stop, left on beside a network it has cut, would be the network.
-        searching = False if offline else self.config.web_search
+        # fence cannot stop, left on beside a network it has cut, would be the network. Off
+        # for an accounted launch too, a search being billed outside the response records:
+        # the network permission it follows is kept.
+        searching = False if offline or accounting else self.config.web_search
         if searching is not None:
             # Said in both directions, and as the top-level `web_search` mode rather than
             # `tools.web_search`: on codex-cli 0.153.4 a bare Codex searches -- its default
@@ -1744,6 +1912,8 @@ class CodexAgent(AgentBase):
             # it wherever the person at this machine's `config.toml` leaves it.
             mode = "live" if searching else "disabled"
             argv += ["-c", f'web_search="{mode}"']
+        if accounting:
+            argv += accounted.controls()
         # Which is what `--listen stdio://` already is on 0.153.4, so this changes nothing
         # about how the server behaves -- it is said because this client can speak over one
         # transport and no other, and a default is a thing a CLI is free to move. A day when

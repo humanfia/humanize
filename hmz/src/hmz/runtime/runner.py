@@ -44,7 +44,7 @@ log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     import pydantic
 
@@ -137,6 +137,10 @@ type Opened = Callable[[str, AgentBase, SessionBase, Placement | None], None]
 #: cost cap holds must cover for the cap to count its turns (:meth:`Runner.unreadable`).
 _TURN = MappingProxyType({"input": 1.0, "output": 1.0})
 
+#: The service tier an agent asks for when it asks for none in particular, which the price list
+#: prices as the standard one (`hmz.coganchor.agents.config.SERVICE_TIERS`).
+_STANDARD = "default"
+
 
 class _Route(NamedTuple):
     """One route a turn of a run's agents can be taken at, as the run's admission says it.
@@ -150,16 +154,40 @@ class _Route(NamedTuple):
       counting: How well the agent taking a turn there can know what it spends
         (:meth:`hmz.coganchor.agents.AgentBase.counting`), or exact for a driver that says
         what it spends in dollars itself.
+      why: What keeps it from what the run's strictness takes, as the admission says it after
+        the route (:attr:`hmz.coganchor.agents.AgentBase.uncounted`), or "" for nothing said.
+      tier: The service tier its turns ask for, which the price list prices them at: `fast`,
+        or "" for the standard one.
     """
 
     said: str
     model: str
     counting: Counting
+    why: str = ""
+    tier: str = ""
 
 
 def _said(routes: Iterable[_Route]) -> list[str]:
     """What the admission says of some routes: each once, in the order they come."""
     return list(dict.fromkeys(one.said for one in routes))
+
+
+def _unpriced(listing: Listing, routes: Iterable[_Route]) -> Iterator[str]:
+    """What the admission says of each route the price list does not price a turn of.
+
+    A turn is priced at the route's model, and at its service tier where it asks for one: a
+    fast turn of a model nobody gives a fast price is a turn nothing can count.
+    """
+    for one in routes:
+        if not listing.quote(_TURN, one.model).complete:
+            yield one.said
+        elif (
+            one.tier
+            and not listing.quote(
+                _TURN, one.model, tiered=listing.tiered(_TURN, one.model, tier=one.tier)
+            ).complete
+        ):
+            yield f"{one.said} at its {one.tier} tier"
 
 
 class Runner:
@@ -276,8 +304,14 @@ class Runner:
         except ValueError as why:
             raise Refused(str(why)) from why
         # Made last, once everything that could refuse the run has had its say: a driver
-        # starts nothing as it is made, and none is made for a run that is refused.
+        # starts nothing as it is made, and none is made for a run that is refused. Each of
+        # Humanize's own is told how strictly the run holds its cost limits before anything
+        # asks how well a turn of it can be counted: a driver whose turns can be accounted
+        # configures them for it.
         self._agents = agent_drivers(agents_given)
+        for driver in self._agents.values():
+            if isinstance(driver, FlowHarness):
+                driver.strictness = self._strict.level
         #: The spec each role a driver of Humanize's own fills was given: what every turn of
         #: its agent is routed from, and what the price list is held against. A driver of any
         #: other kind says what it spends in dollars itself.
@@ -784,14 +818,10 @@ class Runner:
         if not self._capped:
             return ""
         cost = self._budget.cost or 0.0
-        unpriced = _said(
-            one
-            for one in self._routes()
-            if not listing.quote(_TURN, one.model).complete
-        )
+        unpriced = list(dict.fromkeys(_unpriced(listing, self._routes())))
         level = self._strict.level
         unattributed = (
-            _said(one for one in self._routes() if not level.holds(one.counting))
+            [one for one in self._routes() if not level.holds(one.counting)]
             if self._strict.on
             else []
         )
@@ -809,11 +839,14 @@ class Runner:
         said: list[str] = []
         if unpriced:
             said.append(f"nobody lists a price for {', '.join(unpriced)}")
-        if unattributed:
-            runs = "it runs" if len(unattributed) == 1 else "they run"
-            said.append(
-                f"{', '.join(unattributed)} cannot say what each model {runs} spends"
-            )
+        if plain := _said(one for one in unattributed if not one.why):
+            runs = "it runs" if len(plain) == 1 else "they run"
+            said.append(f"{', '.join(plain)} cannot say what each model {runs} spends")
+        reasons: dict[str, str] = {}
+        for one in unattributed:
+            if one.why:
+                reasons.setdefault(one.said, one.why)
+        said += [f"{route} {why}" for route, why in reasons.items()]
         why = f"{', and '.join(said)}, so cost={cost:g} cannot stop what it spends"
         if not self._strict.on:
             return why
@@ -910,18 +943,22 @@ class Runner:
             for one in reached:
                 # Asked of the agent a turn there is taken by, made as a walk makes it and kept
                 # nowhere, with nothing installed. One whose driver will not load without what
-                # it depends on being installed cannot be shown to say it, and is taken not to.
-                counting: Counting | None = Counting.EXACT
+                # it depends on being installed, or that cannot find its account, cannot be
+                # shown to say it, and is taken not to.
+                counting, why, tier = Counting.EXACT, "", ""
                 if isinstance(driver, FlowHarness):
                     try:
-                        counting = driver.counting(one)
+                        agent = driver.at(one)
+                        if agent is None:
+                            continue  # no agent of the role's can take a turn there
+                        counting, why = agent.counting, agent.uncounted
+                        tier = agent.config.service_tier
+                        tier = "" if tier == _STANDARD else tier
                     except ValueError:
                         counting = Counting.UNKNOWN
-                    if counting is None:
-                        continue  # no agent of the role's can take a turn there
                 via = role if one == given else f"{role}={given}"
                 model = parted(one.partition("/")[2])[0]
-                routes.append(_Route(f"{one} (via {via})", model, counting))
+                routes.append(_Route(f"{one} (via {via})", model, counting, why, tier))
         self._reached = routes
         return routes
 
