@@ -833,6 +833,11 @@ async def test_a_line_another_frontend_says_in_a_chat_is_drawn_in_it(
         finally:
             link.close()
         assert drawn.index("❯ from elsewhere") < drawn.index("heard from elsewhere")
+        # Its turn over, and not only its answer drawn: a line typed before that is said to the
+        # turn still going, which may end without it (`ended its turn without acknowledging`).
+        await until(
+            pilot, lambda: screen(app).count("✻ Worked for") == 2, "its turn to end"
+        )
         # And one typed here is drawn once, as it was typed.
         await typed(pilot, "two")
         drawn = await shows(pilot, "heard two", "◉ Done")
