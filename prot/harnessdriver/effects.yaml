@@ -130,6 +130,18 @@ env:
     - DSH_BUNDLED_SKILL_DIR  # used by hmz's built-in dsh driver: where its bundled skills are
     - GROK_HOME  # used by hmz's built-in grok driver: the same
     - KIMI_CODE_HOME  # used by hmz's built-in kimi driver: the same
+    - WEBSOCKETS_MAX_REDIRECTS  # used by hmz's built-in kimi driver: read by websockets as the driver loads its client, as are the rest of these
+    - WEBSOCKETS_MAX_NUM_HEADERS
+    - WEBSOCKETS_MAX_LINE_LENGTH
+    - WEBSOCKETS_MAX_BODY_SIZE
+    - WEBSOCKETS_MAX_LOG_SIZE
+    - WEBSOCKETS_MAX_FRAGMENTS
+    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
+    - WEBSOCKETS_BACKOFF_MIN_DELAY
+    - WEBSOCKETS_BACKOFF_MAX_DELAY
+    - WEBSOCKETS_BACKOFF_FACTOR
+    - WEBSOCKETS_USER_AGENT
+    - WEBSOCKETS_SERVER
     - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: the same
     - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same

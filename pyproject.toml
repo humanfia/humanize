@@ -35,7 +35,7 @@ dev = [
     # The suite drives a real websocket server at kimi's notification reader, and the type
     # checker reads that test like any other file. Here rather than in the `kimi` extra for
     # the same reason as the line above: what the tests need is not what an install needs.
-    "websockets>=15,<18",
+    "websockets>=17.4,<18",
 ]
 
 [tool.pytest.ini_options]
