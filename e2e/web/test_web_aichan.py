@@ -564,6 +564,47 @@ def test_a_row_swiped_left_by_a_finger_shows_what_its_menu_offers(
         expect(drawer.locator("[data-hmz=aichan-chat]")).to_have_count(0)
 
 
+def test_a_hold_on_a_row_opens_one_menu(project: Path, engine: str) -> None:
+    """One hold on a row opens one menu: counted as it is added, not as it is left."""
+    held = _listed()
+    wire = _wire(held)
+    with (
+        served() as site,
+        opened(
+            site, engine=engine, width=390, height=844, touch=True, routed=wire.routes
+        ) as page,
+    ):
+        go(page, "/new/chat")
+        drawer = _drawer(page)
+        row = drawer.locator("[data-hmz=aichan-conversation]").nth(1)
+        row.locator(".aichan-pick").evaluate(
+            """(pick) => {
+                const box = pick.getBoundingClientRect()
+                window.__opened = new Set()
+                new MutationObserver((records) => {
+                    for (const one of records)
+                        for (const node of one.addedNodes)
+                            if (node.nodeType === 1) {
+                                const menu = node.matches('.popover.context')
+                                    ? node : node.querySelector('.popover.context')
+                                if (menu) window.__opened.add(menu)
+                            }
+                }).observe(document.body, {childList: true, subtree: true})
+                pick.dispatchEvent(new PointerEvent('pointerdown', {pointerId: 9,
+                    pointerType: 'touch', isPrimary: true, bubbles: true,
+                    clientX: box.x + 100, clientY: box.y + 20}))
+            }"""
+        )
+        menu = page.locator(".popover.context")
+        expect(menu.get_by_role("menuitem")).to_have_text(
+            ["Pin", "Mark as unread", "Delete"]
+        )
+        # A second menu would replace the first, so the count is of every menu added.
+        page.wait_for_timeout(600)
+        assert page.evaluate("window.__opened.size") == 1
+        expect(drawer.locator("[data-hmz=aichan-chat]")).to_have_count(0)
+
+
 def test_a_delete_answered_late_leaves_what_was_opened_meanwhile_and_takes_a_slow_press(
     project: Path, engine: str
 ) -> None:
