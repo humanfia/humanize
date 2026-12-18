@@ -472,36 +472,14 @@ pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend,
     if let Some(backend) = crate::fence::backend(net, asked) {
         return Ok(backend);
     }
-    let landlock = if net {
-        "Landlock ABI 4 and seccomp"
-    } else {
-        "Landlock ABI 3 and seccomp"
-    };
-    let mut bwrap =
-        "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount".to_owned();
-    if net {
-        bwrap.push_str(", plus a private network namespace");
-    }
-    let needs = if cfg!(target_os = "macos") {
-        "Seatbelt, which a process already inside a sandbox cannot apply".to_owned()
-    } else {
-        match asked {
-            Sandbox::Landlock => landlock.to_owned(),
-            Sandbox::Bwrap => bwrap,
-            Sandbox::Auto => format!("{landlock}, or {bwrap}"),
-        }
-    };
-    let mut why = format!("this machine cannot fence a {what}: it needs {needs}");
-    // Why bubblewrap holds no fence here, where that can be said: its relay refused to start
-    // anything, or no `bwrap` was taken and the first passed over is ignored.
-    if asked != Sandbox::Landlock
-        && !cfg!(target_os = "macos")
-        && let Some(refused) = crate::fence::bubblewrap::refused(net)
-    {
-        why.push_str("; here, ");
-        why.push_str(refused);
-    }
-    Err(why)
+    #[cfg(target_os = "linux")]
+    let needs = crate::fence::missing(net, asked, &crate::fence::facts())
+        .unwrap_or_else(|| "a fence this machine can put up".to_owned());
+    #[cfg(not(target_os = "linux"))]
+    let needs = "Seatbelt, which a process already inside a sandbox cannot apply".to_owned();
+    Err(format!(
+        "this machine cannot fence a {what}: it needs {needs}"
+    ))
 }
 
 /// The proxy, where the network is cut, stopped however `put_up` ends (the Python's

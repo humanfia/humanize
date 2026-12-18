@@ -49,7 +49,7 @@ const FS_FILE: u64 = FS_EXECUTE | FS_WRITE_FILE | FS_READ_FILE | FS_TRUNCATE | F
 const FS_READ: u64 = FS_EXECUTE | FS_READ_FILE | FS_READ_DIR;
 /// The first ABI that can govern truncating a file. Before it, a file that may only be read
 /// can still be emptied through its path, so no fence on paths is held with less.
-const FS_ABI: u32 = 3;
+pub const FS_ABI: u32 = 3;
 
 // `LANDLOCK_ACCESS_NET_*`, ABI 4.
 const NET_BIND_TCP: u64 = 1 << 0;
@@ -60,7 +60,8 @@ pub const NET_ABI: u32 = 4;
 // `LANDLOCK_SCOPE_*`, ABI 6.
 const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
 const SCOPE_SIGNAL: u64 = 1 << 1;
-const SCOPE_ABI: u32 = 6;
+/// The first ABI that confines signals and abstract Unix sockets to the ruleset.
+pub const SCOPE_ABI: u32 = 6;
 
 /// Why a path is left out of a ruleset rather than failing it (`_UNREACHABLE`).
 const UNREACHABLE: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];
@@ -122,6 +123,11 @@ pub fn abi() -> u32 {
 /// Whether a ruleset can be enforced here: ABI 3, or ABI 4 where it governs TCP.
 pub fn available(net: bool) -> bool {
     abi() >= if net { NET_ABI } else { FS_ABI }
+}
+
+/// Whether this kernel can confine signals and abstract Unix sockets to the ruleset.
+pub fn scopes_sockets() -> bool {
+    abi() >= SCOPE_ABI
 }
 
 /// What this machine can fence: ABI 3 and a seccomp filter for paths, the filter every wall
@@ -557,6 +563,16 @@ fn add_held(ruleset: &OwnedFd, fd: RawFd, version: u32, write: bool) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probes_follow_the_kernel_abi() {
+        assert_eq!(FS_ABI, 3);
+        assert_eq!(NET_ABI, 4);
+        assert_eq!(SCOPE_ABI, 6);
+        assert_eq!(available(false), abi() >= FS_ABI);
+        assert_eq!(available(true), abi() >= NET_ABI);
+        assert_eq!(scopes_sockets(), abi() >= SCOPE_ABI);
+    }
 
     #[test]
     fn rights_follow_the_abi() {

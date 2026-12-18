@@ -91,16 +91,13 @@ impl Walls {
         let able = crate::fence::landlock::able();
         let landlocked = if fence.online { able.fs } else { able.net };
         if !landlocked {
+            let net = !fence.online;
+            let needs =
+                crate::fence::missing(net, crate::fence::Sandbox::Landlock, &crate::fence::facts())
+                    .unwrap_or_else(|| "Landlock".to_owned());
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!(
-                    "this machine cannot fence the agent: it needs Landlock {}",
-                    if fence.online {
-                        "ABI 3 and seccomp"
-                    } else {
-                        "ABI 4 and seccomp"
-                    }
-                ),
+                format!("this machine cannot fence the agent: it needs {needs}"),
             ));
         }
         let fence = fence.landlocked()?;

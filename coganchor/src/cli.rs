@@ -47,8 +47,9 @@ pub enum Mode {
 pub enum Internal {
     /// Run a program held to what its flow permits.
     Fence(FenceArgs),
-    /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
-    /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
+    /// Say what this machine can fence, as `{"fs": bool, "net": bool}` and, on Linux, the
+    /// probes behind them and what each backend lacks (`missing`); with --policy, also why it
+    /// cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
     /// Relay this process's standard input and output to its turn's tools, line by line.
     Tools,

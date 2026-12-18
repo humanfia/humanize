@@ -1330,6 +1330,11 @@ def bubblewrap_needs(*, net: bool) -> str:
 def needs(*, net: bool) -> str:
     """What a host that cannot put a fence up needs, as a refusal says it.
 
+    What is missing comes from the controller (`fence.able`), decided beside the rules it
+    names: each backend `sandbox.backend` lets it try, what that backend needs and why this
+    machine lacks it. Where the controller cannot say, the needs are given without what is
+    missing.
+
     Args:
       net: Whether the fence cuts the network as well as the filesystem.
 
@@ -1346,6 +1351,18 @@ def needs(*, net: bool) -> str:
         )
     if sys.platform == "darwin":
         return "Seatbelt, which a process already inside a sandbox cannot apply"
+    asked = chosen()
+    said: dict[str, Any] = {}
+    with contextlib.suppress(OSError):
+        said = _asked(sandbox=asked)
+    missing = said.get("missing")
+    why = (
+        cast("dict[str, Any]", missing).get("net" if net else "fs")
+        if isinstance(missing, dict)
+        else None
+    )
+    if isinstance(why, str) and why:
+        return why
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
@@ -1355,7 +1372,7 @@ def needs(*, net: bool) -> str:
         )
     )
     bwrap = bubblewrap_needs(net=net)
-    return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")
+    return {LANDLOCK: landlock, BWRAP: bwrap}.get(asked, f"{landlock}, or {bwrap}")
 
 
 def unheld(fence: Fence) -> str | None:

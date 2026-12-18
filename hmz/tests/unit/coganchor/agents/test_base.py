@@ -1585,6 +1585,34 @@ def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
     assert Scripted(AgentConfig(model="m", effort="", fence=Fence(write=("/w",))))
 
 
+def test_a_machine_that_cannot_fence_names_what_the_controller_says_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import controller, fence
+    from hmz.coganchor.agents.config import Unfenced
+
+    why = (
+        "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network "
+        "(this kernel has Landlock ABI 3, and cutting the network needs 4), or "
+        "bubblewrap (bwrap) with a private PID namespace and a fresh /proc "
+        "mount, plus a private network namespace (bwrap is not installed)"
+    )
+
+    def enforceable(*, net: bool) -> bool:
+        return False
+
+    def fence_able(**_asked: Any) -> dict[str, Any]:
+        return {"fs": True, "net": False, "missing": {"fs": None, "net": why}}
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(fence, "enforceable", enforceable)
+    monkeypatch.setattr(controller.shared(), "fence_able", fence_able)
+    offline = Fence(read=("/",), write=("/w",), online=False)
+
+    with pytest.raises(Unfenced, match=re.escape(why)):
+        Scripted(AgentConfig(model="m", effort="", fence=offline))
+
+
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     agent = Scripted()
     was = agent.config

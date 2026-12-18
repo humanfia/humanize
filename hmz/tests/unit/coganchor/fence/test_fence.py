@@ -836,6 +836,27 @@ def test_needs_names_what_the_chosen_backend_needs(
     assert not any(one in told for one in unwanted)
 
 
+def test_needs_adds_what_the_controller_says_is_missing(
+    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
+) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
+    _settings('sandbox = {backend = "landlock"}')
+    why = (
+        "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network "
+        "(this kernel has Landlock ABI 3, and cutting the network needs 4)"
+    )
+    answering(
+        monkeypatch,
+        asked,
+        json.dumps(
+            {"fs": True, "net": False, "missing": {"fs": None, "net": why}}
+        ).encode(),
+    )
+
+    assert needs(net=True) == why
+    assert asked == [["able", "--sandbox=landlock"]]
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_needs_names_coganchor_where_none_is_built_here(
     monkeypatch: pytest.MonkeyPatch, platform: str
