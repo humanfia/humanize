@@ -9,8 +9,9 @@ use super::Virtual;
 /// is. Each word is one of `copy=PATH=OUTSIDE` (a rewrite, and where it is under `~` while the
 /// variable is unset, or nothing), `keep=GLOB` (private), `make=NAME` (made) and `skill=NAME`
 /// (a flow's own skill, which the caller writes into `AT/LODGES/NAME` afterwards). It prints
-/// the user's own value of the variable, which is what `secures` is set to. What it links
-/// directly in `AT` it lists, a target per line, in `AT.links` beside it, for [`BACK`].
+/// the user's own value of the variable, which is what `secures` is set to, and a NUL; then
+/// what it links directly in `AT`, a target per line, for the caller to tell [`BACK`]: no
+/// file holds them, so nothing the CLI runs can add to them.
 /// If preserving metadata fails, copy the bytes privately and retain executability and mtime.
 pub const SCRIPT: &str = r#"
 set -e
@@ -21,13 +22,13 @@ eval "moved=\${$var:-}"
 real=${moved:-$HOME/$default}
 umask 077
 mkdir -p "$at"
-: > "$at.links"
+printf '%s\0' "$moved"
 nl='
 '
 link() {
   if [ -e "$at/$1" ] || [ -h "$at/$1" ]; then return 0; fi
   ln -s -- "$real/$1" "$at/$1"
-  case $real/$1 in *"$nl"*) ;; *) printf '%s\n' "$real/$1" >> "$at.links" ;; esac
+  case $real/$1 in *"$nl"*) ;; *) printf '%s\n' "$real/$1" ;; esac
 }
 skipped() {
   for word in "$@"; do
@@ -80,23 +81,33 @@ if [ -n "$lodges" ]; then
     [ -n "$ours" ] || [ -e "$at/$lodges/$name" ] || ln -s -- "$f" "$at/$lodges/$name"
   done
 fi
-printf '%s\n' "$moved"
 "#;
 
 /// [`super::Home::drop_home`]'s writing back, for a home [`SCRIPT`] built (`homes.BACK`): run
-/// as `sh -c BACK Humanize AT [WORD...]` once the CLI is done, before `AT` is taken away. Each
-/// link listed in `AT.links` that the CLI replaced is written back to the file it pointed at
-/// -- a directory a file at a time -- by a copy renamed over it, with the mode the one there
-/// had. Skip an existing file if staging fails. If a new file's metadata cannot be copied,
-/// stage its bytes in a file created with mode 0600, retaining owner executability and mtime.
+/// as `sh -c BACK Humanize AT [WORD...]` once the CLI is done, before `AT` is taken away, told
+/// on its standard input the links `SCRIPT` said it made, and held to the CLI's own fence (less
+/// the ports it may listen on). Each
+/// of them that the CLI replaced is written back to the file it pointed at -- a directory a
+/// file at a time -- by a copy renamed over it, with the mode the one there had. Skip an
+/// existing file if staging fails. If a new file's metadata cannot be copied, stage its bytes
+/// in a file created with mode 0600, retaining owner executability and mtime. It prints each
+/// file it could not write back, a line apiece: one where the fence keeps it from writing,
+/// among them.
 pub const BACK: &str = r#"
 at=$1
 case $at in -*) at=./$at ;; esac
 shift
-[ -f "$at.links" ] || exit 0
+nl='
+'
+links=
+while IFS= read -r f || [ -n "$f" ]; do
+  [ -z "$f" ] || links=$links$f$nl
+done
+[ -n "$links" ] || exit 0
 put='
 src=$1 dst=$2
 shift 2
+missed() { printf "%s\n" "$t"; }
 for g in "$@"; do
   [ -f "$g" ] && [ ! -h "$g" ] || continue
   t=$dst${g#"$src"} n=0
@@ -111,30 +122,30 @@ for g in "$@"; do
     [ "$g" -nt "$t" ] || { ! [ "$t" -nt "$g" ] && ! cmp -s -- "$g" "$t"; } || continue
   fi
   d=$(dirname -- "$t")
-  mkdir -p -- "$d" 2>/dev/null || continue
+  mkdir -p -- "$d" 2>/dev/null || { missed; continue; }
   tmp=$d/.hmz-back.$$
-  rm -f -- "$tmp" || continue
+  rm -f -- "$tmp" || { missed; continue; }
   if [ -e "$t" ]; then
     cp -p -- "$t" "$tmp" 2>/dev/null && cat -- "$g" > "$tmp" 2>/dev/null &&
       touch -r "$g" -- "$tmp"
   else
     cp -p -- "$g" "$tmp" 2>/dev/null || {
-      rm -f -- "$tmp" || continue
-      tmp=$(umask 077; mktemp -- "$d/.hmz-back.XXXXXXXX") || continue
+      rm -f -- "$tmp" || { missed; continue; }
+      tmp=$(umask 077; mktemp -- "$d/.hmz-back.XXXXXXXX" 2>/dev/null) || { missed; continue; }
       cat < "$g" > "$tmp" && { [ ! -x "$g" ] || chmod -- u+x "$tmp"; } &&
         touch -r "$g" -- "$tmp"
     }
-  fi || { rm -f -- "$tmp"; continue; }
-  mv -f -- "$tmp" "$t" || rm -f -- "$tmp"
+  fi || { rm -f -- "$tmp"; missed; continue; }
+  mv -f -- "$tmp" "$t" 2>/dev/null || { rm -f -- "$tmp"; missed; }
 done
 '
-while IFS= read -r f; do
+printf '%s' "$links" | while IFS= read -r f; do
   p=$at/${f##*/}
   if [ -h "$p" ]; then continue; fi
   if [ -d "$p" ]; then find "$p" -type f -exec sh -c "$put" sh "$p" "$f" {} +
   elif [ -f "$p" ]; then sh -c "$put" sh "$p" "$f" "$p"
   fi
-done < "$at.links"
+done
 command -v sqlite3 >/dev/null 2>&1 || exit 0
 q() { printf '%s' "$1" | sed "s/'/''/g"; }
 for word in "$@"; do
@@ -143,12 +154,12 @@ for word in "$@"; do
   table=${rest%%=*}; column=${rest#*=}
   for db in "$at"/$glob; do
     [ -h "$db" ] || continue
-    while IFS= read -r f; do
+    printf '%s' "$links" | while IFS= read -r f; do
       from=$(q "$at/${f##*/}/"); to=$(q "$f/")
-      sqlite3 -cmd '.timeout 10000' "$db" "UPDATE \"$table\" SET \"$column\" = '$to' ||
+      sqlite3 -init /dev/null -cmd '.timeout 10000' "$db" "UPDATE \"$table\" SET \"$column\" = '$to' ||
         substr(\"$column\", length('$from') + 1)
-        WHERE substr(\"$column\", 1, length('$from')) = '$from';" 2>/dev/null || :
-    done < "$at.links"
+        WHERE substr(\"$column\", 1, length('$from')) = '$from';" >/dev/null 2>&1 || :
+    done
   done
 done
 exit 0

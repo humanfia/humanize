@@ -1,8 +1,8 @@
-"""alert.yml's step, `.github/scripts/alert.sh`, against made-up runs of `check.yml` on `main`.
+"""alert.yml's step, `.github/scripts/alert.sh`, against made-up runs of `full-check.yml` on `main`.
 
 The step asks GitHub through `gh api`. A stand-in for `gh` answers from a world each test makes
-up: the runs of `check.yml` on `main`, newest first, the jobs of each run's first attempt and the
-annotations of each job, and the repository's issues with their comments. It passes each answer
+up: the runs of `full-check.yml` on `main`, newest first, the jobs of each run's first attempt and
+the annotations of each job, and the repository's issues with their comments. It passes each answer
 through the step's own `--jq`, which `jq` evaluates as `gh` would, makes each post the step makes
 on the world, and notes it. Once its failed jobs are rerun, a run reads as before as many times
 as the world's `confirms` says, then shows its next attempt; never if that is None. A `rerun`
@@ -35,7 +35,7 @@ STEP = Path(__file__).resolve().parents[3] / ".github/scripts/alert.sh"
 
 #: The repository, the issue's title, and who opens the issue: the workflow's own token.
 REPOSITORY = "humanfia/humanize"
-TITLE = "main is red: check.yml did not pass"
+TITLE = "main is red: full-check.yml did not pass"
 BOT = "github-actions[bot]"
 
 #: The newest run on `main`, and the commit it ran on.
@@ -47,9 +47,7 @@ NO_RUNNER = (
     "The job was not acquired by Runner of type hosted even after multiple attempts"
 )
 BY_HAND = "The run was canceled by @someone."
-BY_NEWER = (
-    "Canceling since a higher priority waiting request for check-refs/heads/main exists"
-)
+BY_NEWER = "Canceling since a higher priority waiting request for full-check-refs/heads/main exists"
 
 #: Full run 49885961088 on `main`, whose first attempt failed as two macOS jobs that no runner took
 #: were cancelled: its jobs, and what GitHub annotated those two with.
@@ -154,7 +152,7 @@ ran = parts[:2] == ["actions", "runs"] and len(parts) > 2 and parts[2] in runs
 listed = parts[0] == "issues" and len(parts) > 1 and parts[1] in issues
 shown = lambda issue: {k: v for k, v in issue.items() if k != "comments"}
 bot = {"login": "github-actions[bot]"}
-if (method, route) == ("GET", "actions/workflows/check.yml/runs"):
+if (method, route) == ("GET", "actions/workflows/full-check.yml/runs"):
     runs = world["runs"] if asks.get("branch") == "main" else []
     body = {"total_count": len(runs), "workflow_runs": runs[: int(asks.get("per_page", 30))]}
 elif method == "GET" and ran and len(parts) == 3:
@@ -210,7 +208,7 @@ sys.exit(said.returncode)
 def run(
     conclusion: str | None, *, status: str = "completed", **fields: Any
 ) -> dict[str, Any]:
-    """The newest run of `check.yml` on `main` as GitHub lists it, at its newest attempt."""
+    """The newest run of `full-check.yml` on `main` as GitHub lists it, at its newest attempt."""
     return {
         "id": RUN,
         "run_attempt": 1,
@@ -226,11 +224,11 @@ def run(
 def red(conclusion: str, *, attempt: int = 1, number: int = RUN, sha: str = SHA) -> str:
     """What the issue says first, and each comment after, of run `number` ended so."""
     return (
-        f"The newest check.yml run on main, on commit {sha}, ended with the conclusion"
+        f"The newest full-check.yml run on main, on commit {sha}, ended with the conclusion"
         f" {conclusion} (run {number} attempt {attempt}):"
         f" https://github.com/{REPOSITORY}/actions/runs/{number}\n\n"
         "Which jobs did not pass, and why, is on the run's page, where a job that no"
-        " runner took can be rerun. This issue is closed once the newest check.yml run"
+        " runner took can be rerun. This issue is closed once the newest full-check.yml run"
         " on main passes."
     )
 
@@ -238,7 +236,7 @@ def red(conclusion: str, *, attempt: int = 1, number: int = RUN, sha: str = SHA)
 def passed(attempt: int) -> str:
     """What the step says on the open issue as it closes it, for run :data:`RUN` passing."""
     return (
-        f"The newest check.yml run on main, on commit {SHA}, passed (run {RUN} attempt"
+        f"The newest full-check.yml run on main, on commit {SHA}, passed (run {RUN} attempt"
         f" {attempt}): https://github.com/{REPOSITORY}/actions/runs/{RUN}"
     )
 
@@ -290,7 +288,7 @@ class GitHub:
     fails: list[str] = field(default_factory=list[str])
 
     def alert(self) -> Said:
-        """Runs the step once, as a run of `check.yml` on `main` ending would."""
+        """Runs the step once, as a run of `full-check.yml` on `main` ending would."""
         binaries = self.home / "bin"
         if not binaries.is_dir():
             binaries.mkdir()
@@ -575,7 +573,7 @@ def rerun_note(*, number: int = RUN, sha: str = SHA) -> str:
     """What the step notes in its job's summary as it reruns run `number`, which failed."""
     return (
         "No runner took the jobs that did not pass in the first attempt of the newest"
-        f" check.yml run on main, on commit {sha}, which ended with the conclusion"
+        f" full-check.yml run on main, on commit {sha}, which ended with the conclusion"
         f" failure (run {number} attempt 1): they are rerun, as attempt 2:"
         f" https://github.com/{REPOSITORY}/actions/runs/{number}\n"
     )

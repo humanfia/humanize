@@ -5,7 +5,8 @@ import { test } from 'node:test'
 
 import { FACES, PRESETS, SCOPES, actionsOf, created, earlierOf, faceOf, faceUrl, marked, marksOf, missing, ordered, previewOf, read, scopeOf, scopeSaid, scopesOf, sessionOf, settled, stateOf, titleOf, told, typingOf, unreadOf } from '../static/aichan.js'
 import { MODES, modeOf, offered } from '../static/chips/permission-modes.js'
-import { HOLD, SLOP, axisOf, offsetOf, restsOpen } from '../static/swipe.js'
+import { HOLD } from '../static/hold.js'
+import { SLOP, axisOf, offsetOf, restsOpen } from '../static/swipe.js'
 
 const at = (path) => {
   const url = new URL(path, 'http://page')

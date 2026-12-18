@@ -36,7 +36,7 @@ Open **Settings** and select **Runtimes**. **This machine** is first, marked **B
 
 *A Docker runtime that uses a running container.*
 
-The form is drawn from the driver itself: each field its [env driver](/builder/env-drivers) declares, in its order and under its label, so a driver you installed gets a form the same way the built-in ones do. A yes-or-no field is a checkbox, a field of fixed choices a list, a list of values a row each, a name-to-value table a pair a row, a path a field with a folder button, and a secret a masked field that is never shown again: leave it empty when you edit the runtime to keep it. A memory field takes GiB, or a size with its unit, such as `512 MiB`. If the driver refuses a value, it says why under that field.
+The form is drawn from the driver itself: each field its [env driver](../builder/env-drivers.md) declares, in its order and under its label, so a driver you installed gets a form the same way the built-in ones do. A yes-or-no field is a checkbox, a field of fixed choices a list, a list of values a row each, a name-to-value table a pair a row, a path a field with a folder button, and a secret a masked field that is never shown again: leave it empty when you edit the runtime to keep it. A memory field takes GiB, or a size with its unit, such as `512 MiB`. If the driver refuses a value, it says why under that field.
 
 | Driver | Fields |
 | --- | --- |
@@ -46,7 +46,7 @@ The form is drawn from the driver itself: each field its [env driver](/builder/e
 | **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory**, **Max containers** |
 | **Slurm cluster** | **Partition**, **Account**, **Quality of service**, **Time limit**, **Constraint**, **CPUs**, **Memory**, **Max jobs**, **Max wait (s)**, **Python**, **sbatch arguments**, **Via** |
 
-Every driver also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](/reference/environments) for all field meanings and defaults.
+Every driver also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](../reference/environments.md) for all field meanings and defaults.
 
 Key fields control how the runtime behaves:
 
@@ -73,15 +73,15 @@ Click **Edit** to open the runtime in the form. You cannot change **Driver** or 
 
 ![The end of the form of the SSH host gpu-box: Workdir ~/shop, Falls back to ssh:build-1](/shots/user-runtimes-form.svg)
 
-Click **Batch apply** to copy the runtimes on this page to other daemons. See [Settings](/user/settings).
+Click **Batch apply** to copy the runtimes on this page to other daemons. See [Settings](settings.md).
 
 ### Env drivers
 
-The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz driver env` does the same from the command line; see [Env drivers](/builder/env-drivers) to write one.
+The **Env drivers** page of Settings lists every env driver the daemon has: its name and id, where it was found (**Built in**, **Installed** or from a **Flowverse**), what an environment of it may ask for (**Mixins**), the **Pool** it draws from, and **Ready** or why it cannot be used. Under **Install an env driver**, type a **Source** -- a directory or an archive on the daemon's machine, `git+<url>[@<ref>][#<dir>]`, an `https://` archive, or `@<verse>/<id>` out of a flowverse, with an optional **Version** -- and click **Install**. Click **Remove** on an installed one to remove it; built-ins have no remove button. `hmz driver env` does the same from the command line; see [Env drivers](../builder/env-drivers.md) to write one.
 
 ### Browse server directories
 
-In a new chat's environment chip, pick a runtime saved without a **Workdir**, or pick **Choose directory…**, to get a directory prompt. Type a path, or click the folder button to browse the server, then click **Choose** and **Use this directory**. Directory browsing works only on SSH runtimes; type the path for other drivers. See [Environments](/user/environments) for details on setting a chat's working location.
+In a new chat's environment chip, pick a runtime saved without a **Workdir**, or pick **Choose directory…**, to get a directory prompt. Type a path, or click the folder button to browse the server, then click **Choose** and **Use this directory**. Directory browsing works only on SSH runtimes; type the path for other drivers. See [Environments](environments.md) for details on setting a chat's working location.
 
 ![The environment chip of a new chat asks for a directory on gpu-box, and the browser above it lists the server's folders](/shots/user-runtimes-browse.svg)
 
@@ -124,7 +124,7 @@ hmz chat start -e ssh@gpu-box/~/shop "Add a discount code to checkout"
 | `docker/srv/shop` | This machine's default Docker daemon, unsaved |
 | `swarm/srv/shop`, `apple-container/Users/alex/shop`, `slurm/lustre/shop` | This machine's swarm, this Mac's Apple containers, or this machine's Slurm cluster |
 
-You can omit the directory only when the runtime has a saved **Workdir**. In the app and terminal, you assign a flow's environment roles when you [start an epic](/user/epics). See [Environments and runtimes](/reference/environments) for the full syntax.
+You can omit the directory only when the runtime has a saved **Workdir**. In the app and terminal, you assign a flow's environment roles when you [start an epic](epics.md). See [Environments and runtimes](../reference/environments.md) for the full syntax.
 
 ### Manage runtimes
 
@@ -152,7 +152,7 @@ hmz runtime rm docker sandbox
 | `hmz runtime import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
 | `hmz runtime rm DRIVER NAME` | Removes a runtime. |
 
-Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](/reference/cli#hmz-runtime).
+Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](../reference/cli.md#hmz-runtime).
 
 ### Env drivers
 
@@ -173,8 +173,8 @@ same id, a user driver takes precedence over a flowverse driver, then a built-in
 sources are listed as skipped. Run `hmz driver env install ./.hmz/envdrivers/ID` before
 asking for a schema or adding a runtime. Reinstall after editing the source. `hmz driver env install` also installs the
 Python packages the driver depends on, with `uv`. See
-[env-driver](/reference/hmz-toml#env-driver) and the
-[CLI reference](/reference/cli#hmz-driver-env).
+[env-driver](../reference/hmz-toml.md#env-driver) and the
+[CLI reference](../reference/cli.md#hmz-driver-env).
 
 ## Fall back to another runtime
 
@@ -193,7 +193,7 @@ The run output shows which runtime took the work:
 
 The project stays on the runtime, and the agent's commands normally run there too. Where the
 agent's CLI process, its harness, runs is the flow's choice for each session, not a setting of
-the runtime. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+the runtime. See [Where the harness runs](../builder/turns.md#where-the-harness-runs).
 
 Unless the flow chooses, and in every chat:
 
@@ -239,7 +239,7 @@ runs it. Make sure a program and what it needs are available where it runs. A ne
 server runs wherever it is hosted, and the CLI normally connects to it from its own machine,
 which must be able to reach it.
 
-In both places, a [named account](/user/accounts) can supply the CLI's sign-in; a profile or
+In both places, a [named account](accounts.md) can supply the CLI's sign-in; a profile or
 file that one of its variables names must be available where the CLI runs. On this machine,
 Humanize redirects each of the CLI's usual credential paths to the account's copy of that file,
 and the CLI finds no file there when the account has no copy. For a CLI installed on the
@@ -251,7 +251,7 @@ made by its own sign-in on Linux, the CLI there and the commands it starts run w
 that variable miss the runtime user's own settings under `~/.config`.
 
 Claude Code normally keeps the MCP servers you add for yourself in `.claude.json`, one of the
-credential files an [account keeps copies of](/reference/files#account-directory). On this
+credential files an [account keeps copies of](../reference/files.md#account-directory). On this
 machine, the CLI then normally reads the account's copy, so the servers in your own file are
 missing unless the account's copy has them too. Humanize never sends the account's copy of
 `~/.claude.json` to the runtime. When it sends the account's Claude Code folder, Claude Code
@@ -262,7 +262,7 @@ Claude Code uses the runtime user's own file.
 Humanize's CLI on another machine, which only a flow can ask for, runs with the settings and
 skills of the user who runs it there, and the programs it starts follow the rules above with
 that machine in place of this one. See
-[Where the harness runs](/builder/turns#where-the-harness-runs).
+[Where the harness runs](../builder/turns.md#where-the-harness-runs).
 
 ## What crosses to the runtime
 
@@ -273,8 +273,10 @@ that machine in place of this one. See
   while the CLI runs, which with some CLIs, such as Codex, can span several turns, and Humanize
   tries to remove them when the CLI exits. It normally sends a self-refreshing login to only
   one running CLI at a time.
-- **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](/user/sandbox).
-- **Project settings.** When the CLI runs on a different machine from the work, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as Claude Code hooks of any type would act on the CLI's machine.
+- **Credentials that are not carried.** Some credential files cannot be carried to the runtime: Humanize does not carry Cursor's `~/.cursor/auth.json`, where Cursor keeps its sign-in on macOS, but carries the one Cursor keeps on Linux under the configuration directory, which is `~/.config` unless `XDG_CONFIG_HOME` moves it. For an account that sets no variables, Humanize refuses a turn of the CLI installed on the runtime, without starting the CLI, when the account keeps a credential file Humanize cannot carry to the runtime, or when it has files and none of them can be carried. Where the CLI on the runtime reads its key from the environment, use an account made with the `key` sign-in method, or another sign-in method that takes a key, instead.
+- **`cursor-agent` login accounts.** On macOS runtimes, and on runtimes whose `cursor-agent` is Grok Build's, the copied files of an account made with the `login` sign-in method may not provide that account's sign-in. For the `cursor-agent` installed there, use an account made with the `key` sign-in method instead, if that `cursor-agent` reads `CURSOR_API_KEY`.
+- **Permissions.** The runtime enforces the same agent permissions as your local machine. See [The sandbox](sandbox.md).
+- **Project settings.** When the CLI runs on a different machine from the work, Humanize refuses the session if [project settings](sandbox.md#project-settings-on-a-different-machine) such as Claude Code hooks of any type would act on the CLI's machine.
 
 ## Clean up after a killed run
 
@@ -300,7 +302,7 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Swarm work directories must exist at the same path on every node. Slurm work directories must sit on a shared filesystem at the same path locally and on every node.
 - Apple containers do not support GPUs and refuse roles that request one.
 - On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
-- Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](/user/sandbox).
+- Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](sandbox.md).
 - In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
-- For a full walkthrough, see [Run the work on a server or in a container](/tutorials/work-on-a-server).
+- For a full walkthrough, see [Run the work on a server or in a container](../tutorials/work-on-a-server.md).

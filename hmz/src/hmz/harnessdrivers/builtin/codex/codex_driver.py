@@ -7,7 +7,8 @@ The agent is :class:`~hmz.harnessdrivers.builtin.codex.agent.CodexAgent`, every 
 - its rollouts read into a trace (:class:`~hmz.harnessdrivers.CanReadTraces`);
 - the sessions a person had of it, listed and carried on in a chat
   (:class:`~hmz.harnessdrivers.CanAdopt`);
-- what a run spent, read off its rollout as it is written (:class:`~hmz.harnessdrivers.CanTally`);
+- what a run spent, read off its rollout's per-response records as it is written
+  (:class:`~hmz.harnessdrivers.CanTally`);
 - its home and the programs of its runtime, kept on this machine when its work is on another
   (:class:`~hmz.harnessdrivers.CanMirror`);
 - the approval policy and the feature a flow's hooks start it with
@@ -16,7 +17,6 @@ The agent is :class:`~hmz.harnessdrivers.builtin.codex.agent.CodexAgent`, every 
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -144,30 +144,52 @@ def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return row.get("payload") or envelope.get("payload") or {}
 
 
+#: The row Codex writes into a rollout for each response a thread's turns got back with its
+#: usage: its id, its turn, the model it was asked of, and what it cost -- a remote compaction
+#: the turn waited for included, which no `token_count` running total ever counts.
+_RECORD = "token_usage_record"
+
+#: The event a rollout keeps for each response a Guardian review got back on the thread's
+#: behalf, the reviewer's model and what it cost beside the response's id: the one place the
+#: thread that asked for a review says what the review spent, the reviewer's own thread being
+#: one nothing here may read.
+_REVIEWED = "raw_response_completed"
+
+
 def _spent(row: dict[str, Any]) -> tuple[str | None, int, dict[str, float], str | None]:
     """What one row of a rollout says was spent.
 
-    Codex writes a `token_count` event whose `last_token_usage` is the request that just
-    came back, the `total_token_usage` beside it being the thread so far; and writes one
-    again where nothing new was spent, with the same `last_token_usage` and the thread's total
-    unmoved -- so a row says which request it is, and a request said again is counted once.
+    Codex writes a `token_usage_record` for each response a turn got back with its usage, a
+    compaction the turn waited for included, naming the model it asked for and the response;
+    and keeps, beside them, one `raw_response_completed` event for each response a Guardian
+    review got back, naming the reviewer's model. Those are the only rows read: a response id
+    holds across every rollout, a review's in the reviewer's own one among them, so a
+    response written down twice is counted once. Its `token_count` running totals are not
+    read at all: they leave out remote compactions and reviews, and a fork copies them.
 
     Returns:
-      No model, the row leaving that to whoever asked; how many tokens the request cost;
-      those tokens kind by kind; and the thread's total so far, which names the request.
+      The model it names, or None for a row that names none, which is left to whoever
+      asked; how many tokens the response cost (0 for any other row); those tokens kind by
+      kind; and the response's id, or None where the row names none.
     """
-    info: dict[str, Any] = _payload(row).get("info") or {}
-    counted: dict[str, Any] = info.get("last_token_usage") or {}
-    # The thread so far, which is what names the request: it rises with every one that
-    # comes back, and a row that says it again unmoved is the last request said again.
-    thread: object = info.get("total_token_usage")
-    # The total is Codex's own rather than what the kinds add up to: a rollout row naming
-    # only the total still says what that request cost, and that is what is counted.
+    payload = _payload(row)
+    if str(row.get("type") or "") == _RECORD:
+        model: object = payload.get("model")
+        counted: dict[str, Any] = payload.get("usage") or {}
+    elif payload.get("type") == _REVIEWED and isinstance(
+        reviewed := payload.get("guardian"), dict
+    ):
+        model = cast("dict[str, Any]", reviewed).get("model")
+        counted = payload.get("token_usage") or {}
+    else:
+        return None, 0, {}, None
+    # The total is Codex's own rather than what the kinds add up to: a row naming only the
+    # total still says what that response cost, and that is what is counted.
     return (
-        None,
+        str(model or "") or None,
         int(counted.get("total_tokens") or 0),
         _kinds(counted),
-        json.dumps(thread, sort_keys=True) if thread else None,
+        str(payload.get("response_id") or "") or None,
     )
 
 
@@ -251,7 +273,9 @@ _ADOPTION: Final = Adoption(
     ident=_rolled,
     carried=True,
 )
-_TALLYING: Final = Tallying(kinds=_KINDS, spent=_spent, written=_written)
+_TALLYING: Final = Tallying(
+    kinds=_KINDS, spent=_spent, written=_written, everywhere=True
+)
 _MIRRORING: Final = Mirroring(state_paths=("~/.codex",), programs=runtime.programs)
 #: Its answer to a permission request is a decision and nothing else, so a refusal's reason
 #: is steered into the turn instead.
@@ -284,7 +308,7 @@ class CodexDriver:
         return _ADOPTION
 
     def tallying(self) -> Tallying:
-        """What a run spent, off its rollout's `token_count` rows."""
+        """What a run spent, off its rollout's per-response records and Guardian reviews."""
         return _TALLYING
 
     def mirroring(self) -> Mirroring:

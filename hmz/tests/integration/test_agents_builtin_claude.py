@@ -37,6 +37,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
+from hmz.model.budget import Counting
 from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, offering
@@ -597,8 +598,9 @@ def test_a_message_past_a_long_context_line_is_counted_beside_the_kinds_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def tiered(
-        request: Mapping[str, float], model: str, *, hour: float = 0.0
+        request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
     ) -> dict[str, float]:
+        del tier  # every request here is served at the standard tier
         prompt = request.get("input", 0.0) + request.get("cache_read", 0.0)
         if model != "claude-long" or prompt <= 1000:
             return {}
@@ -1132,7 +1134,12 @@ def test_a_gate_the_policy_drops_from_settings_is_served_over_the_stream(
     assert first["request"]["subtype"] == "initialize"
     assert first["request"]["hooks"] == {
         "PreToolUse": [
-            {"matcher": None, "hookCallbackIds": ["hmz-gate"], "timeout": WAITING}
+            {
+                "matcher": None,
+                "hookCallbackIds": ["hmz-gate"],
+                "timeout": WAITING,
+                "onFailure": "block",
+            }
         ]
     }
     assert _replied(spawner.last) == {
@@ -1158,6 +1165,17 @@ def test_a_turn_run_in_a_mirror_is_refused_a_gate(
     assert spawner.started == []
 
 
+def test_a_turn_run_by_the_claude_of_the_machine_its_work_is_on_is_refused_a_gate(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    """Refused before Claude starts too: it runs under that machine's settings, unread here."""
+    agent, _ = _shadowed(tmp_path, native=True)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
+    with pytest.raises(Unserved, match="its Claude Code runs on another machine"):
+        agent.new("/far/desk")("go")
+    assert spawner.started == []
+
+
 def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
@@ -1165,9 +1183,92 @@ def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(
     agent = _agent(fence=_WRITES)
     agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     agent.new(tmp_path)("go")
-    assert "PreToolUse" in json.loads(_flag(spawner.last.args, "--settings"))["hooks"]
+    # In force for the whole run, and blocking where it cannot answer: on the command, where
+    # a settings table takes that, not on the matcher.
+    assert json.loads(_flag(spawner.last.args, "--settings")) == {
+        "hooks": {
+            "PreToolUse": [
+                {
+                    "matcher": "*",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "coganchor internal hook",
+                            "timeout": WAITING,
+                            "onFailure": "block",
+                        }
+                    ],
+                }
+            ]
+        },
+        "disableAllHooks": False,
+    }
     assert spawner.last.stdin is not None
     assert not [one for one in spawner.last.stdin.said if one["type"] != "user"]
+
+
+@pytest.mark.parametrize(
+    ("gated", "policy", "refused"),
+    [
+        (True, {}, True),
+        (False, {}, False),
+        # Served over the stream, which says nothing of the switch.
+        (True, {"disableAllHooks": True}, False),
+    ],
+)
+def test_a_table_is_refused_where_the_account_switches_every_hook_off(
+    spawner: Spawner,
+    claude: _Claude,
+    managed: Path,
+    tmp_path: Path,
+    gated: bool,
+    policy: dict[str, Any],
+    refused: bool,
+) -> None:
+    """Refused before Claude starts, rather than switching the user's own hooks back on."""
+    theirs = tmp_path / "home" / "settings.json"
+    _forbid(theirs, {"disableAllHooks": True})
+    _forbid(managed / "managed-settings.json", policy)
+    claude.mode = "bypassPermissions"
+    agent = _agent(fence=_WRITES)
+    if gated:
+        agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
+    if refused:
+        with pytest.raises(Unserved, match="disableAllHooks") as said:
+            agent.new(tmp_path)("go")
+        assert str(theirs) in str(said.value)
+        assert spawner.started == []
+    else:
+        assert agent.new(tmp_path)("go") == "done"
+        settings = json.loads(_flag(spawner.last.args, "--settings"))
+        assert "disableAllHooks" not in settings
+
+
+@pytest.mark.parametrize("off", ["inherited", "account"])
+def test_the_switch_is_read_in_the_home_the_account_runs_claude_in(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    off: str,
+) -> None:
+    """An account with a `HOME` of its own runs Claude under it, whatever this process's is."""
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    homes = {"inherited": tmp_path / "inherited", "account": tmp_path / "account"}
+    monkeypatch.setenv("HOME", str(homes["inherited"]))
+    theirs = homes[off] / ".claude" / "settings.json"
+    _forbid(theirs, {"disableAllHooks": True})
+    claude.mode = "bypassPermissions"
+    agent = _agent(fence=_WRITES)
+    monkeypatch.setattr(agent, "environment", lambda: {"HOME": str(homes["account"])})
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
+    if off == "account":
+        with pytest.raises(Unserved, match=re.escape(str(theirs))):
+            agent.new(tmp_path)("go")
+        assert spawner.started == []
+    else:
+        assert agent.new(tmp_path)("go") == "done"
+        assert json.loads(_flag(spawner.last.args, "--settings"))["hooks"]
 
 
 @pytest.mark.parametrize("where", ["managed-settings.json", "managed-mcp.json"])
@@ -2013,8 +2114,11 @@ def _charging(session: ClaudeCodeSession) -> list[tuple[dict[str, float], bool]]
     told: list[tuple[dict[str, float], bool]] = []
     session.bills(
         lambda _: (
-            lambda charged, exact: told.append(
-                ({model: usage.output for model, usage in charged.items()}, exact)
+            lambda charged, counting: told.append(
+                (
+                    {model: usage.output for model, usage in charged.items()},
+                    counting is Counting.EXACT,
+                )
             )
         )
     )

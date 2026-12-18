@@ -9,7 +9,7 @@ Read a run in four places: the `hmz run --json` stream while an epic runs, the m
 
 ## The event stream
 
-`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](/user/command-line) for usage and [CLI](/reference/cli) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
@@ -56,11 +56,11 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 - Nothing else reaches standard output. What the flow prints goes to standard error.
 - The stream has no object for the end of the epic. The exit status says how it ended.
 - Nobody is at the prompt: a question is answered at once, and its `asks` event is still written.
-- This stream is `hmz run --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](/reference/cli#hmz-chat).
+- This stream is `hmz run --json`. `hmz chat start` and `hmz chat say` print one document with `--json`, and the host's history records with `--events`: see the [CLI reference](cli.md#hmz-chat).
 
 ## Messages of an attached epic
 
-An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](/reference/cli#hmz-epic). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-epic). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 
@@ -107,7 +107,7 @@ Every history record has `seq`, an integer that increases by one with each recor
 
 `how` is `done` where the flow returned, and otherwise the first of these the exception that ended it is: `stopped` (cancelled, interrupted or stopped from outside), `refused`, `budget`, `failed` (any other exception of `hmz.flows`) and `crashed` (anything else).
 
-`error` names the exception class of `hmz.flows` the epic ended with, the most derived one of its branch the exception is an instance of, a flow's own exception named as the class it derives from: for `budget`, the limit that ran out (`DurationExceeded`, `CostExceeded` or `OutputTokensExceeded`); for `failed`, any other class, such as `HarnessThrottled` or `HarnessContended`; for `refused`, the class outside `BudgetExceeded` the refusal was raised from, where it was one: what refused the epic before its flow was called, or what the flow refused it for. It is `""` for `done`, `stopped` and `crashed`. `fields` holds what that class adds to its message, each of exactly the type the class gives it: `own` of a spent budget, `returncode` of a command that failed; `{}` for none. A field that a flow's own exception hides, or gives another type, is left out. The two keys come together: a runner of an earlier Humanize, still going after its daemon was upgraded, sends neither, read as `""` and `{}`.
+`error` names the exception class of `hmz.flows` the epic ended with, the most derived one of its branch the exception is an instance of, a flow's own exception named as the class it derives from: for `budget`, the limit that ran out (`DurationExceeded`, `CostExceeded` or `OutputTokensExceeded`); for `failed`, any other class, such as `HarnessThrottled` or `HarnessContended`; for `refused`, the class outside `BudgetExceeded` the refusal was raised from, where it was one: what refused the epic before its flow was called, what the flow refused it for, or `CostUnknown` where, under [strict cost caps](../user/budgets.md#strict), a turn spent what could not be counted. It is `""` for `done`, `stopped` and `crashed`. `fields` holds what that class adds to its message, each of exactly the type the class gives it: `own` of a spent budget, `returncode` of a command that failed; `{}` for none. A field that a flow's own exception hides, or gives another type, is left out. The two keys come together: a runner of an earlier Humanize, still going after its daemon was upgraded, sends neither, read as `""` and `{}`.
 
 In `env_used`, `what` is `wrote`, `made`, `renamed`, `removed`, `opened a terminal`, `staged`, `unstaged`, `discarded`, `committed` or `rewound`. The host writes one record for each change a frontend makes from the Files, Terminal and Changes panels.
 
@@ -131,7 +131,7 @@ The host keeps the latest snapshot of each kind and sends a new one whenever it 
 
 ## Records on disk
 
-Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on disk](/reference/files) for the rest of the directory.
+Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on disk](files.md) for the rest of the directory.
 
 | File | Record of |
 | --- | --- |
@@ -175,7 +175,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
 | `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |
 | `held` | Which file the epic's `.held`, the lock its run holds, is: `ino`, its inode number, and `handle`, the file system's handle for it where the platform gives one. A `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the run is going. Only where the run could hold its lock. |
-| `cost_accounting` | `1`: every `cost` the epic writes is all it had spent, every token priced, and so is `spent_before`, which the epics it goes on from wrote under the same rule. Absent from an epic written before this rule and from one that resumes a line not all written under it: a `cost` there may leave out what could not be priced. |
+| `cost_accounting` | `2`: every `cost` the epic writes is all it had spent, every token priced at the service tier that served it and no web search among it, and so is `spent_before`, which the epics it goes on from wrote under the same rule. `1` was the rule before service tiers and web searches were counted. Absent from an epic written before any rule and from one that resumes a line not all written under the rule in force: a `cost` there may leave out what could not be priced, or price it short. |
 | `agents` | One object per role: `agent` (the role), `name` (the agent filling it), `backend` (the harness), `model`, `effort`, `provider` (the account, `""` for none). |
 | `envs` | The env specs given, one per env. |
 | `used` | Where each env was placed. Only where it differs from `envs`. |
@@ -232,7 +232,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ### Reading a record
 
-- An absent `ai` reads as `false`. A run is also hers where a conversation's `record` names it ([Ai-chan's files](/reference/files#ai-chan)).
+- An absent `ai` reads as `false`. A run is also hers where a conversation's `record` names it ([Ai-chan's files](files.md#ai-chan)).
 - A record has ended when an `ended` follows its last `reopened`. An epic record never has `reopened`.
 - Every line ends in a newline. A last line without one is what a process was writing as it went: it is no line. An empty line is no line either.
 - Every other line is a JSON object, and the first is `began`. A record that breaks either cannot be read: neither what its epic was nor what it spent is known, and the daemon answers `503` with data `{unreadable: true}` for it rather than read part of it.
@@ -246,7 +246,7 @@ Read `prefer`, `agents`, `permission`, `env`, `title` and `archived` from the la
 
 ## Notices
 
-The daemon raises a notice when an epic or chat changes state. `hmz notice list` and `hmz notice follow` print them: see the [CLI reference](/reference/cli#hmz-notice). [Notifications](/user/notifications) describes how each interface displays them.
+The daemon raises a notice when an epic or chat changes state. `hmz notice list` and `hmz notice follow` print them: see the [CLI reference](cli.md#hmz-notice). [Notifications](../user/notifications.md) describes how each interface displays them.
 
 ### Kinds
 

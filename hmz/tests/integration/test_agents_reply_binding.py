@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Question, Usage
+    from hmz.model.budget import Counting
 
 #: A Codex whose thread runs turns of its own around every requested one: before its start
 #: response, between its items, after it completes, and replays of turns already over.
@@ -164,12 +165,12 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
     session = agent.new()
     charged: list[dict[str, float]] = []
 
-    def opened(agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+    def opened(agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
         del agent
         mine: dict[str, float] = {}
         charged.append(mine)
 
-        def bill(told: Mapping[str, Usage], _exact: bool) -> None:
+        def bill(told: Mapping[str, Usage], _counting: Counting) -> None:
             mine.clear()
             mine.update({model: usage.output for model, usage in told.items()})
 

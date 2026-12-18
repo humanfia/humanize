@@ -647,8 +647,9 @@ pub fn which(name: &str) -> Option<String> {
     None
 }
 
-/// `os.confstr("CS_PATH")`, or `os.defpath` where the system has none.
-fn default_path() -> String {
+/// `os.confstr("CS_PATH")`, or `os.defpath` where the system has none: the system's standard
+/// search path.
+pub fn default_path() -> String {
     // SAFETY: a null buffer of length 0 asks only for the length, NUL included.
     let length = unsafe { libc::confstr(libc::_CS_PATH, std::ptr::null_mut(), 0) };
     if length == 0 {

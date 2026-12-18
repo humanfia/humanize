@@ -27,9 +27,9 @@ From top to bottom:
 | --- | --- |
 | <kbd>enter</kbd> | Send the line. Blank lines are not sent. |
 | <kbd>shift+enter</kbd> or <kbd>ctrl+j</kbd> | Start a new line. <kbd>ctrl+j</kbd> works in every terminal; <kbd>shift+enter</kbd> works where the terminal reports it. |
-| <kbd>ctrl+c</kbd> | Clear what you typed. On an empty prompt, see [Stop a run](/user/stopping). |
+| <kbd>ctrl+c</kbd> | Clear what you typed. On an empty prompt, see [Stop a run](stopping.md). |
 | <kbd>↑</kbd> on the first row, <kbd>↓</kbd> on the last | Walk the prompt history. |
-| <kbd>←</kbd> on an empty prompt | Open the monitor (outside a chat). See [Watch a run](/user/watch-a-run). |
+| <kbd>←</kbd> on an empty prompt | Open the monitor (outside a chat). See [Watch a run](watch-a-run.md). |
 | <kbd>shift+tab</kbd>, <kbd>tab</kbd> | Switch to the next or previous view. |
 | <kbd>ctrl+q</kbd> | Quit, same as `/exit`. |
 
@@ -39,12 +39,12 @@ Humanize checks each line you send in this order and applies the first rule that
 
 ![The order in which a sent line is read: a side question in btw mode, a Humanize command, the chat harness's own input, a flow start, an unknown command, or words said to the agent](/diagrams/user-terminal-1.svg)
 
-1. In btw mode, a line without a leading `/` asks a side question. See [Ask a side question](/user/side-questions).
+1. In btw mode, a line without a leading `/` asks a side question. See [Ask a side question](side-questions.md).
 2. A `/` line that names a Humanize command runs that command.
-3. In a chat, a line starting with `$`, `/`, `!` or `@` goes to the chat's harness. See [Commands, skills and files in a chat](/user/chat-input).
-4. `$<flow> <task>` starts that flow on the task, such as `$ralph_loop fix the build`. If the flow is not set up here yet, `/flow` opens on it first, holding the task. See [Start an epic](/user/epics). If a question is waiting, the line answers it instead.
+3. In a chat, a line starting with `$`, `/`, `!` or `@` goes to the chat's harness. See [Commands, skills and files in a chat](chat-input.md).
+4. `$<flow> <task>` starts that flow on the task, such as `$ralph_loop fix the build`. If the flow is not set up here yet, `/flow` opens on it first, holding the task. See [Start an epic](epics.md). If a question is waiting, the line answers it instead.
 5. Any other `/` line fails with ``hmz: No such command: `/<name>`.``
-6. Anything else goes to the agent: it starts or continues the chat, steers the running flow, or answers a waiting question. See [Chat with an agent](/user/chat), [Talk to a running flow](/user/steering) and [Answer a flow's questions](/user/questions).
+6. Anything else goes to the agent: it starts or continues the chat, steers the running flow, or answers a waiting question. See [Chat with an agent](chat.md), [Talk to a running flow](steering.md) and [Answer a flow's questions](questions.md).
 
 If a command does not work in your current view, Humanize tells you where it works. Command arguments split like shell words, so quote arguments that contain spaces.
 
@@ -68,22 +68,22 @@ The list also completes arguments: flows after `/flow` and `$`, the eleven pages
 
 | Command | What it does | More |
 | --- | --- | --- |
-| `/flow [flow] [task]` | Set up a flow, or start one on a task. | [Find and install flows](/user/flows), [Start an epic](/user/epics) |
-| `/epics [@daemon]` | View and manage the epics here, or those of another daemon. | [History and search](/user/history) |
-| `/resume` | Resume the last epic here; in a chat, pick an earlier chat. | [Resume a run](/user/resuming), [Organise chats](/user/manage-chats) |
-| `/stop` | Stop the flow or the chat's turn. | [Stop a run](/user/stopping) |
-| `/exit`, `/quit` | Quit. You can leave a running flow running. | [Leave it running and come back](/user/leaving) |
-| `/clear` | Clear the current view; in a chat, start a new chat. | [Chat with an agent](/user/chat) |
-| `/chat` | Return to the chat after a flow takes the screen. | [Chat with an agent](/user/chat) |
-| `/prefer [native\|flow]` | Choose what `$<name>` runs in a chat when it matches both a skill and a flow. | [Skills](/user/skills) |
-| `/btw [question]` | Ask side questions of the current session. | [Ask a side question](/user/side-questions) |
-| `/ai` | Talk to Ai-chan. | [Ai-chan](/user/ai-chan) |
-| `/env [role]` | Inspect files, changes and a shell in the run's environments. | [Files, changes and terminal](/user/environment-panels) |
-| `/afk [on\|off]` | Set whether an agent may ask you questions. | [Answer a flow's questions](/user/questions) |
-| `/claim [on\|off]` | Answer for one outworlder alone. | [Answer a flow's questions](/user/questions) |
-| `/settings [page]` | Open the settings. | [Settings](/user/settings) |
+| `/flow [flow] [task]` | Set up a flow, or start one on a task. | [Find and install flows](flows.md), [Start an epic](epics.md) |
+| `/epics [@daemon]` | View and manage the epics here, or those of another daemon. | [History and search](history.md) |
+| `/resume` | Resume the last epic here; in a chat, pick an earlier chat. | [Resume a run](resuming.md), [Organise chats](manage-chats.md) |
+| `/stop` | Stop the flow or the chat's turn. | [Stop a run](stopping.md) |
+| `/exit`, `/quit` | Quit. You can leave a running flow running. | [Leave it running and come back](leaving.md) |
+| `/clear` | Clear the current view; in a chat, start a new chat. | [Chat with an agent](chat.md) |
+| `/chat` | Return to the chat after a flow takes the screen. | [Chat with an agent](chat.md) |
+| `/prefer [native\|flow]` | Choose what `$<name>` runs in a chat when it matches both a skill and a flow. | [Skills](skills.md) |
+| `/btw [question]` | Ask side questions of the current session. | [Ask a side question](side-questions.md) |
+| `/ai` | Talk to Ai-chan. | [Ai-chan](ai-chan.md) |
+| `/env [role]` | Inspect files, changes and a shell in the run's environments. | [Files, changes and terminal](environment-panels.md) |
+| `/afk [on\|off]` | Set whether an agent may ask you questions. | [Answer a flow's questions](questions.md) |
+| `/claim [on\|off]` | Answer for one outworlder alone. | [Answer a flow's questions](questions.md) |
+| `/settings [page]` | Open the settings. | [Settings](settings.md) |
 
-The list shows only commands that apply right now: `/claim` appears only on an outworlder's view, and outside a chat `/resume` appears only when there is an epic to resume. For every key in every view, see [Terminal commands and keys](/reference/tui).
+The list shows only commands that apply right now: `/claim` appears only on an outworlder's view, and outside a chat `/resume` appears only when there is an epic to resume. For every key in every view, see [Terminal commands and keys](../reference/tui.md).
 
 ## Switch views
 
@@ -99,7 +99,7 @@ The interface keeps the last 2000 lines of up to 32 transcripts.
 
 The left side shows the current state: `Starting…`, the active agents and their elapsed time (in a chat, `Running…` then `Done`), `Waiting for you`, or, when idle, the agent (outside a chat, the flow that is set up) and the folder. Prefixes mark active modes: `afk` when agents may not ask you, `Details` when tool calls are visible, `btw` in btw mode, and `2 flow updates` when installed flows have newer releases. After you copy text, it shows `Copied` for two seconds.
 
-Two prefixes mark what the terminal follows. When you open an epic or chat on another daemon with `Follow` from `/epics @<name>`, you see `@<daemon> · <folder>` and the transcript shows `Following <path> on <daemon>; esc comes back.` Press <kbd>esc</kbd> at the prompt to return to that daemon's list. A new Ai-chan conversation shows `Ai-chan · New · <scope>` until your first line; a conversation you follow shows `Ai-chan#<n> · <scope>`. See [History and search](/user/history) and [Ai-chan](/user/ai-chan).
+Two prefixes mark what the terminal follows. When you open an epic or chat on another daemon with `Follow` from `/epics @<name>`, you see `@<daemon> · <folder>` and the transcript shows `Following <path> on <daemon>; esc comes back.` Press <kbd>esc</kbd> at the prompt to return to that daemon's list. A new Ai-chan conversation shows `Ai-chan · New · <scope>` until your first line; a conversation you follow shows `Ai-chan#<n> · <scope>`. See [History and search](history.md) and [Ai-chan](ai-chan.md).
 
 The right side lists only the keys that work right now, such as `enter Send`, `shift+tab Next view`, `/ Commands`, `← Monitor` and what the next <kbd>ctrl+c</kbd> does. Every hint is a key and then what it does, in the web page's words. In a narrow terminal, hints drop from the left of the key list; the state on the left side is never cut.
 
@@ -146,7 +146,7 @@ By default, the interface uses the web page's colours: dark, or light where your
 TEXTUAL_THEME=nord hmz
 ```
 
-`TEXTUAL_THEME=terminal` uses your terminal's own 16 colours and background. Unknown theme names are ignored. Set `NO_COLOR=1` for the terminal's own colours too. See [Themes and language](/user/themes).
+`TEXTUAL_THEME=terminal` uses your terminal's own 16 colours and background. Unknown theme names are ignored. Set `NO_COLOR=1` for the terminal's own colours too. See [Themes and language](themes.md).
 
 ## Panes beside the log
 
@@ -162,19 +162,19 @@ The navigator on the left lists every chat and epic on this machine. It is open 
 
 Press <kbd>p</kbd> to pin a row, <kbd>u</kbd> to mark it unread, <kbd>g</kbd> to group by folder, date or as one list, and <kbd>.</kbd> for everything else you can do with it.
 
-To search instead, press <kbd>ctrl+k</kbd> and type. <kbd>tab</kbd> switches between all, chats and epics; <kbd>enter</kbd> opens the row; <kbd>esc</kbd> closes Search. See [the key tables](/reference/tui#navigator).
+To search instead, press <kbd>ctrl+k</kbd> and type. <kbd>tab</kbd> switches between all, chats and epics; <kbd>enter</kbd> opens the row; <kbd>esc</kbd> closes Search. See [the key tables](../reference/tui.md#navigator).
 
 ## Flows page
 
-Press <kbd>ctrl+l</kbd> to open the Flows page over the whole screen. **Installed** lists the flows you can run, with any that has a newer release first and marked `↑`. **Flowverses** lists the indexes more flows are installed from, with when each was fetched. <kbd>tab</kbd> turns from one to the other, the bottom line lists the keys of the list you are in, and <kbd>esc</kbd> goes back one list and then closes the page. See [Find and install flows](/user/flows#the-flows-page).
+Press <kbd>ctrl+l</kbd> to open the Flows page over the whole screen. **Installed** lists the flows you can run, with any that has a newer release first and marked `↑`. **Flowverses** lists the indexes more flows are installed from, with when each was fetched. <kbd>tab</kbd> turns from one to the other, the bottom line lists the keys of the list you are in, and <kbd>esc</kbd> goes back one list and then closes the page. See [Find and install flows](flows.md#the-flows-page).
 
-The Download, Import and Export pages move epics between machines. A transfer goes on when you close its page with <kbd>esc</kbd>; open any of the three again to see where it stands. See [Export and import a run](/user/export) and [Back up to git](/user/backups).
-Press <kbd>f5</kbd>, <kbd>f6</kbd> or <kbd>f7</kbd> to open the Files, Changes or Terminal of the environment you are working in beside the log, and <kbd>ctrl+w</kbd> inside one to widen it. The pane stays open while you type at the prompt. See [Files, changes and terminal](/user/environment-panels#keep-a-pane-open-beside-the-chat).
+The Download, Import and Export pages move epics between machines. A transfer goes on when you close its page with <kbd>esc</kbd>; open any of the three again to see where it stands. See [Export and import a run](export.md) and [Back up to git](backups.md).
+Press <kbd>f5</kbd>, <kbd>f6</kbd> or <kbd>f7</kbd> to open the Files, Changes or Terminal of the environment you are working in beside the log, and <kbd>ctrl+w</kbd> inside one to widen it. The pane stays open while you type at the prompt. See [Files, changes and terminal](environment-panels.md#keep-a-pane-open-beside-the-chat).
 Press <kbd>ctrl+g</kbd> for **Details** of the open chat: its model, effort, permissions and environment, each changed with <kbd>enter</kbd>, its usage, and **Rename…**, **Fork**, **Archive** and **Delete chat**.
 
 ## Pages over the log
 
-Press <kbd>ctrl+n</kbd> for the New chat page: the first message, and above it the chips **Folder**, **Environment**, **Model**, **Effort** and **Permissions** showing what the chat starts with. A page covers the log until you press <kbd>esc</kbd>. See [Chat with an agent](/user/chat) and [Continue sessions from other CLIs](/user/harness-sessions).
+Press <kbd>ctrl+n</kbd> for the New chat page: the first message, and above it the chips **Folder**, **Environment**, **Model**, **Effort** and **Permissions** showing what the chat starts with. A page covers the log until you press <kbd>esc</kbd>. See [Chat with an agent](chat.md) and [Continue sessions from other CLIs](harness-sessions.md).
 
 ### Start an epic from one page
 
@@ -193,13 +193,13 @@ Press <kbd>ctrl+o</kbd> to open the **Epic** pane to the right of the log. It ha
 
 Two pages draw a run rather than list it, and both use the colours of the app. The monitor (<kbd>←</kbd> on an empty prompt) draws each agent as a flat block in a heavy square frame with a stripe in the agent's lane colour down its left side, and marks each handover between two blocks with `╱`. Exomyth (<kbd>ctrl+e</kbd> on the monitor) draws each span of the trace as a heavy block in the lane colour of its category. On both, cyan is where the cursor is or what you can open, and pink is the one thing picked: the node of a person the flow is asking, or the span under the cursor. Their key lines use the app's words, such as **Open**, **Back**, **Graph**, **List** and **Details**.
 
-See [Watch a run](/user/watch-a-run) and [Trace a run with Exomyth](/user/tracing).
+See [Watch a run](watch-a-run.md) and [Trace a run with Exomyth](tracing.md).
 
 ## Good to know
 
 - The interface draws without waiting for the network. In the background, it refreshes model lists, flowverse indexes and prices, and checks for new releases.
-- When a new release is out, the transcript prints ``hmz <version> is out; run `hmz update` to update.`` once. See [Install and update](/user/install).
+- When a new release is out, the transcript prints ``hmz <version> is out; run `hmz update` to update.`` once. See [Install and update](install.md).
 - When installed flows have updates, the transcript prints ``Flow updates available: …; install them from `/flow`.``
-- On first start, Humanize asks `Send error reports to Humanize?`. See [Report a problem](/user/reporting).
-- When a background run finishes or asks a question, a card appears in the corner. See [Notifications](/user/notifications).
+- On first start, Humanize asks `Send error reports to Humanize?`. See [Report a problem](reporting.md).
+- When a background run finishes or asks a question, a card appears in the corner. See [Notifications](notifications.md).
 - Type `/` for all commands.

@@ -185,7 +185,7 @@ env:
     - XDG_CACHE_HOME
     - XDG_RUNTIME_DIR
     - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
-    - PATH
+    - PATH  # the login shell's under serve; and its own as the daemon and each flow runner start, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
     - HUMANIZE_AICHAN_LINK
     - "{account:variables}"  # set from the account; every other of its kind removed
     - "{harness:home-var}"  # each harness's home variable, as its driver's profile names it, pointed at a virtual home

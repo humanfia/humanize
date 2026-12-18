@@ -491,7 +491,7 @@ impl Fence {
         reading.extend(developer());
         // A target needs this executable for nested fences and callbacks.
         // Granting its parent would grant the protected cache itself.
-        if let Ok(exe) = std::env::current_exe() {
+        if let Ok(exe) = crate::transport::ship::my_path() {
             let real = std::fs::canonicalize(&exe).unwrap_or(exe);
             reading.push(real.to_string_lossy().into_owned());
         }

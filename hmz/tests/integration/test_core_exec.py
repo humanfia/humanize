@@ -11,7 +11,12 @@ an epic. A line that is wrong is refused with exit status 2 before anything is s
 
 from __future__ import annotations
 
+import errno
 import json
+import os
+import pty
+import re
+import select
 import signal
 import subprocess
 import sys
@@ -22,7 +27,8 @@ from pathlib import Path
 import pytest
 
 from hmz.cli import main
-from hmz.sdk import Hmz
+from hmz.runtime.epic import ACCOUNTING
+from hmz.sdk import Hmz, Refused, Run
 from tests.homes import setting
 from tests.integration.doubles_core import (
     AGENT,
@@ -124,6 +130,65 @@ async def repriced(task, *, agents, envs, params, ctx):
 """
 
 
+#: A turn read out of a cache, which the price list gives no price: `raise` lets what that
+#: raises go, `catch` returns past it, `again` takes another turn after it, and `wait` waits
+#: for the epic's duration to run out.
+CACHED = """
+import asyncio
+
+from hmz.flows import Agent, AgentCollection, CostUnknown, EnvCollection, FlowParams, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
+async def cached(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    session = await worker.spawn()
+    try:
+        await worker.run("cached: " + task, session=session)
+    except CostUnknown:
+        if task == "raise":
+            raise
+    if task == "again":
+        try:
+            await worker.run(task, session=session)
+        except CostUnknown:
+            return "refused again"
+    if task == "wait":
+        await asyncio.sleep(60)
+    return "went on"
+"""
+
+
+#: Two turns at once under the epic's one cost limit: one read out of a cache, one that takes a
+#: minute. What each raised is written to the file the task names.
+CONCURRENT = """
+import asyncio
+import pathlib
+
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
+async def concurrent(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    first, second = await worker.spawn(), await worker.spawn()
+    said = await asyncio.gather(
+        worker.run("cached: now", session=first),
+        worker.run('run: [["sleep", "60"]]', session=second),
+        return_exceptions=True,
+    )
+    pathlib.Path(task).write_text(" ".join(type(one).__name__ for one in said))
+"""
+
+
 TRIAGED = """
 import pathlib
 
@@ -201,6 +266,89 @@ async def stopped(task, *, agents, envs, params, ctx):
 
 #: What each call of :data:`STOPPED` is named.
 CALLS = ("drafted", "reviewed", "watched")
+
+#: `hmz run` with a stand-in for its daemon's client, signalled as the line says:
+#: `done`: interrupted twice, its epic never ending, closing it done at once;
+#: `never`: the same, closing it never done;
+#: `terminated`: a terminate, then one interrupt, and the epic ending a second later;
+#: `forced`: a terminate, then two interrupts, closing it ending the epic at once;
+#: `paused`: as `done`, its terminal taking no more writes before the second interrupt, as
+#: one stopped by ctrl+s, which is said in the file `$PAUSED` names once it is so, with the
+#: time of that interrupt.
+#: The time of the second interrupt is said on stderr just before it.
+LINGERS = """
+import signal
+import sys
+import threading
+import time
+from types import SimpleNamespace
+from unittest import mock
+
+import hmz.migration
+import hmz.sdk
+from hmz.cli import main
+
+how = sys.argv[1]
+never = threading.Event()
+ended = threading.Event()
+
+
+class Run:
+    epic = None
+
+    def watch(self, heard): ...
+    def opened(self, opens): ...
+    def printed(self, prints): ...
+    def noticed(self, notices): ...
+    def stop(self): ...
+
+    def run(self):
+        if how in ("terminated", "forced"):
+            signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGINT)
+        if how == "terminated":
+            time.sleep(1)
+            return
+        print(time.monotonic(), file=sys.stderr, flush=True)
+        if how == "paused":
+            import fcntl
+            import os
+            import termios
+
+            # Its output stopped, and what it holds of output filled, so that any more
+            # written to it waits for a ctrl+q nobody types.
+            termios.tcflow(2, termios.TCOOFF)
+            held = fcntl.fcntl(2, fcntl.F_GETFL)
+            fcntl.fcntl(2, fcntl.F_SETFL, held | os.O_NONBLOCK)
+            try:
+                while True:
+                    os.write(2, b" " * 4096)
+            except BlockingIOError:
+                pass
+            finally:
+                fcntl.fcntl(2, fcntl.F_SETFL, held)
+            # And when the second interrupt comes, which is what the deadline counts from.
+            with open(os.environ["PAUSED"], "w") as said:
+                said.write(f"paused {time.monotonic()}")
+        signal.raise_signal(signal.SIGINT)
+        ended.wait()
+
+    def close(self):
+        if how == "never":
+            never.wait()
+        if how == "forced":
+            ended.set()
+
+
+line = SimpleNamespace(
+    as_json=False, flow="f", task="t", agents={}, envs={}, params={}, budget={},
+    profile_flow=False, profile_environment=False, resume=False, backup=None,
+)
+held = mock.Mock(**{"read.return_value": line, "run.return_value": Run()})
+hmz.sdk.Hmz = mock.Mock(return_value=held)
+hmz.migration.notice = mock.Mock()
+sys.exit(main(["run", "x"]))
+"""
 
 
 @pytest.fixture(autouse=True)
@@ -368,6 +516,111 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     assert epics.state(epic) == dict.fromkeys(CALLS, "stopped")
 
 
+@pytest.mark.parametrize(
+    ("how", "status"),
+    [
+        ("done", 128 + signal.SIGINT),
+        ("never", 128 + signal.SIGINT),
+        # An interrupt after a terminate is no second one: let go of as the terminate asked.
+        ("terminated", 128 + signal.SIGTERM),
+        # Forced after a terminate: the forcing ends it, though the epic ended at once.
+        ("forced", 128 + signal.SIGINT),
+    ],
+)
+def test_a_second_interrupt_ends_hmz_run_whatever_its_epic_does(
+    how: str, status: int
+) -> None:
+    ran = subprocess.run(
+        [sys.executable, "-c", LINGERS, how],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert ran.returncode == status, ran.stderr
+    assert "Traceback" not in ran.stderr
+    if how in ("done", "never"):
+        # Once the epic's sessions are closed, else as the few seconds it is given run out.
+        took = time.monotonic() - float(ran.stderr.split()[0])
+        assert 4.5 < took < 10 if how == "never" else took < 4.5
+
+
+@pytest.mark.parametrize("how", ["done", "never", "paused"])
+def test_a_forced_end_takes_the_clock_off_the_terminal_where_it_can(
+    tmp_path: Path, how: str
+) -> None:
+    # On a terminal, where the run is drawn with a clock at its foot, as a person sees it:
+    # one wide enough for every line, and taken for one a person is at.
+    paused = tmp_path / "paused"
+    environ = {**os.environ, "TERM": "xterm-256color", "COLUMNS": "200"}
+    environ |= {"TTY_INTERACTIVE": "1", "PAUSED": str(paused)}
+    environ.pop("NO_COLOR", None)
+    drawn = b""
+    leader, follower = pty.openpty()
+    try:
+        lingering = subprocess.Popen(
+            [sys.executable, "-c", LINGERS, how],
+            stdin=follower,
+            stdout=follower,
+            stderr=follower,
+            env=environ,
+        )
+        try:
+            os.close(follower)
+            follower = -1
+            ending = time.monotonic() + 60
+            while time.monotonic() < ending:
+                if not select.select([leader], [], [], 0.5)[0]:
+                    continue
+                try:
+                    said = os.read(leader, 1 << 16)
+                except OSError as why:
+                    # The terminal's every other end closed: the process is gone.
+                    if why.errno != errno.EIO:
+                        raise
+                    break
+                if not said:
+                    break
+                drawn += said
+            gone = time.monotonic()
+            status = lingering.wait(timeout=10)
+        finally:
+            lingering.kill()
+            lingering.wait()
+    finally:
+        os.close(leader)
+        if follower >= 0:
+            os.close(follower)
+
+    assert status == 128 + signal.SIGINT
+    (printed,) = re.findall(rb"(\d+\.\d+)\r\n", drawn)
+    second = float(printed)
+    if how == "paused":
+        # Said once the terminal took no more writes, just before the second interrupt.
+        word, said = paused.read_text().split()
+        assert word == "paused"
+        second = float(said)
+    took = gone - second
+    if how == "done":
+        assert took < 4.5
+    else:
+        # Ended at the deadline, five seconds after the second interrupt: where closing is
+        # never done, and where taking the clock down waits on the terminal for good.
+        assert 4.5 < took < 7.5
+    if how == "paused":
+        return
+    # Once all is written, whatever came last in words -- the clock -- is wiped after it, and
+    # the cursor it hid is shown again: at once, though closing is never done.
+    parts = re.findall(rb"\x1b\[[0-9;?]*[A-Za-z]|[\r\n]|[^\x1b\r\n]+", drawn)
+    words = [
+        n for n, one in enumerate(parts) if not one.startswith((b"\x1b", b"\r", b"\n"))
+    ]
+    after = parts[words[-1] + 1 :]
+    assert b"\x1b[2K" in after
+    assert b"\x1b[?25h" in after
+
+
 def test_output_tokens_spent_cut_off_the_turn_that_spends_them(tmp_path: Path) -> None:
     ran = hmz_run(
         "-f",
@@ -419,6 +672,259 @@ def test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn(
     assert f"{MODEL}'s output tokens at nan dollars" in ran.stderr
     assert "Traceback" not in ran.stderr
     assert started(tmp_path) == []
+
+
+def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
+    tmp_path: Path, project: Path
+) -> None:
+    listed = tmp_path / "prices.json"
+    # A list, but of another model than the one the stand-in runs as.
+    listed.write_text(
+        json.dumps(
+            {
+                "currency": "USD",
+                "unit": "USD/1M tokens",
+                "versions": [
+                    {
+                        "date": "2026-10-01",
+                        "models": [
+                            {
+                                "id": "another-model",
+                                "pricingItems": [
+                                    {"category": "input_tokens", "price": 1.0},
+                                    {"category": "output_tokens", "price": 2.0},
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+    )
+    setting("prices", value=str(listed))
+    hmz = Hmz(project)
+
+    def checked() -> Run:
+        return hmz.run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+
+    said = (
+        f"nobody lists a price for {AGENT} (via worker), so cost=1 cannot stop what "
+        "it spends"
+    )
+
+    held = checked().strict_cost_caps
+    assert held is not None
+    assert (held.on, held.by, held.accounted) == (False, "default", False)
+    # Accounted; and a strict setting misspelt, which must not read as off: held exactly.
+    for value, accounted in (("accounted", True), ("acounted", False)):
+        setting("strict_cost_caps", value=value)
+        held = checked().strict_cost_caps
+        assert held is not None
+        assert (held.on, held.by, held.accounted) == (True, "settings", accounted)
+
+    setting("strict_cost_caps", value=True)
+    run = checked()
+    held = run.strict_cost_caps
+    assert held is not None
+    assert (held.on, held.by, held.accounted) == (True, "settings", False)
+    # Checked of the list kept, which is none yet: the start fetches it, then decides.
+    assert (
+        run.unreadable()
+        == "the price list needs refreshing before cost=1 can be checked"
+    )
+    with pytest.raises(Refused) as refused:
+        run.start()
+    assert (refused.value.code, str(refused.value)) == (409, said)
+
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+
+    assert ran.returncode == 2, ran.stderr
+    assert f"hmz run: error: {said}" in ran.stderr
+    assert started(tmp_path) == []
+
+
+def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_cannot_count(
+    project: Path,
+) -> None:
+    from hmz.coganchor import nous, prices
+    from hmz.model.nous import Nous, chain
+
+    priced(MODEL, "gpt-5.4")
+    kept = prices.where()
+    listed = json.loads(kept.read_text())
+    # Listed, but for what it reads alone: what it writes has no price.
+    listed["models"]["claude-opus-4-1"] = {
+        "provider": "anthropic",
+        "name": "",
+        "per_million": {"input": RATES["input"]},
+    }
+    kept.write_text(json.dumps(listed))
+    nous.put(Nous(AGENT, then=chain(["claude/claude-opus-4-1", "codex/gpt-5.4"])))
+    setting("strict_cost_caps", value=True)
+
+    with pytest.raises(Refused) as refused:
+        Hmz(project).run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+
+    via = f"(via worker={AGENT})"
+    said = (
+        f"nobody lists a price for claude/claude-opus-4-1 {via}, and codex/gpt-5.4 "
+        f"{via} cannot say what each model it runs spends, so cost=1 cannot stop what "
+        "it spends"
+    )
+    assert (refused.value.code, str(refused.value)) == (400, said)
+
+
+@pytest.mark.parametrize(
+    ("task", "strict"),
+    [
+        ("raise", True),
+        ("catch", True),
+        ("again", True),
+        ("wait", True),
+        ("again", False),
+    ],
+)
+def test_strict_cost_caps_end_a_run_whose_spend_cannot_be_counted_refused(
+    project: Path, task: str, strict: bool
+) -> None:
+    priced()
+    setting("strict_cost_caps", value=strict)
+    write_flow(project / ".hmz" / "flows", "cached", CACHED)
+
+    ran = hmz_run(
+        "-f",
+        "@local/cached",
+        "-a",
+        f"worker={AGENT}",
+        "-p",
+        "budget.cost=1,budget.duration=10s",
+        task,
+    )
+
+    epics = Hmz(project).epics
+    (epic,) = epics.all()
+    ran_as = epics.read(epic)
+    assert ran_as is not None
+    landed = (project / "landed.txt").read_text().splitlines()
+    if not strict:
+        assert ran.returncode == 0, ran.stderr
+        assert (ran_as.how, landed) == ("done", [f"cached: {task}", task])
+        return
+    # Refused for the turn that spent it, however the flow went on past it; and no turn after
+    # it under the same limit was sent.
+    assert ran.returncode == 2, ran.stderr
+    assert (
+        "hmz run: error: worker: what its turn spent cannot be counted, so cost=1 "
+        "cannot hold it"
+    ) in ran.stderr
+    assert (ran_as.how, ran_as.error) == ("failed", "CostUnknown")
+    assert landed == [f"cached: {task}"]
+
+
+def test_strict_cost_caps_stop_every_turn_under_a_limit_that_cannot_count(
+    tmp_path: Path, project: Path
+) -> None:
+    priced()
+    setting("strict_cost_caps", value=True)
+    write_flow(project / ".hmz" / "flows", "concurrent", CONCURRENT)
+    said = tmp_path / "said.txt"
+    began = time.monotonic()
+
+    ran = hmz_run(
+        "-f",
+        "@local/concurrent",
+        "-a",
+        f"worker={AGENT}",
+        "-p",
+        "budget.cost=1",
+        str(said),
+    )
+
+    assert ran.returncode == 2, ran.stderr
+    assert said.read_text() == "CostUnknown CostUnknown"
+    # The minute's turn was stopped, not waited for.
+    assert time.monotonic() - began < 40
+
+
+def _chase(*more: str) -> subprocess.CompletedProcess[str]:
+    return hmz_run(
+        "-f",
+        "flame_chase",
+        "-a",
+        f"first_chaser={AGENT}",
+        "-a",
+        f"second_chaser={AGENT}",
+        "-p",
+        "budget.duration=2s",
+        *more,
+        "work",
+    )
+
+
+def test_strict_cost_caps_refuse_to_resume_a_line_written_before_the_rule(
+    project: Path,
+) -> None:
+    priced()
+    assert _chase().returncode == 0
+    epics = Hmz(project).epics
+    (first,) = epics.all()
+    ran_as = epics.read(first)
+    assert ran_as is not None
+    # As an earlier Humanize wrote it: a cost, but no rule it was counted under.
+    record = ran_as.at / "epic.jsonl"
+    began, *rest = record.read_text().splitlines()
+    held = json.loads(began)
+    assert held.pop("cost_accounting") == ACCOUNTING
+    record.write_text("\n".join([json.dumps(held), *rest]) + "\n")
+    setting("strict_cost_caps", value=True)
+
+    refused = _chase("-p", "budget.cost=1", "--resume")
+
+    assert refused.returncode == 2, refused.stderr
+    assert (
+        f"hmz run: error: {first} cannot be resumed: its line was counted under an older "
+        "rule than Humanize counts spend by now, so cost=1 cannot hold it; resume it with "
+        "budget.cost=inf"
+    ) in refused.stderr
+    setting("strict_cost_caps", value=False)
+    assert _chase("-p", "budget.cost=1", "--resume").returncode == 0
+
+
+def test_strict_cost_caps_resume_an_accounted_line_only_where_they_take_it(
+    project: Path,
+) -> None:
+    priced()
+    assert _chase().returncode == 0
+    epics = Hmz(project).epics
+    (first,) = epics.all()
+    ran_as = epics.read(first)
+    assert ran_as is not None
+    # As a run whose spend was counted from its backend's own records writes it: its
+    # figures' costs said apart, as accounted.
+    record = ran_as.at / "epic.jsonl"
+    lines = [json.loads(one) for one in record.read_text().splitlines()]
+    marked = [
+        {key: value for key, value in one.items() if key != "cost"}
+        | {"accounted_cost": one["cost"]}
+        if one.get("event") in ("usage", "spending") and "cost" in one
+        else one
+        for one in lines
+    ]
+    assert marked != lines
+    record.write_text("".join(json.dumps(one) + "\n" for one in marked))
+    setting("strict_cost_caps", value=True)
+
+    refused = _chase("-p", "budget.cost=1", "--resume")
+
+    assert refused.returncode == 2, refused.stderr
+    assert (
+        f"hmz run: error: {first} cannot be resumed: some of what its line spent is "
+        "accounted rather than exact, which strict cost caps that take only what is "
+        "exact cannot hold under cost=1; resume it with budget.cost=inf, or with "
+        'strict_cost_caps = "accounted"'
+    ) in refused.stderr
+    setting("strict_cost_caps", value="accounted")
+    assert _chase("-p", "budget.cost=1", "--resume").returncode == 0
 
 
 def test_a_graceful_output_token_limit_lets_its_turn_finish_under_a_hard_budget(

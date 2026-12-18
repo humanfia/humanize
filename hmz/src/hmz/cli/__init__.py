@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
     from hmz.sdk import Run
 
+    from .output import Out
+
 __all__ = ["COMMANDS", "main", "many", "opens", "summaries"]
 
 #: How long a second interrupt waits for the daemon to say it forced the epic.
@@ -170,7 +172,7 @@ def _runs(argv: list[str]) -> int:
         # runtime its `-e` named. Said here from the check as well, the first is said twice.
         running.noticed(lambda said: out.aside(f"hmz run: {said}"))
         try:
-            with _ending(running, ended):
+            with _ending(running, ended, out):
                 running.run()
         except Refused as error:
             if ended:
@@ -278,72 +280,139 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
 
 
 @contextlib.contextmanager
-def _ending(running: Run, ended: list[int]) -> Generator[None]:
+def _ending(running: Run, ended: list[int], out: Out) -> Generator[None]:
     """Stops the epic on an interrupt, a terminate or a hangup, while this follows it.
 
     The daemon holds the epic, so this process ending any other way leaves it going. A signal
     is somebody stopping it: the epic is told to stop, unwinds and lets go of everything it
     made, and this waits for it to end before exiting as the signal would have had it.
 
-    A second terminate or hangup while it does is ignored. A second interrupt is not: it is
-    somebody at a terminal whose epic is not letting go, and it forces it -- every session
-    with a turn open is closed -- and ends the process there and then.
+    A second terminate or hangup while it does is ignored, and so is a first interrupt after
+    either. A second interrupt is not: it is somebody at a terminal whose epic is not letting
+    go, and it forces it -- every session with a turn open is closed -- and ends the process
+    with the interrupt's status once that is done, or `_FORCING` after the second interrupt,
+    whichever comes first; an epic that ends meanwhile ends it so too. The clock at the foot
+    of the run is taken down as the second interrupt comes, as nothing after it would, and
+    the process ends once that is done as well -- but never after the deadline, where what
+    ends it writes nothing, which a terminal not taking writes could hold up.
 
     Args:
       running: The run.
       ended: Where the signal that stopped it is written, once one has.
+      out: The console the run is drawn on, whose clock that is.
     """
+    import itertools
     import os
     import signal
     import threading
+    import time
 
-    # The stopping is done by a thread waiting for the word rather than on the signal's own
-    # frame, which may be holding a lock the stopping takes -- the run's, or the one
-    # threading takes to start a thread.
+    # The stopping and the forcing are done by threads started here, before any handler,
+    # waiting for the word, rather than on the signal's own frame: that may be holding a lock
+    # the stopping takes -- the run's -- and a thread started from it could fail into whatever
+    # it interrupted. Each word is written down before its event is set: a signal handled
+    # while it is being set, inside its lock and on this thread, finds it said rather than
+    # setting it again.
     told = threading.Event()
+    forced = threading.Event()
+    closed = threading.Event()
+    down = threading.Event()
+    # Each interrupt's place among them, taken whole even by one handled inside another.
+    counted = itertools.count(1)
+    # When the second came.
+    second: list[float] = []
+    # Whether there is a clock to take down: none where a program reads, nor where no
+    # terminal does -- where taking it down would wait on the console for nothing.
+    drawn = out.clocked
+
+    def left() -> float:
+        return max(0.0, second[0] + _FORCING - time.monotonic())
 
     def stops() -> None:
         told.wait()
         if ended:
             running.stop()
+        forced.wait()
+        if second:
+            # The epic's sessions closed under whatever turn is open: said done however the
+            # closing ends, so that one that fails ends the process at once rather than at the
+            # deadline -- and quietly, since a closing that failed is no more done than one
+            # that worked, and a traceback over the terminal on the way out is nothing anybody
+            # can act on.
+            try:
+                with contextlib.suppress(Exception):
+                    running.close()
+            finally:
+                closed.set()
 
-    def forces() -> None:
-        # The epic's sessions closed under whatever turn is open, then this process ended
-        # as the interrupt would have ended it -- after a moment at most, however slow the
-        # daemon is to say it has.
-        closing = threading.Thread(target=running.close, daemon=True)
-        closing.start()
-        closing.join(_FORCING)
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGINT)
+    def undraws() -> None:
+        forced.wait()
+        try:
+            if second and drawn:
+                # Its console told to stop drawing it, on a thread of its own: neither the
+                # daemon's closing nor a terminal not taking writes holds the other up.
+                out.spins(None)
+        finally:
+            down.set()
+
+    def exits() -> None:
+        forced.wait()
+        if second:
+            # As the interrupt ends it, once the sessions are closed and the clock is down,
+            # or after a moment at most, however slow the daemon is to say it has closed them
+            # or the terminal to take what takes the clock down: from here, off the main
+            # thread, where no default can be put back for the interrupt itself to do it,
+            # and which writes nothing.
+            closed.wait(left())
+            down.wait(left())
+            os._exit(128 + signal.SIGINT)
 
     def ends(signum: int, _frame: object) -> None:
         # Once: a second is the epic already letting go of what it made, which stopping it
-        # again would cut short -- but for an interrupt, which is asked to cut it short.
-        if not ended:
+        # again would cut short -- but for an interrupt after an interrupt, which is asked to
+        # cut it short. All of it written down before either event is set.
+        forcing = signum == signal.SIGINT and next(counted) == 2  # noqa: PLR2004
+        if forcing:
+            second.append(time.monotonic())
+        stopping = not ended
+        if stopping:
             ended.append(signum)
             told.set()
-        elif signum == signal.SIGINT:
-            threading.Thread(
-                target=forces, daemon=True, name="humanize-forcing"
-            ).start()
+        if forcing:
+            forced.set()
 
     was: dict[int, Any] = {}
-    for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        with contextlib.suppress(ValueError):  # off the main thread, where none reaches
-            # A signal somebody chose to have ignored -- a hangup under `nohup`, an interrupt
-            # to a job a script put in the background -- stays so.
-            if signal.getsignal(one) != signal.SIG_IGN:
-                was[one] = signal.signal(one, ends)
-    threading.Thread(target=stops, daemon=True, name="humanize-ending").start()
     try:
+        threading.Thread(target=stops, daemon=True, name="humanize-ending").start()
+        threading.Thread(target=undraws, daemon=True, name="humanize-undrawing").start()
+        threading.Thread(target=exits, daemon=True, name="humanize-forcing").start()
+        for one in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            # Off the main thread none reaches. A signal somebody chose to have ignored -- a
+            # hangup under `nohup`, an interrupt to a job a script put in the background --
+            # stays so.
+            with contextlib.suppress(ValueError):
+                if signal.getsignal(one) != signal.SIG_IGN:
+                    was[one] = signal.signal(one, ends)
         yield
     finally:
-        for one, before in was.items():
-            # None for a handler that was not put there from Python, which is put back as the
-            # default it most likely was.
-            signal.signal(one, signal.SIG_DFL if before is None else before)
+        if signal.SIGINT in was:
+            # Held off while what was here is decided on and put back: an interrupt arriving
+            # in between would otherwise force an end the default handlers then see through.
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if not second:
+            for one, before in was.items():
+                # None for a handler that was not put there from Python, which is put back as
+                # the default it most likely was.
+                signal.signal(one, signal.SIG_DFL if before is None else before)
+        if second:
+            # Forced: whatever ended the epic meanwhile, the process ends as the forcing ends
+            # it, rather than as the first signal would have had it -- once its clock is down,
+            # where the deadline allows, with the handlers of a terminate and a hangup still in
+            # place, which would otherwise end it by their defaults meanwhile.
+            down.wait(left())
+            os._exit(128 + signal.SIGINT)
         told.set()
+        forced.set()
 
 
 def _web(argv: list[str]) -> int:
@@ -546,12 +615,19 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     """Runs the command named on the command line, or opens the interface if none is.
 
+    Run as this process's own command -- `argv` None -- it first keeps itself, and every
+    program it starts, from leaving core files (:func:`hmz.memory.withheld`).
+
     Args:
       argv: The arguments to parse, defaulting to this process's own.
 
     Returns:
       The command's exit status.
     """
+    if argv is None:
+        from hmz import memory
+
+        memory.withheld()
     arguments = sys.argv[1:] if argv is None else argv
     if not arguments:
         return _tui()

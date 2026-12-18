@@ -11,11 +11,11 @@ a folder, and prints the notifications of a workspace it attaches to. Then point
 script at a daemon on another machine.
 
 Any language that can start a process and read and write lines can do the same. From Python,
-use the SDK instead: see [Drive Humanize from Python](/tutorials/drive-from-python).
+use the SDK instead: see [Drive Humanize from Python](drive-from-python.md).
 
 ## What you need
 
-- Humanize installed, so that `hmz` is on your `PATH`. See [Install and update](/user/install).
+- Humanize installed, so that `hmz` is on your `PATH`. See [Install and update](../user/install.md).
 - Node 18 or newer. The script uses only Node's own modules.
 - A project folder. This tutorial uses `~/shop`.
 
@@ -91,7 +91,7 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const hello = await call('session.hello', {
-  protocol: '4.8.0',
+  protocol: '4.10.0',
   client: { name: 'shop-client', kind: 'sdk' },
 })
 console.log(`hello: hmz ${hello.version}, protocol ${hello.protocol}, device ${hello.device}`)
@@ -103,7 +103,7 @@ says `sdk`, as the Python SDK does. `name` is yours to choose.
 
 The daemon admits a client of its own major version and a minor version no newer than its own.
 Any other is refused with error `426`, and its `data` holds the daemon's `protocol`. See
-[Versions](/reference/daemon#versions).
+[Versions](../reference/daemon.md#versions).
 
 ## 4. Ask what the daemon serves, and read something
 
@@ -166,7 +166,7 @@ node client.mjs
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.8.0, device local
+hello: hmz 0.0.0, protocol 4.10.0, device local
 discover: 156 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
@@ -190,7 +190,7 @@ git; yours prints the version you installed.
 
 ## 7. Reach another machine
 
-Give the script a [route](/reference/daemon#routes) and it reaches another daemon. The script
+Give the script a [route](../reference/daemon.md#routes) and it reaches another daemon. The script
 does not change: `hmz daemon connect --stdio --route` opens the route, and your lines go
 through it. The workspace is a folder on that daemon's machine, so pass it too.
 
@@ -218,7 +218,7 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.8.0, device shop-client
+hello: hmz 0.0.0, protocol 4.10.0, device shop-client
 discover: 156 methods
 runs: 0 epics in /home/alex/shop
 event: welcome
@@ -238,7 +238,7 @@ event: gone
 ```
 
 The device is now `shop-client`, the name of the secret. See
-[Connect to other machines](/user/daemons) for routes, listeners and secrets.
+[Connect to other machines](../user/daemons.md) for routes, listeners and secrets.
 
 ## 8. Before you write
 
@@ -257,7 +257,7 @@ answers what it answered the first time, and does not do it twice.
 
 ## Next
 
-- [Daemon and wire](/reference/daemon): routes, secrets, lines and versions.
+- [Daemon and wire](../reference/daemon.md): routes, secrets, lines and versions.
 - [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json):
   every method and notification.
-- [Drive Humanize from Python](/tutorials/drive-from-python): the same work through the SDK.
+- [Drive Humanize from Python](drive-from-python.md): the same work through the SDK.

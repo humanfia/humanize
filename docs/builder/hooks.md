@@ -111,6 +111,8 @@ Every hook follows these rules:
 
 On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, it fires only for the role's fake `tools`, as the model calls each one.
 
+On `claude`, `on_pre_tool_use` gates every tool call of the turn where Humanize serves it through Claude Code's own hook table, as it normally does: Humanize keeps Claude Code's hooks on for that turn. If the account's settings (`settings.json` in `~/.claude`, or in the directory `CLAUDE_CONFIG_DIR` names) set `disableAllHooks`, such a turn fails with `HarnessUnrecoverable` before Claude Code starts, naming that file, and Humanize does not switch those hooks back on. Review that setting before retrying, or use a flow that does not attach the hook. Where Claude Code's managed settings restrict hooks, Humanize registers the gate over the CLI's stream instead and leaves the account's setting alone. How the gate behaves under a hook policy from Claude Code's server-managed settings has not been established.
+
 ## Moments that need a mixin
 
 Declare a mixin on the agent role to use moments that only some harnesses support. Humanize rejects unsupported harnesses for that role before the first turn.
@@ -155,9 +157,9 @@ builder.on_ask_user(decide)
 
 Harnesses run with human approvals bypassed. A permission hook puts your flow in the approver's place: a request the harness would grant is granted unless the hook returns `allow=False`. Each harness chooses which tools trigger a permission request, so the hook does not see every tool call. For `on_ask_user`, `answer` does not need to be one of `options`. If no `on_ask_user` hook is attached, the agent is told nobody answered.
 
-Calling any of these four methods on a role without its mixin raises `CapabilityNotGranted`, regardless of the harness. See [Agent roles](/builder/agents) for details on mixins.
+Calling any of these four methods on a role without its mixin raises `CapabilityNotGranted`, regardless of the harness. See [Agent roles](agents.md) for details on mixins.
 
-An outworlder created with `Outworlder.new()` provides one more hook method, `on_outworlder_run`, which answers on its behalf. See [The person as an agent](/builder/outworlder). No other hook fires for an outworlder: a person's sessions have no hook moments.
+An outworlder created with `Outworlder.new()` provides one more hook method, `on_outworlder_run`, which answers on its behalf. See [The person as an agent](outworlder.md). No other hook fires for an outworlder: a person's sessions have no hook moments.
 
 ## Test hooks
 
@@ -202,19 +204,19 @@ async def test_a_harness_that_never_asks_cannot_fill_the_role() -> None:
         await fakes.run_fake("@local/gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
 ```
 
-See [Test a flow](/builder/testing).
+See [Test a flow](testing.md).
 
 ## Good to know
 
 - An unhandled exception in a hook aborts the turn and is raised by `run`. Catch expected errors inside the hook.
 - A hook runs in the flow's context: it can run another agent, inspect an environment, or call a subflow while the harness waits.
-- The harness waits at most 900 seconds for `on_pre_tool_use`, `on_permission_request`, `on_notification`, `on_subagent_start` and `on_subagent_stop`, then continues as if no hook were attached. `on_ask_user` and the four moments around a turn (session start, prompt submit, stop, session end) have no time limit.
-- On `claude` and `qwen`, when the answer of `on_pre_tool_use` cannot reach the harness, for example because the connection to the flow was lost, the tool is refused and the agent is told that no answer came. This differs from a time limit: Humanize's 900-second limit above is unchanged, the CLI may impose a shorter deadline, and a timeout can still leave an otherwise permitted call unblocked. A hook that returns `PreToolUseHookResult()` lets the tool run.
+- Humanize waits at most 900 seconds for `on_pre_tool_use`, `on_permission_request`, `on_notification`, `on_subagent_start` and `on_subagent_stop`, then answers as if no hook were attached. If the harness stops waiting sooner, its own policy for an unanswered hook applies. `on_ask_user` and the four moments around a turn (session start, prompt submit, stop, session end) have no time limit.
+- On `claude` and `qwen`, when the answer of `on_pre_tool_use` cannot reach the harness, for example because the connection to the flow was lost, the tool is refused and the agent is told that no answer came. On `claude`, a tool call that the hook cannot answer, including one Claude Code stops waiting for, is refused on versions of Claude Code that honour the hook's `onFailure` setting. On `qwen`, a time limit differs: Humanize's 900-second limit above is unchanged, the CLI may impose a shorter deadline, and a timeout can still leave an otherwise permitted call unblocked. A hook that returns `PreToolUseHookResult()` lets the tool run.
 - Attach `on_pre_tool_use`, `on_permission_request`, and `on_ask_user` before the turn starts. Where they change how the harness launches, attaching them mid-turn only takes effect on the next turn. Other hooks take effect immediately for the rest of the current turn.
 - Subflows have their own agents. Your hooks never fire for a subflow's sessions, and its hooks never fire for yours.
-- An exhausted budget ends the turn even if a stop hook requests another round. See [Budgets in a flow](/builder/budgets).
+- An exhausted budget ends the turn even if a stop hook requests another round. See [Budgets in a flow](budgets.md).
 - A permission hook can deny an otherwise allowed request, but cannot grant a request that is denied.
-- Refusing a tool is not a sandbox: a blocked agent may find another way to perform the same action. Use permissions to restrict what a role can touch. See [Skills and permissions](/builder/skills).
+- Refusing a tool is not a sandbox: a blocked agent may find another way to perform the same action. Use permissions to restrict what a role can touch. See [Skills and permissions](skills.md).
 - When `kimi` or `pi` runs with a pre-tool-use hook attached, on this machine or another, or `qwen` in an environment with no anchor, `on_pre_tool_use` also fires for actions by the harness process. For these events, `tool` is `spawn`, `read`, `write` or `connect` (not a tool of the harness), and `input` is `{"about": ...}` with the command, file or address. Because they report after the fact, `block` does nothing. Nothing is watched without an attached hook. On `kimi`, attach the hook before the first session, or it receives none of these events.
-- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. On `claude` and `qwen`, `on_pre_tool_use` also needs the turn in an environment with no anchor, whose driver's [target](/builder/env-drivers#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn that runs Humanize's own harness raises `HarnessUnrecoverable` before the CLI starts. See [Where the harness runs](/builder/turns#where-the-harness-runs).
-- `HookKind` enumerates all hook moments, and `HOOK_TYPES` maps each moment to its params and result classes. See [Flow API](/reference/flows).
+- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. On `claude` and `qwen`, `on_pre_tool_use` also needs the turn in an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn that runs Humanize's own harness raises `HarnessUnrecoverable` before the CLI starts. See [Where the harness runs](turns.md#where-the-harness-runs).
+- `HookKind` enumerates all hook moments, and `HOOK_TYPES` maps each moment to its params and result classes. See [Flow API](../reference/flows.md).

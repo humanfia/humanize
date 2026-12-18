@@ -57,7 +57,7 @@ Under **Setup**, the **Budget** line states the limits and what happens at each:
 
 The `Budget` row then shows the stop conditions, such as `stops at 30m, 2.0k out, $20.00`. A flow with no budget reads `none set; an epic needs one`, and choosing **Save** fails with `This flow needs a budget; set the budget first.` Humanize remembers the budget for the flow in this folder.
 
-While the epic runs, the first row of the monitor shows each limit as spent out of allowed. Press <kbd>enter</kbd> on that row to open the epic's page. The `Budget` section shows a meter for each limit, and `when spent` states whether the last turn finishes or is cut off. See [Watch a run](/user/watch-a-run) for details on the monitor. When the budget ends the epic, the transcript reads `hmz: stopped --` and the limit name.
+While the epic runs, the first row of the monitor shows each limit as spent out of allowed. Press <kbd>enter</kbd> on that row to open the epic's page. The `Budget` section shows a meter for each limit, and `when spent` states whether the last turn finishes or is cut off. See [Watch a run](watch-a-run.md) for details on the monitor. When the budget ends the epic, the transcript reads `hmz: stopped --` and the limit name.
 
 ![The epic's page in the terminal: meters for cost, output and time, and "when spent: the last turn finishes"](/shots/user-budgets-epic-page.svg)
 
@@ -85,19 +85,60 @@ When the budget ends the epic, `hmz run` writes a line starting with `hmz run: s
 
 ## Models with no listed price
 
-Add a time or output-token limit when running a model with no listed price. A cost limit only counts what the price list prices. A turn by an unpriced model is never counted as $0: its cost is not known, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway, and the epic's cost is recorded as not known. See [Costs that are not known](/user/usage#unknown).
+Add a time or output-token limit when running a model with no listed price. A cost limit only counts what the price list prices. A turn by an unpriced model is never counted as $0: its cost is not known, so a cost limit cannot stop it. Humanize warns you before the first turn and runs the epic anyway, and the epic's cost is recorded as not known. See [Costs that are not known](usage.md#unknown).
 
 ![hmz run warns that nobody lists a price for the model, so the cost limit cannot stop what it spends, then runs](/shots/user-budgets-unpriced.svg)
 
 *This picture was taken with no price list on the machine, so even a known model has no price.*
 
-When an epic has a cost limit and the price list is missing or out of date, Humanize fetches it before the first turn. See [Cost and usage](/user/usage) for details on prices.
+When an epic has a cost limit and the price list is missing or out of date, Humanize fetches it before the first turn. See [Cost and usage](usage.md) for details on prices.
+
+## Strict cost caps {#strict}
+
+By default a cost limit Humanize cannot hold only earns a warning. Set `strict_cost_caps = true` in [settings.toml](../reference/settings.md) to have Humanize refuse such an epic instead. Strict cost caps apply to cost limits that are numbers.
+
+`strict_cost_caps = "accounted"` is strict in the same way, and also holds spending that is *accounted* rather than exact: counted from the backend's own record of each response, under controls Humanize checks as each session opens, rather than from every token reported at the model that served it. An accounted cost is a count, not a bound: what the backend's records cannot see is a stated gap, never a margin. Any other value is held as `true`, with a warning that names it, so a misspelt setting never turns strict cost caps off. An epic with only time or output-token limits, or with `budget.cost=inf`, starts as before; a cost limit its flow sets on a subflow or a turn is still held strictly as it runs (see [Budgets in a flow](../builder/budgets.md)).
+
+With strict cost caps on, an epic with a cost limit:
+
+- Does not start when a turn of one of its agents could be taken where the price list has no input and output price, counting every fallback and every member of a [virtual nous](nous.md) it could move to, or by a harness that cannot say what each model it runs spends: exactly, or under `"accounted"`, exactly or as accounted. `hmz run` prints a line such as `hmz run: error: nobody lists a price for claude/claude-haiku-4-5 (via worker), so cost=5 cannot stop what it spends` and exits with status `2`. The app and the terminal show the same sentence and do not start the epic.
+- Stops a turn at once, whatever the limit's grace, when it spends something that cannot be counted under a cost limit, such as tokens of a kind the price list gives that model no price for, a turn let go of while its harness may still be spending, or, unless the setting is `"accounted"`, spending that is accounted rather than exact, and stops every other turn running under the same limit. No turn under that limit starts again. When the limit is the epic's own, the epic ends refused, and `hmz run` exits with status `2`; under a tighter limit a flow sets, the flow may carry on with work no cost limit covers.
+
+A check before the start, such as `hmz flow check` or the **New epic** page, reads the price list as it is kept and fetches nothing. When that list is missing or out of date, the check says `the price list needs refreshing before cost=5 can be checked` instead of answering of it, and the start fetches the list first and then decides. A harness that cannot say what each model it runs spends is refused all the same, whatever the list.
+
+To learn whether strict cost caps are on for an epic before you start it, and whether they hold accounted spending, read `strict_cost_caps` (`on` and `accounted`) in the output of `hmz flow check --json`, or `Run.strict_cost_caps` in the [SDK](../reference/sdk.md). A run reads the setting once, as it is checked or starts, and keeps what it read until it ends.
+
+A turn at a fast service tier is priced at that tier: an epic whose agent asks for `fast` on a model nobody gives a fast price does not start under strict cost caps, with a line such as `nobody lists a price for codex@gw/gpt-5.5 (via coder) at its fast tier`.
+
+### Accounted Codex turns {#accounted-codex}
+
+Under `strict_cost_caps = "accounted"`, a Codex agent whose account was made the `openai-gateway` or `azure` way is accounted. Its turns are counted from what Codex announces as each response completes and from the record it writes of each response in the session's log, priced at list prices. A turn counts as accounted once both agree, response by response, count for count; anything else, such as a response announced with no usage or one recorded but never announced, leaves the turn's spending not known. A response recorded at another model than the turn asked for is charged at both, the figure higher than the bill rather than lower.
+
+For such an agent, Humanize starts Codex with whatever it would spend outside those records switched off: Codex's own agents, its own web search (the agent keeps its network permission), image generation, audio transcription, goals, the connection retry that never gives up, compaction after a turn, and the provider's own request and stream retries and its WebSocket transport. A goal is turns Codex takes by itself, so such an agent cannot `pursue` one. It checks, as each session opens, that Codex runs with all of that as asked, for the session's own directory and under the requirements Codex runs with.
+
+Humanize refuses, in the epic's start sentence, a Codex agent that:
+
+- runs any other way: a ChatGPT sign-in (its figures are API-equivalent rather than billed, which Humanize does not tell apart yet), an OpenAI API key on Codex's built-in provider (which retries a billed request without saying so), an access token or a workload identity (how these are billed is not established), Bedrock, a local model, or the account the machine is already signed into;
+- turns on something switched off above: `own_agents=True`, `memory=True`, or one of those features.
+
+A session's turns are not known, and under a strict cost cap refused before anything is sent, when its check finds something else in force, such as a managed setting or a requirement that overrides one of those switches or names a reviewer other than Humanize for approvals; when it is a fork of another session, or a conversation picked up again by a Codex that did not open it, such as after Humanize restarted it, both of which Codex opens without announcing each response; and for a `/compact` or a `/review`. A word a flow puts into such a turn while a strict cost cap holds it is taken as the next turn instead, and otherwise leaves the turn's spending not known.
+
+What an accounted Codex turn cannot see, and so does not count:
+
+- A request resent below Codex: by a gateway or the upstream, by a sign-in refreshed, or by a redirect.
+- A compaction request refused for overflowing the model's context, which Codex tries again on a shorter history. Such a refusal is normally not billed.
+- A gateway's own prices: the figure is what OpenAI's list prices would bill, not the gateway's or an Azure deployment's invoice.
+- A model change the backend does not announce: the record names the model asked for, which is what is charged.
+- A fast turn's tier left off the request because Codex's own model list does not offer it there: priced fast all the same, so the figure is higher than the bill.
+- An OpenAI project whose own service tier setting is Fast. Codex sends no tier for a standard turn, and OpenAI then serves at the project's setting, at twice the price Humanize counts. Keep a project used this way at the standard tier.
+
+A custom provider pointed at one of OpenAI's data residency hosts, such as `https://eu.api.openai.com/v1`, is priced 10% higher, OpenAI's uplift there, for every model not known to predate it.
 
 ## Limits set by a flow
 
 A flow can add tighter limits of its own: a budget for a subflow it calls, or a time and output-token limit for a single turn. These limits are built into the flow. The tighter limit always wins, so a flow can never spend more than the epic's budget.
 
-A turn cut off by its own limit keeps its changes and does not run again. The epic continues if the flow chooses to. Flow authors can see [Budgets in a flow](/builder/budgets).
+A turn cut off by its own limit keeps its changes and does not run again. The epic continues if the flow chooses to. Flow authors can see [Budgets in a flow](../builder/budgets.md).
 
 A Claude turn whose response reaches the model's own output-token maximum ends the same way: it keeps its changes, answers with what the agent had said by then, and does not run again.
 
@@ -107,8 +148,8 @@ A Claude turn whose response reaches the model's own output-token maximum ends t
 - On the command line, `0` is a limit of zero, not "no limit" as in the terminal sheet. To leave a limit off, omit its param.
 - Once a limit is reached, no new turn starts, whether graceful or not.
 - A graceful limit can be overshot by whatever the last turn spends.
-- Resuming an epic counts what the earlier epics of its line spent against a finite cost limit; duration and output tokens start from zero. A line whose cost is not known cannot be resumed under a finite cost limit. See [Resume a run](/user/resuming).
-- To stop an epic before its budget runs out, see [Stop a run](/user/stopping).
+- Resuming an epic counts what the earlier epics of its line spent against a finite cost limit; duration and output tokens start from zero. A line whose cost is not known cannot be resumed under a finite cost limit. See [Resume a run](resuming.md).
+- To stop an epic before its budget runs out, see [Stop a run](stopping.md).
 - On `agy`, `grok`, and `qwen`, tokens are reported only when a turn ends. A flow's per-turn output-token limit cannot cut that turn short, though a time limit can.
 - A harness driven over ACP reports no tokens at all, so cost and output-token limits count nothing for it. Give its epics a time limit.
 - Codex can run agents and models of its own beside a turn, and it reports what a turn spends as a running total rather than request by request at the model that served it, so what a Codex agent's turns cost is not known to be complete.

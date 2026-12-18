@@ -109,7 +109,7 @@ if TYPE_CHECKING:
 _EXTRA = (
     "Kimi Code needs the websocket client its app server's notifications ride on, which is "
     "the [kimi] extra and is not installed in this Python environment: uv sync --extra kimi "
-    "from a checkout, or pip install 'websockets>=15,<18'"
+    "from a checkout, or pip install 'websockets>=17.4,<18'"
 )
 
 #: The one line `kimi web` prints once it is listening, and the only place the port it took --

@@ -78,7 +78,7 @@ function = "__init__:tested"
 | --- | --- |
 | `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
-| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](/reference/environments#driver-typed-roles). |
+| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](../reference/environments.md#driver-typed-roles). |
 | A `DriverEnv` subclass setting `driver = "<id>"` | The user running the flow, on the env driver installed under that id only. |
 | `Env \| None = None` (or `NotRequired[...]`) | The user running the flow, or nobody. Reads as `None` when omitted. |
 
@@ -187,15 +187,15 @@ An absolute or `~/` path is the flow's own choice: Humanize reads or writes it a
 
 | Mixin | What it adds | Page |
 | --- | --- | --- |
-| `GitWorktreeEnvMixin` | `derive_worktree`: another worktree of the repository. | [Worktrees, clones and scratch](/builder/worktrees) |
-| `TemporaryClonedDirEnvMixin` | A throwaway copy of the workdir. | [Worktrees, clones and scratch](/builder/worktrees) |
-| `ScratchDirEnvMixin` | An empty directory beside the workdir. | [Worktrees, clones and scratch](/builder/worktrees) |
-| `GitEnvMixin` | Snapshots, and rewinding to one. | [Worktrees, clones and scratch](/builder/worktrees) |
-| `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Hardware and image requirements for the machine. | [Machines and moving sessions](/builder/machines) |
+| `GitWorktreeEnvMixin` | `derive_worktree`: another worktree of the repository. | [Worktrees, clones and scratch](worktrees.md) |
+| `TemporaryClonedDirEnvMixin` | A throwaway copy of the workdir. | [Worktrees, clones and scratch](worktrees.md) |
+| `ScratchDirEnvMixin` | An empty directory beside the workdir. | [Worktrees, clones and scratch](worktrees.md) |
+| `GitEnvMixin` | Snapshots, and rewinding to one. | [Worktrees, clones and scratch](worktrees.md) |
+| `CPUEnvMixin`, `MemoryEnvMixin`, `GPUEnvMixin`, `ImageEnvMixin` | Hardware and image requirements for the machine. | [Machines and moving sessions](machines.md) |
 
 ## Fill roles when running a flow
 
-The person running the flow sets the location for each `Env` role. `LocalEnv` roles are set automatically. For the user guide, see [Environments](/user/environments).
+The person running the flow sets the location for each `Env` role. `LocalEnv` roles are set automatically. For the user guide, see [Environments](../user/environments.md).
 
 ### In the app
 
@@ -241,7 +241,7 @@ The flow runs the tests in the workspace and writes the output to `reports`:
 
 ### From Python
 
-Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](/builder/sdk). In tests, pass a `FakeEnvDriver` per role to `run_fake` in `envs=`, and the one for a `LocalEnv` role as `local=`. See [Test a flow](/builder/testing).
+Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](sdk.md). In tests, pass a `FakeEnvDriver` per role to `run_fake` in `envs=`, and the one for a `LocalEnv` role as `local=`. See [Test a flow](testing.md).
 
 ## Pre-run checks
 
@@ -249,7 +249,7 @@ Humanize connects to every environment and verifies it before calling the flow f
 
 1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one driver's own is given that driver.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
-3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](/builder/machines).
+3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](machines.md).
 
 If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. Here is the same command on a machine without `bash`:
 
@@ -262,5 +262,5 @@ If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. 
 - `exec` runs commands with an empty stdin and decodes output as UTF-8.
 - Each command runs in its own process group. A timeout, a cancelled flow or the environment closing kills the whole group.
 - `EnvCommandTimeout` includes `stdout` and `stderr` with the output written before the command was killed.
-- Every environment error subclasses `EnvError`. See [Context, errors and cleanup](/builder/context).
+- Every environment error subclasses `EnvError`. See [Context, errors and cleanup](context.md).
 - A turn outside every `with` block runs in the epic's workspace, or in the caller's default environment for a called flow.

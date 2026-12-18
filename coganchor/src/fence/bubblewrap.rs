@@ -45,7 +45,7 @@
 //! `bwrap` a fence that would mount a file over one of those -- the devices it grants, under a
 //! `/` it reads -- is refused before anything starts, naming the version it needs.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
@@ -70,18 +70,73 @@ const FRESH: [&str; 2] = ["--tmpfs", "--proc"];
 #[cfg(any(target_os = "linux", test))]
 const OVER_NODES: (u32, u32) = (0, 5);
 
-/// Where `bwrap` is looked for where it is not on the `PATH`.
+/// Where `bwrap` is looked for after the `PATH`: the system's own places.
 pub const PLACES: [&str; 3] = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
 
-/// The `bwrap` on this machine: on the `PATH`, else in [`PLACES`].
-pub fn program() -> Option<PathBuf> {
-    let on_path = std::env::var_os("PATH")
+/// The `bwrap` to run on this machine: on the `PATH`, else in [`PLACES`], as [`found`] looks.
+/// Where there is none, the first passed over, if any.
+pub fn program() -> Result<PathBuf, Option<PathBuf>> {
+    let root = nix::unistd::getuid().is_root();
+    found("bwrap", std::env::var_os("PATH").as_deref(), &PLACES, root)
+}
+
+/// The first `name` in an absolute directory of `path`, then the first of `places`, that runs
+/// and is out of this user's reach both as named and where its links lead ([`out_of_reach`]),
+/// by where they lead, so that what is run is what was looked at. Where none is, the first
+/// passed over, if any. An empty or relative directory of `path` is never looked in. For
+/// `root`, who may write anywhere, one of `places` is also taken as it is named, in the order
+/// they come.
+fn found(
+    name: &str,
+    path: Option<&OsStr>,
+    places: &[&str],
+    root: bool,
+) -> Result<PathBuf, Option<PathBuf>> {
+    let on_path = path
         .into_iter()
-        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .map(|dir| dir.join("bwrap"));
-    on_path
-        .chain(PLACES.iter().map(PathBuf::from))
-        .find(|one| runnable(one))
+        .flat_map(std::env::split_paths)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name));
+    let mut passed = None;
+    for one in on_path.chain(places.iter().map(PathBuf::from)) {
+        if !runnable(&one) {
+            continue;
+        }
+        if root && places.iter().any(|place| one.as_path() == Path::new(place)) {
+            return Ok(one);
+        }
+        match one.canonicalize() {
+            Ok(real) if out_of_reach(&one) && out_of_reach(&real) => return Ok(real),
+            _ => {
+                passed.get_or_insert(one);
+            }
+        }
+    }
+    Err(passed)
+}
+
+/// Whether neither what `path` names nor any directory above it, each followed to where it
+/// leads, is this user's own or one they may write. A read-only mount says nothing of what
+/// another mount of the same files lets them write, so there only what no group or other may
+/// write counts. What cannot be looked at does not.
+fn out_of_reach(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    use nix::errno::Errno;
+    use nix::unistd::{AccessFlags, access, getuid};
+
+    let me = getuid().as_raw();
+    path.ancestors().all(|one| {
+        let Ok(held) = one.metadata() else {
+            return false;
+        };
+        held.uid() != me
+            && match access(one, AccessFlags::W_OK) {
+                Err(Errno::EACCES | Errno::EPERM) => true,
+                Err(Errno::EROFS) => held.mode() & 0o022 == 0,
+                _ => false,
+            }
+    })
 }
 
 fn runnable(path: &Path) -> bool {
@@ -104,13 +159,16 @@ pub fn available(net: bool) -> bool {
     held(net).is_ok()
 }
 
-/// Why bubblewrap, which starts here, holds no fence: what the relay said as it refused to
-/// start anything in the one [`available`] put up. `None` where it holds one, or does not start.
+/// Why bubblewrap holds no fence here, where that can be said: what the relay said as it
+/// refused to start anything in the one [`available`] put up, or, where no `bwrap` is taken,
+/// that the first passed over is ignored ([`program`]). `None` where it holds one, or does not
+/// start for a reason it cannot say.
 pub fn refused(net: bool) -> Option<&'static str> {
     held(net).as_ref().err()?.as_deref()
 }
 
-/// What putting a fence up here came to, for each of `net`: nothing, or what the relay said.
+/// What putting a fence up here came to, for each of `net`: nothing, or why not, where that
+/// can be said.
 fn held(net: bool) -> &'static Result<(), Option<String>> {
     static FS: OnceLock<Result<(), Option<String>>> = OnceLock::new();
     static NET: OnceLock<Result<(), Option<String>>> = OnceLock::new();
@@ -122,7 +180,17 @@ fn probe(net: bool) -> Result<(), Option<String>> {
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
 
-    let (Some(bwrap), Ok(relay)) = (program(), crate::transport::ship::myself()) else {
+    // One the user put where they could replace it, and nothing else, is said: they may have
+    // installed it there to have one.
+    let bwrap = program().map_err(|passed| {
+        passed.map(|one| {
+            format!(
+                "{} is ignored: it does not pass the ownership and write-access checks",
+                one.display()
+            )
+        })
+    })?;
+    let Ok(relay) = crate::transport::ship::myself() else {
         return Err(None);
     };
     let (heard, report) = report_pipe().map_err(|_| None)?;
@@ -139,6 +207,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
         .args(relay_line(
             &relay,
             told,
+            None,
             None,
             &[bwrap.clone().into_os_string(), "--version".into()],
         ))
@@ -198,11 +267,15 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 }
 
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
-/// `report`, carrying loopback through `through` where the network is cut, and starting `argv`.
+/// `report`, carrying loopback where the network is cut -- out through `through`, and in over
+/// `inward`, its end of the [`relay::channel`] -- and starting `argv`.
+///
+/// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
 fn relay_line(
     relay: &Path,
     report: RawFd,
+    inward: Option<RawFd>,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -212,8 +285,11 @@ fn relay_line(
         "fence".into(),
         "--report".into(),
         report.to_string().into(),
-        "--relay".into(),
     ];
+    if let Some(inward) = inward {
+        said.extend(["--inward".into(), inward.to_string().into()]);
+    }
+    said.push("--relay".into());
     said.extend(through.map(OsString::from));
     said.push("--".into());
     said.extend(argv.iter().cloned());
@@ -887,13 +963,13 @@ fn with_relay(fence: &Fence) -> io::Result<(Fence, PathBuf)> {
 #[cfg(target_os = "linux")]
 pub(super) fn fits(fence: &Fence) -> bool {
     use std::process::Stdio;
-    let Some(bwrap) = program() else { return false };
+    let Ok(bwrap) = program() else { return false };
     let Ok((walled, _)) = with_relay(fence) else {
         return false;
     };
     let inner = [bwrap.clone().into_os_string(), "--version".into()];
     // Bubblewrap writes its child information to the discarded stderr.
-    let Ok(mut probe) = mounted(&walled, &bwrap, &inner, libc::STDERR_FILENO, None, None) else {
+    let Ok(mut probe) = mounted(&walled, &bwrap, &inner, libc::STDERR_FILENO, &[], None) else {
         return false;
     };
     probe
@@ -904,15 +980,15 @@ pub(super) fn fits(fence: &Fence) -> bool {
 }
 
 /// Hold the files pinned until spawn and pass their descriptors only in
-/// the child, with `info` and the relay's `report`. The probe and the
-/// program use the same mount rules.
+/// the child, with `info` and those `handed` the relay: its report, and its end
+/// of the channel in. The probe and the program use the same mount rules.
 #[cfg(target_os = "linux")]
 fn mounted(
     walled: &Fence,
     bwrap: &Path,
     inner: &[OsString],
     info: RawFd,
-    report: Option<RawFd>,
+    handed: &[RawFd],
     seat: Option<&crate::fence::seat::Seat>,
 ) -> io::Result<std::process::Command> {
     use std::os::fd::AsRawFd;
@@ -949,17 +1025,21 @@ fn mounted(
     } else {
         None
     };
+    let handed = handed.to_vec();
     // SAFETY: pthread_sigmask and fcntl are async-signal-safe.
     unsafe {
         command.pre_exec(move || {
             if let Some(mask) = &blocked {
                 mask.thread_block()?;
             }
-            // Only this child may inherit the mount descriptors and both pipes.
+            // Only this child may inherit the mount descriptors and what the relay is handed.
             let files = reached
                 .iter()
                 .filter_map(|(_, fd)| fd.as_ref().map(AsRawFd::as_raw_fd));
-            for fd in std::iter::once(info).chain(report).chain(files) {
+            for fd in std::iter::once(info)
+                .chain(handed.iter().copied())
+                .chain(files)
+            {
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -987,22 +1067,34 @@ pub(crate) fn put_up(
     use crate::fence::seat::Ended;
     use crate::fence::wrap::{Scratch, Serving, environ, waited_aimed, waited_in};
 
-    let bwrap = program().ok_or("this machine cannot fence a program: it has no bwrap")?;
+    let bwrap = program().map_err(|_| "this machine cannot fence a program: it has no bwrap")?;
     // Where the network is cut, the directory the relay carries the proxy across.
     let through = if fence.online {
         None
     } else {
         Some(Scratch::fresh("hmz.")?)
     };
+    // Where the program also listens on ports, the channel each connection taken at one is
+    // handed in over.
+    let (inward, theirs) = (through.is_some() && !fence.listen.is_empty())
+        .then(relay::channel)
+        .transpose()
+        .map_err(|why| spelled(&why))?
+        .unzip();
     let (mut walled, ours) = with_relay(walled).map_err(|why| spelled(&why))?;
     if let Some(through) = &through {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
     }
     // What the relay says why it starts nothing on, read once bubblewrap has ended.
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
+    let handed: Vec<RawFd> = std::iter::once(&report)
+        .chain(&theirs)
+        .map(AsRawFd::as_raw_fd)
+        .collect();
     let inner = relay_line(
         &ours,
         report.as_raw_fd(),
+        theirs.as_ref().map(AsRawFd::as_raw_fd),
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -1014,7 +1106,7 @@ pub(crate) fn put_up(
         &bwrap,
         &inner,
         said.as_raw_fd(),
-        Some(report.as_raw_fd()),
+        &handed,
         Some(seat),
     )
     .map_err(|why| spelled(&why))?;
@@ -1024,7 +1116,8 @@ pub(crate) fn put_up(
     command.env_clear().envs(env);
     // A rejected mount must not leave relay listeners behind.
     let bridges = if let (Some(port), Some(through)) = (port, &through) {
-        relay::outside(&through.path, port, &fence.listen).map_err(|why| spelled(&why))?
+        let inward = inward.map(|ours| (fence.listen.as_slice(), ours));
+        relay::outside(&through.path, port, inward).map_err(|why| spelled(&why))?
     } else {
         Vec::new()
     };
@@ -1033,6 +1126,9 @@ pub(crate) fn put_up(
     drop(forking);
     drop(said);
     drop(report);
+    // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
+    // handed in.
+    drop(theirs);
     drop(command);
     let child = match spawned {
         Ok(child) => child,
@@ -1762,5 +1858,63 @@ mod tests {
         let (read, write) = nix::unistd::pipe().unwrap();
         drop(write);
         assert_eq!(child(read), None);
+    }
+
+    /// A program on the `PATH` or in a fixed place that this user could replace -- in a
+    /// directory of theirs, or named through a link of theirs -- is passed over for one further
+    /// on in a directory of the system's, by where its links lead; where there is none, it is
+    /// what is said. Root takes a fixed place as it is named, in the order it comes. Nothing
+    /// found is run.
+    #[test]
+    fn a_program_this_user_could_replace_is_passed_over() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let (_dir, root) = tmp();
+        let (mine, placed) = (format!("{root}/mine/sh"), format!("{root}/placed/sh"));
+        for one in [&mine, &placed] {
+            std::fs::create_dir_all(Path::new(one).parent().unwrap()).unwrap();
+            std::fs::write(one, "").unwrap();
+            std::fs::set_permissions(one, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let linked = format!("{root}/linked/sh");
+        std::fs::create_dir(format!("{root}/linked")).unwrap();
+        std::os::unix::fs::symlink("/bin/sh", &linked).unwrap();
+        let path = |dirs: &[&str]| std::env::join_paths(dirs).unwrap();
+        let passed = |one: &str| Err(Some(PathBuf::from(one)));
+        // The system's own, which only a process that may write it, such as root, passes over.
+        let system = std::fs::canonicalize("/bin/sh").unwrap();
+        let beyond = if out_of_reach(&system) {
+            Ok(system.clone())
+        } else {
+            passed(&mine)
+        };
+        let (mine_dir, placed_dir) = (format!("{root}/mine"), format!("{root}/placed"));
+
+        let on_path = path(&[&mine_dir, &format!("{root}/linked"), "/bin"]);
+        assert_eq!(found("sh", Some(&on_path), &[], false), beyond);
+        let only_linked = path(&[&format!("{root}/linked")]);
+        assert_eq!(found("sh", Some(&only_linked), &[], false), passed(&linked));
+
+        let alone = path(&[&mine_dir]);
+        let places = [placed.as_str(), "/bin/sh"];
+        assert_eq!(found("sh", Some(&alone), &places, false), beyond);
+        assert_eq!(found("sh", Some(&alone), &[], false), passed(&mine));
+        assert_eq!(
+            found("sh", Some(&alone), &places, true),
+            Ok(PathBuf::from(&placed))
+        );
+        let placed_on_path = path(&[&placed_dir]);
+        assert_eq!(
+            found("sh", Some(&placed_on_path), &["/bin/sh", &placed], true),
+            Ok(PathBuf::from(&placed))
+        );
+
+        // A directory this user may write but does not own, as the system's /tmp is.
+        let me = nix::unistd::getuid().as_raw();
+        let shared = std::fs::canonicalize("/tmp").unwrap();
+        let theirs = shared.metadata().unwrap().uid() != me;
+        if theirs && nix::unistd::access(&shared, nix::unistd::AccessFlags::W_OK).is_ok() {
+            assert!(!out_of_reach(&shared));
+        }
     }
 }

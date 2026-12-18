@@ -22,15 +22,6 @@ import time
 BACKING = 15.0
 
 
-class _Terminated(BaseException):
-    """A detached process told to end, on its way out."""
-
-
-def _terminated(_signal: int, _frame: object) -> None:
-    """Ends a detached process by unwinding it."""
-    raise _Terminated
-
-
 def _hosts_in(workspace: str, slot: str) -> None:
     """The runs of a workspace, or of one slot of it, hosted in the process that holds them.
 
@@ -62,10 +53,23 @@ def _hosts_in(workspace: str, slot: str) -> None:
     os.close(writing)
     sys.stdout = sys.stderr = Printed(held)
 
-    def closes(_signal: int, _frame: object) -> None:
-        # Off the signal's frame: closing waits on threads the frame may be holding up.
-        threading.Thread(target=held.close, daemon=True).start()
+    # Closed off the signal's frame -- closing waits on threads that frame may be holding up --
+    # by a thread started here: one started from the frame could fail into what it interrupted.
+    told = threading.Event()
+    terminated: list[bool] = []
 
+    def closes(_signal: int, _frame: object) -> None:
+        # Written down before the event is set: a terminate handled while it is being set,
+        # inside its lock and on this thread, finds it said rather than setting it again.
+        if not terminated:
+            terminated.append(True)
+            told.set()
+
+    def closing() -> None:
+        told.wait()
+        held.close()
+
+    threading.Thread(target=closing, daemon=True, name="humanize-closing").start()
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
     serves(held, workspace, slot=slot)
@@ -165,6 +169,10 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
 
 def _main(argv: list[str]) -> None:
     """The process, from the line it was started with, until it goes."""
+    from hmz.daemon.detaching import path_kept_absolute
+
+    # Before anything is looked up by name: a runner goes on to stand in its workspace.
+    path_kept_absolute()
     # Started leading a session of its own; a fork of it -- while it has no thread but this
     # one -- leads none, and so can never take a controlling terminal again.
     if os.fork() != 0:
@@ -179,15 +187,22 @@ def _main(argv: list[str]) -> None:
     # The daemon's log, kept to put back where a host's failure is written down.
     log = os.dup(2)
     status = 0
+    terminated: list[int] = []
+
+    def terminates(signum: int, _frame: object) -> None:
+        # Written down, for the daemon to stop at its next tick and let go of what it holds;
+        # never raised, which would land wherever this thread stood.
+        if not terminated:
+            terminated.append(signum)
+
     try:
         # A hangup cannot reach a process with no controlling terminal, and this one has
         # none; refusing it as well costs nothing and says what is meant.
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
             # A terminate is this process's own to take, whatever the one that started it
-            # made of one -- ignored, or its own way out: unwound, so that what it holds is
-            # let go.
-            signal.signal(signal.SIGTERM, _terminated)
+            # made of one -- ignored, or its own way out.
+            signal.signal(signal.SIGTERM, terminates)
         from hmz.daemon import routing
 
         _reaches_coganchor_as("daemon")
@@ -198,9 +213,8 @@ def _main(argv: list[str]) -> None:
             with contextlib.suppress(OSError):
                 os.chdir(there)
                 break
-        routing.serves(telling)
-    except _Terminated:
-        pass
+        if not terminated:
+            routing.serves(telling, stopped=terminated)
     except BaseException as why:  # noqa: BLE001 -- the last frame of a process nobody reads
         status = 1
         # Said back down the pipe as well as written down: whoever asked is still waiting,
@@ -222,4 +236,7 @@ def _main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     _main(sys.argv[1:])

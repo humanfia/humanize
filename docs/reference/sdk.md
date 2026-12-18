@@ -11,7 +11,7 @@ Import `hmz.sdk` to drive Humanize from Python. The module exports twelve names.
 from hmz.sdk import Hmz, Run, Ask, Refused, fakes
 ```
 
-For a walkthrough, read [The Python SDK](/builder/sdk) or [Drive Humanize from Python](/tutorials/drive-from-python).
+For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
 ## Exported names
 
@@ -51,7 +51,7 @@ class Hmz:
 | Property | Type | Value |
 | --- | --- | --- |
 | `workspace` | `Path` | The project directory. |
-| `settings` | `Settings` | Settings of this workspace and machine, as this machine's daemon keeps them: `get()` and `set(**settings)` return the dict `settings.get` answers, `forget()` returns whether the workspace had a setup to forget. `set` takes `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`, `listen`, and `ice_servers`; it raises `Refused` for a value the daemon refuses and writes nothing. Internal type; see [settings.toml](/reference/settings) for keys. |
+| `settings` | `Settings` | Settings of this workspace and machine, as this machine's daemon keeps them: `get()` and `set(**settings)` return the dict `settings.get` answers, `forget()` returns whether the workspace had a setup to forget. `set` takes `chat`, `prefer`, `details`, `harness_sessions`, `reports`, `backup`, `listen`, and `ice_servers`; it raises `Refused` for a value the daemon refuses and writes nothing. Internal type; see [settings.toml](settings.md) for keys. |
 | `flows` | `Flows` | [Flows](#flows). |
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
@@ -162,6 +162,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `running` | `bool` | True from `start()` until the epic ends. |
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
+| `strict_cost_caps` | `StrictCostCaps` or `None` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic, as the daemon's check read them: `on` (`bool`); `accounted` (`bool`), whether they also hold spending that is accounted rather than exact, `False` from a daemon too old to say; and `by` (`str`), the layer of the settings that decided it, `"settings"` where `settings.toml` sets `strict_cost_caps` and `"default"` where it does not. A distribution of hmz may name a layer of its own in `by`. `None` where no check answered, as for a `git+` flow. The start reads the setting again. |
 
 | Method | Returns | What it does |
 | --- | --- | --- |
@@ -170,8 +171,8 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `wait(timeout=None)` | `bool` | Blocks until the epic ends or `timeout` seconds pass. Returns whether it ended. |
 | `stop()` | `None` | Requests a stop without waiting for the epic to unwind. Thread-safe. |
 | `close()` | `None` | Calls `stop()`, forces the epic if still running, and disconnects from the daemon. |
-| `unreadable()` | `str` | The budget limits that nothing the epic drives can enforce, in words, else `""`. |
-| `watch(listener)` | `None` | Calls `listener(agent, session, record)` for every session event. See [Events and records](/reference/events) for `record`. |
+| `unreadable()` | `str` | The budget limits that nothing the epic drives can enforce, in words, else `""`. Under strict cost caps, while the price list is missing or out of date it reads `the price list needs refreshing before cost=<cost> can be checked`: the start fetches the list and decides. |
+| `watch(listener)` | `None` | Calls `listener(agent, session, record)` for every session event. See [Events and records](events.md) for `record`. |
 | `opened(callback)` | `None` | Calls `callback(role, opened)` when each session opens, before its events. |
 | `noticed(callback)` | `None` | Calls `callback(text)` for each epic notice. |
 | `printed(callback)` | `None` | Calls `callback(text)` for each line printed by the host during the epic. |
@@ -185,7 +186,7 @@ How the epic ends determines `raised`:
 | Done | `None` |
 | Stopped | `asyncio.CancelledError` |
 | Budget spent | The limit's class: `hmz.flows.DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
-| Refused by the host, or by the flow as it ran | `Refused`, code 409; its `__cause__` the class of `hmz.flows` outside `BudgetExceeded` the refusal was raised from, where the ending names one |
+| Refused by the host, or by the flow as it ran | `Refused`, code 409; its `__cause__` the class of `hmz.flows` outside `BudgetExceeded` the refusal was raised from, where the ending names one: `CostUnknown` where, under strict cost caps, a turn spent what could not be counted |
 | Failed with an exception of `hmz.flows` | That class, such as `HarnessThrottled` or `HarnessContended`; a flow's own exception as the class of `hmz.flows` it derives from |
 | Failed otherwise, or crashed | `RuntimeError` with the reason |
 | The daemon was lost | `RuntimeError("the daemon went away")` |
@@ -256,7 +257,7 @@ class Approver:
         return {"action": "ship", "notes": ""}
 ```
 
-For the flow side, see [The person as an agent](/builder/outworlder).
+For the flow side, see [The person as an agent](../builder/outworlder.md).
 
 ## Refused {#refused}
 
@@ -316,7 +317,7 @@ Access via `Hmz().verses`. Pass flow names as offered: `<id>` for `official`, or
 
 Access via `Hmz().env_drivers`, or `EnvDrivers(workspace)`. An env driver is a directory or
 archive whose `hmz.toml` says `type = "env-driver"` (see
-[env-driver](/reference/hmz-toml#env-driver)). The daemon looks up an id in user drivers,
+[env-driver](hmz-toml.md#env-driver)). The daemon looks up an id in user drivers,
 then flowverse drivers, then built-ins. Call `install` with an absolute path to use a
 project source from `.hmz/envdrivers`. Reinstall after edits. Every call asks this machine's
 daemon through `envdrivers.*` and raises `OSError` if it cannot be reached. A refusal
@@ -338,7 +339,7 @@ An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowver
 
 Access via `Hmz().harness_drivers`, or `HarnessDrivers(workspace)`. A harness driver drives one
 coding agent CLI. A harness driver package is a directory or archive whose `hmz.toml` says
-`type = "harness-driver"` (see [harness-driver](/reference/hmz-toml#harness-driver)); a name,
+`type = "harness-driver"` (see [harness-driver](hmz-toml.md#harness-driver)); a name,
 its id or an alias, resolves to the user driver, then a flowverse driver, then a built-in.
 Call `install` to use a project source from `.hmz/harnessdrivers`. Reinstall after edits.
 Listing and the responses to installation and removal can import active and shadowed
@@ -382,11 +383,11 @@ Access via `Hmz().accounts`. Every member asks this machine's daemon, starting i
 | `stale(cli, provider="")` | `bool` | True if never queried or queried over seven days ago. |
 | `ask(cli, provider="", seconds=None)` | tuple of `Model` | Has the daemon query the backend for its models and keep the result. Empty if the backend does not answer within `seconds`. |
 
-A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](/reference/agents) for each CLI's sign-in methods.
+A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](agents.md) for each CLI's sign-in methods.
 
 ## Runtimes {#runtimes}
 
-Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](/reference/environments) for runtime fields.
+Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](environments.md) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
@@ -403,7 +404,7 @@ Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting i
 
 ## NousBook {#nousbook}
 
-Access via `Hmz().nous`. A nous is either concrete (`<cli>[@<account>]/<model>[:<effort>]`) or virtual (a named graph). See [Nous: models, retries and fallback](/user/nous).
+Access via `Hmz().nous`. A nous is either concrete (`<cli>[@<account>]/<model>[:<effort>]`) or virtual (a named graph). See [Nous: models, retries and fallback](../user/nous.md).
 
 Nous are stored by this machine's daemon. Each member that reads or writes them opens its own daemon session and calls `nous.list`, `nous.set`, `nous.rename`, or `nous.clear`. `spec`, `reads`, `graph`, and `shown` work locally without contacting the daemon. A refusal from the daemon raises `Refused`, a subclass of `ValueError`.
 
@@ -445,7 +446,7 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `opened(epic)` | `dict` | Session IDs grouped by agent name. |
 | `tree(epic)` | tuple of `Called` | Call tree of flows invoked during the epic. |
 | `resumed(flow)` | `str` or `None` | Name of the epic that `--resume` would select, as the daemon chooses it for a flow on offer. Raises `Refused` (404) for a flow not on offer. |
-| `attempt(attempt)` | `(str, str)` | Where a start of this workspace is, by its `Run.attempt`: `("present", epic)`, `("pending", "")` while its starter is attached or a host's run of it has not put its epic in place, `("absent", "")` where neither is so and no epic of the workspace says it, `("unknown", "")` where a host does not answer, an epic cannot be read, more than one epic says it, or the attempt names another daemon (on another machine, store or directory). |
+| `attempt(attempt)` | `(str, str)` | Where a start of this workspace is, by its `Run.attempt`: `("present", epic)`, `("pending", "")` while its starter is attached or a host's run of it has not put its epic in place, `("absent", "")` where neither is so and no epic of the workspace says it, `("unknown", "")` where a host does not answer, an epic cannot be read, more than one epic says it, or the attempt names another daemon (on another machine, store or directory), though the one epic in place that says it is `present` all the same. |
 | `standing(epic)` | `Standing` | From one reading of the epic: `picks_up`, whether it can be resumed now; `barred`, why not, or `""`, which it also is for an epic that saved no progress (`picks_up` tells the two apart); `line`, the epics of its line, oldest first, each resumed by the next, the last the one to resume; `liveness`, `running` while its lock is held, `stopped` once it is free, `unknown` where nothing can say, never read as ended. Raises `OSError` if its record cannot be read now. |
 | `picks_up(epic)` | `bool` | Whether the epic can be resumed now: `standing(epic).picks_up`. |
 | `foreign(epic)` | `str` | Reason an imported run cannot be resumed here, or `""`. |
@@ -458,11 +459,11 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 
 `Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `error` (the exception class of `hmz.flows` it ended with, or `""`), `spent_before` (what its line spent before it, in US dollars: `0.0` for an epic that resumed none, `None` for one that resumed one without counting it) and `unread` (why not every session it opened can be read, such as a record that cannot be read whole, or a daemon that does not say, or `""`; `sessions` then holds only those that could be read). `ended`, `how` and `error` are `""` while the epic runs.
 
-See [Trace formats](/reference/tracing) and [Export and import a run](/user/export).
+See [Trace formats](tracing.md) and [Export and import a run](../user/export.md).
 
 ### Backups {#backups}
 
-Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up to git](/user/backups).
+Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up to git](../user/backups.md).
 
 | Method | Returns | What it does |
 | --- | --- | --- |
@@ -476,7 +477,7 @@ Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up
 
 ## fakes {#fakes}
 
-In-memory drivers for testing flows without real agents. See [Test a flow](/builder/testing). They ship with the daemon of hmz: without it, `from hmz.sdk import fakes` still works, and looking up any of its names raises `RuntimeError` saying to install it.
+In-memory drivers for testing flows without real agents. See [Test a flow](../builder/testing.md). They ship with the daemon of hmz: without it, `from hmz.sdk import fakes` still works, and looking up any of its names raises `RuntimeError` saying to install it.
 
 ```python
 async def run_fake(
@@ -570,4 +571,4 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Target` | `name`, `url`, `branch`, `policies`, `every` |
 | `Stored` | `key`, `machine`, `workspace`, `epic`, `flow`, `task`, `began`, `ended`, `how`, `head`, `chat` |
 
-See the [Flow API](/reference/flows) for `Budget` and `Usage`.
+See the [Flow API](flows.md) for `Budget` and `Usage`.

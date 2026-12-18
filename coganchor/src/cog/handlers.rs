@@ -191,8 +191,9 @@ pub trait Session {
     /// The path the target knows `path` by, where it is the mirror's; `None` for a local one.
     fn remote(&self, path: &str) -> Option<String>;
     /// Whether the cog may act for the agent at `at`, a path with every link in it followed,
-    /// held open by `held`: reading it, or writing it where `write`. Within the turn's file
-    /// grants and clear of Humanize's stores, never in a mirror.
+    /// held open by `held`: reading it, or writing it where `write`. Never in a mirror or on
+    /// procfs; where the cog walls the agent in, also within the turn's file grants and clear
+    /// of Humanize's stores.
     fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool;
     /// Makes the directories an answered path about to be created lives in; false where that
     /// failed, so it is tried again next time.

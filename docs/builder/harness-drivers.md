@@ -78,7 +78,7 @@ An agent mixin is named by its class's name in kebab case without `AgentMixin`:
 | `ask-user-hook` | `AskUserHookAgentMixin` |
 
 List a mixin only where your agent class does what it promises. The whole format is
-[`hmz.toml`](/reference/hmz-toml#harness-driver).
+[`hmz.toml`](../reference/hmz-toml.md#harness-driver).
 
 ### Naming the modules
 
@@ -174,6 +174,19 @@ your driver names the serving model of every request, and the CLI spends on no m
 own choosing, such as its own subagents, that it does not report. Where it is `False`, what
 the agent's turns cost is never known: their `Usage.cost_complete` is `false`.
 
+Its `counting` property says how well what its turns spend can be known before any turn:
+`Counting.EXACT` where it attributes, `Counting.UNKNOWN` otherwise, unless your driver counts
+its turns from its backend's own record of each response, under controls it checks as each
+session opens. Such a driver answers `Counting.ACCOUNTED` where the agent's `strictness`, set
+by the run before anything asks, is `Strictness.ACCOUNTED` and its configuration can be
+counted so; calls `Attempt.accounted()` for each attempt it settles from those records, and
+`Attempt.inexact()` for one it cannot. Its `uncounted` property says what keeps the agent's
+turns from that, such as the way its account was made: the epic's start sentence says it after
+the route. Before it sends anything of a turn it finds it cannot count as the run's strictness
+takes, the driver calls `Attempt.inexact()`, and raises `Unrecoverable` where the session's
+`strictly_capped` says a strict cost cap holds the turn, rather than send what would only be
+stopped once it had begun to spend.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them
@@ -184,7 +197,7 @@ with `isinstance`; a harness whose driver is not one does not do that:
 | `CanListModels` | `listing()` | `Listing(read, advisory=())` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
 | `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. |
 | `CanAdopt` | `adoption()` | `Adoption(logs, ident, placed, stored, carried, package)` | Where it keeps the sessions a person had of it, for a chat to list and carry one on: the globs of its logs (taking `{plain}` and `{quoted}`, the workspace spelled as it spells a directory), what reads an id off a log's path, or the database its sessions are rows of. |
-| `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when. |
+| `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None, tier=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when, and at which service tier. |
 | `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. |
 | `CanHarnessFlows` | `flowing()` | `Flowing(configure=None, reasonless=False, unoffered=None)` | How a flow's session sets it up: the config fields to change for the hooks hung on it, whether a refusal reaches it with no reason, and why a fence keeps a turn from the flow's tools. |
 | `CanInstall` | `installing()` | `Installing(modules, missing, requirement, programless, ready)` | What says it is installed beyond its program on `PATH`: modules of this Python, the line that adds them, and whether it starts no program at all. |
@@ -437,6 +450,6 @@ under `builtin/`, its constant and its protocol, and its effects to
 
 ## Next
 
-- [Agent roles](/builder/agents): declare the agents a flow drives.
-- [Env drivers](/builder/env-drivers): the same kind of package, for the machines environments are on.
-- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.
+- [Agent roles](agents.md): declare the agents a flow drives.
+- [Env drivers](env-drivers.md): the same kind of package, for the machines environments are on.
+- [`hmz.toml`](../reference/hmz-toml.md#harness-driver): every key of a driver's `hmz.toml`.

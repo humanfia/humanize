@@ -49,6 +49,7 @@ import functools
 import inspect
 import json
 import logging
+import math
 import threading
 import time
 import weakref
@@ -65,6 +66,7 @@ from hmz.flows import (
     BudgetExceeded,
     CapabilityMissing,
     CapabilityNotGranted,
+    CostUnknown,
     DurationExceeded,
     EnvCommandFailed,
     EnvDriverKind,
@@ -109,6 +111,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookParams,
 )
+from hmz.model.budget import Counting, Strictness
 
 from .declaring import Grant
 from .journaling import SESSION
@@ -245,11 +248,12 @@ class _Line:
 class _Sink:
     """Where one turn's spending goes: onto its flow and every flow above it, at once."""
 
-    __slots__ = ("_lock", "_node")
+    __slots__ = ("_lock", "_node", "_uncounted")
 
-    def __init__(self, node: Call) -> None:
+    def __init__(self, node: Call, uncounted: Uncounted | None = None) -> None:
         self._node = node
         self._lock = node.run.lock
+        self._uncounted = uncounted
 
     def add(
         self,
@@ -257,8 +261,9 @@ class _Sink:
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
+        worst = counting
         with self._lock:
             node: Call | None = self._node
             while node is not None:
@@ -266,8 +271,14 @@ class _Sink:
                 node.peak = max(node.peak, node.cost)
                 node.tokens += output_tokens
                 node.secs += duration
-                node.complete = node.complete and complete
+                # A sum past what a float holds is no sum of dollars, however each part of
+                # it was priced: what this call has spent is not known from here on.
+                held = counting if math.isfinite(node.cost) else Counting.UNKNOWN
+                node.counting = min(node.counting, held)
+                worst = min(worst, held)
                 node = node.parent
+        if self._uncounted is not None and not self._node.run.strict.holds(worst):
+            self._uncounted.fire()
 
 
 class _Naming(_Sink):
@@ -282,8 +293,10 @@ class _Naming(_Sink):
 
     __slots__ = ("_session",)
 
-    def __init__(self, node: Call, session: SessionView) -> None:
-        super().__init__(node)
+    def __init__(
+        self, node: Call, session: SessionView, uncounted: Uncounted | None = None
+    ) -> None:
+        super().__init__(node, uncounted)
         self._session = session
 
     def add(
@@ -292,10 +305,10 @@ class _Naming(_Sink):
         cost: float,
         output_tokens: int,
         duration: float,
-        complete: bool = True,
+        counting: Counting = Counting.EXACT,
     ) -> None:
         super().add(
-            cost=cost, output_tokens=output_tokens, duration=duration, complete=complete
+            cost=cost, output_tokens=output_tokens, duration=duration, counting=counting
         )
         session = self._session
         handle = session._handle
@@ -310,6 +323,130 @@ class _Naming(_Sink):
         # is over, which there is nothing left to tell.
         with contextlib.suppress(RuntimeError):
             run.loop.call_soon_threadsafe(session._named, ident)
+
+
+class Uncounted:
+    """Under strict cost caps, a turn some finite cost limit is over, while it is under way.
+
+    A limit that cannot count what is spent against it cannot hold, whatever its grace: once
+    the turn spends what cannot be counted as the run's strictness takes
+    (:meth:`~hmz.model.budget.Strictness.holds`) -- not known, or accounted where only what is
+    exact counts -- it is stopped at once, and so is every other turn under way under one of
+    the same limits, and raises `CostUnknown` in place of whatever stopping it made of it
+    (:meth:`raised`). Every later turn under those limits is
+    refused before it starts (:meth:`hmz.runtime.flowing.engine.Call.limits`), and so is this
+    one where such a spend landed after that check, before it was held here.
+
+    Attributes:
+      fired: Whether the turn is stopped so, or never to be sent.
+      calls: The calls over the turn whose own budget's cost is finite, by `id`.
+    """
+
+    __slots__ = ("_cap", "_handle", "_reported", "_role", "_run", "calls", "fired")
+
+    def __init__(
+        self, node: Call, handle: SessionHandle, budget: Budget | None, role: str
+    ) -> None:
+        """Holds a turn about to be sent under its limits until :meth:`stop`.
+
+        Args:
+          node: The call taking it.
+          handle: The session taking it.
+          budget: The turn's own budget, or None.
+          role: The role whose agent takes it, which what it raises names.
+        """
+        self._run = node.run
+        self._handle = handle
+        self._role = role
+        self._reported = False
+        self.fired = False
+        capped: list[Call] = []
+        cap = budget.cost if budget is not None and budget.cost is not None else _NONE
+        at: Call | None = node
+        while at is not None:
+            own = at.own
+            if own is not None and own.cost is not None and math.isfinite(own.cost):
+                capped.append(at)
+                cap = min(cap, own.cost)
+            at = at.parent
+        self.calls = frozenset(id(one) for one in capped)
+        self._cap = cap
+        with self._run.lock:
+            # Looked at and held at once, under the lock every spend is counted under: a spend
+            # landing between the two would stop no turn (:meth:`fire`).
+            if any(not self._run.strict.holds(one.counting) for one in capped):
+                self.fired = True
+            else:
+                self._run.capped[id(handle)] = self
+
+    def fire(self) -> None:
+        """The turn spent what cannot be counted: it is stopped, as is every turn sharing a limit.
+
+        From whichever thread heard it, the turn's own being over or not: each is interrupted
+        on the run's loop, never on the thread reading a CLI, which interrupting it may wait
+        on, and only while it is still the turn that was under way.
+        """
+        run = self._run
+        # What the run's end says, where its own cost is one of the limits: the turn that
+        # spent it, rather than one stopped for it.
+        run.uncountable(self._said())
+        with run.lock:
+            self._reported = True
+            stopping = [
+                one
+                for one in run.capped.values()
+                if not one.fired and (one is self or one.calls & self.calls)
+            ]
+            for one in stopping:
+                one.fired = True
+        for one in stopping:
+            # A loop that is closed is a run that is over, whose turns are interrupted as it
+            # ends.
+            with contextlib.suppress(RuntimeError):
+                run.loop.call_soon_threadsafe(one._interrupt)
+
+    def _interrupt(self) -> None:
+        """Interrupts the turn, on the run's loop, where it is still the one under way."""
+        with self._run.lock:
+            under_way = self._run.capped.get(id(self._handle)) is self
+        if under_way:
+            self._handle.interrupt()
+
+    def _said(self) -> str:
+        """Why the turn that spent what cannot be counted is stopped, in words."""
+        return (
+            f"{self._role}: what its turn spent cannot be counted, so cost={self._cap:g} "
+            "cannot hold it"
+        )
+
+    def check(self) -> None:
+        """Refuses the turn before it is sent, where it is stopped already.
+
+        Raises:
+          CostUnknown: Where what a turn under one of its limits spent landed once this one
+            was checked, before it was held here.
+        """
+        if self.fired:
+            raise self.raised()
+
+    def raised(self) -> CostUnknown:
+        """What the turn raises, having been stopped so, or never sent."""
+        if self._reported:
+            return self._run.uncountable(self._said())
+        return self._run.uncountable(
+            f"{self._role}: stopped, since what was spent under a cost limit over it "
+            "cannot be counted"
+        )
+
+    def stop(self) -> None:
+        """The turn is over."""
+        with self._run.lock:
+            if self._run.capped.get(id(self._handle)) is self:
+                del self._run.capped[id(self._handle)]
+
+
+#: No finite cost, which a turn under strict cost caps is held by at least one of.
+_NONE = float("inf")
 
 
 class _Cut:
@@ -765,6 +902,13 @@ class AgentView:
         turns = node.run.turns
         turns[id(handle)] = (handle, asyncio.current_task())
         cut = None if hard is None else _Cut(node.run.loop, handle, hard)
+        # Under strict cost caps, a turn some finite cost limit is over is stopped once it
+        # spends what cannot be counted.
+        uncounted = (
+            Uncounted(node, handle, budget, self._role)
+            if node.run.strict is not Strictness.OFF and limits.cost is not None
+            else None
+        )
         try:
             # What a run that goes while this turn is under way spent is not known, and its
             # record says so before the turn spends anything; where that cannot be written
@@ -776,14 +920,23 @@ class AgentView:
                 if (journal := node.run.journal) is not None:
                     journal.stop("what the run spent could not be written down")
                 node.run.accounted(node.ref)
+            if uncounted is not None:
+                uncounted.check()
             said = await handle.turn(
                 TurnRequest(prompt, output_schema, limits),
-                _Naming(node, taken) if taken._naming else _Sink(node),
+                _Naming(node, taken, uncounted)
+                if taken._naming
+                else _Sink(node, uncounted),
             )
         except asyncio.CancelledError:
             handle.interrupt()
             raise
         except BaseException as error:
+            if uncounted is not None and uncounted.fired:
+                # Stopped for spending what could not be counted, however it then ended.
+                if isinstance(error, CostUnknown):
+                    raise
+                raise uncounted.raised() from error
             failed = taken._error
             if failed is not None:
                 taken._error = None
@@ -804,6 +957,8 @@ class AgentView:
             node.turning(-1)
             if cut is not None:
                 cut.stop()
+            if uncounted is not None:
+                uncounted.stop()
             if taken._naming and handle.id is not None:
                 # Named by its CLI as this turn went, and nothing it spent said so sooner.
                 taken._named()
@@ -818,6 +973,9 @@ class AgentView:
                     journal.stop("what the run spent could not be written down")
         # A fork is cut by now, and the session it was cut from may go.
         taken._parent = None
+        if uncounted is not None and uncounted.fired:
+            # An answer that came before the stop did is still an answer nothing can count.
+            raise uncounted.raised()
         failed = taken._error
         if failed is not None:
             taken._error = None

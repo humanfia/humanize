@@ -885,6 +885,30 @@ COMMANDS = (
                         "every limit of the budget that nothing the epic runs can "
                         "enforce, in words, or empty",
                     ),
+                    Field(
+                        "strict_cost_caps",
+                        "object",
+                        "whether strict cost caps hold the epic, and which layer of "
+                        "the settings decided it",
+                    ),
+                    Field(
+                        "strict_cost_caps.on",
+                        "boolean",
+                        "whether a cost limit the epic cannot hold refuses it, "
+                        "rather than being warned of",
+                    ),
+                    Field(
+                        "strict_cost_caps.by",
+                        "string",
+                        "the layer that decided it: `settings`, `default`, or one "
+                        "a distribution of hmz names",
+                    ),
+                    Field(
+                        "strict_cost_caps.accounted",
+                        "boolean",
+                        "whether a cost limit also holds what is accounted rather "
+                        "than exact",
+                    ),
                 ),
                 methods=("flows.check",),
                 see=("flow show", "flow backends", "flow setup"),

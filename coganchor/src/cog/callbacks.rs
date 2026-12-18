@@ -316,7 +316,7 @@ pub fn furnished(dir: &Path, asked: &Asked<'_>) -> std::io::Result<()> {
             format!("{name:?} is no name of a command line"),
         ));
     }
-    let me = std::env::current_exe()?;
+    let me = crate::transport::ship::my_path()?;
     std::os::unix::fs::symlink(&me, dir.join("coganchor"))?;
     for name in asked.clis {
         let script = format!(

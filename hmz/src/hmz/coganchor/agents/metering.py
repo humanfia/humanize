@@ -19,6 +19,8 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING
 
+from hmz.model.budget import Counting
+
 from .event import Usage
 
 if TYPE_CHECKING:
@@ -30,17 +32,19 @@ if TYPE_CHECKING:
 __all__ = ["Attempt", "Bill", "Charge", "statement", "states_cost"]
 
 #: Where one attempt's charges go: what the attempt has been charged in all, by each model,
-#: kind by kind with the one-hour writes and the long-context tiers beside them, and whether
-#: that is exactly what it spent -- told whole each time either changes, so that each telling
-#: replaces the one before. What one model is charged may fall, where tokens charged at the
-#: attempt's own model for want of a report naming another turn out to be another's, or where
-#: an end that states the answer whole supersedes what was reported of it. Not exact once its
-#: driver can no longer say exactly what it spent (:meth:`Attempt.inexact`), for good: the
-#: charge is then what could be said, which no strict cap may take as what was spent. Told in
-#: the order the changes were made, from
-#: whichever thread read the backend's report, while the attempt is held: a charge may take
-#: locks of its own, and must wait on nothing that waits on the attempt.
-type Charge = Callable[[Mapping[str, Usage], bool], None]
+#: kind by kind with the one-hour writes and the long-context tiers beside them, and how well
+#: that is known (:class:`~hmz.model.budget.Counting`) -- told whole each time either changes,
+#: so that each telling replaces the one before. What one model is charged may fall, where
+#: tokens charged at the attempt's own model for want of a report naming another turn out to
+#: be another's, or where an end that states the answer whole supersedes what was reported of
+#: it. Exact until its driver says otherwise: accounted once the driver says it counts the
+#: attempt from its backend's own per-response records (:meth:`Attempt.accounted`), and not
+#: known once it can no longer say what it spent (:meth:`Attempt.inexact`), each for good: the
+#: charge is then what could be said, which a strict cap holds only as far as its strictness
+#: takes it. Told in the order the changes were made, from whichever thread read the backend's
+#: report, while the attempt is held: a charge may take locks of its own, and must wait on
+#: nothing that waits on the attempt.
+type Charge = Callable[[Mapping[str, Usage], Counting], None]
 
 #: Who answers where an attempt's charges go, asked as the attempt opens and told the agent it
 #: is taken at -- the conversation's own, or a stand-in's it fell back to: the owner of the
@@ -159,13 +163,14 @@ class Attempt:
     end states the answer whole, as a backend's own exact totals do, which then supersedes what
     was reported of it. A report is of new spending: each request is reported once, and one
     reported after an end is a later answer's, charged as it came until an end says it. What its
-    charge comes to is exact until its driver says it cannot say exactly (:meth:`inexact`).
+    charge comes to is exact until its driver says it is accounted (:meth:`accounted`) or that it
+    cannot say what was spent (:meth:`inexact`).
     """
 
     __slots__ = (
         "_charge",
         "_charged",
-        "_exact",
+        "_counting",
         "_live",
         "_lock",
         "_model",
@@ -189,12 +194,12 @@ class Attempt:
         self._live: dict[str, dict[str, float]] = {}
         #: What the answers already ended were charged, by model: settled.
         self._settled: dict[str, dict[str, float]] = {}
-        #: What each model has been charged, which is what its charge was last told, and
-        #: whether that was said to be exact.
+        #: What each model has been charged, which is what its charge was last told, and how
+        #: well that was said to be known.
         self._charged: dict[str, dict[str, float]] = {}
-        self._told = True
-        #: Whether what it comes to is exactly what it spent, as its driver says.
-        self._exact = True
+        self._told = Counting.EXACT
+        #: How well what it comes to is known, as its driver says: only ever lower.
+        self._counting = Counting.EXACT
         #: Whether an end has said what an answer of it cost: a backend's own reader may say
         #: it as each answer arrives, and what the try then ends on says nothing more.
         self.stated = False
@@ -275,9 +280,22 @@ class Attempt:
             self._tell()
 
     @property
-    def exact(self) -> bool:
-        """Whether what its charge was last told is exactly what it spent (:meth:`inexact`)."""
-        return self._exact
+    def counting(self) -> Counting:
+        """How well what its charge was last told is known (:meth:`accounted`, :meth:`inexact`)."""
+        return self._counting
+
+    def accounted(self) -> None:
+        """Says that what this attempt spent is accounted rather than exact, for good.
+
+        Called by a driver that counts the attempt from its backend's own per-response records,
+        each response priced at the model its record names, under controls it verified for the
+        session -- not from every token reported at the model that served it. What the records
+        cannot see is a residual the driver states, never a bound. An attempt already not known
+        stays not known.
+        """
+        with self._lock:
+            self._counting = min(self._counting, Counting.ACCOUNTED)
+            self._tell()
 
     def inexact(self) -> None:
         """Says that what this attempt spent can no longer be said exactly, for good.
@@ -289,7 +307,7 @@ class Attempt:
         is then what could be said, not known to be what it spent, and its charge is told so.
         """
         with self._lock:
-            self._exact = False
+            self._counting = Counting.UNKNOWN
             self._tell()
 
     def _reckoned(self) -> dict[str, dict[str, float]]:
@@ -315,10 +333,11 @@ class Attempt:
         however many threads report: a later telling never reaches the charge first.
         """
         reckoned = self._reckoned()
-        if reckoned == self._charged and self._exact == self._told:
+        if reckoned == self._charged and self._counting == self._told:
             return
-        self._charged, self._told = reckoned, self._exact
+        self._charged, self._told = reckoned, self._counting
         if self._charge is not None:
             self._charge(
-                {model: _usage(kinds) for model, kinds in reckoned.items()}, self._exact
+                {model: _usage(kinds) for model, kinds in reckoned.items()},
+                self._counting,
             )

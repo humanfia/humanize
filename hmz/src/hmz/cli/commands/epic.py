@@ -78,6 +78,7 @@ _STATUS: Final = (
     "budget",
     "usage",
     "cost_complete",
+    "cost_accounted",
     "flows",
     "calls",
 )
@@ -516,6 +517,9 @@ def _status(call: Call) -> None:
     if said["usage"] is not None and "cost_complete" not in status:
         # A host of an earlier Humanize, which says nothing of it: true, as the SDK reads it.
         said["cost_complete"] = True
+    if said["usage"] is not None and "cost_accounted" not in status:
+        # One that says nothing accounted, which counted nothing so: as `cost_complete` says.
+        said["cost_accounted"] = said["cost_complete"]
     call.answers(
         said,
         [
@@ -1138,6 +1142,12 @@ COMMANDS = (
                         "cost_complete",
                         "boolean|null",
                         "whether `usage.cost` is all it has spent, or null with `usage`",
+                    ),
+                    Field(
+                        "cost_accounted",
+                        "boolean|null",
+                        "whether `usage.cost` is all it has spent where what is "
+                        "accounted counts too, or null with `usage`",
                     ),
                     Field("flows", "list", "the refs of the flow calls in progress"),
                     Field(

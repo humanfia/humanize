@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import shlex
 import stat
 import threading
@@ -1642,6 +1643,88 @@ def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
     assert f"CLAUDE_CONFIG_DIR/projects={kept}" in cog["bring"]
     assert not any(".credentials" in one for one in cog["bring"])
     assert "hmz." in cog["tell"]
+
+
+def _native(tmp_path: Path, backend: str, *kept: str) -> tuple[AgentBase, Provider]:
+    """An agent of the target's own CLI, under an account whose directory holds `kept`."""
+    team = Provider(cli=backend, name="team")
+    for one in kept:
+        (at(team) / one).parent.mkdir(parents=True, exist_ok=True)
+        (at(team) / one).write_text("{}")
+
+    class Signed(Scripted):
+        @property
+        def provider(self) -> Provider | None:
+            return team
+
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    machine = AnchoredConfig(anchor=anchor)
+    agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend=backend)
+    return agent, team
+
+
+@pytest.mark.parametrize(
+    ("backend", "kept", "left"),
+    [
+        # Cursor's own sign-in on a Mac keeps its token at `~/.cursor/auth.json`.
+        (
+            "cursor-agent",
+            ("home/cli-config.json", "user/.cursor/auth.json"),
+            "user/.cursor/auth.json",
+        ),
+        # Claude's `~/.claude.json`, not carried where no home of the account's is projected
+        # for the profile to place it in instead.
+        (
+            "claude",
+            ("user/.claude.json", "config/anthropic/token.json"),
+            "user/.claude.json",
+        ),
+        # OpenCode's home, which Humanize does not carry to the runtime, holding no
+        # credential: nothing of the account is carried.
+        ("opencode", ("home/auth.json.lock",), "home"),
+    ],
+)
+def test_a_native_turn_never_starts_under_an_account_it_cannot_carry(
+    tmp_path: Path, backend: str, kept: tuple[str, ...], left: str
+) -> None:
+    agent, team = _native(tmp_path, backend, *kept)
+
+    with pytest.raises(ValueError, match=re.escape(str(at(team) / left))):
+        agent.spawned([backend])
+
+
+@pytest.mark.parametrize(
+    ("backend", "kept", "projected"),
+    [
+        # Cursor's own sign-in on Linux, its token under XDG_CONFIG_HOME.
+        (
+            "cursor-agent",
+            ("home/cli-config.json", "config/cursor/auth.json"),
+            [("CURSOR_CONFIG_DIR", "home"), ("XDG_CONFIG_HOME", "config")],
+        ),
+        # Claude's, whose `~/.claude.json` the profile places inside the home projected
+        # beside it, and a lock left beside that file, which is no credential.
+        (
+            "claude",
+            ("home/.credentials.json", "user/.claude.json", "user/.claude.json.lock"),
+            [("CLAUDE_CONFIG_DIR", "home")],
+        ),
+    ],
+)
+def test_a_native_turn_projects_the_roots_that_carry_its_account(
+    tmp_path: Path,
+    backend: str,
+    kept: tuple[str, ...],
+    projected: list[tuple[str, str]],
+) -> None:
+    agent, team = _native(tmp_path, backend, *kept)
+
+    cog = agent.spawned([backend]).cog
+
+    assert cog is not None
+    assert sorted(cog["project"]) == sorted(
+        f"{variable}={at(team) / under}" for variable, under in projected
+    )
 
 
 def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:

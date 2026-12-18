@@ -572,8 +572,9 @@ fn the_machine_directorys_sockets_are_shut_but_the_turns_own() {
 
 /// A turn's own virtual home is the one thing beneath the machine directory a hard link may be
 /// made of, as a CLI makes them in its own home: its fence's grant at `homes/<agent>/<home>` of
-/// a machine directory, under each spelling, and no other grant there, nor anything beneath
-/// the masters; connections stay refused beneath it as beneath the rest.
+/// a machine directory, or a native turn's at `native/<turn>`, under each spelling, and no other
+/// grant there, nor anything beneath the masters; connections stay refused beneath it as
+/// beneath the rest.
 #[test]
 fn a_turns_own_home_alone_may_be_hard_linked_beneath_the_machine_directory() {
     use std::path::PathBuf;
@@ -588,10 +589,15 @@ fn a_turns_own_home_alone_may_be_hard_linked_beneath_the_machine_directory() {
     let through = format!("{alias}/homes/hmz.aaaa_0a1/hmz.dddddddd");
     // A home of an agent of a process's private daemons, in their machine directory in `sdk/`.
     let private = format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1/hmz.ffffffff");
+    // A native turn's own directory on its target, its CLI's home in it.
+    let native = format!("{machine}/native/hmz.cccc_0c1");
     let write = vec![
         home.clone(),
         through.clone(),
         private.clone(),
+        native.clone(),
+        format!("{machine}/native"),
+        format!("{machine}/native/hmz.cccc"),
         format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1/staged"),
         format!("{machine}/sdk/hmz.eeeeeeee/homes/hmz.aaaa_0a1"),
         format!("{machine}/sdk/daemons/homes/hmz.aaaa_0a1/hmz.ffffffff"),
@@ -619,7 +625,7 @@ fn a_turns_own_home_alone_may_be_hard_linked_beneath_the_machine_directory() {
     let resolved = format!("{machine}/homes/hmz.aaaa_0a1/hmz.dddddddd");
     assert_eq!(
         sockets.homes,
-        [home.clone(), through, resolved, private],
+        [home.clone(), through, resolved, private, native],
         "{sockets:?}"
     );
 

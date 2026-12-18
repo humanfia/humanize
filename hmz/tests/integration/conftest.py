@@ -5,8 +5,9 @@ run. The loops in `flows/` beside this file are written by this repository in th
 the ones `official` lists, and `loops` puts them where an install out of it would,
 so `-f goal` names one in a test as it does on a machine that installed it.
 
-And every `coganchor controller` and shared anchor a test leaves behind is ended with it, and
-every env driver it made let go of. A test whose call fails shows the end of every
+And every `coganchor controller` and shared anchor a test leaves behind is ended with it, every
+env driver it made let go of, and the watcher of notices it started stopped. A test whose call
+fails shows the end of every
 `daemon.log` it left, which is where a daemon, a host's runner or a controller says why it could
 not go on.
 """
@@ -19,6 +20,7 @@ import json
 import os
 import shutil
 import signal
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -118,6 +120,11 @@ def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
     """
     under = Path(os.environ["TMPDIR"])
     yield
+    end_controllers(under)
+
+
+def end_controllers(under: Path) -> None:
+    """Ends every `coganchor controller`, shared anchor and cog recorded anywhere under `under`."""
     records = [
         *under.rglob(CONTROLLER_RECORD),
         *under.rglob(ANCHOR_RECORD),
@@ -150,6 +157,69 @@ def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
             else:
                 continue
             break
+
+
+@pytest.fixture(autouse=True)
+def _notices_watching_ends_with_its_test() -> Iterator[None]:
+    """Stops the watcher of notices a test started, in this process, and forgets it.
+
+    It is kept by the process for good, and outside the daemon it asks this machine's daemon how
+    its hosts stand every few seconds: in a later test, that test's own daemon, which it would
+    keep from ever going idle.
+    """
+    yield
+    from hmz.daemon.api import notices
+
+    kept = notices.__dict__
+    watching = kept.get("_held")
+    if watching is not None:
+        watching.close()
+        kept["_held"] = None
+
+
+def _supervises() -> bool:
+    """Whether a turn can be supervised here: Linux, and a controller that says so.
+
+    Asked under a machine directory of its own, whose controller is ended at once: one left
+    in the test's would be the one the test went on to use, with the environment it was asked
+    in -- before the test put its stand-ins on `PATH`.
+    """
+    import tempfile
+
+    from hmz.coganchor.providers import redirect
+
+    if sys.platform != "linux":
+        return False
+    asking = Path(tempfile.mkdtemp(prefix="ask-"))
+    was = os.environ.get("XDG_RUNTIME_DIR")
+    os.environ["XDG_RUNTIME_DIR"] = str(asking)
+    try:
+        return redirect.supervises()
+    finally:
+        if was is None:
+            del os.environ["XDG_RUNTIME_DIR"]
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = was
+        end_controllers(asking)
+
+
+@pytest.fixture
+def supervised(_machine_temp: None) -> None:
+    """Skips a test this machine cannot supervise a turn for.
+
+    Asked in the test's own places as it is set up, never as its module is imported: the
+    question starts a controller, which at import would be the one of the machine directory
+    of whoever runs the suite, left there after the run.
+    """
+    if not _supervises():
+        pytest.skip("this machine cannot supervise a turn")
+
+
+@pytest.fixture
+def unsupervised(_machine_temp: None) -> None:
+    """Skips a test of a machine that cannot supervise, where this one can: asked as above."""
+    if _supervises():
+        pytest.skip("this machine can supervise, so the turn would run supervised")
 
 
 def let_go_of_drivers(under: Path) -> None:

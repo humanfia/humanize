@@ -123,7 +123,7 @@ Pick a flow on the **New epic** page. Its params appear under **Parameters**, pr
 
 ![The Parameters section alone: a number box for rounds, three buttons for focus, Yes and No buttons for commit, a text box for Commit message](/shots/builder-params-form.svg)
 
-Params use the same controls as [Typed answers](/builder/shapes): `int` renders a number box, `Literal` a button row (a list when it has more than five choices), `bool` two buttons with the affirmative label drawn from a short `description`, and `str` a text box. Required params appear first. A param still at a non-empty default is tagged **Suggested**, and a dot marks the default choice.
+Params use the same controls as [Typed answers](shapes.md): `int` renders a number box, `Literal` a button row (a list when it has more than five choices), `bool` two buttons with the affirmative label drawn from a short `description`, and `str` a text box. Required params appear first. A param still at a non-empty default is tagged **Suggested**, and a dot marks the default choice.
 
 The flow's page under **Flows** lists each param by its `title`, or its key when it has none, with its `description`.
 
@@ -154,7 +154,7 @@ hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m
 
 ![hmz run running polish with rounds=1, focus=tests and commit=true: three turns, the task, one review that runs the tests, and a commit](/shots/builder-params-exec.svg)
 
-You can repeat `-p` or separate multiple pairs with commas. A comma starts a new param only when followed by `key=`, so `-p message=fix a, b and c` stays a single param. Humanize parses each value as the field's type (such as `1` as `int` for `rounds` and `true` as `bool` for `commit`), falling back to JSON for values like `-p 'tags=["cart","checkout"]'`. Duplicate keys are rejected. `-p budget.<limit>=` sets the run's budget, not a flow param; see [Budgets in a flow](/builder/budgets).
+You can repeat `-p` or separate multiple pairs with commas. A comma starts a new param only when followed by `key=`, so `-p message=fix a, b and c` stays a single param. Humanize parses each value as the field's type (such as `1` as `int` for `rounds` and `true` as `bool` for `commit`), falling back to JSON for values like `-p 'tags=["cart","checkout"]'`. Duplicate keys are rejected. `-p budget.<limit>=` sets the run's budget, not a flow param; see [Budgets in a flow](budgets.md).
 
 If validation fails, `hmz run` prints the pydantic error and exits before starting any agent.
 
@@ -164,7 +164,7 @@ If validation fails, `hmz run` prints the pydantic error and exits before starti
 
 ## From Python
 
-Pass a mapping (parsed like `-p`) or a model instance to the [SDK](/builder/sdk). Invalid params raise `Refused`.
+Pass a mapping (parsed like `-p`) or a model instance to the [SDK](sdk.md). Invalid params raise `Refused`.
 
 ```python
 from hmz.sdk import Hmz
@@ -178,14 +178,14 @@ Hmz().run(
 ).run()
 ```
 
-When a flow [calls another flow](/builder/calling-flows), construct the callee's params with `expected_params`:
+When a flow [calls another flow](calling-flows.md), construct the callee's params with `expected_params`:
 
 ```python
 polish = load("@local/polish")
 await polish(task, agents=agents, envs=envs, params=polish.expected_params(rounds=3))
 ```
 
-In tests, pass the same mapping to `run_fake`. Invalid params raise `ParamsError`. See [Test a flow](/builder/testing).
+In tests, pass the same mapping to `run_fake`. Invalid params raise `ParamsError`. See [Test a flow](testing.md).
 
 ```python
 # .hmz/tests/test_polish.py
@@ -223,5 +223,5 @@ async def test_a_message_without_commit_is_refused() -> None:
 - `ParamsError` is a subclass of `ValueError`.
 - Give every field a default unless the flow cannot run without it.
 - Renaming a field breaks existing command lines because the old name is rejected as an unknown key.
-- The app and terminal remember the last values set for each flow; see [Start an epic](/user/epics).
+- The app and terminal remember the last values set for each flow; see [Start an epic](../user/epics.md).
 - When serialised, infinite or NaN `float` values become `"Infinity"`, `"-Infinity"`, or `"NaN"`.

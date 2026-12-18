@@ -774,10 +774,26 @@ pub(crate) fn private_directory(path: &Path) -> io::Result<bool> {
 /// Where in the machine directory the directories of turns are made.
 pub const TURNS: &str = "tmp";
 
-/// The directory of this machine's turns: [`TURNS`] in the machine directory, as it resolves,
-/// made this user's alone where it is missing and refused where it is not that.
+/// Where in the machine directory of a native turn's target the turn's directory is made: what
+/// the turn carries there for the target's own CLI, its credentials and its virtual home.
+const NATIVE: &str = "native";
+
+/// The directory of this machine's turns: [`TURNS`] in the machine directory ([`within`]).
 pub fn turns() -> io::Result<PathBuf> {
-    let under = fs::canonicalize(machine()?)?.join(TURNS);
+    within(TURNS)
+}
+
+/// The directory native turns keep what they carry to this machine in: [`NATIVE`] in the
+/// machine directory ([`within`]), which every fence put up here is kept out of but for what
+/// it grants there.
+pub fn natives() -> io::Result<PathBuf> {
+    within(NATIVE)
+}
+
+/// `name` in the machine directory, as it resolves, made this user's alone where it is missing
+/// and refused where it is not that.
+fn within(name: &str) -> io::Result<PathBuf> {
+    let under = fs::canonicalize(machine()?)?.join(name);
     match fs::DirBuilder::new().mode(0o700).create(&under) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
         _ => {}

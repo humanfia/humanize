@@ -3,6 +3,8 @@
 # {source:name} is a value known only at run time: {arg:<option>} an option of the command line,
 # {client:...} what a client asks over the control socket, {target:...} a target it names,
 # {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
+# {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
+# {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: coganchor
@@ -22,9 +24,19 @@ filesystem:
     - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
     - "{fence:private}"  # metadata and link resolution for stores and candidate runtime directories
     - "{fence:private-ancestor}/"  # list for Landlock or pin for bubblewrap
+    - /var/lib/systemd/coredump  # a crash store: whether it is a directory the user may enter, and where it leads, to carve it out of a fence's wider grants
+    - /var/log/journal  # the same
+    - /run/log/journal  # the same
+    - /var/crash  # the same
+    - /var/lib/apport/coredump  # the same
+    - /var/spool/abrt  # the same
+    - /cores  # the same, on macOS
     - "{fence:readable}/**"  # what a fence lets its program read
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
+    - "{self}"  # metadata: whether a path names this very program, told by device and inode
+    - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
+    - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts under recursive binds
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
@@ -36,6 +48,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's socket, looked at as it is allocated and bound
     - ${TMPDIR}/hmz-{uid}/tmp/*/s
+    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: looked at, to be a directory of the user's alone, and opened through no link as the turn's directory is made in it
+    - ${TMPDIR}/hmz-{uid}/native/
     - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a supervised turn's virtual home is made, for the directories of homes a killed turn left behind
     - ${TMPDIR}/hmz-{uid}/homes/
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # each so named: opened through no link, its lock tried and its age read
@@ -127,6 +141,10 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*  # in a turn's directory: `coganchor`, a link to this program; a program `--cli` names, mode 0700; the preload `--preload` names; and `s`, its callback socket, the cog's or on a native turn's target its relay's
     - ${TMPDIR}/hmz-{uid}/tmp/*/*
+    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: where the turn's directory is made; mode 0700
+    - ${TMPDIR}/hmz-{uid}/native/
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # the same: a native turn's directory, mode 0700, which its credentials and its program's virtual home are then carried into
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
     - ${XDG_RUNTIME_DIR}/hmz/staged/  # where a program walled in by nothing has its `--map` credentials staged, Linux; mode 0700
     - ${TMPDIR}/hmz-{uid}/staged/
     - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # one run's staged copies, mode 0700
@@ -183,6 +201,8 @@ filesystem:
     - "{target:mirrors}/**"
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # the directory of a turn with `--callbacks`, with everything in it, as the turn or its relay ends; one left behind, by the next turn's
     - ${TMPDIR}/hmz-{uid}/tmp/*/
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # a native turn's directory on its target, with everything in it, as the turn ends (`rm -rf`, run there as a command of the turn's)
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
     - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # the staged credentials of a run, as it ends, or as a later run finds its maker gone
     - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
     - "{arg:stage}/hmz.*/"
@@ -226,6 +246,7 @@ network:
     - ssh://{target:host}:*  # through `ssh`
     - docker+{target:endpoint}  # through `docker`
     - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
+    - tcp://127.0.0.1:{fence:listen}  # the relay inside a bubblewrap fence that cuts the network, for each connection handed in to a port its program listens on
   listen:
     - unix://{arg:socket}  # the controller's
     - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a turn under `--net remote`
@@ -241,7 +262,6 @@ network:
     - unix://${TMPDIR}/hmz-{uid}/tmp/*/s
     - udp://*:*  # a p2p carrier's ICE host candidates
     - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
-    - unix://{fence:relay}/in-*.sock
 
 env:
   read:
@@ -277,7 +297,7 @@ env:
     - "{client:preload}"  # the same: the variable it was loaded through
   write:
     - TMPDIR
-    - PATH  # `--path`, ahead of the PATH the agent would otherwise have
+    - PATH  # `--path`, ahead of the PATH the agent would otherwise have; and this program's own as it starts, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
     - TMP
     - TEMP
     - XDG_CACHE_HOME
@@ -316,7 +336,7 @@ subprocess:
     - "{arg:program}"  # `internal fence` and `cog --plain`
     - coganchor
     - /usr/bin/sandbox-exec
-    - bwrap
+    - bwrap  # the first `{bwrap}` that neither as named nor where its links lead, nor any directory above either, is this user's or writable by them, run by where its links lead; for root, one of the fixed places is also taken without that check
     - ssh
     - env
     - docker
@@ -353,6 +373,8 @@ subprocess:
     - signal:SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended
     - fd:{info-fd}  # bubblewrap's --info-fd
     - fd:{arg:report}  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
+    - fd:{arg:inward}  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
+    - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:
   clock: true

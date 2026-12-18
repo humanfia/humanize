@@ -84,7 +84,7 @@ function = "__init__:two_ways"
 
 Calling `fork` sends nothing on its own. The fork is cut on its first turn, and the environment that turn works in sets where the fork works. Each fork inherits the conversation history, effort, skills and tools, and tracks its own `usage`.
 
-Call `derive_worktree` to give each attempt its own checkout so they do not overwrite each other's files. See [Worktrees, clones and scratch](/builder/worktrees).
+Call `derive_worktree` to give each attempt its own checkout so they do not overwrite each other's files. See [Worktrees, clones and scratch](worktrees.md).
 
 Run the flow in a git repository with at least one commit:
 
@@ -156,7 +156,7 @@ with tree:
 
 ## Test a branching flow
 
-A fake agent records the parent of each forked session. `FakeAgentDriver` forks like its target harness; pass `forks=False` to simulate a harness that cannot fork. See [Test a flow](/builder/testing).
+A fake agent records the parent of each forked session. `FakeAgentDriver` forks like its target harness; pass `forks=False` to simulate a harness that cannot fork. See [Test a flow](testing.md).
 
 ```python
 # tests/test_two_ways.py
@@ -180,6 +180,6 @@ def test_both_ways_carry_the_reading() -> None:
 - Run a fork's first turn before the parent session takes another turn, or the fork's first turn raises `SessionError`. Call `fork` again to branch from the newer point. Turns in a fork never advance the parent session.
 - You can fork a fork after it takes at least one turn.
 - A `litellm` agent has no directory. It ignores the default environment, for its turns and its forks' turns.
-- `fork` copies a conversation. `derive` narrows an agent's permissions and holds no conversation. See [Agent roles](/builder/agents).
-- `fork` branches from a session in the current run. To branch from an earlier run, save the session in a resumable flow's state. See [Resumable flows](/builder/resumable).
-- To move a session to another directory without branching, take its next turn inside `with` another environment. See [Machines and moving sessions](/builder/machines).
+- `fork` copies a conversation. `derive` narrows an agent's permissions and holds no conversation. See [Agent roles](agents.md).
+- `fork` branches from a session in the current run. To branch from an earlier run, save the session in a resumable flow's state. See [Resumable flows](resumable.md).
+- To move a session to another directory without branching, take its next turn inside `with` another environment. See [Machines and moving sessions](machines.md).

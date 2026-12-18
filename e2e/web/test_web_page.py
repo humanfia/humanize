@@ -2466,7 +2466,11 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
 
 
 def test_an_epic_backed_up_elsewhere_is_downloaded_and_opened(
-    project: Path, engine: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path,
+    engine: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    loops: None,
 ) -> None:
     name = backed_up_elsewhere(tmp_path, monkeypatch)
     with served() as site, opened(site, engine=engine) as page:

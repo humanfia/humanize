@@ -8,8 +8,8 @@ description: Every type and key of the hmz.toml that describes a flow, a flowver
 A flow, a flowverse, an env driver and a harness driver are each a directory, or an archive of
 one, whose root holds an `hmz.toml`. The file says which of five things the directory is: one of
 those four, or a `ref` to one of them that is somewhere else. To write one step by step,
-see [Anatomy of a flow](/builder/flow#write-a-flow) and
-[Publish and version a flow](/builder/publishing).
+see [Anatomy of a flow](../builder/flow.md#write-a-flow) and
+[Publish and version a flow](../builder/publishing.md).
 
 ## Common keys
 
@@ -81,7 +81,7 @@ flows = "flows"
 
 Under `flows`, an entry is a `flow` the flowverse holds or a `ref` of `of = "flow"`, or an
 `env-driver` it holds or a `ref` of `of = "env-driver"`, which are listed apart as its drivers. See
-[Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
+[Publish and version a flow](../builder/publishing.md#list-a-flow) for how each is listed.
 
 ## `ref`
 
@@ -165,7 +165,7 @@ Flowverses do not list harness drivers yet: inside one, it is skipped with the r
 
 An env driver opens the environments of one kind of machine: the `docker` of
 `-e docker@<runtime>/<path>`. Its code is imported into each process that opens its
-environments, after hmz on the module path. To write one, see [Env drivers](/builder/env-drivers).
+environments, after hmz on the module path. To write one, see [Env drivers](../builder/env-drivers.md).
 
 ```toml
 format = "0"
@@ -235,7 +235,7 @@ that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
 
 A harness driver drives one coding agent CLI: the `claude` of `-a <role>=claude/<model>`. Its
 code is imported into the process that drives the CLI. To write one, see
-[Harness drivers](/builder/harness-drivers).
+[Harness drivers](../builder/harness-drivers.md).
 
 ```toml
 format = "0"
@@ -331,7 +331,7 @@ was skipped and why.
 | Formats | `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`, told by the end of the file's name, in any case. |
 | Where `hmz.toml` is | At the archive's root, or inside its one top-level directory. Names starting with `.` and `__MACOSX` beside that directory do not count. |
 | Refused | A member with an absolute path or `..`, a symbolic or hard link, two files of one name, more than 100,000 members, or more than 4 GiB unpacked. Also an encrypted or damaged archive. |
-| Unpacked to | `${XDG_CACHE_HOME:-~/.cache}/hmz/archives/<sha256>/`, named by the SHA-256 of the archive's bytes, once per content. See [Files on disk](/reference/files#the-cache-directory). |
+| Unpacked to | `${XDG_CACHE_HOME:-~/.cache}/hmz/archives/<sha256>/`, named by the SHA-256 of the archive's bytes, once per content. See [Files on disk](files.md#the-cache-directory). |
 
 ## URLs
 

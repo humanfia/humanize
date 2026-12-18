@@ -12,7 +12,7 @@ An epic records one full run of a flow. In this tutorial you open a finished epi
 ## What you need
 
 - Humanize Desktop, or the browser page from `hmz web`.
-- One finished epic. If you have none, complete [Finish your first task in Humanize Desktop](/tutorials/first-task-desktop) first.
+- One finished epic. If you have none, complete [Finish your first task in Humanize Desktop](first-task-desktop.md) first.
 - An empty private git repository that your local `git` can push to, for the last two steps.
 
 ## 1. Open the epic and read a session
@@ -129,7 +129,7 @@ hmz backup pull <epic> --target epics
 
 ## Next
 
-- [History and search](/user/history): find past epics in the app and terminal.
-- [Trace a run with Exomyth](/user/tracing): use every control in the trace viewer.
-- [Export and import a run](/user/export): see what the archive holds and what gets scrubbed.
-- [Back up to git](/user/backups): configure policies, per-epic targets, and downloads.
+- [History and search](../user/history.md): find past epics in the app and terminal.
+- [Trace a run with Exomyth](../user/tracing.md): use every control in the trace viewer.
+- [Export and import a run](../user/export.md): see what the archive holds and what gets scrubbed.
+- [Back up to git](../user/backups.md): configure policies, per-epic targets, and downloads.

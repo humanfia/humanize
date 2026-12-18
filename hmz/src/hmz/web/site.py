@@ -23,6 +23,7 @@ does over JSON-RPC to a daemon (`hmz.web.bridge`).
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import ipaddress
@@ -32,6 +33,7 @@ import socket
 import socketserver
 import string
 import sys
+import threading
 import traceback
 import urllib.parse
 from http import HTTPStatus
@@ -230,8 +232,6 @@ class Site(_Bound):
         if self._beside is None:
             super().serve_forever(poll_interval)
             return
-        import threading
-
         threading.Thread(
             target=self._beside.serve_forever,
             args=(poll_interval,),
@@ -242,6 +242,20 @@ class Site(_Bound):
             super().serve_forever(poll_interval)
         finally:
             self._beside.shutdown()
+
+    def shutdown(self) -> None:
+        """Stops answering both loopbacks, and waits until IPv4's has stopped.
+
+        IPv6's is told on a thread of its own as IPv4's is, rather than once IPv4's has ended:
+        each notices only as its poll comes round, and one after the other would take two.
+        With no thread to be had, it is told once IPv4's has ended, by `serve_forever`.
+        """
+        if self._beside is not None:
+            with contextlib.suppress(RuntimeError):
+                threading.Thread(
+                    target=self._beside.shutdown, daemon=True, name="hmz-web-ipv6-stop"
+                ).start()
+        super().shutdown()
 
     def server_close(self) -> None:
         """Stops listening on both loopbacks, and closes every `/dial` open."""

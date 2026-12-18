@@ -9,11 +9,11 @@ Publish a flow by listing it in a flowverse. Users who add the flowverse can the
 
 ![A flowverse's hmz.toml names its flows directory, which holds flows of its own and refs to flows; a ref points at a repository whose v-semver tags are the flow's versions](/diagrams/builder-publishing-1.svg)
 
-A flowverse is a directory, or an archive of one (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`), usually kept in a git repository. Its root holds an `hmz.toml` that says it is a flowverse and names the directory its flows are searched in. Under that directory, every directory or archive holding an `hmz.toml` is one entry: a flow the flowverse holds, or a `ref` pointing at a flow kept somewhere else. For a full walkthrough, see [Publish a flow to a flowverse](/tutorials/publish-a-flow).
+A flowverse is a directory, or an archive of one (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`), usually kept in a git repository. Its root holds an `hmz.toml` that says it is a flowverse and names the directory its flows are searched in. Under that directory, every directory or archive holding an `hmz.toml` is one entry: a flow the flowverse holds, or a `ref` pointing at a flow kept somewhere else. For a full walkthrough, see [Publish a flow to a flowverse](../tutorials/publish-a-flow.md).
 
 ## Lay out the flow's repository
 
-A flow is a directory whose `hmz.toml` declares its `id` and entry points (see [Anatomy of a flow](/builder/flow#write-a-flow)). It may sit at the root of its repository or in a directory of it, so one repository can hold several flows:
+A flow is a directory whose `hmz.toml` declares its `id` and entry points (see [Anatomy of a flow](flow.md#write-a-flow)). It may sit at the root of its repository or in a directory of it, so one repository can hold several flows:
 
 ```text
 review-flow/
@@ -25,7 +25,7 @@ review-flow/
 └── README.md
 ```
 
-Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](/builder/skills).
+Humanize installs only the flow's directory and its contents, so keep any files the flow imports inside that directory. When a role references skills by a git URL, Humanize fetches them at install time; see [Skills and permissions](skills.md).
 
 ## Describe the flowverse
 
@@ -49,7 +49,7 @@ flows = "flows"
 | `description` | no | One line about it. |
 | `url` | no | Where it is published. |
 
-Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one of another type, lists nothing and says why. Every key and rule of the file is in [The hmz.toml file](/reference/hmz-toml).
+Humanize ignores unknown keys. A flowverse whose root has no `hmz.toml`, or one of another type, lists nothing and says why. Every key and rule of the file is in [The hmz.toml file](../reference/hmz-toml.md).
 
 ## List a flow
 
@@ -152,7 +152,7 @@ for bad in verses.index("team").skipped:
 | `verses.uninstall(flow)` | Removes an installed flow. |
 | `verses.remove(name)` | Removes a flowverse and all flows installed from it. |
 
-See [The Python SDK](/builder/sdk) for the full API.
+See [The Python SDK](sdk.md) for the full API.
 
 ## Copy a flow to customize it
 
@@ -160,7 +160,7 @@ Copy an installed flow into your project instead of editing it in place, because
 
 ### In the terminal
 
-Run `/flow`, move to the flow under **Installed**, press <kbd>tab</kbd>, and choose **Copy here**. See [Find and install flows](/user/flows).
+Run `/flow`, move to the flow under **Installed**, press <kbd>tab</kbd>, and choose **Copy here**. See [Find and install flows](../user/flows.md).
 
 ### In the app
 
@@ -190,7 +190,7 @@ To publish your modified flow, move the directory into its own repository and po
 - Fetching a flowverse updates the flows and versions on offer without changing installed flows. Each Git source has its own clone under `~/.local/share/hmz/flowverses/<name>/clones/`. Fetching discards edits to that clone. Installed flows live separately in `installed/`. A flowverse on your disk is read where it is.
 - What a ref's repository tags is asked once after each fetch and kept until the next one.
 - `hmz run` never installs flows and refuses to run a listed flow that is not yet installed.
-- Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](/builder/calling-flows).
+- Pass `-f 'git+https://github.com/alex/review-flow@v0.2.0#review'` to run a version directly by URL without installing it; see [Call another flow](calling-flows.md).
 - The built-in flowverses `official`, `local`, and `user` cannot be removed or used as names for added flowverses. A flowverse name uses letters, digits, `.`, `_`, and `-`.
 - To publish to the official flowverse, open a pull request to [humanfia/flowverse](https://github.com/humanfia/flowverse) adding a ref to a flow at `verse/<id>/hmz.toml`. Its versions are then your repository's tags; a new version needs no pull request there.
-- Test your flow before tagging a version; see [Test a flow](/builder/testing).
+- Test your flow before tagging a version; see [Test a flow](testing.md).

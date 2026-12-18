@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, cast
@@ -13,9 +14,11 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     BashEnvMixin,
+    Budget,
     CapabilityMissing,
     CapabilityNotGranted,
     ClaudeCodeAgent,
+    CostUnknown,
     Env,
     EnvCollection,
     EnvDriverKind,
@@ -49,6 +52,7 @@ from hmz.flows import (
     allow,
     flow,
 )
+from hmz.model.budget import Counting, Strictness
 from hmz.runtime.flowing.declaring import Grant
 from hmz.runtime.flowing.fakes import (
     FakeAgentDriver,
@@ -73,6 +77,7 @@ from hmz.runtime.flowing.viewing import (
     OutworlderView,
     SessionView,
     Source,
+    Uncounted,
     limits_of,
 )
 
@@ -1400,3 +1405,62 @@ async def test_whoever_is_outside_the_run_runs_no_harness_anywhere() -> None:
 
     with pytest.raises(UnsupportedOperation, match="no harness"):
         await view.run("x", session=session, harness_runtime=_env()[0].machine)
+
+
+# ------------------------------------------------------------------- strict cost caps
+
+
+@dataclass
+class Strict:
+    """A run held to strict cost caps, as far as a turn under one of its limits reads it."""
+
+    lock: threading.Lock
+    capped: dict[int, object]
+    strict: Strictness = Strictness.EXACT
+
+    def uncountable(self, said: str) -> CostUnknown:
+        return CostUnknown(said)
+
+
+@dataclass
+class Counted:
+    """A flow call, as far as a turn under it is held to its limits."""
+
+    run: Strict
+    own: Budget | None
+    counting: Counting
+    parent: Counted | None = None
+
+
+@pytest.mark.parametrize(
+    ("strict", "counting", "fired"),
+    [
+        (Strictness.EXACT, Counting.UNKNOWN, True),
+        (Strictness.EXACT, Counting.ACCOUNTED, True),
+        (Strictness.ACCOUNTED, Counting.UNKNOWN, True),
+        (Strictness.ACCOUNTED, Counting.ACCOUNTED, False),
+    ],
+)
+def test_a_turn_under_a_limit_that_counts_no_more_is_held_back_before_it_is_sent(
+    strict: Strictness, counting: Counting, fired: bool
+) -> None:
+    # What another turn spent under the epic's cost landed after this turn was checked: a
+    # limit counts no more what its strictness does not take.
+    run = Strict(threading.Lock(), {}, strict)
+    epic = Counted(run, Budget(cost=1), counting)
+    handle = object()
+    held = Uncounted(
+        cast("Any", Counted(run, None, counting, epic)),
+        cast("Any", handle),
+        None,
+        "worker",
+    )
+
+    assert held.fired is fired
+    if not fired:
+        assert run.capped == {id(handle): held}
+        held.check()
+        return
+    assert run.capped == {}
+    with pytest.raises(CostUnknown, match="worker: stopped"):
+        held.check()

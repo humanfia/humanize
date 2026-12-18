@@ -58,7 +58,7 @@ Right-click a row to open its menu: **Open**, **Copy first message**, and **Copy
 
 ### Continue in chat
 
-Click **Continue in chat** below the session. Humanize copies the session into a new chat in the same folder using the same CLI and last-used model. Type your next message as in any [chat](/user/chat).
+Click **Continue in chat** below the session. Humanize copies the session into a new chat in the same folder using the same CLI and last-used model. Type your next message as in any [chat](chat.md).
 
 Once continued, the row moves from the harness session list to your chats.
 
@@ -94,7 +94,7 @@ The page shows what was said in the session, read-only. Scroll with <kbd>↑</kb
 
 ## Good to know
 
-- The `harness_sessions` setting in `~/.config/hmz/settings.toml` applies to the whole machine, so toggling it in the app also toggles it in the terminal (see [Settings](/user/settings)). With the app switched to a remote daemon, the switch and the sessions are those of the daemon's machine. The terminal always lists this machine's sessions. There is no `hmz` CLI command for harness sessions; use the app or the terminal interface.
+- The `harness_sessions` setting in `~/.config/hmz/settings.toml` applies to the whole machine, so toggling it in the app also toggles it in the terminal (see [Settings](settings.md)). With the app switched to a remote daemon, the switch and the sessions are those of the daemon's machine. The terminal always lists this machine's sessions. There is no `hmz` CLI command for harness sessions; use the app or the terminal interface.
 - Each row is titled after your first line in the session. Sub-agent sessions started by another session are not listed on their own. Sessions that Codex archived are listed too.
-- You can continue a session once. To branch again, use **Fork** on the new chat (see [Organise chats](/user/manage-chats)). If you delete the chat, the original session returns to the list.
+- You can continue a session once. To branch again, use **Fork** on the new chat (see [Organise chats](manage-chats.md)). If you delete the chat, the original session returns to the list.
 - If a session's log omits the model name, you cannot continue it and Humanize shows `does not say the model it ran on`. If the CLI deleted the session files, Humanize shows `cannot be continued: its files are gone`.

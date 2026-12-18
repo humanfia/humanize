@@ -14,16 +14,16 @@ file of `prot/` links the issue where a maintainer asked for that change.
 
 ## Getting started
 
-- [Set up a checkout](/maintainer/setup): the tools, the first build, and the desktop app from a checkout.
-- [The checks](/maintainer/checks): what to run before you push, and what else for what you changed.
-- [Where a test goes](/maintainer/tests): the three directories of Python tests and their rules.
+- [Set up a checkout](setup.md): the tools, the first build, and the desktop app from a checkout.
+- [The checks](checks.md): what to run before you push, and what else for what you changed.
+- [Where a test goes](tests.md): the three directories of Python tests and their rules.
 
 ## The project
 
-- [Architecture](/maintainer/architecture): the parts of the repository, the layers of `hmz/src/hmz`, and where a change goes.
-- [CI](/maintainer/ci): the jobs, what runs them, and how to read a failure.
-- [Work on the docs](/maintainer/docs): the site, its sections, and its pictures.
-- [Releasing](/maintainer/releasing): cut, check and yank a release.
+- [Architecture](architecture.md): the parts of the repository, the layers of `hmz/src/hmz`, and where a change goes.
+- [CI](ci.md): the jobs, what runs them, and how to read a failure.
+- [Work on the docs](docs.md): the site, its sections, and its pictures.
+- [Releasing](releasing.md): cut, check and yank a release.
 
 ## What the code is held to
 
@@ -32,7 +32,7 @@ file of `prot/` links the issue where a maintainer asked for that change.
 - `ruff` with every rule on, less the ones `pyproject.toml` gives a written reason for.
 - Google-style docstrings, and type annotations everywhere.
 - Popular, well-maintained libraries before a custom implementation.
-- Each layer imports only what [Architecture](/maintainer/architecture) gives it.
+- Each layer imports only what [Architecture](architecture.md) gives it.
 - A change to how flows run keeps the flows
   [humanfia/flowverse](https://github.com/humanfia/flowverse) lists working.
 - A change to behaviour updates the docs in the same pull request.
@@ -44,6 +44,5 @@ whose scope is the package it changes, such as `agents`, `tui` or `flows`, or `d
 app. Commits follow the same form, and a change and its tests go in one commit.
 
 A pull request is squashed into one commit titled with it, and a release's notes list those
-titles, so the title is what somebody upgrading reads about your change. A maintainer adds an
-approved pull request to the merge queue, which merges it once CI passes again on it as `main`
-will be.
+titles, so the title is what somebody upgrading reads about your change. A maintainer merges an
+approved pull request once `merge-ready` passes.

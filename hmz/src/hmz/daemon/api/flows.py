@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.rpc import Call, Handler
+    from hmz.runtime.runner import StrictCostCaps
 
 __all__ = [
     "METHODS",
@@ -420,8 +421,9 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     Every check `hmz run` makes before an epic starts is made: the flow is found and loaded,
     every role and what fills it, the params, the budget, the epic to pick up and the backup
     targets -- the checks :class:`hmz.runtime.runner.Runner` makes as it is made -- and the
-    price list as it is kept. Whether an env can be reached, and so where each harness goes
-    on it, is not: that is asked of the env's machine.
+    price list as it is kept, held to strictly under strict cost caps. Whether an env can be
+    reached, and so where each harness goes on it, is not: that is asked of the env's
+    machine.
 
     Args:
       hmz: Humanize, for the workspace.
@@ -429,8 +431,9 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
 
     Returns:
       The flow as named, its ref, what it declares as :func:`declared` answers it, the name
-      of the agent filling each agent role, the budget, the backup targets and every limit
-      of the budget nothing it drives can enforce, in words.
+      of the agent filling each agent role, the budget, the backup targets, every limit of
+      the budget nothing it drives can enforce, in words, and whether strict cost caps hold
+      it and which layer of the settings said so.
 
     Raises:
       RpcError: 400 with the sentence `hmz run` prints after `hmz run: error: `.
@@ -478,6 +481,18 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
         "budget": json.loads(runner.budget.model_dump_json()),
         "backup": list(runner.backup),
         "unreadable": unreadable,
+        "strict_cost_caps": _strict(runner.strict_cost_caps),
+    }
+
+
+def _strict(caps: StrictCostCaps) -> dict[str, Any]:
+    """How strictly a run holds its finite cost limits, as `flows.check` answers it."""
+    from hmz.model.budget import Strictness
+
+    return {
+        "on": caps.on,
+        "by": caps.by,
+        "accounted": caps.level is Strictness.ACCOUNTED,
     }
 
 

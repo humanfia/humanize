@@ -13,14 +13,14 @@ An epic is one run of a flow on one task. Before it starts, you set the agent fo
 
 | Part | What it is | Needed |
 | --- | --- | --- |
-| Flow | The flow to run: installed or local. See [Find and install flows](/user/flows). | Yes |
+| Flow | The flow to run: installed or local. See [Find and install flows](flows.md). | Yes |
 | Task | What the flow is to do, in your own words. | Yes |
-| Agents | A [nous](/user/nous) for each agent role: harness, account, model and [effort](/user/efforts). | For each required role |
-| Environments | A place for each environment role: a driver, a [runtime](/user/runtimes) and a directory. | For each required role |
+| Agents | A [nous](nous.md) for each agent role: harness, account, model and [effort](efforts.md). | For each required role |
+| Environments | A place for each environment role: a driver, a [runtime](runtimes.md) and a directory. | For each required role |
 | Params | Settings the flow declares. | Only those without a default |
-| Budget | A limit on cost, time or output tokens. See [Budgets](/user/budgets). | At least one limit |
-| Backup | [Backup targets](/user/backups) that receive the epic. | No |
-| Profiling | Sample the flow's Python, the programs the agents start, or both, for the [trace](/user/tracing). | No |
+| Budget | A limit on cost, time or output tokens. See [Budgets](budgets.md). | At least one limit |
+| Backup | [Backup targets](backups.md) that receive the epic. | No |
+| Profiling | Sample the flow's Python, the programs the agents start, or both, for the [trace](tracing.md). | No |
 
 The examples on this page use `review_loop`, a local flow with two agent roles (`actor` and `reviewer`), one environment role (`repo`), and one param (`rounds`).
 
@@ -39,7 +39,7 @@ The epic starts and its page opens.
 
 *Pick the flow, then open a role's chip to change its model and effort.*
 
-The epic runs on the [daemon](/user/daemons) the app shows, named at the foot of the sidebar. The form does not offer another: switch daemons there, or in **Settings > Daemons**, before you start.
+The epic runs on the [daemon](daemons.md) the app shows, named at the foot of the sidebar. The form does not offer another: switch daemons there, or in **Settings > Daemons**, before you start.
 
 | Section | What to do |
 | --- | --- |
@@ -123,7 +123,7 @@ You can repeat `-a`, `-e` and `-p`, or pass comma-separated values to a single f
 
 ![hmz run refusing a line that sets no budget](/shots/user-epics-refused.svg)
 
-See the [CLI reference](/reference/cli) for full option syntax, and [The command line](/user/command-line) for output format, `--json`, and exit statuses.
+See the [CLI reference](../reference/cli.md) for full option syntax, and [The command line](command-line.md) for output format, `--json`, and exit statuses.
 
 ## Good to know {#good-to-know}
 
@@ -132,4 +132,4 @@ See the [CLI reference](/reference/cli) for full option syntax, and [The command
 - In the terminal, `/flow <flow> <task>` starts immediately if the flow is already set up, or opens the setup page first if not.
 - You cannot pick another flow in the terminal while one is running (`A flow cannot be chosen while one is running.`).
 - On the command line, put `--` before any task that starts with a dash.
-- To continue a finished epic, see [Resume a run](/user/resuming).
+- To continue a finished epic, see [Resume a run](resuming.md).

@@ -224,6 +224,8 @@ class Tallying:
         one already counted is that request again anywhere.
       hour: How many of a row's cache writes went to a one-hour cache, or None for a log that
         never says.
+      tier: The service tier a row's request was served at, as its provider names it (`fast`),
+        "" for the standard one, or None for a log that never says.
     """
 
     kinds: tuple[tuple[str, str], ...]
@@ -233,6 +235,7 @@ class Tallying:
     written: Callable[[dict[str, Any]], float | None]
     everywhere: bool = ...
     hour: Callable[[dict[str, Any]], int] | None = ...
+    tier: Callable[[dict[str, Any]], str] | None = ...
 
 @dataclass(frozen=True, slots=True)
 class Mirroring:

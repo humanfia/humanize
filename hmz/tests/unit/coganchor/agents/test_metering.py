@@ -9,6 +9,7 @@ import pytest
 
 from hmz.coganchor.agents.event import Event, Usage
 from hmz.coganchor.agents.metering import Attempt, statement
+from hmz.model.budget import Counting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -18,7 +19,7 @@ def _billed() -> tuple[Attempt, list[dict[str, dict[str, float]]]]:
     """An attempt at the model `own`, and each whole charge its bill is told, kinds and marks."""
     told: list[dict[str, dict[str, float]]] = []
 
-    def bill(charged: Mapping[str, Usage], _exact: bool) -> None:
+    def bill(charged: Mapping[str, Usage], _counting: Counting) -> None:
         told.append(
             {
                 model: {
@@ -83,18 +84,26 @@ def test_an_end_stating_an_answer_whole_supersedes_what_was_reported_of_it() -> 
     assert told[-1] == {"named": {"output": 6}}
 
 
-def test_an_attempt_said_to_be_inexact_is_told_so_for_good() -> None:
-    told: list[bool] = []
-    attempt = Attempt("own", lambda _charged, exact: told.append(exact))
+def test_an_attempt_said_to_be_accounted_or_inexact_is_told_so_for_good() -> None:
+    told: list[Counting] = []
+    attempt = Attempt("own", lambda _charged, counting: told.append(counting))
 
     attempt.spends(Usage(output=1), "dear")
+    attempt.accounted()
     attempt.inexact()
+    attempt.accounted()
     attempt.spends(Usage(output=1), "dear")
     attempt.states({"dear": Usage(output=2)}, Usage(), whole=True)
 
-    # Told at once, though nothing it was charged changed, and never exact again.
-    assert told == [True, False, False]
-    assert not attempt.exact
+    # Told at once, though nothing it was charged changed, and never known better again:
+    # accounted after not known is still not known.
+    assert told == [
+        Counting.EXACT,
+        Counting.ACCOUNTED,
+        Counting.UNKNOWN,
+        Counting.UNKNOWN,
+    ]
+    assert attempt.counting is Counting.UNKNOWN
 
 
 def test_each_end_settles_its_own_answer_and_none_after_it() -> None:

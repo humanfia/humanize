@@ -153,7 +153,11 @@ def memory_left(read: Mapping[str, Any], pinned: frozenset[str]) -> str | None:
     )
 
 
-def agents_left(read: Mapping[str, Any], pinned: Mapping[str, bool]) -> str | None:
+def agents_left(
+    read: Mapping[str, Any],
+    pinned: Mapping[str, bool],
+    keeper: str = "own_agents=False",
+) -> str | None:
     """Why a server's Codex may run agents of its own whatever it was started with, if it may.
 
     Read off what its `config/read` answered: `agents.enabled`, the `multi_agent_v2`
@@ -167,6 +171,8 @@ def agents_left(read: Mapping[str, Any], pinned: Mapping[str, bool]) -> str | No
     Args:
       read: What `config/read` answered.
       pinned: The features its requirements pin, on or off.
+      keeper: What keeps them out, as the refusal names it: the flow's `own_agents=False`,
+        or an accounted launch that keeps them out by default.
 
     Returns:
       Why Codex could run a model of its own beside the turn's, naming what lets it; None
@@ -211,5 +217,5 @@ def agents_left(read: Mapping[str, Any], pinned: Mapping[str, bool]) -> str | No
         return None
     return (
         f"codex: {where}, which outranks what a turn is started with, so Codex could run "
-        f"a model of its own beside the turn's, which own_agents=False keeps out; {remedy}"
+        f"a model of its own beside the turn's, which {keeper} keeps out; {remedy}"
     )

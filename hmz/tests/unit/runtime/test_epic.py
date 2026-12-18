@@ -14,11 +14,13 @@ import pytest
 
 from hmz.coganchor import backends, machines
 from hmz.coganchor.machines import store
+from hmz.model.budget import Counting
 from hmz.model.epics import RUNNING, UNFINISHED, Called, Drove, Liveness, Ran, Session
 from hmz.model.machines import SPELLING
 from hmz.runtime import epic
 from hmz.runtime.epic import CHATTED, JOURNAL, LOCAL, RESUME, SESSIONS, Epic
-from hmz.runtime.epic.lines import HELD, alone
+from hmz.runtime.epic.lines import HELD, alone, before
+from hmz.runtime.epic.spend import Spent, charged
 from hmz.runtime.tracing import profile
 
 if TYPE_CHECKING:
@@ -242,7 +244,7 @@ def test_a_run_picked_up_goes_on_from_a_copy_of_the_journal_and_what_its_line_sp
     assert (began["picked_up"], began["spent_before"]) == (first.path.name, 7.0)
     # Each epic's own spend, and what the line spent before it, once.
     assert epic.read(third.path).spent_before == 9.0  # pyright: ignore[reportOptionalMemberAccess]
-    assert epic.outlay(second.path) == 9.0
+    assert epic.outlay(second.path) == Spent(9.0, Counting.EXACT)
     assert [one.name for one in epic.lines.line(first.path)] == [
         first.path.name,
         second.path.name,
@@ -255,7 +257,7 @@ def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_d
 ) -> None:
     first = _ran(workspace, cost=7.0)
     second = _picks_up(workspace, first, cost=2.0)
-    assert _lines(second.journal)[0]["cost_accounting"] == 1
+    assert _lines(second.journal)[0]["cost_accounting"] == epic.ACCOUNTING
     assert epic.certified(second.path)
 
     # One written before the rule, which its numbers cannot show was all it spent: so is
@@ -270,10 +272,14 @@ def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_d
     assert "cost_accounting" not in _lines(fourth.journal)[0]
     assert not epic.certified(fourth.path)
     # Counted all the same, as its figures say.
-    assert epic.outlay(fourth.path) == 3.0
+    assert epic.outlay(fourth.path) == Spent(3.0, Counting.EXACT)
     # Nor is one saying something only equal to the rule's number, which is no version.
     lines = _lines(second.journal)
     lines[0]["cost_accounting"] = True
+    second.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
+    assert not epic.certified(second.path)
+    # Nor one counted under an older rule, which priced short what this one prices whole.
+    lines[0]["cost_accounting"] = epic.ACCOUNTING - 1
     second.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
     assert not epic.certified(second.path)
 
@@ -319,13 +325,13 @@ def test_a_run_killed_is_counted_to_what_it_had_spent_as_its_last_turn_ended(
     ]
     killed.journal.write_text("".join(json.dumps(one) + "\n" for one in lines))
 
-    assert epic.outlay(killed.path) == 4.0
+    assert epic.outlay(killed.path) == Spent(4.0, Counting.EXACT)
     with epic.taking(killed.path, workspace) as took:
-        assert took.spent == 4.0
+        assert took.spent == Spent(4.0, Counting.EXACT)
     # What a record goes on to say past its last line is no figure of it yet.
     with killed.journal.open("a") as torn:
         torn.write('{"event": "spending", "cost": 9')
-    assert epic.outlay(killed.path) == 4.0
+    assert epic.outlay(killed.path) == Spent(4.0, Counting.EXACT)
 
 
 def test_an_epic_whose_journal_was_put_aside_is_not_picked_up(workspace: Path) -> None:
@@ -1733,3 +1739,42 @@ def test_a_btw_event_an_earlier_release_wrote_says_nothing(workspace: Path) -> N
     assert after is not None
     assert after == before._replace(updated=after.updated)
     assert not hasattr(before, "btw")
+
+
+@pytest.mark.parametrize(
+    ("figure", "spent"),
+    [
+        ({"cost": 2.0}, Spent(2.0, Counting.EXACT)),
+        ({"accounted_cost": 2.0}, Spent(2.0, Counting.ACCOUNTED)),
+        ({"cost": 2.0, "accounted_cost": 2.0}, None),
+        ({"accounted_cost": True}, None),
+        ({"cost": "2"}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_a_figure_says_an_exact_or_an_accounted_cost_by_one_rule(
+    figure: dict[str, Any] | None, spent: Spent | None
+) -> None:
+    # Anything but one of them, as a sum of dollars, is a cost not known: never exact.
+    assert charged(figure) == spent
+
+
+@pytest.mark.parametrize(
+    ("began", "spent"),
+    [
+        ({"spent_before": 2.0}, Spent(2.0, Counting.EXACT)),
+        (
+            {"spent_before": None, "spent_before_accounted": 2.0},
+            Spent(2.0, Counting.ACCOUNTED),
+        ),
+        ({"spent_before": 2.0, "spent_before_accounted": 2.0}, None),
+        ({"spent_before": None, "spent_before_accounted": True}, None),
+        ({"spent_before_accounted": 2.0}, None),
+        ({"spent_before": None}, None),
+    ],
+)
+def test_what_a_line_spent_before_is_said_by_the_same_rule(
+    began: dict[str, Any], spent: Spent | None
+) -> None:
+    assert before(began) == spent

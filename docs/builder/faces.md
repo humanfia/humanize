@@ -9,7 +9,7 @@ A face is a single HTML file that replaces the default schema form when your flo
 
 ![The flow's question reaches the face in a sandboxed frame as ask, the face answers with submit, and the answer passes the same schema check as the plain form before run returns](/diagrams/builder-faces-1.svg)
 
-A face changes how a question looks, not what it asks. Humanize validates the submitted answer against `output_schema` the same way it checks the plain form. This page builds on [The person as an agent](/builder/outworlder).
+A face changes how a question looks, not what it asks. Humanize validates the submitted answer against `output_schema` the same way it checks the plain form. This page builds on [The person as an agent](outworlder.md).
 
 ## Declare a face
 
@@ -252,7 +252,7 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
 
 ![pytest runs tests/test_gate.py: 1 passed](/shots/builder-faces-test.svg)
 
-See [Test a flow](/builder/testing) for more on fakes.
+See [Test a flow](testing.md) for more on fakes.
 
 ## Good to know
 

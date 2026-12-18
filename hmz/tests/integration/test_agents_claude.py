@@ -37,6 +37,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
+from hmz.model.budget import Counting
 from hmz.model.chat import resolve
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
@@ -141,10 +142,11 @@ for line in sys.stdin:
         counts[said] = counts.get(said, 0) + 1
         tried.write_text(json.dumps(counts))
         def kinds(given):
-            inputs, output, cached, written, hour = [*given, 0, 0][:5]
+            inputs, output, cached, written, hour, searched = [*given, 0, 0, 0][:6]
             return {"inputTokens": inputs, "outputTokens": output,
                     "cacheReadInputTokens": cached, "cacheCreationInputTokens": written,
-                    "cacheCreationEphemeral1hInputTokens": hour}
+                    "cacheCreationEphemeral1hInputTokens": hour,
+                    "webSearchRequests": searched}
         for step in steps:
             if "say" in step:
                 named, name, inputs, output, cached, how, *more = step["say"]
@@ -494,13 +496,13 @@ class _Bills:
         self._attempts: list[tuple[Mapping[str, Usage], bool]] = []
         session.bills(self._opened)
 
-    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
         del agent
         self._attempts.append(({}, True))
         at = len(self._attempts) - 1
 
-        def bill(told: Mapping[str, Usage], exact: bool) -> None:
-            self._attempts[at] = (told, exact)
+        def bill(told: Mapping[str, Usage], counting: Counting) -> None:
+            self._attempts[at] = (told, counting is Counting.EXACT)
 
         return bill
 
@@ -557,7 +559,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(claude: Standins) -> None:
 def test_every_model_a_turn_ran_is_charged_what_it_spent(claude: Standins) -> None:
     session = ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _exact: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting: told.append(charged))
 
     assert session("fleet") == "found"
 
@@ -644,19 +646,23 @@ def test_a_request_moved_to_the_model_it_names_is_read_against_that_models_line(
 _U, _A, _B = "claude-y", "claude-y-20250101", "claude-y-20260101"
 
 
-def _lines(request: Mapping[str, float], model: str, **_: float) -> dict[str, float]:
+def _lines(
+    request: Mapping[str, float], model: str, *, tier: str = "", **_: float
+) -> dict[str, float]:
     """Long-context lines: 300 for the undated name, 200 and 300 for the newer release.
 
-    On every kind of a request whose prompt is past a line of its model, at the furthest.
+    On every kind of a request whose prompt is past a line of its model, at the furthest; and
+    of a request served at a dearer tier, at the tier, past a line at both.
     """
     prompt = sum(
         request.get(kind, 0.0) for kind in ("input", "cache_read", "cache_write")
     )
     lines = {_U: (300,), _B: (200, 300)}.get(model, ())
     line = max((one for one in lines if prompt > one), default=0)
-    if not line:
+    mark = ">".join(str(one) for one in (tier, line) if one)
+    if not mark:
         return {}
-    return {f"{kind}>{line}": n for kind, n in request.items() if n and ">" not in kind}
+    return {f"{kind}>{mark}": n for kind, n in request.items() if n and ">" not in kind}
 
 
 def _say(
@@ -1086,6 +1092,84 @@ _SCRIPTS: dict[
         {_B: {"input": 7, "output": 2}},
         False,
     ),
+    # A request its start says was served fast, and its delta says nothing of: settled by
+    # the totals at the fast tier, as it was charged as it came.
+    "fast": (
+        {
+            "p": [
+                [
+                    _say("m1", _B, 10, 3, usage={"speed": "fast"}),
+                    {"totals": {_B: [10, 3, 0]}},
+                ]
+            ]
+        },
+        "claude-stand-in",
+        {_B: {"input": 10, "output": 3, "input>fast": 10, "output>fast": 3}},
+        True,
+    ),
+    # A request said to be served at the standard speed and then on the priority tier,
+    # which are apart: at that tier, and exact.
+    "priority": (
+        {
+            "p": [
+                [
+                    _say("m1", _B, 10, 3, usage={"speed": "standard"}),
+                    _say(
+                        "m1",
+                        _B,
+                        10,
+                        3,
+                        0,
+                        "assistant",
+                        usage={"service_tier": "priority"},
+                    ),
+                    {"totals": {_B: [10, 3, 0]}},
+                ]
+            ]
+        },
+        "claude-stand-in",
+        {_B: {"input": 10, "output": 3, "input>priority": 10, "output>priority": 3}},
+        True,
+    ),
+    # One-hour writes its request said, and totals saying no writes: none charged.
+    "unwritten": (
+        {
+            "p": [
+                [
+                    _say(
+                        "m1",
+                        _B,
+                        10,
+                        3,
+                        usage={
+                            "cache_creation_input_tokens": 100,
+                            "cache_creation": {"ephemeral_1h_input_tokens": 100},
+                        },
+                    ),
+                    {"totals": {_B: [10, 3, 0]}},
+                ]
+            ]
+        },
+        "claude-stand-in",
+        {_B: {"input": 10, "output": 3}},
+        False,
+    ),
+    # Totals holding less of a kind than its request said: not exact, and no surcharge on
+    # what they dropped.
+    "dropped": (
+        {"p": [[_say("m1", _B, 300, 10), {"totals": {_B: [300, 4, 0]}}]]},
+        "claude-stand-in",
+        {_B: {"input": 300, "output": 4, "input>200": 300, "output>200": 4}},
+        False,
+    ),
+    # Totals saying the model searched the web, which no price prices: not exact, and no
+    # search is a token.
+    "searched": (
+        {"p": [[_say("m1", _B, 10, 3), {"totals": {_B: [10, 3, 0, 0, 0, 2]}}]]},
+        "claude-stand-in",
+        {_B: {"input": 10, "output": 3}},
+        False,
+    ),
 }
 
 
@@ -1103,6 +1187,30 @@ def test_an_answer_is_charged_exactly_or_said_not_to_be(
         assert session(prompt) == "done"
 
     assert charged() == {name: Counter(kinds) for name, kinds in bill.items()}
+    assert charged.exact is exact
+
+
+@pytest.mark.parametrize(
+    ("said", "exact"), [({"speed": "standard"}, True), ({}, False)]
+)
+def test_a_request_asked_to_be_fast_is_exact_only_where_it_says_how_fast_it_was(
+    claude: Standins,
+    monkeypatch: pytest.MonkeyPatch,
+    said: dict[str, object],
+    exact: bool,
+) -> None:
+    script = {"p": [[_say("m1", _B, 10, 3, usage=said), {"totals": {_B: [10, 3, 0]}}]]}
+    (claude.bin / "script.json").write_text(json.dumps(script))
+    monkeypatch.setattr(prices, "tiered", _lines)
+    config = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
+    session = ClaudeCodeAgent(dataclasses.replace(config, service_tier="fast")).new()
+    charged = _billing(session)
+
+    assert session("p") == "done"
+
+    # Served at the standard tier where it says so, as a fast request may fall back to it;
+    # where nothing says, as a gateway may never, not known to have been.
+    assert charged() == {_B: Counter(input=10, output=3)}
     assert charged.exact is exact
 
 

@@ -1,7 +1,7 @@
 # actionlint 1.7.12 does not know `queue` under `concurrency`, which GitHub documents
 # (rhysd/actionlint#654): that one message is ignored, in the two workflows that share the queue.
 paths:
-  .github/workflows/check.yml:
+  .github/workflows/full-check.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
   .github/workflows/publish.yml:

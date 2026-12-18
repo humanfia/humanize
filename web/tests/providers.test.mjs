@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { bridge, connect, tauri } from '../static/rpc/index.js'
-import { toBase64 } from '../static/rpc/pipe.js'
-import { daemon, duplex, sleep, until } from './helpers.mjs'
+import { daemon, fakeTauri, sleep, until } from './helpers.mjs'
 
 /** A WebSocket the test drives: what the page sends is in `sent`, `onsent` told each. */
 class FakeSocket {
@@ -161,62 +160,6 @@ test('the bridge tells a route that asks, and sends the answer as text until the
   await sleep(1)
   assert.deepEqual(FakeSocket.made[0].sent, [])
 })
-
-/** Tauri's internals as a page sees them, with an app that opens pipes to `served`, asking first where `asks`. */
-function fakeTauri(served, { asks = false } = {}) {
-  const callbacks = new Map()
-  const listeners = new Map()
-  const app = new Map()
-  const invoked = []
-  let next = 0
-  const emit = (event, payload) => listeners.get(event)?.({ event, id: 1, payload })
-  return {
-    invoked,
-    emit,
-    internals: {
-      transformCallback: (fn) => {
-        callbacks.set(++next, fn)
-        return next
-      },
-      async invoke(command, args) {
-        invoked.push([command, args])
-        await sleep(1)
-        if (command === 'plugin:event|listen') {
-          listeners.set(args.event, callbacks.get(args.handler))
-          return args.handler
-        }
-        if (command === 'pipe_open') {
-          const pipe = `p${app.size + 1}`
-          const [mine, theirs] = duplex()
-          served.serve(theirs)
-          app.set(pipe, mine)
-          mine.listen(
-            (bytes) => emit('pipe_data', { pipe, data: toBase64(bytes) }),
-            (why) => emit('pipe_closed', { pipe, why }),
-          )
-          // The app tells the state before it answers, as it may.
-          emit('pipe_state', { pipe, state: 'connecting', detail: 'dialing' })
-          if (asks) emit('pipe_state', { pipe, state: 'asking', detail: 'hmz is not installed on box.' })
-          else setTimeout(() => emit('pipe_state', { pipe, state: 'up', detail: '' }), 5)
-          return { pipe }
-        }
-        if (command === 'pipe_answer') {
-          if (args.install) {
-            emit('pipe_state', { pipe: args.pipe, state: 'installing', detail: 'hmz 1.2.3' })
-            emit('pipe_state', { pipe: args.pipe, state: 'up', detail: '' })
-          } else {
-            emit('pipe_state', { pipe: args.pipe, state: 'failed', detail: 'hmz is not installed on box.' })
-            emit('pipe_closed', { pipe: args.pipe, why: 'hmz is not installed on box.' })
-          }
-          return null
-        }
-        if (command === 'pipe_send') return app.get(args.pipe).send(Uint8Array.from(atob(args.data), (c) => c.charCodeAt(0)))
-        if (command === 'pipe_close') return app.get(args.pipe).close('closed by the page')
-        throw new Error(`no command ${command}`)
-      },
-    },
-  }
-}
 
 test('the desktop app pipes carry a session through pipe_open, pipe_send and its events', async () => {
   const served = daemon()

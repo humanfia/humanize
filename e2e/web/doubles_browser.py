@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
     import pytest
-    from playwright.sync_api import Page, WebSocketRoute
+    from playwright.sync_api import Locator, Page, WebSocketRoute
 
     from hmz.web.site import Site
     from tests.integration.doubles_web import Session
@@ -144,6 +144,40 @@ def opened(
             assert not failed, f"the page went wrong: {failed}"
         finally:
             browser.close()
+
+
+def settled(
+    target: Locator, quiet: int = 300, deadline: float = 3.0
+) -> dict[str, float]:
+    """Waits for the current element to hold a nonzero box that stays put for `quiet` ms."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+    end = time.monotonic() + deadline
+    was: tuple[float, float, float, float] | None = None
+    since = time.monotonic()
+    box = None
+    while time.monotonic() < end:
+        try:
+            box = target.bounding_box(timeout=200)
+        except PlaywrightTimeoutError:
+            box = None
+        if box and box["width"] > 0 and box["height"] > 0:
+            key = (box["x"], box["y"], box["width"], box["height"])
+            now = time.monotonic()
+            if key != was:
+                was = key
+                since = now
+            elif (now - since) * 1000 >= quiet:
+                return {
+                    "x": box["x"],
+                    "y": box["y"],
+                    "width": box["width"],
+                    "height": box["height"],
+                }
+        else:
+            was = None
+        time.sleep(0.05)
+    raise AssertionError(f"the thing never settled on a box: {box!r}")
 
 
 def go(page: Page, address: str) -> None:

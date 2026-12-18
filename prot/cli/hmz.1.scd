@@ -37,6 +37,11 @@ Each has its page *hmz-*_COMMAND_(1).
 
 *python -m hmz* behaves exactly as *hmz* with the same command line.
 
+Before anything else, *hmz* sets its core size limit (*RLIMIT_CORE*), soft
+and hard, to one byte, or to zero where its hard limit is zero; every program
+it starts inherits it. Where the limit cannot be set, *hmz* logs why at the
+warning level and goes on.
+
 ## Conventions of every command
 
 - A long option is taken only when written in full; a proper prefix of one is a

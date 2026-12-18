@@ -322,7 +322,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         // A wall this process cannot put up around a child it traces: the supervision is
         // a plain cog of its own, inside it.
         Some(Ok((_, fence, _))) => {
-            let me = match std::env::current_exe() {
+            let me = match crate::transport::ship::my_path() {
                 Ok(me) => me.into_os_string(),
                 Err(why) => {
                     said(seat, &format!("hmz: cannot find this program: {why}"));

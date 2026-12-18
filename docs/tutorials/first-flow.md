@@ -11,7 +11,7 @@ Write a flow in one Python file, describe it in an `hmz.toml`, and run it from t
 
 ## What you need
 
-- `hmz` installed and one coding agent signed in. If you need to set this up, do [Finish your first task in the terminal](/tutorials/first-task-terminal) first.
+- `hmz` installed and one coding agent signed in. If you need to set this up, do [Finish your first task in the terminal](first-task-terminal.md) first.
 - A project folder, such as `~/shop`. An empty folder works too.
 - Enough Python to read an `async` function.
 
@@ -84,7 +84,7 @@ hmz flow list
 hmz flow show @local/polish
 ```
 
-`hmz flow list` prints `@local/polish` among the flows on offer. `hmz flow show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flow list` prints the reason after the flows. Every key of the file is in [hmz.toml](/reference/hmz-toml).
+`hmz flow list` prints `@local/polish` among the flows on offer. `hmz flow show @local/polish` prints the role `coder` the flow needs and the line to start it. If the flow is missing, `hmz flow list` prints the reason after the flows. Every key of the file is in [hmz.toml](../reference/hmz-toml.md).
 
 ## 2. Run it from the command line
 
@@ -97,7 +97,7 @@ hmz run -f @local/polish -a coder=claude/claude-haiku-4-5 -p budget.duration=10m
 
 The agent takes one turn, as in the picture at the top of this page. The terminal prints each tool call, the agent's answer, and the token count, then exits.
 
-To use another coding agent or model, change the value after `coder=`. See [Coding agents](/user/agents) for the full list.
+To use another coding agent or model, change the value after `coder=`. See [Coding agents](../user/agents.md) for the full list.
 
 ## 3. Add a loop
 
@@ -190,7 +190,7 @@ Click the session under the agent in the sidebar. Each run is recorded as an epi
 
 ## Next
 
-- [Build an actor–reviewer loop under test](/tutorials/review-loop): use two agents and test the flow without a real agent.
-- [Anatomy of a flow](/builder/flow): see all `@flow` options and where flow files live.
-- [Loops](/builder/loops) and [Params](/builder/params): learn more ways to stop a loop and define params.
-- [Watch a run](/user/watch-a-run): read the graph and panels of an epic.
+- [Build an actor–reviewer loop under test](review-loop.md): use two agents and test the flow without a real agent.
+- [Anatomy of a flow](../builder/flow.md): see all `@flow` options and where flow files live.
+- [Loops](../builder/loops.md) and [Params](../builder/params.md): learn more ways to stop a loop and define params.
+- [Watch a run](../user/watch-a-run.md): read the graph and panels of an epic.

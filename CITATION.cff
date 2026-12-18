@@ -9,6 +9,12 @@ abstract: The agent flow system for token maxxing.
 authors:
   - given-names: Zijian
     family-names: Zhang
+  - given-names: Sihao
+    family-names: Liu
+  - given-names: Changye
+    family-names: Li
+  - given-names: Dongyun
+    family-names: Zou
   - name: The Humanize contributors
     website: https://github.com/humanfia/humanize/graphs/contributors
 repository-code: https://github.com/humanfia/humanize

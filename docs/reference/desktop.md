@@ -5,7 +5,7 @@ description: Look up what Humanize Desktop ships as, which files it keeps, its m
 
 # Desktop app
 
-Look up the files, menus, environment variables, commands and limits of Humanize Desktop. To use the app, see [Humanize Desktop](/user/desktop). To install or update it, see [Install and update](/user/install).
+Look up the files, menus, environment variables, commands and limits of Humanize Desktop. To use the app, see [Humanize Desktop](../user/desktop.md). To install or update it, see [Install and update](../user/install.md).
 
 ## Platforms and artefacts
 
@@ -55,7 +55,7 @@ uv tool install --force --python '>=3.13' --refresh-package hmz hmz[<extras>]==<
 
 The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers pre-releases only to pre-release builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
 
-Over an ssh route, the app also installs its own version of `hmz` on the host. See [Connect to other machines](/user/daemons).
+Over an ssh route, the app also installs its own version of `hmz` on the host. See [Connect to other machines](../user/daemons.md).
 
 ## Files the app keeps
 
@@ -103,7 +103,7 @@ Release 0.3 of the app used the identifier `ai.humanfia.humanize`. Desktop start
 
 On Windows, an update also gives the Start menu and desktop shortcuts it keeps the new identifier, which notifications are shown under.
 
-The app writes to `hmz` directories only by running `hmz`. See [Files on disk](/reference/files).
+The app writes to `hmz` directories only by running `hmz`. See [Files on disk](files.md).
 
 ## Menus
 
@@ -162,7 +162,7 @@ At launch, the app queries your login shell (or the WSL login shell on Windows) 
 | `UV_TOOL_BIN_DIR` | Added to `PATH` |
 | `HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`, `all_proxy` | On Windows, the proxy for downloading `uv`. The first one set in the WSL login shell is used |
 
-The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead (see [The `hmz` to run](#the-hmz-to-run)). For variables read by `hmz` itself, see [Environment variables](/reference/environment).
+The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead (see [The `hmz` to run](#the-hmz-to-run)). For variables read by `hmz` itself, see [Environment variables](environment.md).
 
 ## Building from source
 
@@ -210,7 +210,7 @@ The launch screen has its own commands: `status`, and on Windows `retry`, `keep`
 | `wsl` | The app, on Windows only |
 | `ssh://`, `tcp://`, `p2p` | The app, on both |
 
-The app keeps no TLS of its own. It opens a `tcp` or `p2p` route by running `hmz daemon connect --stdio --route <route>`, through your login shell on macOS and inside WSL on Windows, and writes `{"secret": "…"}` as that process's first line; `hmz` makes the TLS 1.3 connection with the secret's key and passes the NDJSON lines through in the clear. A `stdio` process answers with the line `{"hmz":"stdio/1"}` before any other. For the route grammar, see [Daemon and wire](/reference/daemon).
+The app keeps no TLS of its own. It opens a `tcp` or `p2p` route by running `hmz daemon connect --stdio --route <route>`, through your login shell on macOS and inside WSL on Windows, and writes `{"secret": "…"}` as that process's first line; `hmz` makes the TLS 1.3 connection with the secret's key and passes the NDJSON lines through in the clear. A `stdio` process answers with the line `{"hmz":"stdio/1"}` before any other. For the route grammar, see [Daemon and wire](daemon.md).
 
 A connection that fails or ends gives its reason as a sentence. The most common are:
 

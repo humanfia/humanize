@@ -29,6 +29,15 @@ For version control:
 - MUST adhere to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 - MUST delete local branches or worktrees and remote branches once merged.
 
+For releases ([Releasing](docs/maintainer/releasing.md) has the steps):
+
+- Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a major version for an incompatible change, a minor version for new behaviour that stays compatible (while the major version is 0, a minor version may also break compatibility), and a patch for fixes alone.
+- A release is a run of `publish.yml` that a maintainer dispatches with the version, on the branch the version goes on; its tag `vX.Y.Z` is the result, made by the release App once PyPI has the package, never pushed by hand.
+- Every alpha of `X.Y.0` is released from `main`, and so is a beta while `release/X.Y` does not exist. The first beta released freezes `X.Y`: `release/X.Y` starts at its commit, and every later version of `X.Y` (later betas, release candidates, `X.Y.0` and each patch `X.Y.Z`) is released from `release/X.Y`.
+- `release/X.Y` takes only commits already merged on `main`, picked with `git cherry-pick -x`, in a pull request against it, and only fixes and the docs, tests and CI that go with them: the types `fix`, `docs`, `test`, `ci` and `revert`, never marked `!` or `BREAKING CHANGE`. No `feat`, `refactor`, `perf`, `style`, `build` or `chore`, so no dependency upgrade, unless it fixes a vulnerability, as a `fix(deps)` commit.
+- A version is `X.Y.0-alpha.N`, `X.Y.0-beta.N`, `X.Y.Z-rc.N` or `X.Y.Z`, its tag the version with a `v`, and PyPI has it in PEP 440: `0.5.0-alpha.1` is `0.5.0a1`, `0.5.0-beta.1` is `0.5.0b1`, `0.5.0-rc.1` is `0.5.0rc1`, and `0.5.0` is `0.5.0`.
+- `.github/scripts/release-line.sh` owns these rules: `publish.yml` refuses through it a version dispatched off its branch, one already out, or one that carries more than fixes since the line's previous release, and the `release-line` check a pull request into `release/X.Y` that brings anything else.
+
 For docs:
 
 - MUST update docs once any impl changes to avoid misalignment between code and docs.

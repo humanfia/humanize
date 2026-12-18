@@ -291,7 +291,11 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, `cost_complete` among it (see `hmz.flows.Usage`)."""
+        """What the epic has spent so far, `cost_complete` and `cost_accounted` among it.
+
+        See `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
+        `cost_complete` says.
+        """
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -309,7 +313,7 @@ class Run:
         as `session.hello` says it), where that daemon says one. `start()` reserves it as it
         attaches, so that `Epics.attempt` finds the start by it from then on, under way or
         done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
-        other than the one it names refuses to take it, and answers it `unknown`.
+        other than the one it names refuses to take it (`Epics.attempt` says what it knows).
         """
 
     @property
@@ -327,8 +331,10 @@ class Run:
         `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
         interrupted or stopped from outside. `refused`: `Refused` (409),
         its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
-        refusal was raised from -- what refused the epic before its flow was called, or
-        what the flow refused it for -- where its ending names one, made as `failed`'s is.
+        refusal was raised from -- what refused the epic before its flow was called, what
+        the flow refused it for, or `CostUnknown` where under strict cost caps a turn
+        spent what could not be counted -- where its ending names one, made as `failed`'s
+        is.
         `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
         `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
         as an older runner's does. `failed`: the exception class of `hmz.flows` outside
@@ -344,8 +350,23 @@ class Run:
     def result(self) -> Any:
         """`None` until the epic ends; then the flow's return value as JSON, the rest as text."""
 
+    @property
+    def strict_cost_caps(self) -> StrictCostCaps | None:
+        """Whether strict cost caps are in effect for the epic, as the daemon's check read them.
+
+        `None` where no check answered: a `git+` flow, checked only as it starts, and a
+        daemon too old to say. The start reads the setting again, which may have changed
+        since.
+        """
+
     def unreadable(self) -> str:
-        """In words, every budget limit nothing the epic drives can enforce; `""` for none."""
+        """In words, every budget limit nothing the epic drives can enforce; `""` for none.
+
+        Under strict cost caps, where the daemon's price list was stale or missing and no
+        route whose harness cannot say what each model spends refused the check, that it
+        needs refreshing before the cost limit can be checked: the start decides once it has
+        been fetched.
+        """
 
     def watch(
         self, listener: Callable[[str, str | None, dict[str, Any]], None]
@@ -1009,7 +1030,8 @@ class Epics:
         of the workspace and every epic kept for it could say; `("unknown", "")` where one of
         them could not, or more than one epic says it, or where the attempt names another
         daemon than this machine's (on another machine, store or directory), which cannot
-        have seen it. Of the epics of this machine's daemon.
+        have seen it -- though the one epic in place that says it is `present` all the same.
+        Of the epics of this machine's daemon.
         """
 
     def standing(self, epic: str) -> Standing:
@@ -1722,11 +1744,12 @@ class Ran(tuple[Any, ...]):
     as its last figure says (its `usage` as it ended, else its last `spending`: as it
     began, or as a turn of it last began or ended), or `None` where none says one: its
     `output_tokens` and `seconds` summed over those that say them, and its `cost`, in US
-    dollars, only where every time it was opened says one -- a figure says no cost
-    while a turn of it is under way, nor once it has spent what could not be priced --
-    so that one without `cost` spent what is not known; `spent_before` is what its line
-    spent before it, in US dollars, as its `began` says (`0.0` for an epic that picked
-    none up, `None` for one that picked one up without counting it); `backed` is as
+    dollars, only where every time it was opened says one exactly -- a figure says no
+    cost while a turn of it is under way, nor once it has spent what could not be priced,
+    and an accounted cost is no cost here -- so that one without `cost` spent what is not
+    known exactly; `spent_before` is what its line spent before it, in US dollars, as its
+    `began` says (`0.0` for an epic that picked none up, `None` for one that picked one up
+    without counting it exactly); `backed` is as
     `Backups.state` says it; `unread` says why not every session it opened can be read --
     a record of it that cannot be read whole, or a line of one opening a session or
     calling a flow that is not one, or that the daemon says nothing of it -- `""` for
@@ -1869,6 +1892,24 @@ class Checked:
     version: str
     short: tuple[str, ...]
     nodes: tuple[str, ...]
+
+@type_check_only
+@dataclass(frozen=True)
+class StrictCostCaps:
+    """Whether strict cost caps are in effect, and which layer of the settings decided it.
+
+    `on` is whether the machine's `strict_cost_caps` setting holds finite cost limits
+    strictly, as a run reads it: `true`, `"accounted"`, or any value but `false`.
+    `accounted` is whether they also hold what is accounted rather than exact
+    (`"accounted"`, `hmz.flows.Usage.cost_accounted`); False from a daemon too old to say.
+    `by` is `"settings"` where `settings.toml` says anything, and `"default"` where it says
+    nothing; a distribution of hmz may decide it in a layer of its own and name that layer
+    instead, such as the path of a policy file, so `by` is any non-empty text.
+    """
+
+    on: bool
+    by: str
+    accounted: bool = False
 
 @type_check_only
 @dataclass(frozen=True)

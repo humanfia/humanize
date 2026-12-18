@@ -8,7 +8,7 @@
 //   pnpm build && pnpm check:anchors
 
 import { readdir, readFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 const DIST = new URL('./dist/', import.meta.url).pathname
 const DOCS = new URL('../', import.meta.url).pathname
@@ -58,9 +58,11 @@ for (const doc of await walk(DOCS, '.md')) {
     if (target.startsWith('http')) continue
     const [base, fragment] = target.split('#')
     if (!fragment) continue
-    const page = normalized(
-      base ? '/' + base.replace(/^\//, '').replace(/\.md$/, '') : here,
-    )
+    const page = !base
+      ? here
+      : base.startsWith('/')
+        ? normalized('/' + base.replace(/^\//, '').replace(/\.md$/, ''))
+        : route(resolve(dirname(doc), base), DOCS, '.md')
     const has = ids.get(page)
     const where = relative(DOCS, doc)
     if (!has) {

@@ -5,7 +5,7 @@ description: Add another machine's daemon to the app or the terminal, switch bet
 
 # Connect to other machines
 
-Every machine running Humanize has its own [daemon](/user/daemon). Add another machine's daemon to manage its chats, epics, and settings from your current app or terminal.
+Every machine running Humanize has its own [daemon](daemon.md). Add another machine's daemon to manage its chats, epics, and settings from your current app or terminal.
 
 ![The app adds a machine called devbox, and its line turns to up](/shots/user-daemons-add.svg)
 
@@ -45,7 +45,7 @@ hmz secret create laptop
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz daemon serve` says why on its standard error. Only `hmz daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz daemon serve` running there, or install it as a service with `hmz daemon install`. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](/reference/settings) to keep listeners every time `hmz daemon serve` starts: it opens and closes them as the setting changes.
+A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz daemon serve` says why on its standard error. Only `hmz daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz daemon serve` running there, or install it as a service with `hmz daemon install`. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](../reference/settings.md) to keep listeners every time `hmz daemon serve` starts: it opens and closes them as the setting changes.
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
@@ -135,7 +135,7 @@ The bar displays the machine's name, its host, and its state. A connected machin
 
 ### Edit and copy machine settings
 
-In [Settings](/user/settings), the pages under **Daemon** edit the machine shown, named in a line at the top of each. To edit another machine's settings, switch to it first. To copy settings to other machines, click **Batch apply** on the **General**, **Nous**, **Runtimes**, or **Backup** page, select the target machines (or **All**), and click **Apply**. Humanize never copies accounts.
+In [Settings](settings.md), the pages under **Daemon** edit the machine shown, named in a line at the top of each. To edit another machine's settings, switch to it first. To copy settings to other machines, click **Batch apply** on the **General**, **Nous**, **Runtimes**, or **Backup** page, select the target machines (or **All**), and click **Apply**. Humanize never copies accounts.
 
 ![The Batch apply dialog, with devbox ticked and marked Applied](/shots/user-daemons-batch.svg)
 
@@ -153,7 +153,7 @@ Run `/settings daemons`.
 
 Press <kbd>enter</kbd> or <kbd>m</kbd> on a machine to open its menu: `Connect`, `Edit`, `Remove`, or `Copy name`. The menu of `Local` has `Secrets` instead, which lists this machine's secrets and generates, rotates, or revokes one; a new secret is shown once in a popup.
 
-Run `/epics @devbox` to list another machine's epics. Select a running epic to follow it live. See [History and search](/user/history).
+Run `/epics @devbox` to list another machine's epics. Select a running epic to follow it live. See [History and search](history.md).
 
 ## From the command line
 
@@ -172,7 +172,7 @@ hmz remote add server tcp://server.example:41817 p2p
 hmz runtime list --daemon devbox
 ```
 
-A secret is never taken on the command line, where other users of the machine could read it. Add `--daemon NAME` to a command that asks a daemon, such as `hmz runtime`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](/reference/cli#hmz-remote).
+A secret is never taken on the command line, where other users of the machine could read it. Add `--daemon NAME` to a command that asks a daemon, such as `hmz runtime`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](../reference/cli.md#hmz-remote).
 
 The commands that write settings take `--daemon` more than once, which is **Batch apply** from the command line: `hmz settings set …`, `hmz settings forget`, `hmz nous set`, `hmz runtime add` and `hmz runtime import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `daemons` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
 
@@ -182,7 +182,7 @@ hmz settings set details on --daemon local --daemon devbox
 
 ## How routes connect
 
-A route specifies one path to a daemon: `unix:` for this machine's socket, `ssh://devbox`, `wsl:Ubuntu`, `tcp://devbox:41817`, or `p2p`. See the [daemon reference](/reference/daemon) for the full route grammar.
+A route specifies one path to a daemon: `unix:` for this machine's socket, `ssh://devbox`, `wsl:Ubuntu`, `tcp://devbox:41817`, or `p2p`. See the [daemon reference](../reference/daemon.md) for the full route grammar.
 
 ![Three routes are tried in order; the second connects first and wins](/diagrams/user-daemons-1.svg)
 
@@ -196,4 +196,4 @@ A `p2p` route needs no address. Your machine and the daemon find each other thro
 - Machine names must start with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. The name `local` is reserved.
 - SSH connections never prompt. Hosts that require a password or have an unknown host key fail.
 - A route that is `tcp` or `p2p` and has no secret is refused: `<route> needs the secret of the daemon it reaches.`
-- See [Security](/user/security) for details on secrets and permissions.
+- See [Security](security.md) for details on secrets and permissions.

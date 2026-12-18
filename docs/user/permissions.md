@@ -25,11 +25,11 @@ Agents do not wait for your approval before editing a file or running a command.
 
 **Edit this folder** is the default for every chat and role. At **Read only**, the agent can still run commands. A build that needs to write project files fails. Both restricted presets let the CLI use its sign-in, refresh tokens and write its own state, session files and scratch directory.
 
-**Landlock protects file contents and directory entries.** Even for a read-only or denied path, the agent can still read metadata and change the mode, owner, times and extended attributes wherever your user account can. An agent under Landlock can loosen permissions even on files it cannot write. This can expose Humanize's files to other users on a shared machine or cause Humanize to refuse its machine directory until you fix the permissions. See [What the fence holds](/user/sandbox#what-the-fence-holds).
+**Landlock protects file contents and directory entries.** Even for a read-only or denied path, the agent can still read metadata and change the mode, owner, times and extended attributes wherever your user account can. An agent under Landlock can loosen permissions even on files it cannot write. This can expose Humanize's files to other users on a shared machine or cause Humanize to refuse its machine directory until you fix the permissions. See [What the fence holds](sandbox.md#what-the-fence-holds).
 
-On each machine, the [Humanize fence](/user/sandbox) blocks access to the contents of stored accounts, daemon secrets, the web sign-in page, saved daemon connections and other runs' records. It also hides Humanize's cache directory and the entire state directory, including environment clones, worktrees and scratch under `$XDG_STATE_HOME/hmz/envs`. An agent can still use its own workdir there. It keeps access to its selected credentials and session files. The agent can still read the rest of the filesystem your user can read, including other CLIs' home directories, unless a flow restricts it further.
+On each machine, the [Humanize fence](sandbox.md) blocks access to the contents of stored accounts, daemon secrets, the web sign-in page, saved daemon connections and other runs' records. It also hides Humanize's cache directory and the entire state directory, including environment clones, worktrees and scratch under `$XDG_STATE_HOME/hmz/envs`. An agent can still use its own workdir there. It keeps access to its selected credentials and session files. The agent can still read the rest of the filesystem your user can read, including other CLIs' home directories, unless a flow restricts it further.
 
-Changes to an account's writable files can carry over to later turns using that account, including turns that run without a fence. [Account limits in this release](/user/accounts#what-a-turn-can-change) include writable parent directories for refreshable file credentials, writable Claude subscription and Pi account `home/` directories, Claude's writable `home/.claude.json`, the whole `config/anthropic/` directory where granted, and read access to Cursor's stored `cli-config.json`. A later change will isolate CLI homes.
+Changes to an account's writable files can carry over to later turns using that account, including turns that run without a fence. [Account limits in this release](accounts.md#what-a-turn-can-change) include writable parent directories for refreshable file credentials, writable Claude subscription and Pi account `home/` directories, Claude's writable `home/.claude.json`, the whole `config/anthropic/` directory where granted, and read access to Cursor's stored `cli-config.json`. A later change will isolate CLI homes.
 
 OpenCode and MiMo Code get read-only access to a stored `auth.json` containing only API keys.
 An OAuth entry makes the whole file writable for token refresh. OpenCode cannot save
@@ -41,7 +41,7 @@ DigitalOcean router cache updates in a read-only file.
 
 For example, an existing `/tmp/hmz-<uid>` owned by your user costs the agent the shared `/tmp` write grant on Landlock, even if this instance uses `$XDG_RUNTIME_DIR/hmz`. The same rule applies separately to each temporary directory, including a custom `TMPDIR`. The agent keeps its private `$TMPDIR` and writes to unaffected directories such as `/var/tmp`. An implicit temporary grant alone does not change the backend choice. Bubblewrap and Seatbelt keep the containing directory writable.
 
-On macOS the fence also protects the desktop configuration and web view storage. Browser profiles and Windows desktop stores accessible from WSL are [outside this protection](/user/sandbox#how-exclusions-affect-directories).
+On macOS the fence also protects the desktop configuration and web view storage. Browser profiles and Windows desktop stores accessible from WSL are [outside this protection](sandbox.md#how-exclusions-affect-directories).
 
 ## Set a chat's permission
 
@@ -60,7 +60,7 @@ In a new chat, your selection applies from the first message. In an active chat,
 
 *Under Read only, the agent cannot save a file.*
 
-If the daemon refuses the change, the chip reverts and a message says why. Chats always have network access. [Ai-chan](/user/ai-chan) uses her own presets.
+If the daemon refuses the change, the chip reverts and a message says why. Chats always have network access. [Ai-chan](ai-chan.md) uses her own presets.
 
 A chat started with no folder works in a directory of its own. For that chat, **Edit this folder** means that directory.
 
@@ -91,12 +91,12 @@ class Reviewer(Agent):
     permission = Permission("read-only", network=False, granular=(deny("~/.ssh"),))
 ```
 
-- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access, except that under Landlock on Linux its metadata can still be read and changed: see [What the fence holds](/user/sandbox#what-the-fence-holds). Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
+- **Path rules.** `allow(path)` grants read and write access to a path and everything under it. `read_only(path)` grants read access. `deny(path)` blocks all access, except that under Landlock on Linux its metadata can still be read and changed: see [What the fence holds](sandbox.md#what-the-fence-holds). Paths must start with `.` (the working folder), `~` (your home directory) or `/`. The last matching rule wins.
 - **`network=False`.** The agent can reach only its model and sign-in hosts. Its built-in web search is also disabled when the CLI supports it.
 
 In the app, point at a role's name on the **New epic** page to see what the flow grants it, for example `read-only · goes online`. The flow's page under **Flows** shows the same line under each role.
 
-To change a role's permission, edit a local copy of the flow. See [Find and install flows](/user/flows) and [Skills and permissions](/builder/skills).
+To change a role's permission, edit a local copy of the flow. See [Find and install flows](flows.md) and [Skills and permissions](../builder/skills.md).
 
 ![hmz run running a flow whose role is read-only: the agent's command to write AUDIT.md is refused and it says so](/shots/user-permissions-exec.svg)
 
@@ -104,7 +104,7 @@ To change a role's permission, edit a local copy of the flow. See [Find and inst
 
 ## How permissions are enforced
 
-Humanize normally enforces a restricted permission with an OS fence around the CLI and every command it spawns. When `sandbox.native` replaces the fence with [Codex's own sandbox](/user/sandbox#let-codex-use-its-own-sandbox), these protections for Humanize's files do not apply. Humanize also configures each CLI's own flags:
+Humanize normally enforces a restricted permission with an OS fence around the CLI and every command it spawns. When `sandbox.native` replaces the fence with [Codex's own sandbox](sandbox.md#let-codex-use-its-own-sandbox), these protections for Humanize's files do not apply. Humanize also configures each CLI's own flags:
 
 | What | How it is held |
 | --- | --- |
@@ -112,18 +112,19 @@ Humanize normally enforces a restricted permission with an OS fence around the C
 | Antigravity admin settings | Before it starts a fenced `agy` agent, Humanize reads the organization's `admin_settings.json` without changing it. If the file holds every command for review, or confines commands to agy's own sandbox on a Linux machine that withholds user namespaces, the session fails to open and names the setting. If it confines commands to that sandbox elsewhere, or keeps file tools inside the workspace, the agent runs and says so once. If it turns off plugins or MCP servers, offering the agent flow tools fails. Actions agy still refuses are reported in the chat. |
 | Read-only roles | File-writing tools are disabled when the CLI supports it. The shell stays enabled, and the fence blocks writes to the project. |
 | `network=False` | The fence cuts the network, and Humanize disables the CLI's web search where supported. `cursor-agent` and `mcode` run searches on vendor servers, so they are refused for offline roles. Any CLI added over ACP must declare its hosts. |
-| Hooks | A flow can attach a hook to approve or reject each tool call. Claude Code, Codex and Kimi Code are then configured to ask, and the hook answers. See [Hooks](/builder/hooks). |
+| Hooks | A flow can attach a hook to approve or reject each tool call. Claude Code, Codex and Kimi Code are then configured to ask, and the hook answers. See [Hooks](../builder/hooks.md). |
 
 ## Good to know
 
 - If Humanize cannot enforce a permission, the session fails to open with `HarnessSandboxed`. An agent never runs with wider access than its permission allows.
-- Humanize reads Claude Code's managed settings before starting it. If they forbid `bypassPermissions`, the agent starts at `acceptEdits`. If they allow only managed hooks, Humanize registers its tool-call hook over the CLI's stream instead. If they would drop a flow's callbacks (`disableSideloadFlags`, `managed-mcp.json`) or an unconfined agent's `allowed_tools` (`allowManagedPermissionRulesOnly`), the turn fails before the CLI starts, naming the setting and its file.
+- Humanize reads Claude Code's managed settings before starting it. If they forbid `bypassPermissions`, the agent starts at `acceptEdits`. If they allow only managed hooks, Humanize registers its tool-call hook over the CLI's stream instead; how that hook behaves under a hook policy from Claude Code's server-managed settings has not been established. If they would drop a flow's callbacks (`disableSideloadFlags`, `managed-mcp.json`) or an unconfined agent's `allowed_tools` (`allowManagedPermissionRulesOnly`), the turn fails before the CLI starts, naming the setting and its file.
 - A Cursor team admin can turn off **Run Everything** or headless use in the Cursor dashboard. `cursor-agent` then cannot run without prompts, so its first turn fails, before any model call, with an error that names the setting. Ask the admin to turn it back on, or pick another CLI for that agent. A managed opencode or mimocode config cannot forbid the settings Humanize sends.
 - No managed policy can forbid Oh My Pi's `yolo`, MiniMax Code's `full` or DeepSeek Harness's `danger-full-access`, so these CLIs need no fallback. A default permission preset in your own DeepSeek Harness `settings.yaml` still applies to an agent without a fence; a fenced one runs at `danger-full-access` whatever it says, and the file is left as it is.
 - If Qwen Code's system settings, or a trusted folder's own, set `disableAllHooks` and a flow hangs a pre-tool-use hook on the agent, the session fails to open and names the settings file.
+- When a flow hangs a pre-tool-use hook on a `claude` agent and Humanize serves it through Claude Code's hook table, as it normally does, Humanize keeps Claude Code's hooks on for every tool call of that turn. If your own Claude Code settings (`settings.json` in `~/.claude`, or in the directory `CLAUDE_CONFIG_DIR` names) set `disableAllHooks`, such a turn fails before Claude Code starts and names that file. Humanize does not switch your hooks back on: review that setting before retrying, or use a flow that does not need the hook. When managed settings make Humanize register the hook over the CLI's stream instead (above), your own setting is left alone.
 - When an agent reports a refused write, the permission is working. Start the chat in the folder you want changed, or select a wider preset.
 - Under **Edit this folder**, the agent can also write to `/tmp`, `/var/tmp` and `$TMPDIR`.
 - Under any preset, every agent can write to its own settings, sign-in and session files.
 - Path rules do not accept globs like `*.env` or `..` segments.
 - **Full access** with network enabled imposes no limits. Use it only when the task requires it.
-- Third-party flows use the permissions set by their authors. Read [Security](/user/security) before running them.
+- Third-party flows use the permissions set by their authors. Read [Security](security.md) before running them.

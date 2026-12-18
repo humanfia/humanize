@@ -137,6 +137,18 @@ def test_stopping_the_host_tells_every_frontend_why(held: local.Daemon) -> None:
         link.close()
 
 
+def test_a_terminate_closes_the_host_and_leaves_nothing_held(
+    held: local.Daemon,
+) -> None:
+    import os
+    import signal
+
+    os.kill(held.pid, signal.SIGTERM)
+
+    assert until(lambda: not held.alive)
+    assert local.running() is None
+
+
 def test_killing_the_host_leaves_nothing_held(held: local.Daemon) -> None:
     assert held.kill()
     assert local.running() is None

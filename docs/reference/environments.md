@@ -5,7 +5,7 @@ description: Look up how to spell an environment for -e, every field of a saved 
 
 # Environments and runtimes
 
-An environment is a working directory on a machine. Use this page to look up environment specs, saved runtime fields, target spellings, and flow mixins. For guides, see [Environments](/user/environments), [Runtimes](/user/runtimes), and [Environment roles](/builder/environments).
+An environment is a working directory on a machine. Use this page to look up environment specs, saved runtime fields, target spellings, and flow mixins. For guides, see [Environments](../user/environments.md), [Runtimes](../user/runtimes.md), and [Environment roles](../builder/environments.md).
 
 ## Environment spec
 
@@ -98,7 +98,7 @@ A flow naming a driver nobody installed, or two drivers at once, or a mixin or p
 
 Any other driver installed (`hmz driver env list`) is listed by its id, and creates and removes
 what its package says. One shipped as a package replaces Humanize's own of the same id. See
-[Env drivers](/builder/env-drivers).
+[Env drivers](../builder/env-drivers.md).
 
 Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/sh`, and passwordless login. Containers and Slurm nodes require Linux and `/bin/sh`. You do not need to install anything else on the target.
 
@@ -197,7 +197,7 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 
 ### `apple-container`
 
-Read by hmz's own `apple-container` env driver package, as its `ContainerConfig` (see [Env drivers](/builder/env-drivers#read-hmz-s-own)).
+Read by hmz's own `apple-container` env driver package, as its `ContainerConfig` (see [Env drivers](../builder/env-drivers.md#read-hmz-s-own)).
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -241,7 +241,7 @@ Set `endpoint` on a `docker` or `swarm` runtime to one of these values:
 
 ## Target spellings
 
-A target identifies a destination machine for `coganchor cog --target` and `--harness`. See [CLI](/reference/cli).
+A target identifies a destination machine for `coganchor cog --target` and `--harness`. See [CLI](cli.md).
 
 | Spelling | Machine |
 | --- | --- |
@@ -264,7 +264,7 @@ An `env` option on a `docker://` target appears in command lines and logs. Do no
 
 ## Environment mixins
 
-Type each role in a flow as `Env` combined with mixins from `hmz.flows`. Calling a method from an undeclared mixin raises `CapabilityNotGranted`. See [Flow API](/reference/flows) for full signatures.
+Type each role in a flow as `Env` combined with mixins from `hmz.flows`. Calling a method from an undeclared mixin raises `CapabilityNotGranted`. See [Flow API](flows.md) for full signatures.
 
 Base `Env` members:
 

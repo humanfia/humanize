@@ -97,13 +97,13 @@ hmz epic stop -w ~/work/app --slot exec:1f2e
 
 ## What a stop leaves {#what-a-stop-leaves}
 
-A stopped epic is recorded as `stopped`, and its sessions and figures remain readable. Files stay as they were when interrupted, without rolling back partial writes. You cannot restart a stopped epic, so [resume it](/user/resuming) if the flow supports resuming, or start a new epic.
+A stopped epic is recorded as `stopped`, and its sessions and figures remain readable. Files stay as they were when interrupted, without rolling back partial writes. You cannot restart a stopped epic, so [resume it](resuming.md) if the flow supports resuming, or start a new epic.
 
 ## Good to know {#good-to-know}
 
-- An epic that exhausts its [budget](/user/budgets) is also recorded as `stopped`.
+- An epic that exhausts its [budget](budgets.md) is also recorded as `stopped`.
 - Stopping a chat ends only its open turn; the chat stays ready for your next message. You cannot force-stop a chat turn.
-- In the terminal, running `/stop` while following [Ai-chan](/user/ai-chan) stops only her open turn.
-- Closing the browser tab or the app does not stop an epic. Leaving the terminal interface while a flow runs asks whether to stop it or leave it running; see [Leave it running and come back](/user/leaving).
+- In the terminal, running `/stop` while following [Ai-chan](ai-chan.md) stops only her open turn.
+- Closing the browser tab or the app does not stop an epic. Leaving the terminal interface while a flow runs asks whether to stop it or leave it running; see [Leave it running and come back](leaving.md).
 - If `hmz run` is killed any other way, such as with `kill -9`, its epic keeps running in the daemon.
 - Any signal already ignored when `hmz run` starts stays ignored, such as `SIGHUP` under `nohup` or `SIGINT` for a background job in a script.

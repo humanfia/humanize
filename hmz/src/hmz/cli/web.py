@@ -15,6 +15,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Generator
     from types import ModuleType
 
@@ -57,13 +58,24 @@ def _shows_a_browser() -> bool:
 
 
 @contextlib.contextmanager
-def _ending(*, attached: bool) -> Generator[None]:
-    """Stops `hmz web` on a terminate or a hangup as on an interrupt, and on its stdin closing.
+def _ending(*, attached: bool) -> Generator[threading.Event]:
+    """The word to stop `hmz web`: an interrupt, a terminate or a hangup, or its stdin closing.
 
     Left to themselves a terminate or a hangup would end the process where it stood, leaving
-    the page that forwards a browser behind and every stream cut rather than ended. Raised as
-    an interrupt instead, the server unwinds as it does at a terminal. Whichever came first,
-    a terminate or a hangup after it is ignored while it does; a second interrupt is not.
+    the page that forwards a browser behind and every stream cut rather than ended. Instead,
+    each of the three is the word to stop: the server is shut down, and lets go of everything
+    as it leaves. The handler only writes the word down. An exception raised from it, as an
+    interrupt is by default, would land wherever the thread that serves stood -- inside
+    `threading` starting the thread for a connection, say, which it leaves with a lock let go
+    twice or that connection closed under its thread -- and end the process with that error,
+    or have it print one, rather than stopped. Once the word is said, a terminate or a hangup
+    is ignored, and so is an interrupt but a second one: that is somebody at a terminal asking
+    to cut the stopping short, and it ends the process there and then, as stopped, whatever
+    was still to let go. The handler stays once the word is said, and the three are ignored at
+    the end of the exit, after the exit hooks serving registered, where Python finalizing would
+    put their defaults back: a signal while the process ends is one after the word too, never
+    an end of its own. A program a thread of the server starts in that last moment -- a
+    browser, a carrier -- inherits them ignored.
 
     Attached, standard input is whatever started it, which holds the other end for as long as
     it lives: that end closing -- however that went, a crash or a kill included -- is the word
@@ -71,21 +83,35 @@ def _ending(*, attached: bool) -> Generator[None]:
 
     Args:
       attached: Whether the end of standard input stops it too.
+
+    Yields:
+      The word to stop, set once it has been said.
     """
-    import _thread
+    import atexit
+    import itertools
     import select
     import signal
     import threading
 
     stopping = threading.Event()
+    # Each word said, in order: the signal that said it, or 0 for the end of stdin.
+    said: list[int] = []
+
+    def says(word: int) -> None:
+        # Written down before the word is set: a signal handled while it is being set, inside
+        # its lock and on the same thread, finds it said rather than setting it again.
+        first = not said
+        said.append(word)
+        if first:
+            stopping.set()
+
+    # Each interrupt's place among them, taken whole even by one handled inside another.
+    interrupts = itertools.count(1)
 
     def ends(signum: int, _frame: object) -> None:
-        # Once: a second is the server already letting go, which raising again would cut
-        # short -- but for an interrupt, which is somebody asking to cut it short.
-        if stopping.is_set() and signum != signal.SIGINT:
-            return
-        stopping.set()
-        raise KeyboardInterrupt
+        if signum == signal.SIGINT and next(interrupts) == 2:  # noqa: PLR2004
+            os._exit(0)
+        says(signum)
 
     def reads() -> None:
         # Waited on before each read, which a stdin left non-blocking would otherwise end; and
@@ -96,10 +122,12 @@ def _ending(*, attached: bool) -> Generator[None]:
                 with contextlib.suppress(BlockingIOError):
                     if not os.read(0, 1 << 16):
                         break
-        # Raised as a signal is, on the thread that serves -- the first one handled here, as
-        # one that is ignored would not be.
-        if was and not stopping.is_set():
-            _thread.interrupt_main(next(iter(was)))
+        says(0)
+
+    def ignores() -> None:
+        if said:
+            for one in was:
+                signal.signal(one, signal.SIG_IGN)
 
     was: dict[signal.Signals, Any] = {}
     for one in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
@@ -108,14 +136,19 @@ def _ending(*, attached: bool) -> Generator[None]:
             # to a job a script put in the background -- stays so.
             if signal.getsignal(one) != signal.SIG_IGN:
                 was[one] = signal.signal(one, ends)
+    # Before anything serving registers, so that it runs after them: an exit hook serving
+    # registered that is slow to end can still be cut short by a second interrupt, though not
+    # one registered before this.
+    atexit.register(ignores)
     if attached:
         threading.Thread(target=reads, daemon=True, name="hmz-web-attached").start()
     try:
-        yield
+        yield stopping
     finally:
-        stopping.set()
-        for one, before in was.items():
-            signal.signal(one, signal.SIG_DFL if before is None else before)
+        if not said:
+            atexit.unregister(ignores)
+            for one, before in was.items():
+                signal.signal(one, signal.SIG_DFL if before is None else before)
 
 
 def _page() -> ModuleType | None:
@@ -206,15 +239,17 @@ def web(argv: list[str]) -> int:
 
     opened = webbrowser.open if not line.no_open and _shows_a_browser() else None
     try:
-        with _ending(attached=line.attached):
+        with _ending(attached=line.attached) as stopping:
             page.serve(
+                stopping=stopping,
                 port=line.port,
                 origin=origins[-1] if origins else "",
                 shown=shown,
                 opened=opened,
             )
     except KeyboardInterrupt:
-        # Stopped before it was serving, or while it let go: nothing is left to unwind.
+        # An interrupt before its handler was put in place, or after it was taken away:
+        # nothing is left to unwind.
         return 0
     except local.Older as why:
         print(f"hmz: {why}", file=sys.stderr)

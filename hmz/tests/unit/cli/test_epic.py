@@ -452,13 +452,15 @@ def test_the_status_is_read_without_attaching(
     assert main(["epic", "status", "-w", "/w", "--json"]) == 0
     said = json.loads(capsys.readouterr().out)
     assert (said["state"], said["budget"], "turn" in said) == ("running", None, False)
-    assert said["cost_complete"] is None
+    assert (said["cost_complete"], said["cost_accounted"]) == (None, None)
     client.epics.attach.assert_not_called()
 
-    # A host of an earlier Humanize says nothing of whether its cost is all of it: it was.
+    # A host of an earlier Humanize says nothing of whether its cost is all of it: it was,
+    # and nothing of it was accounted.
     client.hosts.status.return_value |= {"usage": {"cost": 1.0}}
     assert main(["epic", "status", "-w", "/w", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["cost_complete"] is True
+    said = json.loads(capsys.readouterr().out)
+    assert (said["cost_complete"], said["cost_accounted"]) == (True, True)
 
 
 def test_a_refusal_is_said_in_the_hosts_words(

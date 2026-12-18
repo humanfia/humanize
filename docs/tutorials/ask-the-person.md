@@ -13,9 +13,9 @@ A flow treats you as a role with the `Outworlder` type. Each `run` call on it as
 
 ## What you need
 
-- Humanize installed with one signed-in coding agent. See [Finish your first task in Humanize Desktop](/tutorials/first-task-desktop) or [in the terminal](/tutorials/first-task-terminal).
+- Humanize installed with one signed-in coding agent. See [Finish your first task in Humanize Desktop](first-task-desktop.md) or [in the terminal](first-task-terminal.md).
 - A git repository. This tutorial uses `~/shop`.
-- Basic familiarity with flow files. See [Write your first flow](/tutorials/first-flow).
+- Basic familiarity with flow files. See [Write your first flow](first-flow.md).
 - `pytest` installed in the same Python environment as `hmz` (for step 5).
 
 ## 1. Write the flow
@@ -128,7 +128,7 @@ The agent receives your note, updates the code, and the flow asks again. Click *
 
 ## 3. Answer in the terminal
 
-Run `hmz` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](/tutorials/first-task-terminal)). Start the flow:
+Run `hmz` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](first-task-terminal.md)). Start the flow:
 
 ```text
 /flow @local/sign_off Add a discount code to checkout
@@ -240,7 +240,7 @@ pytest -q tests/test_sign_off.py
 
 ## 6. Run it with nobody there
 
-When you run `hmz run`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](/user/questions)).
+When you run `hmz run`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](../user/questions.md)).
 
 Run the flow unattended:
 
@@ -275,7 +275,7 @@ Alternatively, give every field in the schema a default so unattended runs use t
 
 ## Next
 
-- [The person as an agent](/builder/outworlder): text questions, `show()`, and standing in for the person.
-- [Faces](/builder/faces): the full `window.hmz` bridge.
-- [Answer a flow's questions](/user/questions): card and form controls, and going away.
-- [Drive Humanize from Python](/tutorials/drive-from-python): answer questions from a script.
+- [The person as an agent](../builder/outworlder.md): text questions, `show()`, and standing in for the person.
+- [Faces](../builder/faces.md): the full `window.hmz` bridge.
+- [Answer a flow's questions](../user/questions.md): card and form controls, and going away.
+- [Drive Humanize from Python](drive-from-python.md): answer questions from a script.

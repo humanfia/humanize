@@ -13,7 +13,7 @@ what a client asks of an epic it asks the daemon, which asks the host down its l
 its runner opened on the socket, and turned into that link by `runners.hello`. It makes
 no call of its own to any client. It goes once it has held no host and no session for 2
 seconds, or a minute after it started where nothing ever came -- unless `hmz daemon serve`
-started it, beside its network connector, after which it goes on `SIGTERM` alone.
+started it, beside its network connector, after which it goes on `SIGINT` or `SIGTERM` alone.
 """
 
 from __future__ import annotations
@@ -110,7 +110,7 @@ class Router:
       listening: Its socket, bound and listening.
       ingress: Its ingress socket, bound and listening, or None for a daemon a connector never
         reaches.
-      kept: Whether it goes on `SIGTERM` alone, as `hmz daemon serve` started it.
+      kept: Whether it goes on `SIGINT` or `SIGTERM` alone, as `hmz daemon serve` started it.
     """
 
     def __init__(
@@ -284,18 +284,30 @@ class Router:
         self._listening.settimeout(_TICK)
         touched = time.monotonic()
         try:
-            while not self._done.is_set() and not self._idle():
+            while not self._done.is_set():
+                # Gone idle, it takes at once whoever connected as it looked, and goes only
+                # where nobody did: a client queued behind the accept is served, not dropped as
+                # the socket closes.
+                going = self._idle()
                 if time.monotonic() - touched > _RETOUCH:
                     touched = time.monotonic()
                     for name in (*_FILES, "."):
                         with contextlib.suppress(OSError):
                             os.utime(self._at / name)
+                if going:
+                    # Not waited on: whoever is there already, or nobody.
+                    self._listening.settimeout(0)
                 try:
                     one, _ = self._listening.accept()
+                except BlockingIOError:
+                    break
                 except TimeoutError:
                     continue
                 except OSError:
                     break
+                finally:
+                    if going:
+                        self._listening.settimeout(_TICK)
                 if not unix.admits(one):
                     continue
                 one.settimeout(None)
@@ -916,15 +928,18 @@ def serves(
     telling: int | None = None,
     *,
     connector: Sequence[str] | None = None,
+    stopped: Sequence[int] = (),
 ) -> bool:
     """Holds this machine's daemon until it goes.
 
     Args:
       telling: A descriptor to say on that it is listening, and then close, or None.
-      connector: For `hmz daemon serve`, which keeps the daemon until `SIGTERM` alone: the
+      connector: For `hmz daemon serve`, which keeps the daemon until `SIGINT` or `SIGTERM`: the
         listener specs its `--listen` named, which the network connector it runs beside the
         daemon listens on besides the setting `listen`'s. None for a daemon started on demand,
         which runs no connector and listens on no network.
+      stopped: Where a handler writes down the signal that asked the daemon to stop: it
+        stops at the next tick once one is, and starts nothing more.
 
     Returns:
       Whether the network connector ended by itself, which ended the daemon.
@@ -972,21 +987,28 @@ def serves(
         child: subprocess.Popen[bytes] | None = None
         try:
             router.start()
+            if stopped:
+                # Told while it started, as taking on the runners left running can take a few
+                # seconds: not to be said ready, nor to start anything more.
+                return False
             if connector is not None:
                 child = _connects(at, connector)
             if telling is not None:
                 # Said and left open: the descriptor is whoever forked this one's to close.
                 with contextlib.suppress(OSError):
                     os.write(telling, b"listening\n")
-            _fetches()
+            if not stopped:
+                _fetches()
             fetched = time.monotonic()
             # A tick at a time: a signal is handled on this thread, and one the kernel hands to
             # another thread never wakes one blocked here for good -- so a terminate would
             # wait for whatever ended the daemon next.
-            while not router.wait(_TICK):
+            while not stopped and not router.wait(_TICK):
                 if child is not None and child.poll() is not None:
-                    return True
-                if time.monotonic() - fetched > _REFETCH:
+                    # Ended by itself, unless it was told with the daemon: a whole process
+                    # group terminated, as by a service manager.
+                    return not stopped
+                if not stopped and time.monotonic() - fetched > _REFETCH:
                     fetched = time.monotonic()
                     _fetches(verses=False)
             return False

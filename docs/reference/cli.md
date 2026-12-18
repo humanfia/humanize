@@ -5,7 +5,7 @@ description: Look up every command, subcommand and flag of hmz, what each prints
 
 # CLI
 
-Look up every `hmz` command, flag, and exit status. To script them, see [The command line](/user/command-line).
+Look up every `hmz` command, flag, and exit status. To script them, see [The command line](../user/command-line.md).
 
 ## hmz
 
@@ -19,7 +19,7 @@ python -m hmz ...
 
 | Line | What it does |
 | --- | --- |
-| `hmz` | Opens the terminal interface in the current directory. Takes no flags. See [The terminal interface](/user/terminal). |
+| `hmz` | Opens the terminal interface in the current directory. Takes no flags. See [The terminal interface](../user/terminal.md). |
 | `hmz --version` | Prints `hmz <version>` and exits 0. Works only as the whole command line. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
 | `hmz COMMAND --help` | Prints the help of one command. |
@@ -57,7 +57,7 @@ python -m hmz ...
 
 <!-- command list: end -->
 
-`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](/reference/settings) changes where `hmz update` looks.
+`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
 `hmz`, `run`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update` and `help` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
 
@@ -143,7 +143,7 @@ hmz run -f FLOW --backup lab --backup home TASK
 | `./PATH[:KEY]`, `/PATH[:KEY]`, `~/PATH[:KEY]` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one, loaded from disk. Relative paths must start with `./`. |
 | `git+URL[@REV][#SUBDIR][:KEY]` | A flow loaded from a git repository. |
 
-`hmz run` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](/user/flows).
+`hmz run` never installs a flow. Use `@local/ID` or a path for a workspace flow, even when it is the only match. Trust project flows, paths and git references as you would a Python program. See [Find and install flows](../user/flows.md).
 
 ### Agent specs
 
@@ -161,7 +161,7 @@ hmz run -f FLOW --backup lab --backup home TASK
 | `:EFFORT` | The text after the last `:`, if it is an effort word. Empty or `auto` uses the harness default. |
 | `NOUS` | A value with no `/` names a virtual nous from settings. |
 
-See [Agents and harnesses](/reference/agents).
+See [Agents and harnesses](agents.md).
 
 ### Environment specs
 
@@ -175,7 +175,7 @@ See [Agents and harnesses](/reference/agents).
 | `@PROVIDER` | A runtime saved in settings. For `ssh` alone, a host in brackets: `ssh@[me@box:22]/srv`. `local` takes none. `ssh` requires one. Others default to this machine. |
 | `/WORKDIR` | The working directory. Optional only if the saved runtime sets one. `/~/...` is relative to the target's home directory. |
 
-See [Environments and runtimes](/reference/environments).
+See [Environments and runtimes](environments.md).
 
 ### Params and the budget
 
@@ -191,7 +191,7 @@ Keys starting with `budget.` set the budget. At least one of the first three is 
 | `budget.graceful` | `true` or `false` (also `1`, `yes`, `on`, `0`, `no`, `off`): whether limits stop the run gracefully. |
 | `budget.graceful.<limit>` | The same, for one limit: `budget.graceful.cost=off`. |
 
-When a budget stops a run, `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0. See [Budgets](/user/budgets).
+When a budget stops a run, `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0. See [Budgets](../user/budgets.md).
 
 ### Output
 
@@ -212,7 +212,7 @@ With `--json`, stdout receives only NDJSON, one object per event, and flow outpu
 | `tokens` | On `result`, tokens by model. Else `{}`. |
 | `spent` | On `result`, tokens by kind. Else `{}`. |
 
-See [Events and records](/reference/events).
+See [Events and records](events.md).
 
 ### Signals and exit
 
@@ -223,6 +223,7 @@ See [Events and records](/reference/events).
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
 | The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
+| The epic ends refused: under [strict cost caps](../user/budgets.md#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
 | A second SIGINT | Forces the epic, closes open turns, and exits immediately. | `130` |
 
@@ -241,11 +242,11 @@ hmz web [--port PORT] [--origin ORIGIN] [--no-open] [--attached]
 | Option | Value | What it does |
 | --- | --- | --- |
 | `--port` | `0` to `65535` | The loopback port. `0` picks any free port. Defaults to the last port `hmz web` used, or any free port if there is none or it is taken. |
-| `--origin` | `http://HOST[:PORT]` or `https://HOST[:PORT]` | The public origin of a reverse proxy that rewrites `Host`. The page's requests are accepted from it too. Any other value is a usage error. See [The browser page](/user/web#behind-a-reverse-proxy). |
+| `--origin` | `http://HOST[:PORT]` or `https://HOST[:PORT]` | The public origin of a reverse proxy that rewrites `Host`. The page's requests are accepted from it too. Any other value is a usage error. See [The browser page](../user/web.md#behind-a-reverse-proxy). |
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
 
-A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](/user/web).
+A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](../user/web.md).
 
 ## hmz daemon
 
@@ -274,7 +275,7 @@ hmz daemon uninstall
 | `tcp://ADDRESS:PORT` | A TCP listener, under TLS 1.3 with a key from one of the daemon's secrets. |
 | `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](/user/daemon), [Connect to other machines](/user/daemons) and [Daemon and wire](/reference/daemon).
+Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](../user/daemon.md), [Connect to other machines](../user/daemons.md) and [Daemon and wire](daemon.md).
 
 ## hmz migrate
 
@@ -284,7 +285,7 @@ hmz migrate
 
 In a terminal, review the earlier paths and their sizes, approve copying, then decide whether to remove the eligible originals. Run the same command after an interruption or to review cleanup later. With input or standard error redirected, or with a nonempty `CI`, the command reports status without asking for consent.
 
-See [Migrating from an earlier release](/reference/files#moving-from-hmz).
+See [Migrating from an earlier release](files.md#moving-from-hmz).
 
 ## hmz update
 
@@ -300,9 +301,9 @@ hmz update
 | Updated | `Updated hmz to <new>` | `0` |
 | Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
 
-The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](/reference/settings) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
+The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](settings.md) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 
-Running daemons continue on the old release until restarted. See [Install and update](/user/install).
+Running daemons continue on the old release until restarted. See [Install and update](../user/install.md).
 
 ## Declared commands {#declared-commands}
 
@@ -3225,6 +3226,7 @@ One line with the state, flow, epic and task, then one line per waiting question
 | `budget` | `object\|null` | The budget of the epic going, or null. |
 | `usage` | `object\|null` | What the epic going has spent, or null. |
 | `cost_complete` | `boolean\|null` | Whether `usage.cost` is all it has spent, or null with `usage`. |
+| `cost_accounted` | `boolean\|null` | Whether `usage.cost` is all it has spent where what is accounted counts too, or null with `usage`. |
 | `flows` | `list` | The refs of the flow calls in progress. |
 | `calls` | `list` | The flow calls in progress, oldest first. |
 
@@ -3700,6 +3702,10 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `budget` | `object\|null` | The budget the epic would run under: `duration`, `cost`, `output_tokens` and `graceful`. |
 | `backup` | `list` | The backup targets the epic would go to. |
 | `unreadable` | `string` | Every limit of the budget that nothing the epic runs can enforce, in words, or empty. |
+| `strict_cost_caps` | `object` | Whether strict cost caps hold the epic, and which layer of the settings decided it. |
+| `strict_cost_caps.on` | `boolean` | Whether a cost limit the epic cannot hold refuses it, rather than being warned of. |
+| `strict_cost_caps.by` | `string` | The layer that decided it: `settings`, `default`, or one a distribution of hmz names. |
+| `strict_cost_caps.accounted` | `boolean` | Whether a cost limit also holds what is accounted rather than exact. |
 
 ### hmz flow setup
 
@@ -6101,14 +6107,15 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--cli` | `NAME` | With `--callbacks`, a program of the turn's directory running one of the flow's command lines. Repeatable. The controller gives it. |
 | `--preload` | `VARIABLE` | With `--callbacks`, the variable a Node.js CLI loads the turn's preload through. The controller gives it. |
 
-`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](/reference/environments#target-spellings).
+`--target` accepts `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER[@ENDPOINT]`, `apple-container://NAME`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]`. See [Target spellings](environments.md#target-spellings).
 
 ### internal fence and cli options
 
 | Option | Of | Value | What it does |
 | --- | --- | --- | --- |
 | `--policy` | `fence` | `JSON` or `@PATH` | The fence policy, or a file holding it. |
-| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries loopback across the network namespace. Requires `--report`. |
+| `--relay` | `fence` | optional `DIR` | Runs as PID 1 in a bubblewrap fence, forwarding signals and reaping children, and does not start the program while it holds any capability. With `DIR`, also carries the fence's proxy out across the network namespace, through the socket in `DIR`. Requires `--report`. |
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
+| `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |

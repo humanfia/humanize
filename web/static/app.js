@@ -14,6 +14,7 @@ import { dismiss, windowStrip } from './layers.js'
 import { mountSidebar } from './sidebar.js'
 import { bar, kept, settlePanel, toggleSidebar } from './shell.js'
 import { paint } from './themes.js'
+import { watchViewport } from './viewport.js'
 import './ui.js'
 import './importing.js'
 import './installs.js'
@@ -442,6 +443,8 @@ requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector('
 
 // The chosen theme's pictures, after its colours, which theme.js painted before the page was.
 paint()
+// Keep the composer dock, panels and dialogs above an on-screen keyboard as visualViewport moves.
+watchViewport()
 
 window.addEventListener('hmz:out', () => {
   if (out) return

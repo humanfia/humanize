@@ -21,6 +21,7 @@ from hmz.flows import (
     CapabilityMissing,
     ClaudeCodeAgent,
     CostExceeded,
+    CostUnknown,
     CPUEnvMixin,
     DockerEnv,
     DurationExceeded,
@@ -55,7 +56,9 @@ from hmz.flows import (
     flow,
     load,
 )
+from hmz.model.budget import Counting, Strictness
 from hmz.runtime.epic import Epic, outlay, read
+from hmz.runtime.epic.spend import Spent
 from hmz.runtime.flowing import engine, fakes, journaling, loading
 from hmz.runtime.flowing.engine import (
     DEPTH,
@@ -818,7 +821,7 @@ async def test_a_run_that_cannot_write_down_what_a_turn_spent_keeps_no_more(
 async def test_a_run_gone_while_a_turn_was_under_way_spent_what_is_not_known(
     tmp_path: Path,
 ) -> None:
-    counted: list[float | None] = []
+    counted: list[Spent | None] = []
     with Epic("f", "t", tmp_path, resumable=True) as written:
 
         def reply(prompt: str, **_: object) -> str:
@@ -835,7 +838,7 @@ async def test_a_run_gone_while_a_turn_was_under_way_spent_what_is_not_known(
         # Each turn over, and none under way: what it spent, in dollars.
         counted.append(outlay(written.path))
 
-    assert counted == [None, None, 4.0]
+    assert counted == [None, None, Spent(4.0, Counting.EXACT)]
 
 
 class Both(AgentCollection):
@@ -846,7 +849,7 @@ class Both(AgentCollection):
 async def test_a_question_waited_on_hides_no_turn_from_what_a_run_spent(
     tmp_path: Path,
 ) -> None:
-    counted: list[float | None] = []
+    counted: list[Spent | None] = []
     asked, answered = asyncio.Event(), asyncio.Event()
 
     async def answers(prompt: str, **_: object) -> str:
@@ -882,7 +885,7 @@ async def test_a_question_waited_on_hides_no_turn_from_what_a_run_spent(
             recorder=Recorder(written),
         )
 
-    assert counted == [None, 2.0]
+    assert counted == [None, Spent(2.0, Counting.EXACT)]
 
 
 async def test_what_could_not_all_be_priced_leaves_what_a_run_spent_not_known(
@@ -895,7 +898,8 @@ async def test_what_could_not_all_be_priced_leaves_what_a_run_spent_not_known(
 
         async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
             del request
-            sink.add(cost=1.0, output_tokens=5, duration=1.0, complete=next(priced))
+            counting = Counting.EXACT if next(priced) else Counting.UNKNOWN
+            sink.add(cost=1.0, output_tokens=5, duration=1.0, counting=counting)
             return "done"
 
     monkeypatch.setattr(fakes, "FakeSession", Unpriced)
@@ -909,6 +913,72 @@ async def test_what_could_not_all_be_priced_leaves_what_a_run_spent_not_known(
     # Counted as far as it was priced, and made no more known by a turn priced whole after.
     assert (spent.cost, spent.cost_complete) == (2.0, False)
     assert outlay(written.path) is None
+    ran = read(written.path)
+    assert ran is not None
+    assert ran.spent == {"output_tokens": 10, "seconds": 2.0}
+
+
+async def test_spending_past_what_a_float_holds_stops_a_strict_turn_as_not_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Overflowing(FakeSession):
+        """A session whose turn spends two sums a float holds, which together it does not."""
+
+        async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
+            del request
+            sink.add(cost=1e308, output_tokens=1, duration=0.0)
+            sink.add(cost=1e308, output_tokens=1, duration=0.0)
+            return "done"
+
+    monkeypatch.setattr(fakes, "FakeSession", Overflowing)
+    impl, drivers, environments, outworlder = await fakes.filled(
+        twice,
+        agents={"coder": FakeAgentDriver()},
+        envs=None,
+        outworlder=None,
+        caller={},
+    )
+    # Under a graceful cost a float holds: the sum past it is no sum of dollars, so what was
+    # spent is not known, and the turn is stopped as such rather than let run on.
+    with pytest.raises(CostUnknown):
+        await engine.run_flow(
+            impl,
+            "go",
+            agents=drivers,
+            envs=environments,
+            params={},
+            budget=Budget(cost=1.7e308),
+            outworlder=outworlder,
+            local=FakeEnvDriver(workdir="/here"),
+            strict=Strictness.EXACT,
+        )
+
+
+async def test_what_is_accounted_is_kept_apart_and_counted_along_the_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Accounted(FakeSession):
+        """A session whose turns spend what is accounted rather than exact."""
+
+        async def turn(self, request: TurnRequest, sink: UsageSink) -> Any:
+            del request
+            sink.add(
+                cost=1.0, output_tokens=5, duration=1.0, counting=Counting.ACCOUNTED
+            )
+            return "done"
+
+    monkeypatch.setattr(fakes, "FakeSession", Accounted)
+    with Epic("f", "t", tmp_path, resumable=True) as written:
+        recorder = Recorder(written)
+        await run_fake(
+            twice, "go", agents={"coder": FakeAgentDriver()}, recorder=recorder
+        )
+
+    spent = recorder.usage()
+    assert (spent.cost, spent.cost_complete, spent.cost_accounted) == (2.0, False, True)
+    # Kept apart, and counted along its line as accounted, which a resume holding only
+    # what is exact refuses; shown as no cost, as an accounted figure is no exact one.
+    assert outlay(written.path) == Spent(2.0, Counting.ACCOUNTED)
     ran = read(written.path)
     assert ran is not None
     assert ran.spent == {"output_tokens": 10, "seconds": 2.0}

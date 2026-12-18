@@ -4,8 +4,9 @@
 // closes them as a desktop app's are closed: by a press elsewhere, Escape, the focus leaving, a
 // scroll that takes away what one stands by, the window sized or left, the page gone elsewhere.
 // The tooltip and a box's completions yield to all of it; and each is put by what opened it
-// here, against the window. Imports nothing, and keeps the chain without a document, so that
-// it is tested without one.
+// here, against the window. Keeps the chain without a document, so that it is tested without one.
+
+import { visibleBox } from './viewport.js'
 
 /**
  * One thing that floats.
@@ -22,6 +23,9 @@
  * @property {HTMLElement|null} [back] What has the focus back as it closes, in place of the anchor.
  * @property {Element|null} [over] What one with no anchor was opened over, a menu at the pointer:
  *   scrolled away, it closes as one whose anchor was.
+ * @property {(target: EventTarget | null) => boolean} [keep] Whether the press that opened it is
+ *   still going and `target` is what it was opened over: a focus move there then does not
+ *   close it.
  * @property {'within'} [escape] `within` where Escape closes it only while the focus is inside
  *   it: one that stands by a whole pane, whose other keys are the pane's own.
  */
@@ -68,7 +72,8 @@ function layerOf(target) {
 function boxed(el) {
   if (!el.getBoundingClientRect) return true
   const box = el.getBoundingClientRect()
-  return box.width > 0 && box.height > 0 && box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth
+  const vp = visibleBox()
+  return box.width > 0 && box.height > 0 && box.bottom > vp.top && box.right > vp.left && box.top < vp.bottom && box.left < vp.right
 }
 
 /** Whether what a layer draws is gone without its closer: taken out of the page, or hidden with what holds it. */
@@ -263,6 +268,8 @@ export function modal(dialog, away = '') {
 /** Room kept between whatever floats and the window's edge, and between it and what opened it. */
 export const EDGE = 8
 export const GAP = 6
+/** Least height a popup is given to scroll in when the visible viewport is squeezed. */
+export const FLOOR = 80
 /** How far under a bar's line what opens from the bar stands, where that is further than by what opened it. */
 const CLEAR = 4
 
@@ -290,17 +297,18 @@ export function place(pop, anchor, { align = 'start', up = false, span = false, 
   const under = Math.max(Math.max(box.bottom, also.bottom) + GAP, bar ? bar.bottom + CLEAR : 0)
   if (span) pop.style.width = `${box.width}px`
   pop.style.removeProperty('--room')
+  const vp = visibleBox()
   // Measured from the window's own edge: where it last stood, or stands before it is placed,
   // the window's far edge may leave it narrower than it is.
   pop.style.left = '0'
-  const room = { below: innerHeight - under - EDGE, above: top - GAP - EDGE }
+  const room = { below: vp.bottom - under - EDGE, above: top - GAP - vp.top - EDGE }
   const [first, second] = up ? ['above', 'below'] : ['below', 'above']
   const side = pop.offsetHeight <= room[first] || room[first] >= room[second] ? first : second
-  pop.style.setProperty('--room', `${Math.max(room[side], 80)}px`)
+  pop.style.setProperty('--room', `${Math.max(room[side], FLOOR)}px`)
   const { offsetWidth: wide, offsetHeight: tall } = pop
-  pop.style.top = `${side === 'below' ? under : Math.max(EDGE, top - GAP - tall)}px`
+  pop.style.top = `${side === 'below' ? under : Math.max(vp.top + EDGE, top - GAP - tall)}px`
   const left = align === 'end' ? box.right - wide : box.left
-  pop.style.left = `${Math.max(EDGE, Math.min(left, innerWidth - wide - EDGE))}px`
+  pop.style.left = `${Math.max(vp.left + EDGE, Math.min(left, vp.right - wide - EDGE))}px`
 }
 
 /** Says that what a popup holds was drawn again, of another size: it is placed again at once. */
@@ -324,6 +332,9 @@ export function follow(pop, anchor, how) {
   })
   grown.observe(pop)
   addEventListener('resize', again)
+  const vv = page?.visualViewport
+  vv?.addEventListener('resize', again)
+  vv?.addEventListener('scroll', again)
   // What draws another thing in it says so (`redrawn`), and it is placed before it is seen:
   // a menu over its button would else stand a frame on the button.
   pop.addEventListener('redrawn', again)
@@ -331,6 +342,8 @@ export function follow(pop, anchor, how) {
     grown.disconnect()
     cancelAnimationFrame(frame)
     removeEventListener('resize', again)
+    vv?.removeEventListener('resize', again)
+    vv?.removeEventListener('scroll', again)
     pop.removeEventListener('redrawn', again)
   }
 }
@@ -405,8 +418,14 @@ if (page && typeof document !== 'undefined') {
   document.addEventListener('focusin', (event) => {
     drop()
     const at = layerOf(event.target)
+    const top = stack.at(-1)
+    // A press that opened a menu over something may move the focus into what it was opened
+    // over, as a phone's long press does; that focus move is the press's, not a new one, and
+    // the menu keeps the keys, without a ring.
+    const kept = top?.keep?.(event.target)
+    if (kept) (top.node.querySelector('.choice.chosen') || top.node.querySelector('button, a'))?.focus({ preventScroll: true, focusVisible: false })
     strayed = pressing && at < 0 ? layerOf(event.relatedTarget) : -1
-    if (!pressing && event.target !== away) shut(at + 1, NEVER)
+    if (!pressing && event.target !== away && !kept) shut(at + 1, NEVER)
     away = null
   })
   // What a layer stands by scrolled away, it closes rather than chase it. A menu at the pointer

@@ -33,10 +33,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.atomic import synced
+from hmz.model.budget import Counting
 from hmz.model.epics import Liveness
 
 from .replay import LOST, framed
-from .spend import dollars, owed
+from .spend import Spent, dollars, owed
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Sequence
@@ -45,6 +46,7 @@ __all__ = [
     "ACCOUNTING",
     "HELD",
     "PICKING",
+    "SPENT_BEFORE_ACCOUNTED",
     "TAKEN",
     "Taking",
     "Uncarried",
@@ -52,6 +54,7 @@ __all__ = [
     "Unsaved",
     "alone",
     "attempted",
+    "before",
     "certified",
     "checked",
     "claims",
@@ -75,11 +78,20 @@ __all__ = [
 ]
 
 #: The rule what an epic spent is written under, as its `began` says it (`cost_accounting`): a
-#: figure says its cost exactly where that is all the epic had spent -- with no turn of it
-#: under way, every token of it priced, a sum of dollars -- and what its line spent before it
-#: was counted under the same rule. A record that does not say it was written before that
-#: rule, and a cost it says may leave out what could not be priced.
-ACCOUNTING = 1
+#: figure says its cost where that is all the epic had spent -- with no turn of it under way,
+#: every token of it priced as itself at the service tier that served it, no web search among
+#: it, a sum of dollars -- exactly, or apart as accounted where some of it was counted from a
+#: backend's own per-response records; and what its line spent before it was counted under
+#: the same rule, marked the same way. Raised whenever the rule comes to count more than it
+#: did: 3 since accounted costs were kept, 2 since service tiers and web searches were, 1
+#: before. A record that does not say this rule was written before it, and a cost it says may
+#: leave out what it could not price, price it short, or be accounted unmarked.
+ACCOUNTING = 3
+
+#: Where a `began` says what its line spent before it where some of that was accounted rather
+#: than exact, its `spent_before` then null: what a reader that knows nothing of it takes for a
+#: line it cannot count, an earlier Humanize among them.
+SPENT_BEFORE_ACCOUNTED = "spent_before_accounted"
 
 #: What claims an epic for the one that picked it up, in its own directory, naming that one:
 #: made once that one is in place, so that it outlives it -- an epic is picked up once, whatever
@@ -1005,14 +1017,14 @@ class Taking:
     Attributes:
       source: The epic's directory.
       journal: Its journal, as read and checked: what the new epic goes on from.
-      spent: What its line spent, it included, in US dollars, or None where that cannot be
-        counted.
+      spent: What its line spent, it included, in US dollars, and how well that is known;
+        or None where that cannot be counted.
       certified: Whether that is counted under the rule in force (:func:`certified`).
     """
 
     source: Path
     journal: bytes
-    spent: float | None
+    spent: Spent | None
     certified: bool
 
     def claim(self, name: str) -> None:
@@ -1209,21 +1221,21 @@ def staged(under: Path, name: str) -> Path:
 # ---------------------------------------------------------------------------- the spend
 
 
-def outlay(epic: Path) -> float | None:
-    """What a line of epics spent up to one, it included, in US dollars.
+def outlay(epic: Path) -> Spent | None:
+    """What a line of epics spent up to one, it included, in US dollars, and how well.
 
     Off the epic's own record: what it spent, by its openings' figures, and what its line had
-    spent before it, which its `began` says (`spent_before`). A record written before epics
+    spent before it, which its `began` says (:func:`before`). A record written before epics
     said that, which picked one up, is read further back (:func:`_back`).
 
     Args:
       epic: The epic's directory.
 
     Returns:
-      The sum, or None where it cannot be counted: a line that is not one, a record that
-      cannot be read whole, an opening that says no figure of what it spent, or a figure
-      that is not one, a `null` its `began` carried on, or an epic before it that is not
-      there.
+      The sum, accounted where any of it is; or None where it cannot be counted: a line that
+      is not one, a record that cannot be read whole, an opening that says no figure of what
+      it spent, or a figure that is not one, a `null` its `began` carried on, or an epic
+      before it that is not there.
     """
     from . import journal
 
@@ -1231,6 +1243,7 @@ def outlay(epic: Path) -> float | None:
     if why or not counted:
         return None
     whole = 0.0
+    counting = Counting.EXACT
     began: dict[str, Any] = {}
     for at in chain:
         try:
@@ -1240,14 +1253,41 @@ def outlay(epic: Path) -> float | None:
         own = owed(events)
         if own is None:
             return None
-        whole += own
+        whole += own.cost
+        counting = min(counting, own.counting)
         began = events[0]
-    if "spent_before" in began:
-        before = dollars(began["spent_before"])
-        if before is None:
+    if _says_before(began):
+        said = before(began)
+        if said is None:
             return None
-        whole += before
-    return whole if math.isfinite(whole) else None
+        whole += said.cost
+        counting = min(counting, said.counting)
+    return Spent(whole, counting) if math.isfinite(whole) else None
+
+
+def _says_before(began: dict[str, Any]) -> bool:
+    """Whether a `began` says anything of what its line spent before it, as either key."""
+    return "spent_before" in began or SPENT_BEFORE_ACCOUNTED in began
+
+
+def before(began: dict[str, Any]) -> Spent | None:
+    """What a `began` says its line spent before it, and how well, by one rule.
+
+    Exact where `spent_before` is a sum of dollars and :data:`SPENT_BEFORE_ACCOUNTED` is not
+    there; accounted where `spent_before` is there and null and that is a sum of dollars; not
+    known otherwise -- a null alone, both as sums, the accounted one without a null beside it,
+    or one that is no sum.
+
+    Args:
+      began: The `began` of an epic that picked another up.
+    """
+    if SPENT_BEFORE_ACCOUNTED not in began:
+        cost = dollars(began.get("spent_before"))
+        return None if cost is None else Spent(cost, Counting.EXACT)
+    if "spent_before" not in began or began["spent_before"] is not None:
+        return None
+    cost = dollars(began[SPENT_BEFORE_ACCOUNTED])
+    return None if cost is None else Spent(cost, Counting.ACCOUNTED)
 
 
 def certified(epic: Path) -> bool:
@@ -1318,7 +1358,7 @@ def _back(epic: Path) -> tuple[list[Path], bool, str]:
             return counting, counted, "it says it goes on from no epic it could"
         if before in seen:
             return counting, counted, "it goes on from itself"
-        counted = counted or "spent_before" in began or not said
+        counted = counted or _says_before(began) or not said
         if not said:
             return counting, counted, ""
         at = at.parent / before

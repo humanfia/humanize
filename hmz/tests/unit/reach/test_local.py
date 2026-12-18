@@ -16,13 +16,10 @@ import hmz.reach.link
 from hmz import where
 from hmz.reach import local
 from hmz.reach.local import Daemon
-from hmz.rpc import RpcError
+from hmz.rpc import PROTOCOL, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-#: The protocol version every daemon here speaks.
-PROTOCOL = "4.8.0"
 
 
 def test_all_names_what_the_module_offers() -> None:

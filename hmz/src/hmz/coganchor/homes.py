@@ -57,7 +57,6 @@ import re
 import secrets
 import shutil
 import stat
-import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
@@ -65,7 +64,7 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.atomic import creates, writes
 from hmz.coganchor.beneath import Resolved, unlinked
-from hmz.places import machine
+from hmz.places import machine, private_directory
 
 if TYPE_CHECKING:
     import sqlite3
@@ -586,9 +585,13 @@ def build(
     )
 
 
-#: A virtual home's own name, as :func:`_made` makes it: one a path written down in
-#: an earlier home names, whatever the directory it was made in.
-_HOMED = re.compile(r"hmz\.[a-z0-9_]{8}")
+#: What may follow `hmz.` in a name :func:`_made` makes, as :func:`tempfile.mkdtemp` picks them.
+_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+
+#: A name :func:`_made` makes, a virtual home's or an agent's directory of homes': one a path
+#: written down in an earlier home names, whatever the directory it was made in, and the only
+#: one a sweep takes away (:func:`_swept`). coganchor's `homed` matches the same names.
+_HOMED = re.compile(rf"hmz\.[{_LETTERS}]{{8}}")
 
 
 def _left(at: Path, path: str) -> str | None:
@@ -903,12 +906,11 @@ def _owned(found: Resolved, at: Path) -> bool:
     return found.at.startswith(f"{at}/")
 
 
-#: What may follow `hmz.` in a virtual home's own name, as :func:`tempfile.mkdtemp` picks it.
-_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789_"
-
-
 def _made(into: int) -> str:
     """Makes a directory of its own, mode `0700`, in the one held at `into`.
+
+    A virtual home, in its agent's directory of homes; or that directory, in `homes`
+    (:func:`homing`).
 
     Returns:
       Its name there, as :data:`_HOMED` matches one.
@@ -1007,6 +1009,10 @@ def _back(entry: Path, whence: Path, home: Home, *, made: bool = False) -> None:
 #: moment between the two.
 _SWEPT_AFTER = 60.0
 
+#: How `homes`, and an agent's directory of homes in it, are held: to be read or locked, never
+#: through a link at their own name.
+_HELD = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
 
 #: In an agent's directory of homes, beside them: what is written for the agent's CLI to load
 #: -- an extension, a configuration -- which its processes read and none of them changes
@@ -1034,40 +1040,66 @@ def homing() -> tuple[Path, Callable[[], None]]:
     agent is, so that one whose process went without taking it away -- killed, or crashed --
     is swept away as a later one is made: nothing else cleans them away there.
 
+    `homes` must be what the machine directory must be, a directory of this user's that nobody
+    else can write (:func:`hmz.places.private_directory`). It is held open while the agent is,
+    and making this directory in it, locking it, sweeping those left behind and taking it away
+    all go through that descriptor, never through a link.
+
     Returns:
       The directory, every link in its path followed, and what takes it away again: what is
       in it, and its lock.
+
+    Raises:
+      PermissionError: If `homes` is not a directory of this user's that nobody else can
+        write: a link is not.
     """
-    root = machine() / "homes"
+    root = Path(os.path.realpath(machine()), "homes")
     with contextlib.suppress(FileExistsError):
         root.mkdir(mode=0o700)
-    _swept(root)
-    made = os.path.realpath(tempfile.mkdtemp(prefix="hmz.", dir=root))
-    held = os.open(made, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    if not private_directory(root):
+        raise PermissionError(
+            f"{root} is not a directory only this user can write; remove it"
+        )
+    into = os.open(root, _HELD)
+    try:
+        _swept(into)
+        name = _made(into)
+        held = os.open(name, _HELD, dir_fd=into)
+    except BaseException:
+        os.close(into)
+        raise
+    made = root / name
     try:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        _spaced(held, made)
-        for name in (GIVEN, UNPACKED, STAGED):
-            Path(made, name).mkdir(mode=0o700)
+        _spaced(held, str(made))
+        for one in (GIVEN, UNPACKED, STAGED):
+            os.mkdir(one, 0o700, dir_fd=held)
     except BaseException:
         os.close(held)
-        shutil.rmtree(made, ignore_errors=True)
+        shutil.rmtree(name, dir_fd=into, ignore_errors=True)
+        os.close(into)
         raise
 
     def unmade() -> None:
-        shutil.rmtree(made, ignore_errors=True)
+        shutil.rmtree(name, dir_fd=into, ignore_errors=True)
         os.close(held)
+        os.close(into)
 
-    return Path(made), unmade
+    return made, unmade
 
 
-def _swept(root: Path) -> None:
-    """Takes away each directory of homes in `root` left behind: unlocked, and not just made."""
+def _swept(into: int) -> None:
+    """Takes away each directory of homes in `into` left behind: unlocked, and not just made.
+
+    Only one of the names :func:`_made` makes (:data:`_HOMED`).
+    """
     try:
-        entries = list(os.scandir(root))
+        entries = list(os.scandir(into))
     except OSError:
         return
     for entry in entries:
+        if not _HOMED.fullmatch(entry.name):
+            continue
         try:
             if (
                 not entry.is_dir(follow_symlinks=False)
@@ -1075,9 +1107,7 @@ def _swept(root: Path) -> None:
                 < _SWEPT_AFTER
             ):
                 continue
-            held = os.open(
-                entry.path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-            )
+            held = os.open(entry.name, _HELD, dir_fd=into)
         except OSError:
             continue
         try:
@@ -1085,6 +1115,6 @@ def _swept(root: Path) -> None:
         except OSError:
             continue  # its agent holds it still
         else:
-            shutil.rmtree(entry.path, ignore_errors=True)
+            shutil.rmtree(entry.name, dir_fd=into, ignore_errors=True)
         finally:
             os.close(held)

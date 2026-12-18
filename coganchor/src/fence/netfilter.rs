@@ -1,13 +1,17 @@
-//! The seccomp filters that finish cutting the network: one refusing every socket but Unix,
-//! netlink and TCP, and one stopping `bind` and `listen` for a supervisor outside to decide.
-//! Port of the socket and listen filters of `hmz.coganchor.linux.seccomp`. [Unit 4]
+//! The seccomp filters of a fence. Two finish cutting the network: one refusing every socket
+//! but Unix, netlink and TCP, and one stopping `bind` and `listen` for a supervisor outside to
+//! decide; they port the socket and listen filters of `hmz.coganchor.linux.seccomp`. The third,
+//! which every Landlock wall holds, refuses what Landlock leaves open of the user's other
+//! processes: changing their resource limits, and the priority of a process group or of all of
+//! a user's processes ([`process_program`]). [Unit 4]
 //!
 //! Assembled by hand rather than with `seccompiler`, which has no `SECCOMP_RET_USER_NOTIF`
-//! and cannot install with `SECCOMP_FILTER_FLAG_NEW_LISTENER`; the two programs are short
-//! enough to read as the Python writes them. Also here are the user-notification calls the
-//! supervisor ([`crate::fence::loopback`]) answers with.
+//! and cannot install with `SECCOMP_FILTER_FLAG_NEW_LISTENER`; the programs are short enough
+//! to read whole. Also here are the user-notification calls the supervisor
+//! ([`crate::fence::loopback`]) answers with.
 
 use std::io;
+use std::sync::OnceLock;
 
 use crate::fence::policy::last_os_error;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
@@ -17,6 +21,9 @@ mod nr {
     pub const SOCKET: u32 = 41;
     pub const BIND: u32 = 49;
     pub const LISTEN: u32 = 50;
+    pub const SETPRIORITY: u32 = 141;
+    pub const IOPRIO_SET: u32 = 251;
+    pub const PRLIMIT64: u32 = 302;
     pub const IO_URING_SETUP: u32 = 425;
     pub const SECCOMP: libc::c_long = 317;
     pub const PIDFD_GETFD: libc::c_long = 438;
@@ -29,6 +36,9 @@ mod nr {
     pub const SOCKET: u32 = 198;
     pub const BIND: u32 = 200;
     pub const LISTEN: u32 = 201;
+    pub const IOPRIO_SET: u32 = 30;
+    pub const SETPRIORITY: u32 = 140;
+    pub const PRLIMIT64: u32 = 261;
     pub const IO_URING_SETUP: u32 = 425;
     pub const SECCOMP: libc::c_long = 277;
     pub const PIDFD_GETFD: libc::c_long = 438;
@@ -66,6 +76,13 @@ const OFFSET_ARGS: u32 = 16;
 const X32_BIT: u32 = 0x4000_0000;
 /// `SOCK_TYPE_MASK`.
 const SOCK_TYPE_MASK: u32 = 0xF;
+
+/// `setpriority`'s `PRIO_PGRP` and `PRIO_USER`: a process group, and every process of a user.
+const PRIO_PGRP: u32 = 1;
+const PRIO_USER: u32 = 2;
+/// `ioprio_set`'s `IOPRIO_WHO_PGRP` and `IOPRIO_WHO_USER`, the same.
+const IOPRIO_WHO_PGRP: u32 = 2;
+const IOPRIO_WHO_USER: u32 = 3;
 
 /// `sizeof(struct seccomp_notif)`, `sizeof(struct seccomp_notif_resp)`,
 /// `sizeof(struct seccomp_data)`.
@@ -164,8 +181,15 @@ fn assemble(body: &[Step]) -> Vec<libc::sock_filter> {
         .collect()
 }
 
+/// The low half of an argument, on the little-endian machines the fence is built for: all of
+/// an `int` the kernel reads.
 fn arg(index: u32) -> u32 {
     OFFSET_ARGS + 8 * index
+}
+
+/// The high half of an argument.
+fn high(index: u32) -> u32 {
+    arg(index) + 4
 }
 
 /// The program refusing every socket but a TCP one, a Unix one or a netlink one, and
@@ -216,6 +240,47 @@ pub fn listen_program() -> Vec<libc::sock_filter> {
     ])
 }
 
+/// The program refusing, with `EPERM`, what a fenced program would change of a process
+/// outside its own: `prlimit64` naming a process and giving a new limit (pid 0 is the caller
+/// itself, and a new limit of NULL only reads), and `setpriority` and `ioprio_set` of a process
+/// group or of every process of a user. Everything else is let through: the per-process forms
+/// of the priority calls, by which a program tunes its own threads, among it. A foreign
+/// architecture or an x32 number fails with `ENOSYS`, as a kernel without that entry says.
+pub fn process_program() -> Vec<libc::sock_filter> {
+    assemble(&[
+        insn(LD_W_ABS, By(0), By(0), OFFSET_ARCH),
+        insn(JMP_JEQ_K, By(0), To("nosys"), nr::AUDIT_ARCH),
+        insn(LD_W_ABS, By(0), By(0), OFFSET_NR),
+        insn(JMP_JGE_K, To("nosys"), By(0), X32_BIT),
+        insn(JMP_JEQ_K, To("limits"), By(0), nr::PRLIMIT64),
+        insn(JMP_JEQ_K, To("priority"), By(0), nr::SETPRIORITY),
+        insn(JMP_JEQ_K, To("io"), To("allow"), nr::IOPRIO_SET),
+        // A new limit is given where either half of its pointer is set.
+        Step::Label("limits"),
+        insn(LD_W_ABS, By(0), By(0), high(2)),
+        insn(JMP_JEQ_K, By(0), To("pid"), 0),
+        insn(LD_W_ABS, By(0), By(0), arg(2)),
+        insn(JMP_JEQ_K, To("allow"), By(0), 0),
+        Step::Label("pid"),
+        insn(LD_W_ABS, By(0), By(0), arg(0)),
+        insn(JMP_JEQ_K, To("allow"), To("deny"), 0),
+        Step::Label("priority"),
+        insn(LD_W_ABS, By(0), By(0), arg(0)),
+        insn(JMP_JEQ_K, To("deny"), By(0), PRIO_PGRP),
+        insn(JMP_JEQ_K, To("deny"), To("allow"), PRIO_USER),
+        Step::Label("io"),
+        insn(LD_W_ABS, By(0), By(0), arg(0)),
+        insn(JMP_JEQ_K, To("deny"), By(0), IOPRIO_WHO_PGRP),
+        insn(JMP_JEQ_K, To("deny"), To("allow"), IOPRIO_WHO_USER),
+        Step::Label("allow"),
+        insn(RET_K, By(0), By(0), RET_ALLOW),
+        Step::Label("deny"),
+        insn(RET_K, By(0), By(0), RET_ERRNO | libc::EPERM as u32),
+        Step::Label("nosys"),
+        insn(RET_K, By(0), By(0), RET_ERRNO | libc::ENOSYS as u32),
+    ])
+}
+
 /// Sets `no_new_privs` and installs one program; returns what the kernel returned.
 fn load(program: &[libc::sock_filter], flags: libc::c_uint) -> io::Result<libc::c_long> {
     // SAFETY: integer arguments only.
@@ -246,6 +311,12 @@ pub fn install_socket_filter() -> io::Result<()> {
     load(&socket_program(), 0).map(drop)
 }
 
+/// Installs the process filter on the calling thread ([`process_program`]), which everything it
+/// starts inherits.
+pub fn install_process_filter() -> io::Result<()> {
+    load(&process_program(), 0).map(drop)
+}
+
 /// Installs the `bind`/`listen` user-notification filter, returning its listener descriptor.
 /// `EBUSY` means the caller is already inside a fence that cuts the network.
 pub fn install_listener() -> io::Result<OwnedFd> {
@@ -254,19 +325,51 @@ pub fn install_listener() -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd as RawFd) })
 }
 
+/// Whether this process may install the process filter ([`process_program`]): asked once, of
+/// a child that installs it and exits, since a machine may offer the action and still refuse
+/// the filter.
+pub fn filterable() -> bool {
+    static FILTERABLE: OnceLock<bool> = OnceLock::new();
+    *FILTERABLE.get_or_init(|| {
+        if !offers(RET_ERRNO) {
+            return false;
+        }
+        let program = process_program();
+        let fprog = libc::sock_fprog {
+            len: u16::try_from(program.len()).expect("a short program"),
+            filter: program.as_ptr().cast_mut(),
+        };
+        // SAFETY: the child makes only raw syscalls on what was made before the fork, and leaves
+        // with `_exit`: a process with threads may fork it.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            // SAFETY: integer arguments, and `fprog`, alive in the child, for the kernel to copy.
+            let installed = unsafe {
+                libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+                    && libc::syscall(
+                        nr::SECCOMP,
+                        SECCOMP_SET_MODE_FILTER,
+                        0 as libc::c_uint,
+                        &fprog as *const libc::sock_fprog,
+                    ) == 0
+            };
+            // SAFETY: leaving the forked child at once.
+            unsafe { libc::_exit(if installed { 0 } else { 1 }) };
+        }
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-pointer.
+        while pid > 0 && unsafe { libc::waitpid(pid, &mut status, libc::__WALL) } != pid {
+            if io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                return false;
+            }
+        }
+        pid > 0 && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+    })
+}
+
 /// Whether this kernel has user notifications of the sizes this build was written against.
 pub fn notifiable() -> bool {
-    let action: u32 = RET_USER_NOTIF;
-    // SAFETY: `action` is a valid u32 for the kernel to read.
-    if unsafe {
-        libc::syscall(
-            nr::SECCOMP,
-            SECCOMP_GET_ACTION_AVAIL,
-            0,
-            &action as *const u32,
-        )
-    } != 0
-    {
+    if !offers(RET_USER_NOTIF) {
         return false;
     }
     let mut sizes = [0u16; 3];
@@ -275,6 +378,19 @@ pub fn notifiable() -> bool {
         return false;
     }
     sizes == [NOTIF_SIZE as u16, RESP_SIZE as u16, DATA_SIZE as u16]
+}
+
+/// Whether a filter may return `action` here (`SECCOMP_GET_ACTION_AVAIL`).
+fn offers(action: u32) -> bool {
+    // SAFETY: `action` is a valid u32 for the kernel to read.
+    unsafe {
+        libc::syscall(
+            nr::SECCOMP,
+            SECCOMP_GET_ACTION_AVAIL,
+            0,
+            &action as *const u32,
+        ) == 0
+    }
 }
 
 fn ioctl(fd: RawFd, request: u64, argument: *mut libc::c_void, name: &str) -> io::Result<()> {
@@ -353,6 +469,105 @@ mod tests {
         assert_eq!(IOCTL_NOTIF_RECV, 0xC050_2100);
         assert_eq!(IOCTL_NOTIF_SEND, 0xC018_2101);
         assert_eq!(IOCTL_NOTIF_ID_VALID, 0x4008_2102);
+    }
+
+    /// The process filter as the kernel runs it, in a child of its own, since a filter cannot
+    /// be taken back: each call that would change another process, or a process group, or a
+    /// user's processes, is refused before the kernel looks for it, where unfiltered it would
+    /// have found none to change (`ESRCH`); reading, and changing the caller itself, are not.
+    #[test]
+    fn the_process_filter_refuses_changing_others_and_nothing_of_the_caller() {
+        // Whether this kernel has filters at all, and not whether this program installs, which
+        // the child checks.
+        if !offers(RET_ERRNO) {
+            return;
+        }
+        // Above any pid, process group and user id in use, so no call reaches anything.
+        const NOBODY: libc::c_long = 0x7FFF_FFFE;
+        const NOFILE: libc::c_long = libc::RLIMIT_NOFILE as libc::c_long;
+        // `IOPRIO_PRIO_VALUE(IOPRIO_CLASS_BE, 4)`.
+        const BEST_EFFORT: libc::c_long = (2 << 13) | 4;
+        let program = process_program();
+        // SAFETY: the child makes only raw syscalls on what was made before, and leaves with
+        // `_exit`.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            let failed = (|| -> i32 {
+                if load(&program, 0).is_err() {
+                    return 100;
+                }
+                let mut held = libc::rlimit64 {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                let at = &mut held as *mut libc::rlimit64;
+                let none = std::ptr::null_mut::<libc::rlimit64>();
+                // SAFETY: the caller's own limit read into `held`.
+                if unsafe { libc::syscall(libc::SYS_prlimit64, 0, NOFILE, none, at) } != 0 {
+                    return 101;
+                }
+                // SAFETY: getpriority and ioprio_get take integers only.
+                let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+                // SAFETY: as above.
+                let io = unsafe { libc::syscall(libc::SYS_ioprio_get, 1, 0) };
+                let (limits, priority, ioprio) = (
+                    libc::SYS_prlimit64,
+                    libc::SYS_setpriority,
+                    libc::SYS_ioprio_set,
+                );
+                let x32 = libc::c_long::from(X32_BIT) | limits;
+                let (group, user, own) = (
+                    libc::PRIO_PGRP as libc::c_long,
+                    libc::PRIO_USER as libc::c_long,
+                    libc::PRIO_PROCESS as libc::c_long,
+                );
+                let (at, nice) = (at as libc::c_long, libc::c_long::from(nice));
+                let (io_group, io_user) = (
+                    libc::c_long::from(IOPRIO_WHO_PGRP),
+                    libc::c_long::from(IOPRIO_WHO_USER),
+                );
+                // Each call, and the errno it must fail with, 0 where it must succeed.
+                let calls: [(libc::c_long, [libc::c_long; 4], i32); 10] = [
+                    (limits, [NOBODY, NOFILE, at, 0], libc::EPERM),
+                    (limits, [NOBODY, NOFILE, 0, at], libc::ESRCH),
+                    (limits, [0, NOFILE, at, 0], 0),
+                    (priority, [group, NOBODY, 0, 0], libc::EPERM),
+                    (priority, [user, NOBODY, 0, 0], libc::EPERM),
+                    (priority, [own, 0, nice, 0], 0),
+                    (ioprio, [io_group, NOBODY, BEST_EFFORT, 0], libc::EPERM),
+                    (ioprio, [io_user, NOBODY, BEST_EFFORT, 0], libc::EPERM),
+                    (ioprio, [1, 0, io, 0], 0),
+                    (x32, [NOBODY, NOFILE, 0, at], libc::ENOSYS),
+                ];
+                for (step, (number, [a, b, c, d], errno)) in calls.into_iter().enumerate() {
+                    // SAFETY: each call's pointers are `held` or NULL.
+                    let done = unsafe { libc::syscall(number, a, b, c, d) };
+                    let said = if done == 0 {
+                        0
+                    } else {
+                        std::io::Error::last_os_error().raw_os_error().unwrap_or(-1)
+                    };
+                    if said != errno {
+                        return step as i32 + 1;
+                    }
+                }
+                0
+            })();
+            // SAFETY: leaving the forked child at once.
+            unsafe { libc::_exit(failed) };
+        }
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-pointer.
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        assert!(
+            libc::WIFEXITED(status),
+            "the child ended by signal: {status:#x}"
+        );
+        assert_eq!(
+            libc::WEXITSTATUS(status),
+            0,
+            "the step the child names failed (1-based; 100 loading, 101 reading its limit)"
+        );
     }
 
     #[test]

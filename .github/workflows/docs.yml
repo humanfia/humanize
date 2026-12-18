@@ -1,30 +1,21 @@
-# The documentation site: built and checked on a pull request that changes it, and built and
-# deployed by a push to `main` that does.
+# The documentation site: built and deployed from `main`. Every check of the site lives in
+# suite.yml's `docs` job.
 
-name: build-docs
+name: docs
 
 on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/build-docs.yml
+      - .github/workflows/docs.yml
       - docs/**
       # The workspace docs/ is installed from.
       - package.json
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
-      # The package's metadata, which the site's words are checked against.
+      # The package's metadata, which the site reads during the build.
       - hmz/pyproject.toml
-  pull_request:
-    paths:
-      - .github/workflows/build-docs.yml
-      - docs/**
-      # The workspace docs/ is installed from.
-      - package.json
-      - pnpm-workspace.yaml
-      - pnpm-lock.yaml
-      # The package's metadata, which the site's words are checked against.
-      - hmz/pyproject.toml
+  workflow_dispatch:
 
 permissions: {}
 
@@ -32,12 +23,12 @@ permissions: {}
 # waiting replaces an older one waiting.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     permissions:
       contents: read
     defaults:
@@ -53,7 +44,7 @@ jobs:
       # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -63,37 +54,14 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --filter humanize-docs
 
-      - name: Every picture is an SVG, light and dark, and nothing plays
-        run: pnpm check:pictures
-
-      - name: The home page's banner is the repository's description, and its words keep to their rules
-        run: pnpm check:words
-
       - name: Build
         run: pnpm build
-
-      - name: Every #fragment resolves
-        run: pnpm check:anchors
-
-      # The browser, kept by the lockfile that pins Playwright; its system libraries are
-      # installed every run.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-
-      - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
-
-      - name: No page scrolls sideways on a phone
-        run: pnpm check:phone
 
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: docs/.vitepress/dist
 
   deploy:
-    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

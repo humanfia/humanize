@@ -18,7 +18,7 @@ Humanize Desktop and the web page work the same way.
 1. Click **New chat** in the sidebar, or press <kbd>⇧⌘O</kbd> (<kbd>ctrl+shift+O</kbd> on Windows and Linux).
 2. Type into **Message** and press <kbd>enter</kbd>. Press <kbd>shift+enter</kbd> to start a new line.
 
-The chat opens and takes the first line of your message as its title. In the background, a read-only copy of the chat's agent then writes a short title of at most 6 words from your message, which replaces it in the sidebar a few seconds later. If no title comes back within 2 minutes, the chat keeps the first line. The copy runs on the cheapest model your account lists, by the [price list](/user/usage), when that costs less than the chat's own model, and at the lowest effort the model supports. Set `titles = false` under `[chat]` in [settings.toml](/reference/settings) to turn this off.
+The chat opens and takes the first line of your message as its title. In the background, a read-only copy of the chat's agent then writes a short title of at most 6 words from your message, which replaces it in the sidebar a few seconds later. If no title comes back within 2 minutes, the chat keeps the first line. The copy runs on the cheapest model your account lists, by the [price list](usage.md), when that costs less than the chat's own model, and at the lowest effort the model supports. Set `titles = false` under `[chat]` in [settings.toml](../reference/settings.md) to turn this off.
 
 If you have not picked an agent, sending opens the agent menu and says `Pick a nous for the chat.`
 
@@ -30,13 +30,13 @@ Click the chips under the message box to configure the chat.
 
 | Chip | What it sets | More |
 | --- | --- | --- |
-| Folder (`shop`) | The folder for the chat. **No folder** gives the chat a directory of its own, kept until the chat is deleted. | [Environments](/user/environments) |
-| Environment (`This computer`) | Where commands run and files live: the folder itself, a **New worktree**, or a saved runtime. | [Environments](/user/environments) |
-| Nous (`Claude Code Haiku 4.5 Default`) | The agent's harness, account, model and effort. Defaults to the last agent used in the folder. | [Nous](/user/nous) |
-| Permission (`Edit this folder`) | What the agent may touch: **Read only**, **Edit this folder** or **Full access**. | [Permissions](/user/permissions) |
-| Usage (the ring) | What this chat and folder have spent. | [Cost and usage](/user/usage) |
+| Folder (`shop`) | The folder for the chat. **No folder** gives the chat a directory of its own, kept until the chat is deleted. | [Environments](environments.md) |
+| Environment (`This computer`) | Where commands run and files live: the folder itself, a **New worktree**, or a saved runtime. | [Environments](environments.md) |
+| Nous (`Claude Code Haiku 4.5 Default`) | The agent's harness, account, model and effort. Defaults to the last agent used in the folder. | [Nous](nous.md) |
+| Permission (`Edit this folder`) | What the agent may touch: **Read only**, **Edit this folder** or **Full access**. | [Permissions](permissions.md) |
+| Usage (the ring) | What this chat and folder have spent. | [Cost and usage](usage.md) |
 
-Once a chat starts, it keeps the environment, nous, permission and usage chips under its box. The folder chip appears only on the new chat page. Between turns, pick another place from the environment chip to [move the chat](/user/environments). Pick another model or effort from the nous chip at any time, on an old chat too: see [Change the model or effort](/user/chat-input#change-the-model-or-effort).
+Once a chat starts, it keeps the environment, nous, permission and usage chips under its box. The folder chip appears only on the new chat page. Between turns, pick another place from the environment chip to [move the chat](environments.md). Pick another model or effort from the nous chip at any time, on an old chat too: see [Change the model or effort](chat-input.md#change-the-model-or-effort).
 
 ### Read the chat
 
@@ -53,9 +53,9 @@ Use the top bar to manage the chat and open side panels:
 | Control | What it does |
 | --- | --- |
 | Title | Click to rename the chat. |
-| **More options** (`…`) | Pin, fork, archive or delete the chat. See [Organise chats](/user/manage-chats). |
-| **Details**, **Terminal**, **Changes**, **Files** | Click to open a panel beside the chat; click again to close it. For the last three, see [Files, changes and terminal](/user/environment-panels). |
-| **View options** | Open **Side questions** ([Ask a side question](/user/side-questions)) and, while the chat keeps one, **Board**. |
+| **More options** (`…`) | Pin, fork, archive or delete the chat. See [Organise chats](manage-chats.md). |
+| **Details**, **Terminal**, **Changes**, **Files** | Click to open a panel beside the chat; click again to close it. For the last three, see [Files, changes and terminal](environment-panels.md). |
+| **View options** | Open **Side questions** ([Ask a side question](side-questions.md)) and, while the chat keeps one, **Board**. |
 
 Open the **Details** pane to view usage, the first message, the **Open its environment** button, and **About this chat**: **Chat ID**, **Saved at** (where its record is kept), **Folder**, **Started**, **Nous**, **Environment**, **Options**, and **Limits**. If the chat runs outside its folder, **Works in** names the worktree, directory, or runtime.
 
@@ -143,11 +143,11 @@ hmz chat say 20261121T034814.744Z-299560 "And how is it tested?"
 | `hmz chat move CHAT ENV` | Move the chat to another environment. |
 | `--json`, `--events`, `--detach` | On `start` and `say`: print JSON, print the turn's records as JSON lines, or return without waiting. |
 
-Put the message after `--` if it starts with a dash. Run `hmz chat --help` to list every command. To list and manage chats, see [Organise chats](/user/manage-chats) and the [CLI reference](/reference/cli).
+Put the message after `--` if it starts with a dash. Run `hmz chat --help` to list every command. To list and manage chats, see [Organise chats](manage-chats.md) and the [CLI reference](../reference/cli.md).
 
 ## Good to know
 
-- See [Commands, skills and files in a chat](/user/chat-input) to use `/` commands, `$` skills, `@` files and `!` shell lines in your messages.
+- See [Commands, skills and files in a chat](chat-input.md) to use `/` commands, `$` skills, `@` files and `!` shell lines in your messages.
 - A chat is never an epic. It has no graph, trace or force stop.
 - If the first turn fails, the chat ends as failed. If a later turn fails, the chat reports the error and continues.
 - If a conversation cannot be resumed, the chat reports why and answers in a new conversation within the same chat.

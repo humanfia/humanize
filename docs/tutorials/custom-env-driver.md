@@ -14,7 +14,7 @@ command and write a file in the directory it brought up.
 ## What you need
 
 - `hmz` installed. See
-  [Finish your first task in the terminal](/tutorials/first-task-terminal). No coding agent
+  [Finish your first task in the terminal](first-task-terminal.md). No coding agent
   is needed: nothing here runs one.
 - A project folder, such as `~/shop`. An empty folder works too.
 - Enough Python to read an `async` method.
@@ -247,10 +247,10 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 
 ## Next
 
-- [Env drivers](/builder/env-drivers): the whole interface, sharing a runtime between runs,
+- [Env drivers](../builder/env-drivers.md): the whole interface, sharing a runtime between runs,
   and two worked drivers, one for containers entered by a command line and one for sandboxes
   only an SDK reaches.
-- [`hmz.toml`](/reference/hmz-toml#env-driver): every key of a driver's `hmz.toml`.
-- [Environments and runtimes](/reference/environments): the `-e` grammar.
-- [Run the work on a server or in a container](/tutorials/work-on-a-server): the drivers
+- [`hmz.toml`](../reference/hmz-toml.md#env-driver): every key of a driver's `hmz.toml`.
+- [Environments and runtimes](../reference/environments.md): the `-e` grammar.
+- [Run the work on a server or in a container](work-on-a-server.md): the drivers
   Humanize ships, used from the app.

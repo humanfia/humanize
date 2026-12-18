@@ -11,13 +11,13 @@ Give two coding agents a single name, `careful`, that sends each turn to Codex f
 
 ## What you need
 
-- Humanize Desktop, set up as in [Finish your first task in Humanize Desktop](/tutorials/first-task-desktop).
+- Humanize Desktop, set up as in [Finish your first task in Humanize Desktop](first-task-desktop.md).
 - Two coding agents installed and signed in on this machine: Claude Code (`claude`) and Codex (`codex`).
-- The `rlar` flow installed. See [Find and install flows](/user/flows).
+- The `rlar` flow installed. See [Find and install flows](../user/flows.md).
 - A project folder (`shop`).
 
 ::: tip Two accounts of one CLI
-You can build the same graph with two accounts of one CLI, such as `claude@work/claude-opus-4-1` then `claude@personal/claude-opus-4-1`. Add them in **Settings**, **Accounts**; see [Accounts](/user/accounts). On macOS, Humanize refuses turns under a named account of Claude Code or Codex because the credential supervisor needs Linux. This tutorial uses two CLIs on their own sign-ins instead.
+You can build the same graph with two accounts of one CLI, such as `claude@work/claude-opus-4-1` then `claude@personal/claude-opus-4-1`. Add them in **Settings**, **Accounts**; see [Accounts](../user/accounts.md). On macOS, Humanize refuses turns under a named account of Claude Code or Codex because the credential supervisor needs Linux. This tutorial uses two CLIs on their own sign-ins instead.
 :::
 
 ## 1. Check that both agents are found
@@ -106,7 +106,7 @@ Each turn ends with a line showing its tokens, its cost, and the model that answ
 
 ## Next
 
-- [Nous: models, retries and fallback](/user/nous)
-- [Accounts](/user/accounts)
-- [Effort and swarm mode](/user/efforts)
-- [Cost and usage](/user/usage)
+- [Nous: models, retries and fallback](../user/nous.md)
+- [Accounts](../user/accounts.md)
+- [Effort and swarm mode](../user/efforts.md)
+- [Cost and usage](../user/usage.md)

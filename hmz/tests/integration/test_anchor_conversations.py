@@ -12,14 +12,12 @@ brought in where that run keeps its sessions and carried into its own mirror.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor.machines import store
-from hmz.coganchor.providers import redirect
 from hmz.model import machines
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_core import (
@@ -75,10 +73,8 @@ async def remembers(task, *, agents, envs, params, ctx):
     )
 """
 
-pytestmark = pytest.mark.skipif(
-    sys.platform != "linux" or not redirect.supervises(),
-    reason="a CLI here working on another machine's mirror is supervised, on linux alone",
-)
+#: A CLI here working on another machine's mirror is supervised, on linux alone.
+pytestmark = pytest.mark.usefixtures("supervised")
 
 
 def _remembers(

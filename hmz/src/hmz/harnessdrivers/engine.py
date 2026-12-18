@@ -139,6 +139,7 @@ from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.model.budget import Counting, Strictness
 from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
@@ -187,6 +188,7 @@ __all__ = [
     "Attempt",
     "Budget",
     "CommandSessionBase",
+    "Counting",
     "Event",
     "Failed",
     "Fence",
@@ -210,6 +212,7 @@ __all__ = [
     "Skill",
     "Stopped",
     "StreamSessionBase",
+    "Strictness",
     "Toolbox",
     "Unfenced",
     "Unhooked",

@@ -11,14 +11,25 @@ Down the road a command already takes to that machine -- `ssh`, `docker exec`, `
 short command at a time: one lists what the session has logged and how long each file is, and
 one reads what has been appended since the last copy. Nothing is held open between the two and
 nothing new is put on the machine.
+
+The CLI there may change its home as it likes, and these commands run outside its fence: so a
+file is listed and read only where neither it nor a directory on the way to it from the home is
+a link -- its directory entered and held, as the kernel says where it is, and the file opened
+there told by its device and inode from what its name is then -- and a home a turn moved into its
+own directory is entered only where it is no link. Here, a copy is written only through no link:
+the run's directory of sessions is one an agent's fence may write. And only what the session's
+globs name is copied, whatever else a listing holds.
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
+import fnmatch
 import logging
 import os
 import re
+import stat
 import subprocess
 import threading
 import time
@@ -111,35 +122,76 @@ _LINES = ".jsonl"
 
 #: Into the CLI's home on that machine, as the turn found it: the value the turn was given
 #: (`$4`), else the one that machine's variable (`$1`) holds -- under `$3` -- else the default
-#: under that machine's own home (`$2`). A home that is not there is a session with no logs.
+#: under that machine's own home (`$2`). A home that is not there is a session with no logs; a
+#: home a turn moved into a directory of its own (`$5` says :data:`_MOVED`), which its CLI may
+#: write, is entered only where neither it nor what is under it on the way is a link. Where
+#: each directory is comes from the kernel, through the `pwd` utility: a shell's own `pwd -P`
+#: may only resolve again the name it entered by. Then `into`, run in a subshell as it changes
+#: directory: into the directory of the file `$1` names under the home, held where no name on
+#: the way from the home is a link, with that file's name in `n`, a regular file and no link.
+#: And `same`, on standard input open to it: whether that is the very file `n` names, by device
+#: and inode, with its length in `s` -- not one a link leads to, nor one swapped in at the name
+#: since it was opened. Standard input, since a shell may keep a descriptor above 2 from what it
+#: starts: GNU's and BusyBox's `stat` read it as `/dev/fd/0`, BSD's with no operand. And a PATH
+#: where the command was given none, as Slurm's road gives none: a program started with no PATH
+#: is looked for where the C library says, which in older ones begins at the current directory,
+#: here one the CLI may write.
 _HOME = r"""
-v=$1 d=$2 i=$3 h=$4; shift 4
+: "${PATH:=/usr/bin:/bin}"; export PATH
+v=$1 d=$2 i=$3 h=$4 m=${5:+$4}; shift 5
 if [ -z "$h" ] && [ -n "$v" ]; then eval "h=\${$v:-}"; fi
-if [ -n "$h" ]; then h="$h/$i"; else h="$HOME/$d"; fi
-cd "$h" 2>/dev/null || exit 0
+if [ -n "$h" ]; then h="$h${i:+/$i}"; else h="$HOME/$d"; fi
+cd -P "$h" 2>/dev/null && top=$(env pwd -P) || exit 0
+if [ -n "$m" ]; then
+  p=$(cd -P -- "$(dirname -- "$m")" 2>/dev/null && env pwd -P) || exit 0
+  [ "$top" = "$p/${m##*/}${i:+/$i}" ] || exit 0
+fi
+into() {
+  case $1 in */*) w=${1%/*} ;; *) w=. ;; esac
+  w=${w#./}
+  case $w in .) e=$top ;; *) e=$top/$w ;; esac
+  cd -P -- "./$w" 2>/dev/null && [ "$(env pwd -P)" = "$e" ] || return 1
+  n=./${1##*/}
+  [ -f "$n" ] && [ ! -h "$n" ]
+}
+same() {
+  a=$(stat -L -c %d:%i:%s /dev/fd/0 2>/dev/null || stat -f %d:%i:%z 2>/dev/null) &&
+    b=$(stat -c %d:%i "$n" 2>/dev/null || stat -f %d:%i "$n" 2>/dev/null) &&
+    [ -n "$b" ] && [ "${a%:*}" = "$b" ] && s=${a##*:}
+}
 """
 
-#: Every file the arguments find, a line apiece: its length, a space, its path.
+#: What `$5` says of a home a turn moved into a directory of its own (:data:`_HOME`).
+_MOVED = "moved"
+
+#: Every regular file the arguments find, a line apiece: its length, a space, its path.
 _LIST = (
     _HOME
     + r"""
 find "$@" 2>/dev/null | while IFS= read -r f; do
-  printf '%s %s\n' "$(wc -c < "$f" | tr -d ' ')" "$f"
+  ( into "$f" && { same && printf '%s %s\n' "$s" "$f"; } < "$n" ) 2>/dev/null
 done
 exit 0
 """
 )
 
-#: Each file named, from the first offset to the second, one after the other.
+#: Each regular file named, from the first offset to the second, one after the other: nothing
+#: of one that is no longer the file its name held, which leaves the reads short.
 _READ = (
     _HOME
     + r"""
 while [ $# -ge 3 ]; do
-  tail -c +$(($2 + 1)) "$1" | head -c $(($3 - $2))
+  ( into "$1" && { same && tail -c +$(($2 + 1)) | head -c $(($3 - $2)); } < "$n" ) 2>/dev/null
   shift 3
 done
+exit 0
 """
 )
+
+#: What says a name on the way to a copy here is a link, or no directory, or that the copy's
+#: own name is: where something other than a file of the copy's own is in the way. `EMLINK` is
+#: what a BSD says opening a link with `O_NOFOLLOW`.
+_IN_THE_WAY = frozenset({errno.ELOOP, errno.EMLINK, errno.ENOTDIR, errno.EISDIR})
 
 #: What a variable's name may be, since the script reads one by name.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -284,10 +336,10 @@ class Tail:
                     return
             self.copy(following)
 
-    def _homes(self) -> list[tuple[str, str, str, str]]:
+    def _homes(self) -> list[tuple[str, str, str, str, str]]:
         """Each home to copy from, as the scripts above take one."""
         if self._told is None:
-            return [self._home]
+            return [(*self._home, "")]
         variable, directory, inside, _ = self._home
         said: list[str] = []
         with contextlib.suppress(OSError):
@@ -299,7 +351,7 @@ class Tail:
             for name, _, where in (one.partition("=") for one in said)
             if name == variable and where
         )
-        return [(variable, directory, inside, where) for where in went]
+        return [(variable, directory, inside, where, _MOVED) for where in went]
 
     def _copied(self, idents: tuple[str, ...], *, whole: bool) -> bool:
         """:meth:`copy` once, raising what went wrong.
@@ -313,7 +365,11 @@ class Tail:
         return behind
 
     def _copied_from(
-        self, home: tuple[str, str, str, str], idents: tuple[str, ...], *, whole: bool
+        self,
+        home: tuple[str, str, str, str, str],
+        idents: tuple[str, ...],
+        *,
+        whole: bool,
     ) -> bool:
         """:meth:`_copied`, from one home."""
         patterns = [
@@ -332,15 +388,18 @@ class Tail:
             found += [*([] if len(found) == 1 else ["-o"]), "-path", one]
         listed = self._ran(_LIST, home, [*roots, "-type", "f", *found, ")"])
         grown: list[tuple[str, int, int, int]] = []
-        for line in listed.decode("utf-8", "replace").splitlines():
+        for line in listed.decode("utf-8", "surrogateescape").split("\n"):
             size, _, path = line.partition(" ")
             if not size.isdigit() or path.startswith("/") or ".." in path.split("/"):
                 continue
+            if not any(fnmatch.fnmatchcase(path, one) for one in patterns):
+                continue  # a name made to read as more than one line
             lines = path.endswith(_LINES)
             if not (lines or whole):
                 continue  # written in place: copied whole, once, as the session closes
-            here = self._into / path
-            was = here.stat().st_size if here.is_file() else 0
+            was = self._kept(path)
+            if was is None:
+                continue  # something other than a copy of its own is in the way here
             # Shorter than the copy is a file written again from the start.
             have = 0 if not lines or int(size) < was else was
             if int(size) > have or not lines:
@@ -366,10 +425,10 @@ class Tail:
                 chunk = chunk[: chunk.rfind(b"\n") + 1]  # whole lines, until the last
             if not chunk:
                 continue
-            here = self._into / path
-            here.parent.mkdir(parents=True, exist_ok=True)
-            here.touch()
-            with here.open("r+b") as copy:
+            here = self._opened(path)
+            if here is None:
+                continue  # something other than a copy of its own is in the way here
+            with os.fdopen(here, "r+b") as copy:
                 if copy.seek(0, os.SEEK_END) != was:
                     continue  # written meanwhile by something else, whose it is now
                 copy.seek(have)
@@ -377,8 +436,95 @@ class Tail:
                 copy.truncate()
         return behind
 
+    def _reached(self, path: str, *, make: bool) -> tuple[int, str]:
+        """The directory here a copy of `path` goes in, reached through no link, and its name.
+
+        The run's directory of sessions is one an agent's fence may write, so nothing in it is
+        followed, nor its own name: a link on the way is something in the way, and so is a name
+        that is no directory. Above it, its parent's name is taken as its links lead.
+
+        Args:
+          path: The copy, as the listing named it under that directory.
+          make: Whether a directory missing on the way is made.
+
+        Returns:
+          A descriptor of the directory, the caller's to close, and the copy's name in it.
+
+        Raises:
+          FileNotFoundError: Where the directory is not there and is not to be made.
+          OSError: `ELOOP` or `ENOTDIR` (:data:`_IN_THE_WAY`) where something is in the way,
+            and what else the system said.
+        """
+        from hmz.coganchor.beneath import unlinked
+
+        directory, _, name = path.rpartition("/")
+        root = f"{os.path.realpath(self._into.parent)}/{self._into.name}"
+        held = unlinked(
+            f"{root}/{directory}" if directory else root, make=lambda _at: make
+        )
+        return held, name
+
+    def _kept(self, path: str) -> int | None:
+        """How long the copy here of `path` is, reached through no link: 0 for none yet.
+
+        Returns:
+          Its length; None where something other than a file of its own is in the way.
+
+        Raises:
+          OSError: What else the system said.
+        """
+        try:
+            directory, name = self._reached(path, make=False)
+        except FileNotFoundError:
+            return 0
+        except OSError as why:
+            if why.errno in _IN_THE_WAY:
+                return None
+            raise
+        try:
+            seen = os.stat(name, dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            return 0
+        finally:
+            os.close(directory)
+        return seen.st_size if stat.S_ISREG(seen.st_mode) else None
+
+    def _opened(self, path: str) -> int | None:
+        """The copy here of `path`, made where missing, reached and opened through no link.
+
+        Returns:
+          A descriptor open to read and write it, the caller's; None where something other
+          than a file of its own is in the way.
+
+        Raises:
+          OSError: What else the system said.
+        """
+        try:
+            directory, name = self._reached(path, make=True)
+        except OSError as why:
+            if why.errno in _IN_THE_WAY:
+                return None
+            raise
+        try:
+            opened = os.open(
+                name,
+                os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o666,
+                dir_fd=directory,
+            )
+        except OSError as why:
+            if why.errno in _IN_THE_WAY:
+                return None
+            raise
+        finally:
+            os.close(directory)
+        if not stat.S_ISREG(os.fstat(opened).st_mode):
+            os.close(opened)
+            return None
+        return opened
+
     def _ran(
-        self, script: str, home: tuple[str, str, str, str], args: list[str]
+        self, script: str, home: tuple[str, str, str, str, str], args: list[str]
     ) -> bytes:
         """What one of the scripts above wrote, run on that machine.
 

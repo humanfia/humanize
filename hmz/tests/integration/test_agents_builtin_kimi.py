@@ -164,7 +164,7 @@ def test_it_needs_the_websocket_client_beside_its_program() -> None:
 
     assert said.modules == ("websockets",)
     assert said.missing == "Kimi Code is installed, but the websockets package is not"
-    assert said.requirement == "'websockets>=15,<18'"
+    assert said.requirement == "'websockets>=17.4,<18'"
     assert not said.programless
     assert said.ready is None
 
