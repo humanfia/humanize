@@ -79,9 +79,26 @@ THEIRS = {"HOME": str(Path.home()), "PATH": os.environ.get("PATH", os.defpath)}
 #: alone write gigabytes there, a copy of `coganchor` for each machine a test reaches.
 _ROOM = 4 << 30
 
-#: The `.cache` of whoever runs the suite: the one place of their home the suite may keep its
-#: directories in, where a machine has no other apart from the temporary directories (`_apart`).
+#: Whether this is a GitHub Actions run, which sets the variable itself: a runner whose disk
+#: has no place but its home's `.cache` besides the temporary directories.
+ON_CI = os.environ.get("GITHUB_ACTIONS") == "true"
+
+#: A directory somebody names to keep the suite's directories in, apart from every temporary
+#: directory, where theirs holds no place that does not write into their home: set to one on a
+#: disk with room (`_ROOM`), it is used as `THEIR_CACHE` is on CI.
+HOMES = os.environ.get("HMZ_TEST_HOMES")
+
+#: The `.cache` of whoever runs the suite, which the suite keeps its directories in on a CI
+#: runner alone (`ON_CI`, `_apart`): anywhere else the suite never writes into the real home,
+#: and what it writes there would count against a quota.
 THEIR_CACHE = Path(THEIRS["HOME"]) / ".cache"
+
+#: Where the suite keeps its directories apart from every temporary directory, where it does:
+#: the directory `HMZ_TEST_HOMES` names, else `THEIR_CACHE` on a CI runner, else none.
+APART_IN = Path(HOMES) if HOMES else (THEIR_CACHE if ON_CI else None)
+
+#: The temporary directories a fence writes, as this run began: `/tmp`, `/var/tmp` and `TMPDIR`.
+_TEMPORARIES = (Path("/tmp"), Path("/var/tmp"), Path(tempfile.gettempdir()))
 
 #: A directory a session made, by the process that made it and the host and process namespace
 #: it ran in: pytest's base (`hmzp`), or one process's session directory (`hmzs`). Short, as a
@@ -122,14 +139,16 @@ def _usable(base: Path) -> bool:
 def _places() -> tuple[Path, ...]:
     """Where a session may keep its directories, in the order they are preferred.
 
-    On Linux `THEIR_CACHE`, apart from every temporary directory a fence writes, and then the
-    temporary directory; on a Mac, which has no Landlock, that alone. Never the login's runtime
-    directory, which is in memory and smaller than what the suite writes.
+    On Linux the directory `HMZ_TEST_HOMES` names where it is set, and on a CI runner
+    `THEIR_CACHE`, apart from every temporary directory a fence writes, and then the temporary
+    directory; anywhere else that alone -- on a Mac, which has no Landlock, and on a machine of
+    somebody's, whose home the suite does not write into. Never the login's runtime directory,
+    which is in memory and smaller than what the suite writes.
     """
     temporary = Path(tempfile.gettempdir())
     if sys.platform == "darwin":
         return (temporary,)
-    return (THEIR_CACHE, temporary)
+    return (APART_IN, temporary) if APART_IN is not None else (temporary,)
 
 
 def _apart() -> Path:
@@ -139,12 +158,13 @@ def _apart() -> Path:
     on Linux writes `/dev/shm`; Landlock refuses a fence whose temporary directory holds a store
     of Humanize's -- a home's directories, `~/.hmz`, the machine directory -- rather than take
     that directory's write, and withdraws `/dev/shm` from one. So the session's test
-    directories, homes and machine directories are kept under none of them: in `THEIR_CACHE`
-    where it has room, the one place on a disk of theirs beside the temporary directories, and
-    in the temporary directory only where it has not.
+    directories, homes and machine directories are kept under none of them where there is a
+    place for it, as on a CI runner: in `THEIR_CACHE` where it has room, the one place on its
+    disk beside the temporary directories, and in the temporary directory where it has not --
+    as on every other machine, where the suite keeps out of the real home.
     """
     *preferred, last = _places()
-    if preferred:
+    if preferred and not HOMES:
         with contextlib.suppress(OSError):
             THEIR_CACHE.mkdir(mode=0o700, exist_ok=True)
     return next((one for one in preferred if _usable(one)), last)
@@ -208,6 +228,27 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 _MADE = pytest.StashKey[Path]()
 
 
+def _in_temporary(place: Path) -> bool:
+    """Whether `place` is within a temporary directory a fence writes (:data:`_TEMPORARIES`)."""
+    return any(place.resolve().is_relative_to(one.resolve()) for one in _TEMPORARIES)
+
+
+@pytest.fixture
+def apart(_temporary: Path) -> None:
+    """Skips a test of a fence that writes a temporary directory, where the suite's are in one.
+
+    Landlock refuses such a fence while a store of Humanize's -- the machine directory, a home
+    -- is in that directory, and the suite keeps them apart from every temporary directory on
+    a CI runner alone (:data:`ON_CI`): a test that needs the fence held is for there.
+    """
+    if _in_temporary(_temporary):
+        pytest.skip(
+            "the suite's homes and machine directories are in a temporary directory here, "
+            "which Landlock refuses a fence that writes it: set HMZ_TEST_HOMES to a directory "
+            "outside them, on a disk with 4 GB free"
+        )
+
+
 def pytest_report_header(config: pytest.Config) -> list[str]:
     """Says, over the run, what will make tests fail that no test can help.
 
@@ -229,22 +270,27 @@ def pytest_report_header(config: pytest.Config) -> list[str]:
         )
     if sys.platform != "linux":
         return said
-    temporaries = ("/tmp", "/var/tmp", tempfile.gettempdir())
-    for shared in temporaries[:2]:
-        left = Path(shared) / f"hmz-{os.getuid()}"
+    for shared in _TEMPORARIES[:2]:
+        left = shared / f"hmz-{os.getuid()}"
         if left.is_dir() and not left.is_symlink():
             said.append(
                 f"hmz: {left} is there: under Landlock, a test fence that writes {shared} is "
                 "refused while it is; remove it once no Humanize process uses it"
             )
     base = config.option.basetemp
-    if base and any(
-        Path(base).resolve().is_relative_to(Path(one).resolve()) for one in temporaries
-    ):
+    if not base:
+        return said
+    beside = Path(base).parent
+    if _in_temporary(Path(base)):
         said.append(
-            f"hmz: pytest's base {base} is in a temporary directory, and so are the homes and "
-            "machine directories beside it: under Landlock, a test fence that writes it is "
+            f"hmz: the homes and machine directories of the tests are in {beside}, a temporary "
+            "directory, beside pytest's base: under Landlock, a test fence that writes it is "
             "refused"
+        )
+    else:
+        said.append(
+            f"hmz: the homes and machine directories of the tests are in {beside}, beside "
+            "pytest's base and apart from every temporary directory"
         )
     return said
 

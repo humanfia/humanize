@@ -161,7 +161,7 @@ def supervised(_machine_temp: None) -> None:
 
 
 @pytest.fixture
-def walled_in(supervised: None) -> None:
+def walled_in(supervised: None, apart: None) -> None:
     """Skips a test of an agent supervised here for work elsewhere that Landlock cannot hold.
 
     A supervised agent is held to its permission by Landlock whatever `sandbox.backend` says
