@@ -122,13 +122,14 @@ filesystem:
     - /proc/self/gid_map  # the same: the user's own gid
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
   create:
-    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, mode 0700
+    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, or a store a program under a Seatbelt fence could make, made before its profile is drawn; mode 0700
     - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs
-    - ${XDG_STATE_HOME}/hmz/  # bubblewrap covers future state files with one directory
-    - ${HOME}/.hmz/  # bubblewrap reservation only under a writable grant
-    - ${HUMANIZE_HOME}/  # bubblewrap reservation only under a writable grant
-    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap reservations only under a writable grant
-    - "{fence:private-ancestor}/"  # missing ancestors of these mount points, mode 0700
+    - ${XDG_STATE_HOME}/hmz/  # likewise; one directory covers future state files
+    - ${HOME}/.hmz/  # bubblewrap or Seatbelt reservation only under a writable grant
+    - ${HUMANIZE_HOME}/  # bubblewrap or Seatbelt reservation only under a writable grant
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap or Seatbelt reservations only under a writable grant
+    - ${HOME}/Library/{Application Support,WebKit,Caches}/ai.humanfia.hmz/  # macOS: a desktop store a program under a Seatbelt fence could make, made before its profile is drawn
+    - "{fence:private-ancestor}/"  # missing ancestors of these stores, mode 0700
     - ${XDG_STATE_HOME}/hmz/shadows/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -185,7 +186,8 @@ filesystem:
     - "{file}.hmz-*.tmp"
     - "{target:xdg-cache-home-ancestor}/"  # each missing ancestor of the target's ${XDG_CACHE_HOME} made by mkdir -p
     - ${XDG_CACHE_HOME}/  # on a target where the cache home is missing
-    # Also a bubblewrap mount point, mode 0700, on any machine.
+    # Also a bubblewrap mount point, or a store a program under a Seatbelt fence could make, made
+    # before its profile is drawn; mode 0700, on any machine.
     - ${XDG_CACHE_HOME}/hmz/  # on a target: mkdir -p, with -m 700 in a container or on an exec:// target with owned=1
     - /tmp/hmz/  # in a container
     - /tmp/hmz-*/  # in a docker container naming a user
