@@ -377,10 +377,13 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Returns:
       The workspace, which is the working directory from here on.
     """
+    from tests.integration.doubles_core import unbilled
+
     binaries = tmp_path / "bin"
     binaries.mkdir()
     install_claude(binaries)
     monkeypatch.setenv("PATH", f"{binaries}{os.pathsep}{os.defpath}")
+    unbilled(monkeypatch)
     # And the daemon's chats, stood in for until it serves them.
     Chats().install(monkeypatch)
     return _workspace(tmp_path, monkeypatch)

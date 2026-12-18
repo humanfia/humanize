@@ -1965,8 +1965,13 @@ class ClaudeCodeSession(StreamSessionBase):
 
         Each try launched here, however it ends. A difference from what the process launched
         under leaves the try not known where the process had begun to speak, and ends the
-        process, so that the next try starts one classified afresh.
+        process, so that the next try starts one classified afresh. A launch classified for a
+        process that never started ran nothing and has nothing to read again: its
+        classification goes, and the next try classifies its own.
         """
+        if self._fresh:
+            self._held, self._fresh = None, False
+            return
         held = self._held
         if held is None or not self._drifts(held):
             return
