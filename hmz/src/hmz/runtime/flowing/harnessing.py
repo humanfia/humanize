@@ -118,6 +118,7 @@ __all__ = [
     "harness_error",
     "read_shape",
     "searching",
+    "unconfined",
     "verdict",
 ]
 
@@ -197,6 +198,21 @@ def confined(permission: Permission, *, home: str) -> bool:
     from hmz.coganchor import fence
 
     return fence.confined(_rules(permission), online=permission.network, home=home)
+
+
+def unconfined(permission: Permission, *, home: str) -> bool:
+    """Whether every fence a permission comes to holds nothing, wherever it is drawn.
+
+    As :func:`fenced` draws it (:func:`hmz.coganchor.fence.unconfined`): its network on, `/`
+    written by a rule that is not of `.`, and every rule writing.
+
+    Args:
+      permission: What a session may touch.
+      home: The home directory of the user its CLI runs as.
+    """
+    from hmz.coganchor import fence
+
+    return fence.unconfined(_rules(permission), online=permission.network, home=home)
 
 
 def _rules(permission: Permission) -> list[tuple[str, str]]:

@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "4.11.0",
+    "version": "4.12.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as prot/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is prot/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. A call carried to a host whose link closes before the host answers is answered 409 `this host has closed` with data {lost: true}: what was asked may have been carried out, and its answer is lost; a call that finds the host's link closed before it is carried is refused 409 `this host has closed` without it. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -6123,7 +6123,7 @@
     {
       "name": "flows.check",
       "summary": "Check the epic a flow and its set-up make, without starting it.",
-      "description": "Checks everything a start checks but env reachability and what this machine can fence, starting no agent and reaching no env on another machine (making the run still prepares a harness driver whose dependencies are missing, and opens envs of Humanize's own `local` driver, as a start does). Answers flow, ref, declared, names {role: agent}, budget, backup, unreadable (budget limits nothing can enforce, ``) and strict_cost_caps. resume picks an epic up: true the newest epic of the flow in the workspace that is the newest of its line, passing over one running and one that saved no progress; a name, that epic of the workspace; a path, that epic. It is checked as runs.get barred says, for the workspace and the flow being run (an epic of another refused), and refused for a run that saved no progress, with data {unsaved: true}, which no other refusal has; 503 with data {unreadable: true} for one whose record cannot be read now. budget answers what the epic may spend: under a finite cost, a resumed epic's cost is the one asked less what its line spent before it, refused where that cannot be counted or is spent already, and under strict cost caps where an epic of its line does not say the cost_accounting in force in its began (prot/daemon/schemas/epic-record.schema.json): `<epic> cannot be resumed: its line was counted under an older rule than Humanize counts spend by now, so cost=<cost> cannot hold it; resume it with budget.cost=inf`, or, under strict cost caps that hold only what is exact, where some of what its line spent is accounted: `<epic> cannot be resumed: some of what its line spent is accounted rather than exact, which strict cost caps that take only what is exact cannot hold under cost=<cost>; resume it with budget.cost=inf, or with strict_cost_caps = \"accounted\"`; duration and output_tokens are the epic's own. Refused 400 with the one sentence a start would be refused with. An agent role whose agent Humanize drives (one no driver object fills) is refused where its CLI refuses the permission the role declares wherever it runs -- one whose web search runs on its vendor's servers, for a permission that cuts the network; an added CLI that declares no host, likewise --: `<flow>: '<role>': <why>`, <why> the reason its driver gives (what opening its session would raise `HarnessSandboxed` with, after the agent as `-a` spells it), one clause per such role joined by `; `. What this machine can fence is not asked, since asking starts its controller: the start asks it (epic.start). strict_cost_caps says whether strict cost caps (settings.toml strict_cost_caps) hold the epic, which layer of the settings decided it, and whether they also hold what is accounted. Under strict cost caps with a finite budget.cost, a start is refused where a route a turn of an agent role can be taken at -- the role's own and every one its nous can walk to: each member of a virtual nous, each balance member and each then -- has no price for its input and output tokens in the price list the run reads, `nobody lists a price for <route> (via <role>[=<given>])`, or none at the service tier its agent asks for where that is not the standard one, `<route> (via <role>[=<given>]) at its <tier> tier` in the same clause, or runs a harness that cannot say what each model it runs spends as well as the strict cost caps take -- exactly, or under \"accounted\" exactly or accounted (prot/harnessdriver Counting) --, `<route> (via <role>[=<given>]) cannot say what each model it runs spends` (`they run` for several), or, where its harness driver says what keeps it from that (prot/harnessdriver AgentBase.uncounted), `<route> (via <role>[=<given>]) <why>`, a clause of its own; every other route of each kind named in one clause, the clauses joined by `, and `, then `, so cost=<cost> cannot stop what it spends`; <route> is the concrete nous `<harness>[@<account>]/<model>[:<effort>]` a turn can be taken at, <given> what the role was given where that is not the route; a role filled by a driver object, which says what it spends in dollars, has no route. Where the kept list is stale or missing while fetching is on and an agent role has a route, the check answers of no list: a route whose harness cannot say what each model it runs spends is refused in that clause alone, and otherwise unreadable says `the price list needs refreshing before cost=<cost> can be checked`, and the start fetches it first -- one source at most once an hour in the runner's process -- and decides on the list kept then. Without strict cost caps, unreadable holds the first clause and its ending instead of a refusal.",
+      "description": "Checks everything a start checks but env reachability and what this machine can fence, starting no agent and reaching no env on another machine (making the run still prepares a harness driver whose dependencies are missing, and opens envs of Humanize's own `local` driver, as a start does). Answers flow, ref, declared, names {role: agent}, budget, backup, unreadable (budget limits nothing can enforce, ``), strict_cost_caps and holders. resume picks an epic up: true the newest epic of the flow in the workspace that is the newest of its line, passing over one running and one that saved no progress; a name, that epic of the workspace; a path, that epic. It is checked as runs.get barred says, for the workspace and the flow being run (an epic of another refused), and refused for a run that saved no progress, with data {unsaved: true}, which no other refusal has; 503 with data {unreadable: true} for one whose record cannot be read now. budget answers what the epic may spend: under a finite cost, a resumed epic's cost is the one asked less what its line spent before it, refused where that cannot be counted or is spent already, and under strict cost caps where an epic of its line does not say the cost_accounting in force in its began (prot/daemon/schemas/epic-record.schema.json): `<epic> cannot be resumed: its line was counted under an older rule than Humanize counts spend by now, so cost=<cost> cannot hold it; resume it with budget.cost=inf`, or, under strict cost caps that hold only what is exact, where some of what its line spent is accounted: `<epic> cannot be resumed: some of what its line spent is accounted rather than exact, which strict cost caps that take only what is exact cannot hold under cost=<cost>; resume it with budget.cost=inf, or with strict_cost_caps = \"accounted\"`; duration and output_tokens are the epic's own. Refused 400 with the one sentence a start would be refused with; a refusal for an agent role nothing could hold carries data {holders}, holders as the answer gives it. An agent role whose agent Humanize drives (one no driver object fills) is refused where its CLI refuses the permission the role declares wherever it runs -- one whose web search runs on its vendor's servers, for a permission that cuts the network; an added CLI that declares no host, likewise --: `<flow>: '<role>': <why>`, <why> the reason its driver gives (what opening its session would raise `HarnessSandboxed` with, after the agent as `-a` spells it), one clause per such role joined by `; `. What this machine can fence is not asked, since asking starts its controller: the start asks it (epic.start). strict_cost_caps says whether strict cost caps (settings.toml strict_cost_caps) hold the epic, which layer of the settings decided it, and whether they also hold what is accounted. Under strict cost caps with a finite budget.cost, a start is refused where a route a turn of an agent role can be taken at -- the role's own and every one its nous can walk to: each member of a virtual nous, each balance member and each then -- has no price for its input and output tokens in the price list the run reads, `nobody lists a price for <route> (via <role>[=<given>])`, or none at the service tier its agent asks for where that is not the standard one, `<route> (via <role>[=<given>]) at its <tier> tier` in the same clause, or runs a harness that cannot say what each model it runs spends as well as the strict cost caps take -- exactly, or under \"accounted\" exactly or accounted (prot/harnessdriver Counting) --, `<route> (via <role>[=<given>]) cannot say what each model it runs spends` (`they run` for several), or, where its harness driver says what keeps it from that (prot/harnessdriver AgentBase.uncounted), `<route> (via <role>[=<given>]) <why>`, a clause of its own; every other route of each kind named in one clause, the clauses joined by `, and `, then `, so cost=<cost> cannot stop what it spends`; <route> is the concrete nous `<harness>[@<account>]/<model>[:<effort>]` a turn can be taken at, <given> what the role was given where that is not the route; a role filled by a driver object, which says what it spends in dollars, has no route. Where the kept list is stale or missing while fetching is on and an agent role has a route, the check answers of no list: a route whose harness cannot say what each model it runs spends is refused in that clause alone, and otherwise unreadable says `the price list needs refreshing before cost=<cost> can be checked`, and the start fetches it first -- one source at most once an hour in the runner's process -- and decides on the list kept then. Without strict cost caps, unreadable holds the first clause and its ending instead of a refusal.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -6222,7 +6222,8 @@
             "budget",
             "backup",
             "unreadable",
-            "strict_cost_caps"
+            "strict_cost_caps",
+            "holders"
           ],
           "properties": {
             "flow": {
@@ -6257,6 +6258,62 @@
             },
             "strict_cost_caps": {
               "$ref": "#/components/schemas/StrictCostCaps"
+            },
+            "holders": {
+              "type": "object",
+              "description": "What would hold each agent role's agent, by role: every role a driver of Humanize's own fills, each route a turn of it can be taken at (as unreadable names routes: `<nous> (via <role>[=<given>])`), its own first, a route whose holder is not what decides it left out. Predicted under the permission the role declares, as a check that asks nothing of this machine knows it, in this order: holder `refused`, with why, nothing could hold it -- the CLI refuses the permission wherever it runs; `none`, the permission holds nothing wherever it is drawn (its network on, `/` written by a rule that is not of `.`, and every rule writing); `placement`, the check cannot tell, since the epic may hand the session to another machine, which could change what holds it (every agent taking its turns, a stand-in of another harness included, works there): the start may refuse the role already (epic.start), and what remains is found as the session is placed and opens, or as its route is first used; `native`, the agent taking the turn runs nothing a fence could hold (a built-in harness whose turns work nowhere, whose own sandbox holds all of it) and the session works on this machine; `start`, the check cannot tell, since it asks this machine nothing (what it can fence, whether a CLI's own sandbox, sandbox.native, starts here): the start may refuse the role already (epic.start), and what remains is found as the session opens, or as its route is first used.",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "route",
+                    "holder"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string"
+                    },
+                    "holder": {
+                      "enum": [
+                        "none",
+                        "native",
+                        "refused",
+                        "placement",
+                        "start"
+                      ]
+                    },
+                    "why": {
+                      "type": "string",
+                      "description": "Why nothing could hold it: with holder refused only."
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "holder": {
+                        "const": "refused"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "why"
+                    ],
+                    "properties": {
+                      "why": {
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "else": {
+                    "not": {
+                      "required": [
+                        "why"
+                      ]
+                    }
+                  }
+                }
+              }
             }
           }
         }

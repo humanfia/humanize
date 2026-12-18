@@ -32,6 +32,7 @@ from hmz.model import Refused as ModelRefused
 from hmz.runtime.epic import ACCOUNTING, epics
 from hmz.runtime.runner import Runner
 from hmz.sdk import Hmz, Refused, Run
+from hmz.sdk.running import Predicted
 from tests.homes import setting
 from tests.integration.doubles_core import (
     AGENT,
@@ -1224,10 +1225,67 @@ def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(
             budget={"cost": 1},
         )
 
+    said = f"{flow}: 'worker': cursor-agent: this permission cuts the network"
     assert refused.value.code == 400
-    assert str(refused.value).startswith(
-        f"{flow}: 'worker': cursor-agent: this permission cuts the network"
+    assert str(refused.value).startswith(said)
+    # With every role's prediction, as the check answers them.
+    ((one,),) = refused.value.data["holders"].values()
+    assert (one["route"], one["holder"]) == (
+        "cursor-agent/auto (via worker)",
+        "refused",
     )
+    assert one["why"].startswith("cursor-agent: this permission cuts the network")
+
+
+def test_the_check_says_what_would_hold_each_role(
+    tmp_path: Path, project: Path
+) -> None:
+    hmz = Hmz(project)
+
+    # Here, a fence: which this machine can put up is the start's to ask.
+    assert hmz.run(
+        "goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
+    ).holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
+    # Where the flow may put the role on another machine, it is decided as it is put there.
+    flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
+    assert hmz.run(
+        flow,
+        "work",
+        agents={"worker": AGENT},
+        envs={"there": "ssh@[nowhere.invalid]/x"},
+        budget={"cost": 1},
+    ).holders == {"worker": (Predicted(f"{AGENT} (via worker)", "placement"),)}
+
+
+def test_the_check_says_what_would_hold_each_route_of_a_balance(
+    tmp_path: Path, project: Path
+) -> None:
+    from hmz.coganchor import nous
+    from hmz.model.nous import Graph, Node, Nous
+
+    balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
+    pool = Node("pool", balance="least-busy", among=balanced)
+    nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
+    flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
+
+    def holders(**envs: str) -> dict[str, tuple[Predicted, ...]] | None:
+        return (
+            Hmz(project)
+            .run(flow, "work", agents={"worker": "mix"}, envs=envs, budget={"cost": 1})
+            .holders
+        )
+
+    # Here: its entry, which its admission asks, first; a route that runs nothing a fence
+    # could hold is held by itself.
+    qwen, litellm = (f"{one} (via worker=mix)" for one, _ in balanced)
+    assert holders() == {
+        "worker": (Predicted(qwen, "start"), Predicted(litellm, "native"))
+    }
+    # Where the session may work on another machine, every agent taking its turns works
+    # there, a stand-in of another harness included.
+    assert holders(there="ssh@[nowhere.invalid]/x") == {
+        "worker": (Predicted(qwen, "placement"), Predicted(litellm, "placement"))
+    }
 
 
 @pytest.mark.parametrize(

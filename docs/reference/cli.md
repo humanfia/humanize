@@ -3707,6 +3707,7 @@ A line saying the epic can start, then the flow's ref, the agent filling each ro
 | `strict_cost_caps.on` | `boolean` | Whether a cost limit the epic cannot hold refuses it, rather than being warned of. |
 | `strict_cost_caps.by` | `string` | The layer that decided it: `settings`, `default`, or one a distribution of hmz names. |
 | `strict_cost_caps.accounted` | `boolean` | Whether a cost limit also holds what is accounted rather than exact. |
+| `holders` | `object` | What would hold each agent role's agent, by role: its routes, own first, each with `route`, `holder` (`none`, `native`, `refused`, `placement` or `start`) and, if refused, `why`. |
 
 ### hmz flow setup
 

@@ -92,6 +92,7 @@ import os
 import subprocess
 import threading
 import time
+from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -182,6 +183,7 @@ __all__ = [
     "HarnessSession",
     "HumanOutworlder",
     "Listener",
+    "Prediction",
     "open_agent",
     "open_outworlder",
 ]
@@ -189,6 +191,29 @@ __all__ = [
 #: What is told everything a session's CLI says, as coganchor says it: the agent, the
 #: conversation, and the event. How a way in shows a run.
 type Listener = Callable[[AgentBase, SessionBase | None, Event], None]
+
+
+class Prediction(StrEnum):
+    """What would hold a session to its grant, as a check that starts nothing can tell it.
+
+    Each said in the words `flows.check` answers it in.
+    """
+
+    #: Nothing: the grant holds nothing wherever the session works.
+    NONE = "none"
+    #: The CLI itself, whose turns run nothing a fence could hold.
+    NATIVE = "native"
+    #: Nothing could: the CLI refuses the grant wherever it runs.
+    REFUSED = "refused"
+    #: The check cannot tell: the session may work on another machine, which could change
+    #: what holds it. The start may refuse the role already; what remains is found as the
+    #: session is placed and opens, or as its route is first used.
+    PLACEMENT = "placement"
+    #: The check cannot tell, since it asks this machine nothing. The start may refuse the
+    #: role already; what remains is found as the session opens, or as its route is first
+    #: used.
+    START = "start"
+
 
 #: The prefix of a prompt that is the harness's own goal.
 _GOAL: Final = "/goal "
@@ -325,6 +350,14 @@ _STARTING: Final = frozenset(
 #: own hook table waits on one, so that a hook that never answers cannot hold a turn for
 #: good. A question to the user waits for as long as the loop runs; a person is its answer.
 HOOK_TIMEOUT: float = 900.0
+
+
+def _builtin(harness: str) -> bool:
+    """Whether a built-in harness driver drives a harness, by its id or any alias."""
+    from hmz.coganchor import harnessed
+
+    found = harnessed.find(harness)
+    return found is not None and found.origin == "builtin"
 
 
 def open_agent(
@@ -728,26 +761,11 @@ class FlowHarness:
           What refuses it, in the words its opening would; or "" where it can be held, where
           only its placement can say, and where something else would refuse it first.
         """
-        from hmz.flows import EnvDriverKind
-
-        from .spi import Placement
-
-        def drawn(grant: Permission, at: PurePosixPath) -> AgentConfig:
-            here = Placement(EnvDriverKind.LOCAL, "", at)
-            return self._configured(grant, here, frozenset(), None)
-
-        root, home = PurePosixPath("/"), os.path.expanduser("~")  # noqa: PTH111
-        # Built at a directory other than `/` where there is one, where a grant that needs a
-        # fence anywhere has one: what is asked of it reads no path, and `/` may be written by
-        # the grant itself. At `/` otherwise, where the CLI's own refusal is still said.
-        at = next((one for one in (*dirs, PurePosixPath(home)) if one != root), root)
-        try:
-            config = drawn(permission, at)
-            asked = self._kind(dataclasses.replace(config, fence=None), name=self._name)
-        except (HarnessError, UnsupportedOperation, ValueError):
-            # Refused for what is no holder's to say -- an effort it has no rung for, an
-            # account that is not there -- which opening the session says as it always did.
+        home = os.path.expanduser("~")  # noqa: PTH111
+        built = self._asked(permission, dirs)
+        if built is None:
             return ""
+        at, config, asked = built
         fence = config.fence
         if fence is None:
             return ""
@@ -764,8 +782,8 @@ class FlowHarness:
                 return ""
         try:
             confined = harnessing.confined(permission, home=home)
-            known = [drawn(permission, one).fence for one in dirs]
-            narrowest = drawn(harnessing.NARROWEST, at).fence
+            known = [self._drawn(permission, one).fence for one in dirs]
+            narrowest = self._drawn(harnessing.NARROWEST, at).fence
         except (HarnessError, ValueError):
             return ""
         if not confined or any(one is None or one.open for one in known):
@@ -774,6 +792,104 @@ class FlowHarness:
         if not why or narrowest is None or not asked.unenforceable(narrowest):
             return ""
         return "; ".join([why, *((unsupervised,) if unsupervised else ())])
+
+    def predicted(
+        self,
+        permission: Permission,
+        dirs: Sequence[PurePosixPath],
+        *,
+        elsewhere: bool,
+        nous: str = "",
+    ) -> tuple[Prediction, str] | None:
+        """What would hold a session of this agent to `permission`, as a check can tell it.
+
+        Asked as :meth:`unheld` is asked without probing -- nothing of this machine's fences,
+        and no CLI's own sandbox, is asked -- of the agent a turn is taken by at `nous`: this
+        one at its own, or the stand-in its step would make at another a walk reaches
+        (:meth:`~hmz.coganchor.agents.AgentBase.at`). In this order: refused, where the
+        CLI refuses the grant wherever it runs; nothing, where the grant holds nothing wherever
+        it is drawn (:func:`~.harnessing.unconfined`); the CLI itself, where the agent taking
+        the turn is of a harness whose turns work nowhere and whose own sandbox holds all of
+        it, and a built-in driver drives it -- what a CLI that works somewhere holds is never
+        asked here, since asking may start it, nor what another driver's says --; but the
+        placement first, where the session may work on another machine, which this agent's
+        own harness decides and every agent taking its turns inherits; and else this machine.
+        The check tells neither of those two: :class:`Prediction` says what remains.
+
+        Args:
+          permission: What it would be held to: what its role declares.
+          dirs: As :meth:`unheld` takes them.
+          elsewhere: Whether a session of it may work on another machine.
+          nous: The concrete nous a turn is taken at, or "" for this agent's own.
+
+        Returns:
+          The prediction, and why nothing could hold it where that is refused, else "". None
+          where no agent of this one's takes a turn at `nous`, or something other than what
+          holds it would refuse the session first, as its opening says.
+        """
+        built = self._asked(permission, dirs, nous)
+        if built is None:
+            return None
+        _, config, asked = built
+        fence = config.fence
+        if fence is not None and (why := asked.refuses(fence)):
+            return Prediction.REFUSED, why
+        home = os.path.expanduser("~")  # noqa: PTH111
+        if fence is None or harnessing.unconfined(permission, home=home):
+            return Prediction.NONE, ""
+        # Where the session may work elsewhere, every agent taking its turns works there --
+        # a stand-in of another harness inherits its machine -- so the placement may change
+        # what holds any of them.
+        if elsewhere and not nowhere(self.harness):
+            return Prediction.PLACEMENT, ""
+        # The agent taking the turn decides what holds it, whichever harness the role's is:
+        # a stand-in of another harness is asked as itself, and only where one of Humanize's
+        # own drivers drives it, whose answer asks nothing of this machine.
+        if (
+            nowhere(asked.backend)
+            and _builtin(asked.backend)
+            and asked.natively(fence).open
+        ):
+            return Prediction.NATIVE, ""
+        return Prediction.START, ""
+
+    def _asked(
+        self, permission: Permission, dirs: Sequence[PurePosixPath], nous: str = ""
+    ) -> tuple[PurePosixPath, AgentConfig, AgentBase] | None:
+        """The agent a session would be asked of before it opens, and where it was drawn.
+
+        Configured as :meth:`build` configures it on this machine, at the first directory
+        other than `/` among `dirs` and the home -- where a grant that needs a fence anywhere
+        has one, `/` being one a grant may write itself -- or at `/` where there is none, with
+        no hook hung, and built with no fence, so that building it asks nothing of the fence and
+        puts nothing up; at another concrete nous, the stand-in its step would make there,
+        nothing installed for it.
+
+        Returns:
+          The directory, the config, and the agent; None where no agent takes a turn at
+          `nous`, or building it is refused for what is no holder's to say -- an effort it has
+          no rung for, an account that is not there -- which opening the session says as it
+          always did.
+        """
+        root = PurePosixPath("/")
+        home = PurePosixPath(os.path.expanduser("~"))  # noqa: PTH111
+        at = next((one for one in (*dirs, home) if one != root), root)
+        try:
+            config = self._drawn(permission, at)
+            made = self._kind(dataclasses.replace(config, fence=None), name=self._name)
+            asked = made.at(nous) if nous else made
+        except (HarnessError, UnsupportedOperation, ValueError):
+            return None
+        return None if asked is None else (at, config, asked)
+
+    def _drawn(self, permission: Permission, at: PurePosixPath) -> AgentConfig:
+        """What a session's own agent is configured with, working at `at` on this machine."""
+        from hmz.flows import EnvDriverKind
+
+        from .spi import Placement
+
+        here = Placement(EnvDriverKind.LOCAL, "", at)
+        return self._configured(permission, here, frozenset(), None)
 
     def _own(self) -> bool:
         """Whether one of Humanize's own drivers drives this CLI.
