@@ -31,7 +31,7 @@ from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
-from hmz.harnessdrivers.builtin.claude import claude_agent as driver
+from hmz.harnessdrivers.builtin.claude import claude_accounting, claude_launch
 from hmz.harnessdrivers.builtin.claude import claude_settings as settings
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
@@ -1677,7 +1677,9 @@ def test_the_version_probe_runs_where_claude_runs(
         monkeypatch.setenv(switch, "0")
     else:
         monkeypatch.delenv(switch, raising=False)
-    monkeypatch.setattr(driver, "run", probe)
+    # Every command the session runs to its end: the version probe, and how it is billed.
+    monkeypatch.setattr(claude_launch, "run", probe)
+    monkeypatch.setattr(claude_accounting, "run", probe)
     agent, _ = _shadowed(tmp_path, native=native, harness=harness)
     agent.new("/far/desk")("go")
     (started,) = spawner.started

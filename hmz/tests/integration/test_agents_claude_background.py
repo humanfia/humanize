@@ -27,6 +27,7 @@ from hmz.flows import (
 )
 from hmz.flows.hooks import StopHookParams, StopHookResult
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
+from hmz.harnessdrivers.builtin.claude import claude_reading
 from hmz.model.accounts import Provider
 from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
@@ -504,8 +505,8 @@ for line in sys.stdin:
 def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     cli = standins(tmp_path, monkeypatch, SWITCH)
     monkeypatch.setenv(SWITCH, "0")
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 5)
-    monkeypatch.setattr(driver, "BACKGROUND_CLEANUP", 0.5)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 5)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.5)
     cli.install("claude", CLAUDE)
     return cli
 
@@ -914,7 +915,7 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
     claude: Standins, monkeypatch: pytest.MonkeyPatch, prompt: str, why: str
 ) -> None:
     setting("watchdog", value=0)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     session = driver.ClaudeCodeAgent(CONFIG).new()
     if why:
         with pytest.raises(Unrecoverable, match=why):
@@ -929,14 +930,14 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
 def test_a_stop_hook_does_not_restart_the_wait(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     agent = driver.ClaudeCodeAgent(CONFIG)
 
     def again(occasion: Occasion) -> Verdict | None:
         if occasion.again:
             return None
         # The turn's deadline has already fired. A fresh wait would hang.
-        monkeypatch.setattr(driver, "BACKGROUND_WAIT", 60)
+        monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 60)
         return Verdict(refused=True, because="grace")
 
     agent.hooks.on(Moment.STOP, again)
@@ -947,7 +948,7 @@ def test_a_stop_hook_does_not_restart_the_wait(
 def test_a_stand_in_keeps_the_turns_deadline(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     nous.then("claude/claude-gone", ["claude/claude-stand-in"])
     agent = driver.ClaudeCodeAgent(
         driver.ClaudeCodeAgentConfig(model="claude-gone", effort="high")
@@ -956,7 +957,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
     def again(occasion: Occasion) -> Verdict | None:
         if occasion.again:
             return None
-        monkeypatch.setattr(driver, "BACKGROUND_WAIT", 60)
+        monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 60)
         return Verdict(refused=True, because="grace")
 
     agent.hooks.on(Moment.STOP, again)
@@ -1046,7 +1047,7 @@ async def test_the_flow_sees_the_last_answer_and_can_cancel_the_wait(
     claude: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.5)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.5)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         waiting,
@@ -1072,7 +1073,7 @@ async def sent_on(
         if stop.again:
             return StopHookResult()
         # The turn's deadline has already fired: a fresh wait would outlast the flow's.
-        driver.BACKGROUND_WAIT = 60
+        claude_reading.BACKGROUND_WAIT = 60
         return StopHookResult(block=True, reason="grace")
 
     agents.worker.on_stop(again)
@@ -1087,7 +1088,7 @@ async def test_a_flow_stop_hook_does_not_restart_the_wait(
     claude: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         sent_on,
