@@ -113,13 +113,13 @@ Call `spawn` to open a session, then call `run` to ask a question. A session gro
 | `await human.run("What should the commit say?", session=asking)` | A box to type in | The text, a `str` |
 | `await human.run("Keep this change?", session=asking, output_schema=Review)` | One form with every field of `Review` | A `Review` |
 
-Humanize presents a schema as a single form, never one field at a time. Field types, defaults, and descriptions determine the form controls; see [Typed answers](/builder/shapes).
+Humanize presents a schema as a single form, never one field at a time. Field types, defaults, and descriptions determine the form controls; see [Typed answers](shapes.md).
 
 ![The question card of the approve flow: Keep this change?, three context blocks, a Keep choice marked Suggested, a Notes box and Send answer](/shots/builder-outworlder-card.svg)
 
 The daemon validates answers against the model. Invalid answers are rejected with field errors, keeping the question open until the answer fits. While a question waits, the epic status is `waiting`.
 
-Pass `spawn(face=...)` to replace the standard form with a custom HTML page; see [Faces](/builder/faces).
+Pass `spawn(face=...)` to replace the standard form with a custom HTML page; see [Faces](faces.md).
 
 ## Show context and messages
 
@@ -151,7 +151,7 @@ await human.show((Markdown(text="The coder is done. Running the checks."),), ses
 
 ## See the question
 
-Start the flow in the app or `hmz` to see questions appear as the flow runs. See [Answer a flow's questions](/user/questions) for how to respond.
+Start the flow in the app or `hmz` to see questions appear as the flow runs. See [Answer a flow's questions](../user/questions.md) for how to respond.
 
 ### In the app
 
@@ -298,13 +298,13 @@ hmz run -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude
 
 ![hmz run of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
 
-Even under `hmz run`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
+Even under `hmz run`, where the epic's person is away, the judge answers the form. See [Call another flow](calling-flows.md) for `load` and flow calling.
 
 ## Test and drive from code
 
-In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("@local/approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](/builder/testing).
+In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("@local/approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](testing.md).
 
-Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. See [The Python SDK](/builder/sdk). Both receive the same prompt, context, and schema as a person.
+Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. See [The Python SDK](sdk.md). Both receive the same prompt, context, and schema as a person.
 
 ## Good to know
 

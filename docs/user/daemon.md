@@ -27,7 +27,7 @@ You do not need to start or stop the daemon by hand.
 | A host crashes | The daemon writes each epic or chat the host held as `failed`, and says why in that epic's `host.log`: at once, or as the next daemon starts if none was running. A host told to close that has not gone 20 seconds later is ended, with what it started, by force. |
 | The daemon stays up | When you ran it with `hmz daemon serve` or installed the service, which are also what open its listeners for other machines. |
 
-A reboot ends the daemon and every run it holds. See [Leave it running and come back](/user/leaving) for what happens when you close a window, and [Resume a run](/user/resuming) to pick a run up later.
+A reboot ends the daemon and every run it holds. See [Leave it running and come back](leaving.md) for what happens when you close a window, and [Resume a run](resuming.md) to pick a run up later.
 
 ## In the app
 
@@ -35,9 +35,9 @@ Open **Settings**, then **Daemons** in Humanize Desktop or the browser page. You
 
 ![Settings, Daemons in Humanize Desktop: one row, Local, on the machine studio, state up](/shots/user-daemon-app.svg)
 
-When Humanize Desktop opens, it starts the daemon through your login shell using the `hmz` that shell finds. On Windows, Local is the daemon inside WSL. Quitting the app does not stop the daemon or its runs. See [Humanize Desktop](/user/desktop).
+When Humanize Desktop opens, it starts the daemon through your login shell using the `hmz` that shell finds. On Windows, Local is the daemon inside WSL. Quitting the app does not stop the daemon or its runs. See [Humanize Desktop](desktop.md).
 
-To add daemons from other machines to this list, see [Connect to other machines](/user/daemons).
+To add daemons from other machines to this list, see [Connect to other machines](daemons.md).
 
 ## In the terminal
 
@@ -53,7 +53,7 @@ Use `hmz daemon` to manage the daemon process directly.
 
 ![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
 
-This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz secret`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](/user/daemons). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](/tutorials/custom-client).
+This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz secret`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](daemons.md). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](../tutorials/custom-client.md).
 
 ### Run it in the foreground
 
@@ -67,7 +67,7 @@ Pass `--listen` as many times as you need to open listeners for other machines. 
 
 ![hmz daemon serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
 
-See [Connect to other machines](/user/daemons) for how listeners work, and the [daemon reference](/reference/daemon) for listener specs.
+See [Connect to other machines](daemons.md) for how listeners work, and the [daemon reference](../reference/daemon.md) for listener specs.
 
 If a daemon is already running, `serve` refuses and exits with status 1.
 
@@ -100,7 +100,7 @@ If an earlier Linux unit was left in `~/.config/systemd/user/` after the manager
 
 Each command prints the file it wrote or removed: `hmz daemon: installed <path>` or `hmz daemon: uninstalled <path>`.
 
-The service does not take `--listen`. It opens the listeners configured in the `listen` setting. See [settings.toml](/reference/settings).
+The service does not take `--listen`. It opens the listeners configured in the `listen` setting. See [settings.toml](../reference/settings.md).
 
 ### Set the environment for agents
 
@@ -125,7 +125,7 @@ Look in `hmz/` inside `$XDG_RUNTIME_DIR` where that is a directory of yours, and
 | `daemon.lock` | The lock that keeps a second daemon from starting. |
 | `daemon.log` | Output of a daemon started on demand and of hosts that hold no run. Read it when the daemon fails to start. |
 
-A host that holds a run writes its output to `host.log` in that epic's directory instead. A daemon run with `hmz daemon serve` writes its own output to its terminal, not to `daemon.log`. See [Files on disk](/reference/files).
+A host that holds a run writes its output to `host.log` in that epic's directory instead. A daemon run with `hmz daemon serve` writes its own output to its terminal, not to `daemon.log`. See [Files on disk](../reference/files.md).
 
 ## Update while a daemon is running
 
@@ -170,4 +170,4 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 - The service records the absolute path of the `hmz` binary that ran `hmz daemon install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz daemon install` refuses and writes nothing.
 - Running `hmz daemon uninstall` when no service is installed prints `hmz: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.
-- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](/user/troubleshooting).
+- If a command cannot reach the daemon, it prints `hmz: the daemon cannot be reached: <reason>` and exits with status 1. See [Troubleshooting](troubleshooting.md).

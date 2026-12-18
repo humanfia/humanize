@@ -36,7 +36,7 @@ One machine-wide setting controls reporting: `enable_sentry` in `settings.toml`.
 
 ### In the app
 
-Open **Settings**, then **General** under **Daemon**. Set **Error reports** to **On** or **Off** and click **Save**. The app never prompts you, and the setting reads **Not set** until you choose. Once saved, it can only be switched between **On** and **Off**. The setting is saved on the machine of the daemon picked at the top of the page; **Batch apply** copies it to [your other daemons](/user/daemons).
+Open **Settings**, then **General** under **Daemon**. Set **Error reports** to **On** or **Off** and click **Save**. The app never prompts you, and the setting reads **Not set** until you choose. Once saved, it can only be switched between **On** and **Off**. The setting is saved on the machine of the daemon picked at the top of the page; **Batch apply** copies it to [your other daemons](daemons.md).
 
 ![The General page of Settings in Humanize Desktop, with Error reports reading Not set](/shots/user-reporting-app.svg)
 
@@ -60,7 +60,7 @@ Select **What is sent** below it to view what a report includes without changing
 
 `hmz run` never prompts you. It sends reports only if reporting is already turned on.
 
-In CI and scripted installs, write the answer into [settings.toml](/reference/settings) before `hmz` first starts, and `hmz` does not ask:
+In CI and scripted installs, write the answer into [settings.toml](../reference/settings.md) before `hmz` first starts, and `hmz` does not ask:
 
 ```toml
 enable_sentry = false
@@ -80,18 +80,18 @@ Hmz().reports()
 
 ## File an issue
 
-Error reports never include your run. To have someone inspect a failure, check [Troubleshooting](/user/troubleshooting) for a known fix, then open an issue at [github.com/humanfia/humanize/issues](https://github.com/humanfia/humanize/issues) and attach:
+Error reports never include your run. To have someone inspect a failure, check [Troubleshooting](troubleshooting.md) for a known fix, then open an issue at [github.com/humanfia/humanize/issues](https://github.com/humanfia/humanize/issues) and attach:
 
 1. The version from `hmz --version`. If it prints `0.0.0`, the install is from git: name the commit.
 
    ![hmz --version prints the version](/shots/user-reporting-version.svg)
 
 2. The steps you took, whether a command or actions in the app or `hmz`. The form also asks for your operating system, the coding agents involved, and the flow.
-3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](/user/export).
+3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](export.md).
 
    ![The menu of a finished epic, with the pointer on Export](/shots/user-reporting-export.svg)
 
-4. The logs, if the run did not start or the daemon failed. The `.hmzepic` archive does not include them. Attach `host.log` from the epic's directory for the run process output, and `daemon.log` for the daemon's output. See [Files on disk](/reference/files) for their locations.
+4. The logs, if the run did not start or the daemon failed. The `.hmzepic` archive does not include them. Attach `host.log` from the epic's directory for the run process output, and `daemon.log` for the daemon's output. See [Files on disk](../reference/files.md) for their locations.
 
 ::: warning
 Do not report a vulnerability in a public issue. Report it privately at [github.com/humanfia/humanize/security/advisories/new](https://github.com/humanfia/humanize/security/advisories/new).
@@ -105,4 +105,4 @@ Do not report a vulnerability in a public issue. Report it privately at [github.
 - Processes read the reporting setting at startup. If you change it in the app, running processes keep the old setting until they restart.
 - Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, and flowverses to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
 - Only processes that initialize reporting send reports: `hmz`, `hmz run`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
-- See [settings.toml](/reference/settings) and [Environment variables](/reference/environment) for configuration details, and [Security](/user/security) for what agents can access.
+- See [settings.toml](../reference/settings.md) and [Environment variables](../reference/environment.md) for configuration details, and [Security](security.md) for what agents can access.

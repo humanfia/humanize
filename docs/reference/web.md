@@ -5,7 +5,7 @@ description: Look up every address, shortcut and stored key of the page, the bri
 
 # Page addresses and shortcuts
 
-Use this reference for the page that `hmz web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the three endpoints behind it. To learn how to use the page, see [The browser page](/user/web).
+Use this reference for the page that `hmz web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the three endpoints behind it. To learn how to use the page, see [The browser page](../user/web.md).
 
 ## Addresses
 
@@ -111,7 +111,7 @@ The page stores its layout, appearance, and remote daemons in the browser, never
 
 ## The face bridge
 
-A [face](/builder/faces) is a flow's custom HTML view for a question. The page runs the face in a sandboxed frame and installs a frozen `window.hmz` object before the face's HTML runs. `window.hmz` is the only way a face communicates with the page.
+A [face](../builder/faces.md) is a flow's custom HTML view for a question. The page runs the face in a sandboxed frame and installs a frozen `window.hmz` object before the face's HTML runs. `window.hmz` is the only way a face communicates with the page.
 
 ```js
 hmz.on('ask', ({ prompt, context, schema, errors }) => { /* draw the question */ })
@@ -150,7 +150,7 @@ The page enforces these rules on a face:
 
 ## Bridges
 
-`hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](/reference/cli) for the command flags.
+`hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](cli.md) for the command flags.
 
 ![The page reaches the local daemon through /rpc and a remote daemon through /dial](/diagrams/reference-web-2.svg)
 

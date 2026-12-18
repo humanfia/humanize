@@ -26,7 +26,7 @@ Profiling only samples. It cannot stop or fail an epic.
 
 ## Turn profiling on
 
-Set the profiling switches when you [start an epic](/user/epics). They apply to that epic alone.
+Set the profiling switches when you [start an epic](epics.md). They apply to that epic alone.
 
 ### In the app {#profile-in-the-app}
 
@@ -175,13 +175,13 @@ $ hmz epic span 20261012T091500.123Z-1a2b3c 42
 | `hmz epic span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
 | `hmz epic trace NAME` | Prints each session and its actions in order, without the layout. |
 
-Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](/reference/cli#hmz-epic).
+Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](../reference/cli.md#hmz-epic).
 
 ## Export a Chrome trace
 
 You can export a trace as a Chrome JSON file to open in Perfetto or `chrome://tracing`.
 
-An exported archive carries the traces already under `traces/` in the epic. See [Export and import a run](/user/export).
+An exported archive carries the traces already under `traces/` in the epic. See [Export and import a run](export.md).
 
 In Python, gather the trace of the latest epic in the current folder:
 
@@ -193,13 +193,13 @@ where, trace = epics.traced(epics.all()[-1])
 print(where)
 ```
 
-The daemon gathers the trace and writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. Pass `output=` to write it to a file of your own instead. See [The Python SDK](/builder/sdk).
+The daemon gathers the trace and writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. Pass `output=` to write it to a file of your own instead. See [The Python SDK](../builder/sdk.md).
 
 In the app, **Export** packs only the trace files the epic already has. It does not gather a new one.
 
 ## Supported coding agents
 
-Traces read session logs from `agy`, `claude`, `codex`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi` and `qwen`. Because `cursor-agent` does not write a readable log, its sessions do not appear. See [Coding agents](/user/agents).
+Traces read session logs from `agy`, `claude`, `codex`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi` and `qwen`. Because `cursor-agent` does not write a readable log, its sessions do not appear. See [Coding agents](agents.md).
 
 ## Good to know
 
@@ -209,4 +209,4 @@ Traces read session logs from `agy`, `claude`, `codex`, `dsh`, `grok`, `kimi`, `
 - The environment profile holds only programs started after the epic began. A program already running when the epic starts, and anything that program starts later, is left out.
 - An unreadable agent log omits that agent without failing the trace.
 - In the terminal, the span pane shows at most 12 arguments, the flame view draws 6 levels and 400 stacks, and the slices table lists at most 400 rows.
-- See [Trace formats](/reference/tracing) for file formats, and [Terminal commands and keys](/reference/tui) and [Page addresses and shortcuts](/reference/web) for all shortcuts.
+- See [Trace formats](../reference/tracing.md) for file formats, and [Terminal commands and keys](../reference/tui.md) and [Page addresses and shortcuts](../reference/web.md) for all shortcuts.

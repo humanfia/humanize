@@ -49,7 +49,7 @@ On `claude`, `ultracode` runs at `xhigh` and tells Claude Code to orchestrate it
 
 The app displays effort names in plain words: `xhigh` and `extra-high` become **Extra high**, `max` becomes **Max**, `none` becomes **None**, and `as configured` becomes **As configured**.
 
-Once a chat has started, selecting an effort on the chip changes it for the chat's next turn, whether the chat is running or was opened from the list. A harness that cannot go on from an earlier conversation refuses the change with a message; see [Change the model or effort](/user/chat-input#change-the-model-or-effort).
+Once a chat has started, selecting an effort on the chip changes it for the chat's next turn, whether the chat is running or was opened from the list. A harness that cannot go on from an earlier conversation refuses the change with a message; see [Change the model or effort](chat-input.md#change-the-model-or-effort).
 
 ## In the terminal
 
@@ -123,5 +123,5 @@ The app chip has no swarm toggle. Configure swarm mode in the terminal or on the
 - Picking a model in the terminal keeps the effort already set if the model takes it. Otherwise it jumps to the model's hardest effort (such as `ultracode` on Claude Code); lower it before saving if you want less. In the app, the effort falls back to **Default** instead, and the chip remembers the effort you last picked for each harness in this browser.
 - A flow can read an agent's effort, but cannot change it.
 - On Cursor's own `cursor-agent`, the effort is part of the model ID, so an effort is available only if your account lists that model at that effort. On a `cursor-agent` that Grok Build installed (its installer from 2.0.9 on, or `cursor-agent update --channel grok`), the effort is passed as `--effort` instead: every model is offered `max`, `xhigh`, `high`, `medium` and `low`, and a model that lacks the one you picked fails the turn before it starts, naming the efforts it has. `extra-high` is sent as `xhigh`.
-- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low` or `gemini-4-neon-xhigh`, runs at that effort only. A model whose name ends in no effort offers the efforts its listed variants end in, or `high`, `medium` and `low` when none are listed. Under a [gateway account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
-- See [Coding agents](/user/agents) for the full agent grammar, [Nous: models, retries and fallback](/user/nous) for model retries and fallback, and [Cost and usage](/user/usage) for what harder efforts cost.
+- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low` or `gemini-4-neon-xhigh`, runs at that effort only. A model whose name ends in no effort offers the efforts its listed variants end in, or `high`, `medium` and `low` when none are listed. Under a [gateway account](gateways.md), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
+- See [Coding agents](agents.md) for the full agent grammar, [Nous: models, retries and fallback](nous.md) for model retries and fallback, and [Cost and usage](usage.md) for what harder efforts cost.

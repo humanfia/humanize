@@ -135,7 +135,7 @@ hmz resolves a role's skills once per epic, before the role's first turn. If a s
 
 For installed flows, installing fetches every skill a role names by a URL written as a string literal into the flow's `skills/`, so runs need no network for skills. For uninstalled flows (in `.hmz/flows/` or from a git ref), hmz fetches URLs into a local cache when a run needs them. If the flow's `skills/` and a repository have a skill with the same name, the role gets the flow's copy.
 
-Each session receives its skills in a temporary home directory alongside the user's own skills; `opencode` and `mimo` are pointed at the flow's skills through their configuration instead. Nothing is written to the workspace or the user's skills folders. Where names clash, a flow skill replaces the user's skill of that name, and a skill in the workspace replaces both. See [Skills](/user/skills).
+Each session receives its skills in a temporary home directory alongside the user's own skills; `opencode` and `mimo` are pointed at the flow's skills through their configuration instead. Nothing is written to the workspace or the user's skills folders. Where names clash, a flow skill replaces the user's skill of that name, and a skill in the workspace replaces both. See [Skills](../user/skills.md).
 
 ## Set file and network permissions
 
@@ -192,7 +192,7 @@ held.covers(Permission(preset="read-only", network=False))  # False: it could re
 
 `access(path)` returns the `Access` level for a path (`Access.NONE < Access.READ < Access.WRITE`). `covers(other)` returns true when this permission grants at least what `other` grants across all paths and the network.
 
-See [Permissions](/user/permissions) and [The sandbox](/user/sandbox) for how limits are enforced.
+See [Permissions](../user/permissions.md) and [The sandbox](../user/sandbox.md) for how limits are enforced.
 
 ## Narrow an agent for one job
 
@@ -248,18 +248,18 @@ async def test_each_role_is_held_to_its_own() -> None:
     assert coder.sessions[0].skills == ()
 ```
 
-Fakes record the permission without enforcing it. See [Test a flow](/builder/testing).
+Fakes record the permission without enforcing it. See [Test a flow](testing.md).
 
 ## Good to know
 
-- Agents run with approvals bypassed and never ask before acting. Permissions and [hooks](/builder/hooks) are the only limits. Add `PermissionRequestHookAgentMixin` to a role to let your flow decide each tool request.
+- Agents run with approvals bypassed and never ask before acting. Permissions and [hooks](hooks.md) are the only limits. Add `PermissionRequestHookAgentMixin` to a role to let your flow decide each tool request.
 - hmz never runs a session wider than its permission. If neither the coding agent nor the machine it runs on can enforce the permission, the turn raises `HarnessSandboxed`.
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
-- `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
-- `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
+- `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](../user/gateways.md)).
+- `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](turns.md#where-the-harness-runs)).
 - `skills/` is read from the flow's directory, the one holding its `hmz.toml`.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
-- When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](/builder/calling-flows).
-- Copying a flow into a project copies its skills too. See [Publish and version a flow](/builder/publishing).
-- See the [Flow API](/reference/flows) reference for full signatures.
+- When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](calling-flows.md).
+- Copying a flow into a project copies its skills too. See [Publish and version a flow](publishing.md).
+- See the [Flow API](../reference/flows.md) reference for full signatures.

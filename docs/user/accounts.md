@@ -11,7 +11,7 @@ An account is a named set of credentials for one coding agent CLI. Humanize supp
 
 An agent without an account name runs as **Local**, using the CLI's existing sign-in on your machine. Humanize stores no credentials for Local, so you cannot edit or remove it.
 
-With **Read only** or **Edit this folder**, the [Humanize fence](/user/sandbox) blocks access to Humanize's cache directory and to other accounts in its store. The CLI and its commands can use the selected credentials. They can also read other CLIs' homes and the rest of the files your user can read outside the [fence's exclusions](/user/permissions#permission-presets). Unrestricted **Full access** and sessions where `sandbox.native` replaces the fence with the CLI's own sandbox are outside this protection. Cutting the network or restricting paths also fences **Full access**. The same store exclusions and [Landlock write limits](/user/permissions#permission-presets) then apply.
+With **Read only** or **Edit this folder**, the [Humanize fence](sandbox.md) blocks access to Humanize's cache directory and to other accounts in its store. The CLI and its commands can use the selected credentials. They can also read other CLIs' homes and the rest of the files your user can read outside the [fence's exclusions](permissions.md#permission-presets). Unrestricted **Full access** and sessions where `sandbox.native` replaces the fence with the CLI's own sandbox are outside this protection. Cutting the network or restricting paths also fences **Full access**. The same store exclusions and [Landlock write limits](permissions.md#permission-presets) then apply.
 
 ## What a turn can change
 
@@ -35,7 +35,7 @@ A change left in a writable settings or credential file can run commands in a la
 
 ## Use an account
 
-Add `@` and the account name to the agent spec: `claude@work/MODEL`. Without `@`, the agent runs as Local. You can also pick the account in the app and terminal pickers; see [Coding agents](/user/agents) and [Nous](/user/nous).
+Add `@` and the account name to the agent spec: `claude@work/MODEL`. Without `@`, the agent runs as Local. You can also pick the account in the app and terminal pickers; see [Coding agents](agents.md) and [Nous](nous.md).
 
 Humanize refuses unknown account names before anything runs:
 
@@ -49,7 +49,7 @@ Open **Settings**, then **Accounts**. The table lists each account by CLI, showi
 
 ![Settings, Accounts in Humanize Desktop: Claude Code has the accounts personal and work, and Local, the sign-in made outside Humanize](/shots/user-accounts-list.svg)
 
-Accounts belong to the daemon the app shows, which is named at the top of the page. **Batch apply** is disabled on this page and displays **Secrets stay put** because accounts cannot be copied across daemons. To use an account on another daemon, [switch to that daemon](/user/daemons#switch-machines) and create the account there.
+Accounts belong to the daemon the app shows, which is named at the top of the page. **Batch apply** is disabled on this page and displays **Secrets stay put** because accounts cannot be copied across daemons. To use an account on another daemon, [switch to that daemon](daemons.md#switch-machines) and create the account there.
 
 ### Add an account
 
@@ -114,7 +114,7 @@ Press <kbd>enter</kbd> on an account to open its menu.
 
 Edits and removals take effect when you choose **Save**. Until then, the row displays `edited` or `will be removed`.
 
-Choose **Add CLI** on the same page to register your own ACP-compatible CLI; see [Gateways, LiteLLM and custom CLIs](/user/gateways).
+Choose **Add CLI** on the same page to register your own ACP-compatible CLI; see [Gateways, LiteLLM and custom CLIs](gateways.md).
 
 ### Pick an account for an agent
 
@@ -142,7 +142,7 @@ hmz account rm claude work
 
 Give a credential with `--env NAME`, which reads the environment variable `NAME` (or `--env NAME=VAR` for another variable), or with `--stdin NAME`, which reads standard input. `--set NAME=VALUE` is for answers that are not credentials, such as a URL or a region, and refuses a credential, because a command line is saved in shell history and visible to other processes. No command prints a credential.
 
-`hmz account correct CLI NAME` changes the answers you give and keeps the rest. Sign-in methods that `ways` marks `(at a terminal)` run the CLI's own sign-in and can only be used from `/settings accounts`. See the [CLI reference](/reference/cli#hmz-account).
+`hmz account correct CLI NAME` changes the answers you give and keeps the rest. Sign-in methods that `ways` marks `(at a terminal)` run the CLI's own sign-in and can only be used from `/settings accounts`. See the [CLI reference](../reference/cli.md#hmz-account).
 
 ## Sign-in methods
 
@@ -156,7 +156,7 @@ Each CLI offers its own list of sign-in methods. The main kinds:
 | Cloud | `bedrock`, `vertex`, `azure`, `foundry` | The profile, project, region or key of your cloud account. |
 | Variables of your own | `env` | Any variables, typed as `NAME=VALUE` lines in the terminal form. The app's form asks nothing for this kind, so an account made there sets no variables. |
 
-See [Agents and harnesses](/reference/agents) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](/user/gateways) for gateway setup.
+See [Agents and harnesses](../reference/agents.md) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](gateways.md) for gateway setup.
 
 ## Good to know
 
@@ -169,4 +169,4 @@ See [Agents and harnesses](/reference/agents) for the methods each CLI supports,
 - On Linux, turns that mirror a workspace and named-account turns or sign-ins that redirect credential files can fail with `cannot start the supervisor in this PID namespace`. If `/proc/self/status` has no `NSpid` field, use Linux 4.1 or later with `CONFIG_PID_NS` enabled. If `/proc` is unreadable or belongs to another PID namespace, mount procfs at `/proc` for the cog's PID namespace or run Humanize outside the container or sandbox that created that namespace.
 - On Linux, the programs the supervisor runs on this machine for those turns and sign-ins must use the native 64-bit system call interface, so 32-bit programs are not supported there. `clone3` and `io_uring_setup` fail with `ENOSYS`, as on a kernel without them, and a `clone` with `CLONE_UNTRACED` fails with `EPERM`.
 - Qwen Code's own subscription sign-in (`qwen-subscription`, chosen in `qwen` with `/auth`) works only as the Local account; a named `qwen` account uses a key or a gateway. Qwen OAuth's free tier has been discontinued and is not offered.
-- To manage accounts from Python, see [The Python SDK](/builder/sdk).
+- To manage accounts from Python, see [The Python SDK](../builder/sdk.md).

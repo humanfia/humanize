@@ -11,17 +11,17 @@ project, install it, and run a flow whose agent role only `parrot` can fill.
 The same steps work for a real CLI: only the command the driver builds changes.
 
 A CLI that speaks the Agent Client Protocol needs no driver at all: add it as in
-[Add a CLI that speaks ACP](/user/gateways#add-a-cli-that-speaks-acp) and Humanize drives it
+[Add a CLI that speaks ACP](../user/gateways.md#add-a-cli-that-speaks-acp) and Humanize drives it
 over the protocol. Write a driver when the CLI speaks something else.
 
 ## What you need
 
 - `hmz` installed. If you need to set it up, do
-  [Finish your first task in the terminal](/tutorials/first-task-terminal) first.
+  [Finish your first task in the terminal](first-task-terminal.md) first.
 - A project folder, such as `~/shop`. An empty folder works.
 - Python 3, to run the pretend CLI.
 - Enough Python to read a class with a few methods. Writing a flow is covered in
-  [Write your first flow](/tutorials/first-flow); this tutorial gives you the whole flow it
+  [Write your first flow](first-flow.md); this tutorial gives you the whole flow it
   uses.
 
 ## 1. Make a CLI to drive
@@ -107,7 +107,7 @@ ends it. For a CLI run once per turn, you subclass `CommandSessionBase` and writ
 `_turn`, which builds the command for one turn, and `_read_session_id`, which finds the
 session's id in what the first turn printed. A CLI held open over a stream instead subclasses
 `StreamSessionBase`; see
-[Harness drivers](/builder/harness-drivers#the-agent-and-its-sessions).
+[Harness drivers](../builder/harness-drivers.md#the-agent-and-its-sessions).
 
 Create `.hmz/harnessdrivers/parrot/parrot_driver.py`:
 
@@ -328,10 +328,10 @@ again. Restart the daemon to pick up the new code if it already loaded the old c
 
 ## Next
 
-- [Harness drivers](/builder/harness-drivers): every key of the package, the bases for a CLI
+- [Harness drivers](../builder/harness-drivers.md): every key of the package, the bases for a CLI
   that answers in JSON or stays open, and optional capabilities such as listing models,
   reading logs into a trace and counting what a run spent.
-- [Add a CLI that speaks ACP](/user/gateways#add-a-cli-that-speaks-acp): drive a CLI with no
+- [Add a CLI that speaks ACP](../user/gateways.md#add-a-cli-that-speaks-acp): drive a CLI with no
   driver at all.
-- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.
-- [Write your first flow](/tutorials/first-flow): more on the flow this tutorial uses.
+- [`hmz.toml`](../reference/hmz-toml.md#harness-driver): every key of a driver's `hmz.toml`.
+- [Write your first flow](first-flow.md): more on the flow this tutorial uses.

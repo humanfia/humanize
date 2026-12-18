@@ -19,7 +19,7 @@ One of three permission presets limits each agent, in chats and in flows.
 | **Edit this folder** | `workspace-write` | change files in its work folder only, and read the rest. The default |
 | **Full access** | `danger-full-access` | change files anywhere on the machine |
 
-Chats always have network access. A flow sets the permission for each of its roles, and can turn the network off or add rules for single paths. You do not pick permissions when starting an epic, so check the flow first. See [Permissions](/user/permissions).
+Chats always have network access. A flow sets the permission for each of its roles, and can turn the network off or add rules for single paths. You do not pick permissions when starting an epic, so check the flow first. See [Permissions](permissions.md).
 
 ### In the app
 
@@ -31,11 +31,11 @@ A chat started in the terminal or with `hmz chat` uses **Edit this folder**.
 
 ## The sandbox
 
-The operating system enforces the permission outside the agent across its entire process and every command it runs, using Seatbelt on macOS and Landlock or bubblewrap on Linux. If the machine cannot enforce a permission, Humanize refuses to start the session rather than run the agent with wider access. Under Landlock, the permission holds what files contain, not their metadata, such as their mode or times: see [What the fence holds](/user/sandbox#what-the-fence-holds).
+The operating system enforces the permission outside the agent across its entire process and every command it runs, using Seatbelt on macOS and Landlock or bubblewrap on Linux. If the machine cannot enforce a permission, Humanize refuses to start the session rather than run the agent with wider access. Under Landlock, the permission holds what files contain, not their metadata, such as their mode or times: see [What the fence holds](sandbox.md#what-the-fence-holds).
 
 When a flow turns the network off, the agent can reach only the hosts for its model and sign-in.
 
-Work on a server or in a container is fenced the same way on the machine where the commands run. See [The sandbox](/user/sandbox) for details and settings.
+Work on a server or in a container is fenced the same way on the machine where the commands run. See [The sandbox](sandbox.md) for details and settings.
 
 ## Memory across sessions
 
@@ -52,10 +52,10 @@ Humanize turns off no memory that a vendor keeps on its servers, nor any of a CL
 
 ## Credentials
 
-- **Accounts.** An account is a named set of credentials for one coding agent, stored under `~/.local/share/hmz/providers/`. Humanize never displays saved values; the app and terminal list only the variable names an account sets. A turn running under an account ignores any other credentials for that agent in your environment. See [Accounts](/user/accounts).
+- **Accounts.** An account is a named set of credentials for one coding agent, stored under `~/.local/share/hmz/providers/`. Humanize never displays saved values; the app and terminal list only the variable names an account sets. A turn running under an account ignores any other credentials for that agent in your environment. See [Accounts](accounts.md).
 - **Your agent's own settings.** An agent that rewrites its settings while it runs, or that Humanize adds settings to, starts in a settings directory of its own. The settings files there are copies, and Humanize drops the agent's changes to them when the process stops. The agent still uses your own sign-in and sessions.
 - **Remote machines.** When an agent runs on another machine under an account, Humanize places the account's credentials there for the turn and removes them afterward.
-- **Archives and backups.** Humanize scrubs every exported `.hmzepic` archive and every backup. It replaces every secret it finds with `[redacted]`, including account values, vendor keys, web and bearer tokens, URL credentials, and any field named as a token, key, secret, or password. It keeps your prompts and the agents' output. See [Export and import a run](/user/export) and [Back up to git](/user/backups).
+- **Archives and backups.** Humanize scrubs every exported `.hmzepic` archive and every backup. It replaces every secret it finds with `[redacted]`, including account values, vendor keys, web and bearer tokens, URL credentials, and any field named as a token, key, secret, or password. It keeps your prompts and the agents' output. See [Export and import a run](export.md) and [Back up to git](backups.md).
 
 ## Other machines
 
@@ -70,7 +70,7 @@ Make one secret for each machine or browser, so you can cut one off without the 
 - **Rotate** a secret that may have leaked: the old one stops working, its sessions close, and you type the new one into the machine.
 - **Revoke** a secret to cut its machine off: its sessions close, and it cannot reconnect.
 
-A machine with a secret has the same access you do, except it cannot open a terminal in an environment. Set `envs.paired_terminals` to `true` in `settings.toml` to allow terminal access. Secrets are made, rotated and revoked only from a trusted connection: the app, terminal or command line on the daemon's machine, or over SSH or WSL. See [Connect to other machines](/user/daemons) to add a machine.
+A machine with a secret has the same access you do, except it cannot open a terminal in an environment. Set `envs.paired_terminals` to `true` in `settings.toml` to allow terminal access. Secrets are made, rotated and revoked only from a trusted connection: the app, terminal or command line on the daemon's machine, or over SSH or WSL. See [Connect to other machines](daemons.md) to add a machine.
 
 ### In the app
 
@@ -96,7 +96,7 @@ hmz secret revoke laptop
 
 Humanize sends failure reports to its developers only if you opt in.
 
-A report includes the error and its location in Humanize, the flow and what each agent was set to run, installed coding agents, account names, active skill and flowverse names, that a run went five minutes without progress, and versions. It never includes your input, agent output, files, paths outside Humanize, keys, tokens, or credentials. See [Report a problem](/user/reporting).
+A report includes the error and its location in Humanize, the flow and what each agent was set to run, installed coding agents, account names, active skill and flowverse names, that a run went five minutes without progress, and versions. It never includes your input, agent output, files, paths outside Humanize, keys, tokens, or credentials. See [Report a problem](reporting.md).
 
 ### In the app
 
@@ -112,11 +112,11 @@ Open **Settings**, then **General**, and set **Error reports** to **On** or **Of
 
 ### From the command line
 
-`hmz run`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](/reference/settings) to configure reporting without the prompt.
+`hmz run`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](../reference/settings.md) to configure reporting without the prompt.
 
 ## Settings
 
-Configure these keys in `settings.toml`. See [settings.toml](/reference/settings).
+Configure these keys in `settings.toml`. See [settings.toml](../reference/settings.md).
 
 | Key | What it does |
 | --- | --- |
@@ -132,7 +132,7 @@ Configure these keys in `settings.toml`. See [settings.toml](/reference/settings
 - A flow is Python code that runs as your user outside the sandbox. Install only flows you trust. A checkout or an agent with workspace write access can change `.hmz/flows/`. Review the code before showing, checking, setting up or running a project flow by `@local/<id>` or path. The terminal can also load a previously saved flow at startup or when you open `/flow`.
 - **Full access** imposes no file limits. Use it only when you accept the risk of losing files on the machine.
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.
-- When the CLI and its workspace are on different machines, Humanize refuses the session if [project settings](/user/sandbox#project-settings-on-a-different-machine) such as HTTP hooks would act on the CLI's machine.
-- [Ai-chan](/user/ai-chan) stays within the scope you assign her and cannot reach the daemon outside it.
+- When the CLI and its workspace are on different machines, Humanize refuses the session if [project settings](sandbox.md#project-settings-on-a-different-machine) such as HTTP hooks would act on the CLI's machine.
+- [Ai-chan](ai-chan.md) stays within the scope you assign her and cannot reach the daemon outside it.
 - The daemon keeps its secrets in `secrets.json` in its data directory, readable by you alone. Anyone who can read that file can reach the daemon.
 - A machine with a secret runs all actions as the daemon's operating system user.

@@ -11,7 +11,7 @@ When an epic stops before the work is done—because you stopped it, its budget 
 
 ## Check if you can resume
 
-You can resume an epic if it uses a resumable flow, saved state, is not currently running, and no epic resumed it yet. An epic is resumed once: the epics resumed one after another make a line, and you resume its newest. A resumable flow saves progress as it runs, so you can pick up even a killed run. In the official [catalogue](https://humanfia.ai/flows/), `stateful_ralph` and `rlar` are resumable, for example; the one-turn `goal` is not. On the [Flows](/user/flows) page, click an installed flow's card: its **Resumable** row says yes or no. If a flow is not resumable, [start it again](/user/epics).
+You can resume an epic if it uses a resumable flow, saved state, is not currently running, and no epic resumed it yet. An epic is resumed once: the epics resumed one after another make a line, and you resume its newest. A resumable flow saves progress as it runs, so you can pick up even a killed run. In the official [catalogue](https://humanfia.ai/flows/), `stateful_ralph` and `rlar` are resumable, for example; the one-turn `goal` is not. On the [Flows](flows.md) page, click an installed flow's card: its **Resumable** row says yes or no. If a flow is not resumable, [start it again](epics.md).
 
 ## In the app
 
@@ -48,7 +48,7 @@ To resume the newest epic immediately, type `/resume` while a flow is on the scr
 
 Both commands run the epic's recorded flow, agents, environments, params, budget, profiling switches, and task, ignoring the terminal's current settings.
 
-When the screen shows a chat, as it does when `hmz` opens with no flow on it, `/resume` lists earlier chats instead: use `/epics` to resume an epic. See [Organise chats](/user/manage-chats).
+When the screen shows a chat, as it does when `hmz` opens with no flow on it, `/resume` lists earlier chats instead: use `/epics` to resume an epic. See [Organise chats](manage-chats.md).
 
 ## From the command line
 
@@ -103,8 +103,8 @@ When `/resume` or `Resume epic` cannot run, it shows one of these messages:
 | `<epic> cannot be resumed: its line is not one: <why>` | Its record says it goes on from itself, from an epic of another folder, or from no epic it could. |
 | `<epic> cannot be resumed: its line has spent <money> of cost=<cost> already; raise budget.cost to go on` | The epics of its line spent the whole cost limit. |
 | `<epic> cannot be resumed: what its line spent cannot be counted, so cost=<cost> cannot hold what it goes on to spend; resume it with budget.cost=inf` | What an earlier epic of its line spent is not known: it says no cost, as an epic that spent what could not be priced, or was stopped while a turn was running, does. |
-| `<epic> cannot be resumed: its line was counted under an older rule than Humanize counts spend by now, so cost=<cost> cannot hold it; resume it with budget.cost=inf` | With [strict cost caps](/user/budgets#strict) on, an epic of its line was written by an earlier Humanize, which counted what it could not price as $0, or priced a fast request at standard rates, so what the line spent cannot be trusted. Without strict cost caps, such a line resumes and its recorded cost counts. |
-| `An epic cannot be resumed while a flow is running; press ctrl+c twice to stop it first.` | An epic is running. See [Stop a run](/user/stopping). In `/epics` the message is `a flow is running; press ctrl+c twice to stop it before resuming another`. |
+| `<epic> cannot be resumed: its line was counted under an older rule than Humanize counts spend by now, so cost=<cost> cannot hold it; resume it with budget.cost=inf` | With [strict cost caps](budgets.md#strict) on, an epic of its line was written by an earlier Humanize, which counted what it could not price as $0, or priced a fast request at standard rates, so what the line spent cannot be trusted. Without strict cost caps, such a line resumes and its recorded cost counts. |
+| `An epic cannot be resumed while a flow is running; press ctrl+c twice to stop it first.` | An epic is running. See [Stop a run](stopping.md). In `/epics` the message is `a flow is running; press ctrl+c twice to stop it before resuming another`. |
 | `/resume takes no arguments: it resumes the last epic here; use /epics to choose another epic` | You passed an argument to `/resume`. |
 
 On the command line, `hmz run --resume` prints `hmz run: error: <flow> does not support resuming, so there is no run to resume`, `hmz run: error: <flow> has no run to resume here: none saved any progress`, or, where the newest epic of a line is still running, `hmz run: error: <flow> has no run to resume here: <epic>, the newest epic of its line, is still going`.
@@ -115,8 +115,8 @@ On the command line, `hmz run --resume` prints `hmz run: error: <flow> does not 
 
 `Resume epic` refuses to run an epic from another directory, saying `this epic ran in the folder <dir>; resume it from hmz there`. Open `hmz` in that directory first.
 
-An [imported](/user/export) epic resumes only if its folder exists on this machine at the same path and, for a git repository, contains the recorded commit. Otherwise, its page shows `Imported · not resumable here: <why>`.
+An [imported](export.md) epic resumes only if its folder exists on this machine at the same path and, for a git repository, contains the recorded commit. Otherwise, its page shows `Imported · not resumable here: <why>`.
 
-You do not resume chats this way. Type in the chat to continue it: see [Chat with an agent](/user/chat).
+You do not resume chats this way. Type in the chat to continue it: see [Chat with an agent](chat.md).
 
-To make your own flow resumable, see [Resumable flows](/builder/resumable). To resume from Python, see [The Python SDK](/builder/sdk).
+To make your own flow resumable, see [Resumable flows](../builder/resumable.md). To resume from Python, see [The Python SDK](../builder/sdk.md).

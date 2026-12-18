@@ -14,7 +14,7 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 ## What you need
 
 - Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project whose `requires-python` is `>=3.13`, or `pip install hmz` in a virtual environment.
-- One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](/user/agents).
+- One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](../user/agents.md).
 - A project folder. This tutorial uses `~/shop`.
 
 ## 1. Add a flow to the project
@@ -82,7 +82,7 @@ async def ship(
     return decision.action
 ```
 
-The flow defines two roles: `coder` is an agent that does the task, and `human` is an `Outworlder` representing the person outside the run. The flow asks that person one question and returns the answer's `action`. See [Write your first flow](/tutorials/first-flow) and [Build a flow that asks you](/tutorials/ask-the-person) for a line-by-line explanation.
+The flow defines two roles: `coder` is an agent that does the task, and `human` is an `Outworlder` representing the person outside the run. The flow asks that person one question and returns the answer's `action`. See [Write your first flow](first-flow.md) and [Build a flow that asks you](ask-the-person.md) for a line-by-line explanation.
 
 ## 2. Run it from a script
 
@@ -216,7 +216,7 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 
 ## Next
 
-- [The Python SDK](/builder/sdk): everything else `Hmz` and `Run` can do.
-- [The person as an agent](/builder/outworlder): how a flow asks questions and handles away status.
-- [Test a flow](/builder/testing): run a flow with scripted agents and zero tokens.
-- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz run`.
+- [The Python SDK](../builder/sdk.md): everything else `Hmz` and `Run` can do.
+- [The person as an agent](../builder/outworlder.md): how a flow asks questions and handles away status.
+- [Test a flow](../builder/testing.md): run a flow with scripted agents and zero tokens.
+- [Run a flow every night in CI](nightly-in-ci.md): run the same job with `hmz run`.

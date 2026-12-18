@@ -27,9 +27,9 @@ Click the nous chip under a chat box, on a role in **New epic**, for Ai-chan, or
 
 ![The chip opens, then Harness, Model and Effort are picked one after another](/shots/user-nous-chip.svg)
 
-- **Account** appears when a harness has an account besides **Local** (this machine's sign-in). Click **Add account…** to open [Accounts](/user/accounts).
+- **Account** appears when a harness has an account besides **Local** (this machine's sign-in). Click **Add account…** to open [Accounts](accounts.md).
 - **Model** offers **Find a model** to search a list of more than ten models, **Other model** to enter an unlisted ID, and **Refresh models** to query the harness again.
-- **Effort** lists the levels the model accepts. See [Effort and swarm mode](/user/efforts).
+- **Effort** lists the levels the model accepts. See [Effort and swarm mode](efforts.md).
 
 ### View concrete nous
 
@@ -147,9 +147,9 @@ hmz nous set claude/claude-haiku-4-5 --no-then
 hmz nous rm slow
 ```
 
-`set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](/reference/cli#hmz-nous).
+`set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](../reference/cli.md#hmz-nous).
 
-Humanize saves every nous in `~/.config/hmz/settings.toml` under `nous`. See [settings.toml](/reference/settings).
+Humanize saves every nous in `~/.config/hmz/settings.toml` under `nous`. See [settings.toml](../reference/settings.md).
 
 ## How faults work
 
@@ -170,7 +170,7 @@ When a turn fails, Humanize reads the harness output and classifies the failure 
 | `unmirrored` | Local copy of a remote workspace could not be created. | Never retried. |
 | `fenced` | Network fence blocked the harness from a host. | Never retried. |
 
-A failure that matches no fault is retried as the nous says and follows the `* (any other)` edge. Faults that never retry skip the tries: the turn goes to **Then** if the nous has one, then to the node's edge. For a complete example, see [Run two coding agents with a fallback](/tutorials/two-agents-with-fallback).
+A failure that matches no fault is retried as the nous says and follows the `* (any other)` edge. Faults that never retry skip the tries: the turn goes to **Then** if the nous has one, then to the node's edge. For a complete example, see [Run two coding agents with a fallback](../tutorials/two-agents-with-fallback.md).
 
 ## Good to know
 
@@ -181,5 +181,5 @@ A failure that matches no fault is retried as the nous says and follows the `* (
 - An epic keeps the nous it started with: a nous you save while it runs applies to the next epic, and to a resumed one. A chat picks up a saved nous at its next turn.
 - A concrete nous with `0` tries and no **Then** is not saved: it says nothing.
 - A balance node tries members that were `throttled` or `spent` in the last minute only after the others.
-- **Batch apply** on the Nous page copies your configured nous to other daemons without deleting any already there. See [Settings](/user/settings).
+- **Batch apply** on the Nous page copies your configured nous to other daemons without deleting any already there. See [Settings](settings.md).
 - While scanning harnesses for models, the page shows `Scanning the harnesses in the background…`.

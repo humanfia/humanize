@@ -22,7 +22,7 @@ For a bare name like `review`, Humanize checks your user flows first, then flows
 
 To run a project flow, use `@local/review` or its path. If only the project has that id, Humanize refuses `review` and shows the full name.
 
-Chat requires no flow. See [Chat with an agent](/user/chat).
+Chat requires no flow. See [Chat with an agent](chat.md).
 
 ## In the app
 
@@ -38,7 +38,7 @@ Before a flow is installed, its row already names the entry points its `hmz.toml
 
 ![The Flowverses tab: Install is clicked on rlar, which then shows on the Installed tab](/shots/user-flows-install.svg)
 
-Installed flows appear as cards on the **Installed** tab, one per entry point: `demo` for a flow with one, `demo:x` and `demo:y` for a flow with two. Click a card to view its description, ref, the flow's other entry points, where it was installed from, resumability, agent roles, environments, and params. Click **New epic** to run it; see [Start an epic](/user/epics). The **Flow** menu of a new epic lists the same entry points.
+Installed flows appear as cards on the **Installed** tab, one per entry point: `demo` for a flow with one, `demo:x` and `demo:y` for a flow with two. Click a card to view its description, ref, the flow's other entry points, where it was installed from, resumability, agent roles, environments, and params. Click **New epic** to run it; see [Start an epic](epics.md). The **Flow** menu of a new epic lists the same entry points.
 
 When no flows are installed, the tab shows `No flows installed yet.` with a **Browse Flowverses** button. If a folder under your flows holds an `hmz.toml` that cannot be read, expand the `skipped` line under the cards to see where and why.
 
@@ -46,7 +46,7 @@ When no flows are installed, the tab shows `No flows installed yet.` with a **Br
 
 Humanize offers updates only from the installed flow's source. For Git, the source includes the repository, the optional `@<ref>` pin and the `#<dir>` subdirectory. Login details and host name capitalization do not change the source. Humanize recognizes GitHub URLs with or without the `.git` suffix. On other hosts and local disks, `repo` and `repo.git` may be different repositories.
 
-Changing a pin from `@v1.0.0` to `@v1.1.0` changes the source. This also applies to a flow held directly in a flowverse when you change the flowverse's pin. Humanize shows the installed and proposed sources. Check the new source, uninstall the old flow, then install it again. For regular updates, use a flow published with [version tags](/builder/publishing#version-with-tags) and no pin.
+Changing a pin from `@v1.0.0` to `@v1.1.0` changes the source. This also applies to a flow held directly in a flowverse when you change the flowverse's pin. Humanize shows the installed and proposed sources. Check the new source, uninstall the old flow, then install it again. For regular updates, use a flow published with [version tags](../builder/publishing.md#version-with-tags) and no pin.
 
 Each flowverse name keeps separate Git clones for different sources. Fetching another branch in a second workspace leaves the first workspace's clone alone. After upgrading, fetch the flowverse again if it shows as unfetched. Humanize leaves installed flows in place and ignores older indexes cached by name alone.
 
@@ -129,7 +129,7 @@ Uninstalling a flow and removing a flowverse ask first and name what goes. While
 
 ## Add your own flows
 
-Place a flow, a folder or archive whose `hmz.toml` declares it, anywhere under `.hmz/flows/` to use it in the current project, or under `~/.local/share/hmz/flows/` to use it everywhere. Humanize loads these flows directly and reloads them whenever you save changes. To build one, see [Write your first flow](/tutorials/first-flow) and [Anatomy of a flow](/builder/flow).
+Place a flow, a folder or archive whose `hmz.toml` declares it, anywhere under `.hmz/flows/` to use it in the current project, or under `~/.local/share/hmz/flows/` to use it everywhere. Humanize loads these flows directly and reloads them whenever you save changes. To build one, see [Write your first flow](../tutorials/first-flow.md) and [Anatomy of a flow](../builder/flow.md).
 
 In the app, the **Flows** page lists installed flows and those in `~/.local/share/hmz/flows/`, but not a project's. Select project flows from the **New epic** page.
 
@@ -149,7 +149,7 @@ $ralph_loop Add a discount code to checkout
 - In the app, the flow starts using the folder's last setup for that flow. If you omit the task, the **New epic** page opens with the flow selected.
 - Typing `/flow ralph_loop` followed by a task works the same way in both interfaces.
 
-If a skill shares a name with a flow, the chat preference determines which one `$` runs. See [Commands, skills and files in a chat](/user/chat-input).
+If a skill shares a name with a flow, the chat preference determines which one `$` runs. See [Commands, skills and files in a chat](chat-input.md).
 
 ## From the command line
 
@@ -157,7 +157,7 @@ Run `hmz run -f` to execute an installed flow by name. `hmz run` never installs 
 
 ![hmz run refuses rlar because it is not installed](/shots/user-flows-exec-refused.svg)
 
-Install flows using the app, the terminal, `hmz flow install`, or [The Python SDK](/builder/sdk). For all `hmz run` flags, see [The command line](/user/command-line).
+Install flows using the app, the terminal, `hmz flow install`, or [The Python SDK](../builder/sdk.md). For all `hmz run` flags, see [The command line](command-line.md).
 
 ### Manage flows and flowverses
 
@@ -185,7 +185,7 @@ hmz flow check ralph_loop -a coder=claude/claude-opus-5:high -p budget.cost=5
 
 `hmz flow setup` takes the same options as `check` and saves them for the folder, so a new epic of that flow opens with them filled in. `hmz flow fork ralph_loop` copies a flow into `.hmz/flows/` of the folder so you can edit it. Use `@local/ralph_loop` to run the copy.
 
-Every command takes `--json` and prints its full help with `-h`. See [Command-line reference](/reference/cli#hmz-flow).
+Every command takes `--json` and prints its full help with `-h`. See [Command-line reference](../reference/cli.md#hmz-flow).
 
 ### Manage folders
 
@@ -200,7 +200,7 @@ hmz workspace complete '~/co'   # complete a partly typed path
 ## Good to know
 
 - Listing flows reads their manifests. Showing, checking or running a flow can import its Python code. Use flows only from sources you trust.
-- Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](/user/security#good-to-know).
+- Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](security.md#good-to-know).
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
 - In the app and from `hmz flow install`, `hmz flow rm` and `hmz flowverse rm`, installing, switching and uninstalling a flow, and removing a flowverse, are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
@@ -208,4 +208,4 @@ hmz workspace complete '~/co'   # complete a partly typed path
 - While a flow is running in the terminal, `/flow` only opens that flow's roles, and `$` returns `hmz: A flow cannot be chosen while one is running.`.
 - Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited by hand. When updates are available, the status line shows `1 flow update`.
 - Flows that fail to load appear in red in the terminal along with the error message.
-- To publish your own flows or host a flowverse, see [Publish and version a flow](/builder/publishing).
+- To publish your own flows or host a flowverse, see [Publish and version a flow](../builder/publishing.md).

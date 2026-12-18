@@ -9,7 +9,7 @@ An environment is the machine and directory where an agent runs commands and kee
 
 ![An environment is a machine and a directory: this computer and the folder itself, a new git worktree of the folder for a chat, or a directory on a saved runtime](/diagrams/user-environments-1.svg)
 
-An environment is not a daemon. The daemon is the hmz instance your window connects to, while the environment is where a single chat or role works. To change the daemon, see [Connect to other machines](/user/daemons). To save a server, container, or cluster to pick here, see [Runtimes](/user/runtimes).
+An environment is not a daemon. The daemon is the hmz instance your window connects to, while the environment is where a single chat or role works. To change the daemon, see [Connect to other machines](daemons.md). To save a server, container, or cluster to pick here, see [Runtimes](runtimes.md).
 
 ## In the app
 
@@ -87,7 +87,7 @@ On the **New epic** page, the **Folder** chip under the message box picks the st
 | **Runtime** | A saved runtime of that type. For SSH, pick **Other host…** to type a `user@host`. For the other types, **This machine** uses the one on this machine with no saved runtime. **Add runtime…** opens settings. The **This machine** driver has no runtime. |
 | **Directory** | Where the role works. With the **This machine** driver, you can browse, and leaving it blank uses the folder. With any other driver, type the path, or leave it blank to use the runtime's saved directory. |
 
-Each row displays the role's requirements, such as CPUs, memory, GPUs, or a container image. Humanize remembers your choices for that folder and flow. Before the flow starts, Humanize connects to every environment and verifies the requirements; if any check fails, the epic does not run. See [Start an epic](/user/epics) for the rest of the form.
+Each row displays the role's requirements, such as CPUs, memory, GPUs, or a container image. Humanize remembers your choices for that folder and flow. Before the flow starts, Humanize connects to every environment and verifies the requirements; if any check fails, the epic does not run. See [Start an epic](epics.md) for the rest of the form.
 
 ## In the terminal
 
@@ -95,7 +95,7 @@ In `hmz`, chats run in the directory where you launched `hmz`. Type `/env` to li
 
 ![The terminal interface after /env: the Environments list with one environment, workspace, on the local machine](/shots/user-environments-terminal.svg)
 
-Press <kbd>enter</kbd> to open an environment, or type `/env` followed by a role name to open it directly. See [Files, changes and terminal](/user/environment-panels) and [Snapshots and rewind](/user/snapshots) for what you can do inside an environment.
+Press <kbd>enter</kbd> to open an environment, or type `/env` followed by a role name to open it directly. See [Files, changes and terminal](environment-panels.md) and [Snapshots and rewind](snapshots.md) for what you can do inside an environment.
 
 To set environments for an epic:
 
@@ -154,7 +154,7 @@ hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~
 
 The driver is named by its id: Humanize's own `local`, `ssh`, `docker`, `swarm`,
 `apple-container` and `slurm`, or any other one installed. `hmz driver env list` lists them. See
-[Environments and runtimes](/reference/environments) for the complete grammar.
+[Environments and runtimes](../reference/environments.md) for the complete grammar.
 
 ### Use a driver somebody else wrote
 
@@ -168,15 +168,15 @@ hmz driver env install @team/sandbox
 
 The first installs one from its repository, the second one your team's flowverse lists. It
 installs the Python packages the driver needs with `uv`. Then save a runtime for it, if it
-needs one, as `[runtimes.<id>.<name>]` in your [settings file](/user/settings) with the keys
+needs one, as `[runtimes.<id>.<name>]` in your [settings file](settings.md) with the keys
 its documentation names, and name it on `-e` like any other:
 `-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the
 same id. For a project source, run `hmz driver env install ./.hmz/envdrivers/ID` first.
 Reinstall to pick up changes. `hmz driver env rm ID`
 takes one away. A driver runs code on your machine with your rights: install only one you
-trust. To write one, see [Env drivers](/builder/env-drivers).
+trust. To write one, see [Env drivers](../builder/env-drivers.md).
 
-`hmz env list` lists the environments of the chat or epic going in the current directory, and the other `hmz env` commands work in one: files, git and a terminal. See [Files, changes and terminal](/user/environment-panels#from-the-command-line).
+`hmz env list` lists the environments of the chat or epic going in the current directory, and the other `hmz env` commands work in one: files, git and a terminal. See [Files, changes and terminal](environment-panels.md#from-the-command-line).
 
 ## Good to know
 

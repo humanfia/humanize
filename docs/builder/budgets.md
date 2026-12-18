@@ -34,7 +34,7 @@ An unset limit is `None`. An unlimited budget has a `cost` of `math.inf`.
 
 `ctx.budget` is the total allowance, not what remains. Subtract `ctx.usage` to find the remaining cost or tokens. Track elapsed wall time yourself, because `Usage.duration` only sums agent turn time.
 
-In an epic that [resumes another](/builder/resumable), a finite `cost` is the one the epic was given less what the epics it goes on from spent: a line of epics is held to its cost as one run. `ctx.usage` counts this epic alone.
+In an epic that [resumes another](resumable.md), a finite `cost` is the one the epic was given less what the epics it goes on from spent: a line of epics is held to its cost as one run. `ctx.usage` counts this epic alone.
 
 ## Limit one turn
 
@@ -185,7 +185,7 @@ In the app, the epic's **Details** pane lists the call under **Called flows** as
 
 *The call was ended by its own budget. The epic went on and finished.*
 
-See [Call another flow](/builder/calling-flows) for more on calling flows.
+See [Call another flow](calling-flows.md) for more on calling flows.
 
 ## Choose what happens at a limit
 
@@ -225,11 +225,11 @@ A spent budget stays spent. Every later turn under it raises immediately before 
 
 Let the exception leave your flow to end the epic. Humanize records the epic as stopped rather than failed, and `hmz run` prints a line starting with `hmz run: stopped --` and exits with status `0`. To finish as done instead, check `ctx.budget` and `ctx.usage` before a turn and return early, as `capped` does.
 
-Deadlines behave differently inside the timed flow. When a flow call's `duration` expires, Humanize cancels the call (after any running turns finish, if graceful). Inside that flow, you receive `asyncio.CancelledError`; its caller receives `DurationExceeded`. Put cleanup in `finally`, not only in `except BudgetExceeded`. See [Context, errors and cleanup](/builder/context).
+Deadlines behave differently inside the timed flow. When a flow call's `duration` expires, Humanize cancels the call (after any running turns finish, if graceful). Inside that flow, you receive `asyncio.CancelledError`; its caller receives `DurationExceeded`. Put cleanup in `finally`, not only in `except BudgetExceeded`. See [Context, errors and cleanup](context.md).
 
 ## When spending cannot be counted
 
-On a machine with [strict cost caps](/user/budgets#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
+On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
 
 `CostUnknown` is a `FlowRuntimeError`, not a `BudgetExceeded`. When the epic's own budget has a finite `cost`, the epic ends refused once `CostUnknown` is raised in it, even if your flow catches it. When only a tighter limit was involved, such as the `budget=` of one turn or of a called flow, your flow may catch it and go on with work that no finite cost limit covers.
 
@@ -267,15 +267,15 @@ async def test_a_spent_epic_budget_ends_the_flow() -> None:
         )
 ```
 
-See [Test a flow](/builder/testing).
+See [Test a flow](testing.md).
 
 ## Good to know
 
-- The person starting the epic sets its budget, not the flow. See [Budgets](/user/budgets). A flow cannot declare a param named `budget`.
+- The person starting the epic sets its budget, not the flow. See [Budgets](../user/budgets.md). A flow cannot declare a param named `budget`.
 - A `Budget` with no limits or with a negative limit raises `pydantic.ValidationError`. `Budget(cost=math.inf)` creates an unlimited budget.
 - `budget=` on a flow call must be a `Budget` or `None`. Any other type raises `TypeError`.
 - A model with no listed price is never counted as $0: its cost is not known, and a cost limit cannot stop it. Pair cost with time or tokens.
 - The final turn under a graceful limit can spend past the limit before finishing.
-- Concurrent turns spend from the same budgets. See [Concurrent turns](/builder/async).
+- Concurrent turns spend from the same budgets. See [Concurrent turns](async.md).
 - `except Exception` around a turn catches spent budgets too. Catch `HarnessError` for failed turns, and let `BudgetExceeded` pass through.
-- A resumed epic counts its budget from zero. See [Resumable flows](/builder/resumable).
+- A resumed epic counts its budget from zero. See [Resumable flows](resumable.md).

@@ -26,7 +26,7 @@ Open the app or the browser page again to return. The sidebar marks an active ep
 
 *An epic the terminal started, opened in the app while it runs.*
 
-Press **Stop** before leaving if you want to end the epic. See [Stop a run](/user/stopping).
+Press **Stop** before leaving if you want to end the epic. See [Stop a run](stopping.md).
 
 ## In the terminal
 
@@ -61,7 +61,7 @@ Type `/epics` to list every epic in the folder. Active epics say `still going`. 
 
 ![The /epics list with one epic marked still going](/shots/user-leaving-epics.svg)
 
-If the epic ended while you were away, `hmz` shows the final state. Run `/resume` to continue a resumable flow. See [Resume a run](/user/resuming).
+If the epic ended while you were away, `hmz` shows the final state. Run `/resume` to continue a resumable flow. See [Resume a run](resuming.md).
 
 ## From the command line
 
@@ -75,7 +75,7 @@ Closing the terminal, pressing <kbd>ctrl+c</kbd>, or running `kill` stops the ep
 nohup hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout" &
 ```
 
-Watch the running epic from the app's sidebar or `/epics`. See [The command line](/user/command-line).
+Watch the running epic from the app's sidebar or `/epics`. See [The command line](command-line.md).
 
 ## Attach several windows to one epic
 
@@ -85,7 +85,7 @@ Check **Frontends** in the app's **Epic** panel to see who is attached.
 
 ![The Frontends list in the Epic panel: a terminal and this page](/shots/user-leaving-frontends.svg)
 
-Each window uses your login name and interface type, such as `alex@tui` or `alex@web`, to label lines you type. Set `name` in [settings.toml](/reference/settings) to change the name prefix. See [Talk to a running flow](/user/steering).
+Each window uses your login name and interface type, such as `alex@tui` or `alex@web`, to label lines you type. Set `name` in [settings.toml](../reference/settings.md) to change the name prefix. See [Talk to a running flow](steering.md).
 
 ## Automatic shutdown
 
@@ -93,14 +93,14 @@ The daemon and its helpers stop on their own when idle:
 
 - A folder's host, the process that holds its epics, closes when no epic is running and no window is attached.
 - An idle chat with no open window closes after 60 seconds between turns. Open it again to continue.
-- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz daemon serve` or as a login service, or it listens for other machines. See [The daemon](/user/daemon).
+- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz daemon serve` or as a login service, or it listens for other machines. See [The daemon](daemon.md).
 
 ## Good to know
 
 - Pressing <kbd>ctrl+c</kbd> twice in `hmz` stops the running flow instead of detaching. Use `/exit` to leave it running.
 - The machine running the epic must stay awake and powered on. A reboot ends the epic. You can close your laptop only if the epic runs on a remote machine.
 - On Windows, epics run in WSL. If you quit Humanize Desktop, epics last only while WSL keeps the distribution running.
-- A flow pauses if it asks a question while you are away. Mark yourself away before leaving: see [Answer a flow's questions](/user/questions).
-- Set a budget so the epic does not overspend while unattended: see [Budgets](/user/budgets).
+- A flow pauses if it asks a question while you are away. Mark yourself away before leaving: see [Answer a flow's questions](questions.md).
+- Set a budget so the epic does not overspend while unattended: see [Budgets](budgets.md).
 - `hmz` waits up to 15 seconds on exit for queued backups to finish.
-- For a full walkthrough, see [Leave a long task running overnight](/tutorials/overnight-run).
+- For a full walkthrough, see [Leave a long task running overnight](../tutorials/overnight-run.md).

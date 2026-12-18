@@ -38,7 +38,7 @@ On the **New chat** page, the ring shows only the folder's figures. With no fold
 
 ### Watch a run
 
-Open an epic and check its **Details** pane. **Figures** shows time, spent, tokens, and the budget. **Spending** lists one row per model with tokens of each kind, **Cost**, and **Out/s**, followed by an **All** row. Once the epic ends, **Figures** shows what it spent, its output tokens, and how long it took. In a chat, the **Details** pane shows the same under **Usage**. See [Budgets](/user/budgets) for budget meters and [Watch a run](/user/watch-a-run) for the rest of the panel.
+Open an epic and check its **Details** pane. **Figures** shows time, spent, tokens, and the budget. **Spending** lists one row per model with tokens of each kind, **Cost**, and **Out/s**, followed by an **All** row. Once the epic ends, **Figures** shows what it spent, its output tokens, and how long it took. In a chat, the **Details** pane shows the same under **Usage**. See [Budgets](budgets.md) for budget meters and [Watch a run](watch-a-run.md) for the rest of the panel.
 
 ![The Spending table of a running epic: Opus 4.1 has tokens and a rate but a dash for cost, Haiku 4.5 has a cost](/shots/user-usage-spending.svg)
 
@@ -51,7 +51,7 @@ There are two **Usage** pages with the same layout.
 | Page | What it counts | Opens from |
 | --- | --- | --- |
 | **Usage** in Settings, under **Daemon** | Every chat and epic the daemon shown ran, across all folders or none. | **Usage** in the daemon bar menu at the foot of the sidebar, or **Usage settings** in the Usage popup when no folder is selected. |
-| **Usage** in a folder's [Workspace settings](/user/settings#workspace-settings) | That one folder, named at the top of the dialog. | **Usage** in a folder's menu, **Workspace settings** in its **Group and sort** menu, or **Usage settings** in the Usage popup of a chat in a folder. |
+| **Usage** in a folder's [Workspace settings](settings.md#workspace-settings) | That one folder, named at the top of the dialog. | **Usage** in a folder's menu, **Workspace settings** in its **Group and sort** menu, or **Usage settings** in the Usage popup of a chat in a folder. |
 
 ![The Usage page in the Workspace settings of the folder shop in Humanize Desktop: the folder named at the top, the Range buttons, tiles for spent, output tokens, agent time and ended, and a bar chart of cost by day](/shots/user-usage-page.svg)
 
@@ -97,7 +97,7 @@ Run `hmz run` or `hmz chat` to see a summary line under each turn: tokens by kin
 
 ![hmz run running the rlar flow: under each turn a line reads input, output, a dollar cost, the model and the agent](/shots/user-usage-exec.svg)
 
-Pass `--json` to `hmz run` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](/reference/events).
+Pass `--json` to `hmz run` to get token counts in the `result` event of each turn: `tokens` (by model) and `spent` (by kind), with no dollar figure. See [Events and records](../reference/events.md).
 
 Run `hmz epic usage` to total what chats and epics spent: a table of flows (costliest first), a table of the days something ran, then the total. Each line has the number of epics, cost, output tokens and time working. Chats count under the flow `chat`.
 
@@ -105,13 +105,13 @@ Run `hmz epic usage` to total what chats and epics spent: a table of flows (cost
 $ hmz epic usage --days 7 --workspace .
 ```
 
-`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](/reference/cli#hmz-epic).
+`--days N` sets how many days back to count (1 to 365, default 30), and `--workspace PATH` counts one folder only. Add `--json` for the figures as numbers. See [The hmz command](../reference/cli.md#hmz-epic).
 
 ## Prices {#prices}
 
 Humanize calculates cost at list price from the OpenLLMPrices list (`openllmprices.com`). It fetches the price list in the background, caches it locally, and refreshes it after 24 hours.
 
-The setting `prices` in [settings.toml](/reference/settings) chooses the source:
+The setting `prices` in [settings.toml](../reference/settings.md) chooses the source:
 
 | `prices` | Effect |
 | --- | --- |
@@ -119,7 +119,7 @@ The setting `prices` in [settings.toml](/reference/settings) chooses the source:
 | a URL or a file path | Read that list instead. |
 | `false` or `""` | Fetch nothing. |
 
-An unpriced model shows tokens and no money, never `$0.00`. A cost limit cannot stop it; see [Budgets](/user/budgets) for how Humanize reports this.
+An unpriced model shows tokens and no money, never `$0.00`. A cost limit cannot stop it; see [Budgets](budgets.md) for how Humanize reports this.
 
 The list prices each model at its provider's standard service tier only. A request served at a faster tier costs more: Claude's fast mode costs twice each standard rate on Claude Opus 5.5, Fable 5.2, Mythos 5.2 and Opus 5, as Anthropic publishes. Humanize keeps those published multiples itself and prices a fast request at them. A request at a tier Humanize has no price for counts no money and leaves the cost not known.
 

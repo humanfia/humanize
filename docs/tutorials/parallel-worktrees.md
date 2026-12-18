@@ -11,8 +11,8 @@ Write a flow that sends one task to three agent sessions at once. Each session w
 
 ## What you need
 
-- Humanize installed and one coding agent signed in ([Finish your first task in the terminal](/tutorials/first-task-terminal)).
-- Experience writing a flow ([Write your first flow](/tutorials/first-flow)).
+- Humanize installed and one coding agent signed in ([Finish your first task in the terminal](first-task-terminal.md)).
+- Experience writing a flow ([Write your first flow](first-flow.md)).
 - A git repository with at least one commit and a test command. This tutorial uses `~/shop` and `python3 -m pytest -q`.
 - `git` on your PATH.
 
@@ -234,7 +234,7 @@ Open Humanize Desktop while the flow runs and select the epic under your project
 
 ![The epic in Humanize Desktop: one agent with three sessions working, and a worktree listed for each](/shots/tutorials-parallel-worktrees-app.svg)
 
-To run and watch the flow in the terminal interface instead, open `hmz` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](/tutorials/first-task-terminal)). Then start the task:
+To run and watch the flow in the terminal interface instead, open `hmz` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
 
 ```text
 /flow @local/best_of Add a discount code to checkout
@@ -254,7 +254,7 @@ Press <kbd>←</kbd> on the empty prompt to open the monitor, press <kbd>space</
 
 ## Next
 
-- [Worktrees, clones and scratch](/builder/worktrees): other isolated environments a flow can create.
-- [Concurrent turns](/builder/async): more patterns for running turns in parallel.
-- [Budgets in a flow](/builder/budgets): limits for a run, a call, and a turn.
-- [Test a flow](/builder/testing): full reference for testing with fakes.
+- [Worktrees, clones and scratch](../builder/worktrees.md): other isolated environments a flow can create.
+- [Concurrent turns](../builder/async.md): more patterns for running turns in parallel.
+- [Budgets in a flow](../builder/budgets.md): limits for a run, a call, and a turn.
+- [Test a flow](../builder/testing.md): full reference for testing with fakes.

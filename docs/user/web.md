@@ -5,7 +5,7 @@ description: "Serve Humanize to a browser with hmz web, and find your way around
 
 # The browser page
 
-`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Humanize Desktop](/user/desktop) shows the same page in its own window, so everything here applies to the desktop app too.
+`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
 
 ![The page in a browser: the sidebar on the left lists the chats and epics of the shop folder, and a chat is open beside it](/shots/user-web-page.svg)
 
@@ -54,7 +54,7 @@ The page has four parts:
 - The **sidebar** on the left holds navigation and the list of chats and epics.
 - The **view** beside it shows a new chat, a new epic, an open chat or epic, or the flows.
 - **Dialogs** open over the view: Search, Settings, Workspace settings, Download, Delete chat, and Stop host.
-- A **side panel** opens on the right of some views, alongside [Ai-chan](/user/ai-chan)'s drawer.
+- A **side panel** opens on the right of some views, alongside [Ai-chan](ai-chan.md)'s drawer.
 
 Every view and dialog has its own URL hash after the `#`. Bookmark it, reopen it, or step through your history with the browser's back and forward buttons.
 
@@ -72,7 +72,7 @@ A chat, an epic, or an Ai-chan conversation you have opened before appears at on
 | `#/workspace/<page>` | A page of a folder's Workspace settings |
 | `#/@<daemon>/…` | Any of the above on another daemon |
 
-See [Page addresses and shortcuts](/reference/web) for the full list.
+See [Page addresses and shortcuts](../reference/web.md) for the full list.
 
 ## Use the sidebar
 
@@ -80,8 +80,8 @@ From top to bottom, the sidebar contains:
 
 - The top row: the Humanize mark (opens a new chat), **Hide sidebar**, **Back**, and **Forward**.
 - Action links: **New chat**, **New epic**, **Search**, and **Flows**. Point at the question mark on **New epic** to see what an epic is. **Flows** shows a badge count when installed flows have a newer version.
-- Your chats and epics. Click a row to open it, or point at it to see its full task, state, and start time. An epic row displays its state, flow, and age; click its arrow to list its agents and their sessions. An idle chat row shows only its title. It adds `Running` during an open turn, `Failed` when a turn failed, was refused, or crashed, and a dot when waiting for you. Point at a dot to see `Awaiting input` for a waiting chat or `Unread` for a row updated since you last opened it. See [Organise chats](/user/manage-chats) and [History and search](/user/history) for row actions.
-- The active daemon at the foot: its name, machine, and state. An online daemon shows `idle` or the count of running epics, such as `2 live`. Otherwise it shows `connecting`, `asking`, `installing`, `failed`, or `not connected`. Click it to switch daemons or open **Settings** or **Usage**. When a newer `hmz` is out, it shows an arrow badge and its menu adds **Update**, which copies `hmz update`. Click the gear beside it to open [Settings](/user/settings). To add daemons, see [Connect to other machines](/user/daemons).
+- Your chats and epics. Click a row to open it, or point at it to see its full task, state, and start time. An epic row displays its state, flow, and age; click its arrow to list its agents and their sessions. An idle chat row shows only its title. It adds `Running` during an open turn, `Failed` when a turn failed, was refused, or crashed, and a dot when waiting for you. Point at a dot to see `Awaiting input` for a waiting chat or `Unread` for a row updated since you last opened it. See [Organise chats](manage-chats.md) and [History and search](history.md) for row actions.
+- The active daemon at the foot: its name, machine, and state. An online daemon shows `idle` or the count of running epics, such as `2 live`. Otherwise it shows `connecting`, `asking`, `installing`, `failed`, or `not connected`. Click it to switch daemons or open **Settings** or **Usage**. When a newer `hmz` is out, it shows an arrow badge and its menu adds **Update**, which copies `hmz update`. Click the gear beside it to open [Settings](settings.md). To add daemons, see [Connect to other machines](daemons.md).
 
 ### Fold and resize the sidebar
 
@@ -101,7 +101,7 @@ Point at any group heading to reveal its **Group and sort** button (always visib
 | **Sort by** | **Last updated**, **Created** | **Last updated** |
 | **Show** | **Chats**, **Epics** | Both |
 
-**Date** groups items into `Today`, `Yesterday`, `Last 7 days`, `Last 30 days`, and `Older`. **None** puts everything into one `All` group. Pinned rows always appear first under `Pinned`. When you do not group by folder, folders appear at the bottom under `Folders`; click one to start a new chat in it, or click its **More options** button for the folder menu. Each group shows up to 20 rows before a **Show {n} more** button. Click **Reset to defaults** to restore all three settings. On the heading of a folder, and of `No folder`, the menu ends with **Workspace settings**, which opens that folder's own [settings dialog](/user/settings#workspace-settings).
+**Date** groups items into `Today`, `Yesterday`, `Last 7 days`, `Last 30 days`, and `Older`. **None** puts everything into one `All` group. Pinned rows always appear first under `Pinned`. When you do not group by folder, folders appear at the bottom under `Folders`; click one to start a new chat in it, or click its **More options** button for the folder menu. Each group shows up to 20 rows before a **Show {n} more** button. Click **Reset to defaults** to restore all three settings. On the heading of a folder, and of `No folder`, the menu ends with **Workspace settings**, which opens that folder's own [settings dialog](settings.md#workspace-settings).
 
 The sidebar loads 60 chats and 60 epics at a time. When the daemon holds more, click **Show more** at the bottom of the list to load the next 60. Running epics sort as the most recently updated, and folders with a running epic appear first.
 
@@ -125,7 +125,7 @@ When grouped by folder, each folder is a heading, and chats without a folder app
 
 If a folder's directory is deleted on disk, it is tagged `missing`. Its existing rows remain, but you cannot start new runs in it.
 
-Right-click empty space in the list, between its groups, and choose **Import** to load an exported epic. See [Export and import a run](/user/export).
+Right-click empty space in the list, between its groups, and choose **Import** to load an exported epic. See [Export and import a run](export.md).
 
 ## Keyboard shortcuts
 
@@ -162,7 +162,7 @@ Only one question stays open at a time. Press <kbd>esc</kbd>, click elsewhere, m
 
 ## Use the side panel
 
-Chats and epics have a right-hand side panel for details, files, changes, a terminal, and side questions. See [Files, changes and terminal](/user/environment-panels) and [Ask a side question](/user/side-questions).
+Chats and epics have a right-hand side panel for details, files, changes, a terminal, and side questions. See [Files, changes and terminal](environment-panels.md) and [Ask a side question](side-questions.md).
 
 Click a pane's button in the top bar to open or close it. The browser remembers whether you left the panel open or shut. Opening a second panel closes the first only if the central view would shrink below 480 pixels.
 
@@ -187,9 +187,9 @@ Each browser (and Humanize Desktop) stores its own interface state locally, sepa
 - Whether an epic shows its sessions as a graph or a list.
 - Pinned rows and unread marks.
 - Open panels.
-- Theme and language (see [Themes and language](/user/themes)).
-- Notification settings (see [Notifications](/user/notifications)).
-- Other daemons you added (see [Connect to other machines](/user/daemons)).
+- Theme and language (see [Themes and language](themes.md)).
+- Notification settings (see [Notifications](notifications.md)).
+- Other daemons you added (see [Connect to other machines](daemons.md)).
 - What it last showed of your recent chats, epics, and Ai-chan conversations, so that reopening one is instant.
 
 `hmz web` reuses the same port each time so your browser keeps this state. Clearing site data in the browser resets these preferences without affecting your chats, epics, or daemon settings. A browser that cannot store anything works the same and forgets them.
@@ -207,7 +207,7 @@ A request from any other site is still refused, and `hmz web` never reads `X-For
 
 ## Good to know
 
-- `hmz web` accepts connections from the local machine only. To reach it from another computer, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](/tutorials/browser-and-phone).
+- `hmz web` accepts connections from the local machine only. To reach it from another computer, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
 - If the port passed to `--port` is taken, `hmz web` exits with `hmz: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
-- Scripts can read the address from standard output: `hmz web --no-open` prints a single line, `hmz web: <address>`. See [CLI](/reference/cli).
+- Scripts can read the address from standard output: `hmz web --no-open` prints a single line, `hmz web: <address>`. See [CLI](../reference/cli.md).
 - The browser tab title is `Humanize · ` followed by the machine's name.

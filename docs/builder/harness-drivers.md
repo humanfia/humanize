@@ -78,7 +78,7 @@ An agent mixin is named by its class's name in kebab case without `AgentMixin`:
 | `ask-user-hook` | `AskUserHookAgentMixin` |
 
 List a mixin only where your agent class does what it promises. The whole format is
-[`hmz.toml`](/reference/hmz-toml#harness-driver).
+[`hmz.toml`](../reference/hmz-toml.md#harness-driver).
 
 ### Naming the modules
 
@@ -437,6 +437,6 @@ under `builtin/`, its constant and its protocol, and its effects to
 
 ## Next
 
-- [Agent roles](/builder/agents): declare the agents a flow drives.
-- [Env drivers](/builder/env-drivers): the same kind of package, for the machines environments are on.
-- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.
+- [Agent roles](agents.md): declare the agents a flow drives.
+- [Env drivers](env-drivers.md): the same kind of package, for the machines environments are on.
+- [`hmz.toml`](../reference/hmz-toml.md#harness-driver): every key of a driver's `hmz.toml`.

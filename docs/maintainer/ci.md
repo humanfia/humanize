@@ -16,7 +16,7 @@ how much of it a commit gets:
 
 A pull request into a `release/**` branch also runs `release-line.yml`, on every push and on an
 edit of its title or its base: its check `release-line` takes only fixes picked from `main`
-([Releasing](/maintainer/releasing)).
+([Releasing](releasing.md)).
 
 | Job | Runs | In `pr-check.yml` when the change touched |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ jobs. For the newest run on `main`, `alert.yml` does that once by itself, as bel
 A red nightly is fixed forward, by a pull request of its own on `main`. An alpha or the first
 beta of a line is tagged on a commit of `main` whose full run passed; `release/X.Y` starts at
 that first beta, and every later version needs the full run that a push to the branch started
-on the commit it tags, not one on `main` ([Releasing](/maintainer/releasing)). To see how the
+on the commit it tags, not one on `main` ([Releasing](releasing.md)). To see how the
 latest full runs on `main` ended:
 `gh run list --workflow full-check.yml --branch main`.
 

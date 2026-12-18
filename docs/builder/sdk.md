@@ -5,7 +5,7 @@ description: Run flows from a Python program, follow and stop their epics, answe
 
 # The Python SDK
 
-Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](/tutorials/drive-from-python).
+Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
 ![With every role given as text, the machine's daemon holds the epic and keeps it; with a role given as an object, a private daemon inside your process holds it and removes it at the end](/diagrams/builder-sdk-1.svg)
 
@@ -110,7 +110,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
-| `strict_cost_caps` | Whether [strict cost caps](/user/budgets#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+| `strict_cost_caps` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
 
 A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
 
@@ -183,7 +183,7 @@ Here `@local/sign_off` is a project flow that asks for a `verdict`. `away_for(ro
 - Define `show(context, session, role)` to receive context the flow displays without asking a question.
 - If you omit `outworlder`, all `Outworlder` roles are away.
 
-See [The person as an agent](/builder/outworlder) for how flows ask questions.
+See [The person as an agent](outworlder.md) for how flows ask questions.
 
 ## Look up flows, accounts and nous
 
@@ -217,7 +217,7 @@ print([one.name for one in hmz.nous.all()])
 | `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those missing an extra, `hmz.adding(backend)` returns the install command, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
 
-See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts), and [Nous](/user/nous) for details.
+See [Publish and version a flow](publishing.md), [Accounts](../user/accounts.md), and [Nous](../user/nous.md) for details.
 
 ## Read epics back
 
@@ -265,11 +265,11 @@ Use `hmz.backups` to manage git backup repositories. The daemon pushes and fetch
 | `state(epic)` | Returns the status of the last backup per target. |
 | `listed(name)`, `pulled(name, key)` | Lists epics in a target repository, and downloads one to this machine. |
 
-See [Trace a run](/user/tracing), [Export and import](/user/export), and [Backups](/user/backups).
+See [Trace a run](../user/tracing.md), [Export and import](../user/export.md), and [Backups](../user/backups.md).
 
 ## Remote daemons
 
-`hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](/user/daemons).
+`hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](../user/daemons.md).
 
 ## Run on objects of your own
 
@@ -286,7 +286,7 @@ print(run.run())
 print(worker.sessions[0].prompts)
 ```
 
-Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
+Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](testing.md) for `hmz.sdk.fakes` and `run_fake`.
 
 ## Good to know
 
@@ -294,4 +294,4 @@ Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.
-- See [SDK](/reference/sdk) for all public names and signatures.
+- See [SDK](../reference/sdk.md) for all public names and signatures.

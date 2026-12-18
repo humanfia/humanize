@@ -75,9 +75,9 @@ function = "__init__:review_parts"
 
 One session takes one turn at a time; calling `run` on a busy session raises `SessionError`. Different sessions of the same agent can run at the same time, so call `spawn()` for each concurrent turn.
 
-Sharing a folder works here because the turns only read files. When concurrent turns write files, give each its own git worktree: see [Worktrees, clones and scratch](/builder/worktrees).
+Sharing a folder works here because the turns only read files. When concurrent turns write files, give each its own git worktree: see [Worktrees, clones and scratch](worktrees.md).
 
-Each task works in the default environment that held where it was started. To give one branch its own directory, enter `with` inside its coroutine, not around `gather`: a block entered in one task does not change another's. See [The default environment](/builder/environments#the-default-environment).
+Each task works in the default environment that held where it was started. To give one branch its own directory, enter `with` inside its coroutine, not around `gather`: a block entered in one task does not change another's. See [The default environment](environments.md#the-default-environment).
 
 ## Choose how to wait
 
@@ -112,7 +112,7 @@ Wrap your turn in an `asyncio.Semaphore` to cap concurrency. Humanize sets no ca
 
 A cap helps avoid rate-limit and lock errors. Running too many turns at once can raise `HarnessThrottled` when the provider refuses excess requests, or `HarnessContended` when two turns hit the same local CLI store at once.
 
-All concurrent turns draw from the flow's budget. Pass `budget=` to `run` to cap a single turn: see [Budgets in a flow](/builder/budgets).
+All concurrent turns draw from the flow's budget. Pass `budget=` to `run` to cap a single turn: see [Budgets in a flow](budgets.md).
 
 ## Handle a turn that fails
 
@@ -190,12 +190,12 @@ def test_three_reviews_run_at_once() -> None:
     assert reviewer.peak == 3
 ```
 
-See [Test a flow](/builder/testing) for more on fakes.
+See [Test a flow](testing.md) for more on fakes.
 
 ## Good to know
 
 - `spawn()` does not start a process. Each agent's CLI starts on its session's first turn, so three concurrent first turns start three CLI processes.
-- Stopping an epic cancels the flow at its current `await`, which interrupts every turn under way, and closes every session: see [Context, errors and cleanup](/builder/context).
-- Calls to other flows run concurrently the same way: see [Call another flow](/builder/calling-flows).
-- To run concurrent turns from a shared conversation history, fork the session first: see [Branch a conversation](/builder/branching).
+- Stopping an epic cancels the flow at its current `await`, which interrupts every turn under way, and closes every session: see [Context, errors and cleanup](context.md).
+- Calls to other flows run concurrently the same way: see [Call another flow](calling-flows.md).
+- To run concurrent turns from a shared conversation history, fork the session first: see [Branch a conversation](branching.md).
 - When the flow's time limit passes, the turns under way finish first unless the budget is not graceful, then the flow is cancelled at its `await` and its caller gets `DurationExceeded`. A turn or called flow that runs out of its own time raises `DurationExceeded` in your flow. It is a subclass of `TimeoutError`, so catch it before `TimeoutError` if you also use `asyncio.timeout`.

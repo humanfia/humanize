@@ -11,7 +11,7 @@ Set up a scheduled GitHub Actions job that runs a flow on your repository with `
 
 ## What you need
 
-- A GitHub repository cloned on your machine, with `hmz` installed and a coding agent signed in. See [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- A GitHub repository cloned on your machine, with `hmz` installed and a coding agent signed in. See [Finish your first task in the terminal](first-task-terminal.md).
 - A headless authentication token for the agent's CLI. For Claude Code, run `claude setup-token` to print one.
 - An empty private repository for backups, such as `OWNER/epics`, and a token with push access to it.
 
@@ -73,7 +73,7 @@ Add the credentials to GitHub so the agent's CLI can sign in on the runner.
 4. Open **Settings**, **Actions**, **General**, and enable **Allow GitHub Actions to create and approve pull requests** so the job's final step can open a pull request.
 
 ::: warning
-The agents run unattended with the job's access: its token, its secrets, the network. Give the job only the permissions and secrets it needs. See [Security](/user/security).
+The agents run unattended with the job's access: its token, its secrets, the network. Give the job only the permissions and secrets it needs. See [Security](../user/security.md).
 :::
 
 ## 5. Add the workflow
@@ -159,7 +159,7 @@ Pass `--json` to make `hmz run` write the run to standard output as NDJSON, one 
 
 ![jq prints the kind and the text of each event: begins, tool, text, result and ends, for each of two turns](/shots/tutorials-nightly-in-ci-events.svg)
 
-Every event object has the same ten keys, including `kind`, `text`, `agent`, and `spent`. Each turn starts with `begins`, ends with `ends`, and reports what it spent in `result`. See [Events and records](/reference/events).
+Every event object has the same ten keys, including `kind`, `text`, `agent`, and `spent`. Each turn starts with `begins`, ends with `ends`, and reports what it spent in `result`. See [Events and records](../reference/events.md).
 
 ## 7. Export the epic as an artifact
 
@@ -181,7 +181,7 @@ print(f"{archive.name}: {len(manifest['sessions'])} sessions")
 
 ![The export script prints the name of the .hmzepic file it wrote and how many sessions it holds](/shots/tutorials-nightly-in-ci-export.svg)
 
-The job uploads this file, together with `events.ndjson`, as the `epic` artifact. Download it from the GitHub Actions run page, then open **Search** in the app and choose **Import** to inspect the run locally. See [Export and import a run](/user/export).
+The job uploads this file, together with `events.ndjson`, as the `epic` artifact. Download it from the GitHub Actions run page, then open **Search** in the app and choose **Import** to inspect the run locally. See [Export and import a run](../user/export.md).
 
 ## 8. Back up the epic to git
 
@@ -195,7 +195,7 @@ hmz backup list --target nightly
 
 ![hmz backup list --target nightly prints one line for the epic the target holds: its key of machine, directory and name, that it stopped, its flow, and its task](/shots/tutorials-nightly-in-ci-backup.svg)
 
-Run `hmz backup pull <epic> --target nightly` with the epic's name to download it. See [Back up to git](/user/backups).
+Run `hmz backup pull <epic> --target nightly` with the epic's name to download it. See [Back up to git](../user/backups.md).
 
 ## 9. Run the workflow
 
@@ -221,7 +221,7 @@ The step succeeds or fails based on the exit status of `hmz run`:
 
 ## Next
 
-- [The command line](/user/command-line): every part of an `hmz run` line.
-- [Budgets](/user/budgets): what each limit does when it is reached.
-- [Read back, export and share a run](/tutorials/read-back-a-run): what to do with the artifact.
-- [CLI reference](/reference/cli): every flag and exit status.
+- [The command line](../user/command-line.md): every part of an `hmz run` line.
+- [Budgets](../user/budgets.md): what each limit does when it is reached.
+- [Read back, export and share a run](read-back-a-run.md): what to do with the artifact.
+- [CLI reference](../reference/cli.md): every flag and exit status.

@@ -68,7 +68,7 @@ Pass the skill call as the message:
 hmz chat start -a claude/claude-haiku-4-5 "/release-notes for 0.4.0"
 ```
 
-See [Commands, skills and files in a chat](/user/chat-input) for other chat box inputs.
+See [Commands, skills and files in a chat](chat-input.md) for other chat box inputs.
 
 ## See what a flow adds
 
@@ -82,7 +82,7 @@ Humanize starts each role's session in a temporary home built for that process. 
 
 A flow stores its skills in its `skills/` folder or references them by git URL. Installing a flow fetches its git skills once so runs need no network. An uninstalled flow, such as one in `.hmz/flows/`, fetches its git skills on each run.
 
-To customize a flow's skills, copy the flow into your project with **Copy here** in the terminal or on the app's **New epic** form (see [Find and install flows](/user/flows)) and edit its `skills/` folder. After upgrading, use `@local/<id>` to run that copy. A bare name no longer selects it. To add skills to a flow you write, see [Skills](/builder/skills) in the Builder Guide.
+To customize a flow's skills, copy the flow into your project with **Copy here** in the terminal or on the app's **New epic** form (see [Find and install flows](flows.md)) and edit its `skills/` folder. After upgrading, use `@local/<id>` to run that copy. A bare name no longer selects it. To add skills to a flow you write, see [Skills](../builder/skills.md) in the Builder Guide.
 
 ## Teach an agent to use hmz
 
@@ -105,13 +105,13 @@ hmz skill add
 
 `hmz skill rm` asks before each removal; pass `--yes` to skip the question. It removes only the skill `hmz skill add` wrote; one written with `--dir` into a folder `hmz skill list` does not list is removed with the same `--dir`. If a folder already holds a skill named `hmz` that Humanize did not write, `add` refuses and `rm` leaves it alone.
 
-The skill is generated from the commands of the hmz that writes it, so it never describes a command that hmz lacks. `dsh` and `litellm` cannot be named with `--for`; for `dsh`, use `--dir ~/.dsh/skills`. For all options, see the [CLI reference](/reference/cli#hmz-skill).
+The skill is generated from the commands of the hmz that writes it, so it never describes a command that hmz lacks. `dsh` and `litellm` cannot be named with `--for`; for `dsh`, use `--dir ~/.dsh/skills`. For all options, see the [CLI reference](../reference/cli.md#hmz-skill).
 
 ## Resolve name collisions with flows
 
 For CLIs whose skills use `$`, such as Codex, `$name` in a chat can mean either a skill or a flow. The chat's preference decides, and defaults to running the skill. Type `/flow name` to always start the flow.
 
-Switch the preference with `/prefer native` or `/prefer flow`, or in the app under the chat's menu (`…`) > **Skill or flow**. See [Commands, skills and files in a chat](/user/chat-input) for details.
+Switch the preference with `/prefer native` or `/prefer flow`, or in the app under the chat's menu (`…`) > **Skill or flow**. See [Commands, skills and files in a chat](chat-input.md) for details.
 
 ## Good to know
 
@@ -125,4 +125,4 @@ Switch the preference with `/prefer native` or `/prefer flow`, or in the app und
 - `opencode` and `mimo` do not get a temporary home; Humanize passes the flow's skills in each run's configuration. Both CLIs also read a `skill/` folder beside their own `skills/` folders, such as `.opencode/skill/`.
 - If a git-referenced skill cannot be fetched, the run fails before its first turn, and the error names the role that asked for it. A repository fetched before keeps working offline.
 - Moving a CLI's home with an environment variable such as `CODEX_HOME` moves its skills folder with it.
-- When an agent uses the runtime's own CLI on [another machine](/user/runtimes), Humanize copies the flow's skills into the temporary home built for it there. When Humanize runs its own harness on another machine, that home links to the original skill directories, which must be readable there at the same paths. `opencode` and `mimo` run without the flow's skills in either case, and so does `agy` when it uses the runtime's own CLI.
+- When an agent uses the runtime's own CLI on [another machine](runtimes.md), Humanize copies the flow's skills into the temporary home built for it there. When Humanize runs its own harness on another machine, that home links to the original skill directories, which must be readable there at the same paths. `opencode` and `mimo` run without the flow's skills in either case, and so does `agy` when it uses the runtime's own CLI.
