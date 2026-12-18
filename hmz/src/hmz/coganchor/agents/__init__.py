@@ -1,64 +1,72 @@
-"""Drive coding agent CLIs as agents and the sessions they hold."""
+"""Drive coding agent CLIs as agents and the sessions they hold.
+
+What this package offers is fetched the first time it is named, and importing it imports none
+of its modules: a thread importing one of them by its own name while another imports this package
+would wait for the package holding that module's import lock, which the package's own import of
+the module would wait for in turn.
+"""
 
 from __future__ import annotations
 
-from hmz.model.accounts import SWARM
-from hmz.model.board import ANYONE, FLOW, USER, WHOSE
-from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
+from typing import TYPE_CHECKING
 
-from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
-from .allowance import (
-    MILLION,
-    Allowance,
-    Ledger,
-    Reading,
-    blinded,
-)
-from .base import (
-    KEEPING,
-    WINDOW,
-    AgentBase,
-    CommandSessionBase,
-    Meter,
-    SessionBase,
-    StreamSessionBase,
-)
-from .board import Board, Item, Refused
-from .clis import Shelf
-from .config import (
-    CUTOFFS,
-    OUTCOMES,
-    SERVICE_TIERS,
-    AgentConfig,
-    Budget,
-    Unfenced,
-    Unserved,
-    anchored,
-)
-from .event import (
-    KINDS,
-    Event,
-    Failed,
-    Question,
-    Saying,
-    Stopped,
-    Unrecoverable,
-    Usage,
-)
-from .hooks import (
-    EVERYWHERE,
-    SUBAGENTS,
-    Gate,
-    Hook,
-    Hooks,
-    Hung,
-    Moment,
-    Occasion,
-    Unhooked,
-    Verdict,
-)
-from .human import HumanAgent, HumanSession
-from .tools import Toolbox
+if TYPE_CHECKING:
+    from hmz.coganchor.agents.acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
+    from hmz.coganchor.agents.allowance import (
+        MILLION,
+        Allowance,
+        Ledger,
+        Reading,
+        blinded,
+    )
+    from hmz.coganchor.agents.base import (
+        KEEPING,
+        WINDOW,
+        AgentBase,
+        CommandSessionBase,
+        Meter,
+        SessionBase,
+        StreamSessionBase,
+    )
+    from hmz.coganchor.agents.board import Board, Item, Refused
+    from hmz.coganchor.agents.clis import Shelf
+    from hmz.coganchor.agents.config import (
+        CUTOFFS,
+        OUTCOMES,
+        SERVICE_TIERS,
+        AgentConfig,
+        Budget,
+        Unfenced,
+        Unserved,
+        anchored,
+    )
+    from hmz.coganchor.agents.event import (
+        KINDS,
+        Event,
+        Failed,
+        Question,
+        Saying,
+        Stopped,
+        Unrecoverable,
+        Usage,
+    )
+    from hmz.coganchor.agents.hooks import (
+        EVERYWHERE,
+        SUBAGENTS,
+        Gate,
+        Hook,
+        Hooks,
+        Hung,
+        Moment,
+        Occasion,
+        Unhooked,
+        Verdict,
+    )
+    from hmz.coganchor.agents.human import HumanAgent, HumanSession
+    from hmz.coganchor.agents.tools import Toolbox
+    from hmz.model.accounts import SWARM
+    from hmz.model.board import ANYONE, FLOW, USER, WHOSE
+    from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 
 def driver(
@@ -85,6 +93,7 @@ def driver(
         dependencies are not installed.
     """
     from hmz.coganchor import backends, harnessed
+    from hmz.coganchor.agents.acp import AcpAgent, AcpAgentConfig
 
     packaged = harnessed.driven(backend, prepare=prepare)
     if packaged is not None:
@@ -155,3 +164,84 @@ __all__ = [
     "anchored",
     "blinded",
 ]
+
+#: Which module each of them is written in, imported the first time it is named.
+_WRITTEN = {
+    "ANYONE": "hmz.model.board",
+    "AcpAgent": "hmz.coganchor.agents.acp",
+    "AcpAgentConfig": "hmz.coganchor.agents.acp",
+    "AcpSession": "hmz.coganchor.agents.acp",
+    "AgentBase": "hmz.coganchor.agents.base",
+    "AgentConfig": "hmz.coganchor.agents.config",
+    "Allowance": "hmz.coganchor.agents.allowance",
+    "Board": "hmz.coganchor.agents.board",
+    "Budget": "hmz.coganchor.agents.config",
+    "CUTOFFS": "hmz.coganchor.agents.config",
+    "CommandSessionBase": "hmz.coganchor.agents.base",
+    "EVERYWHERE": "hmz.coganchor.agents.hooks",
+    "Event": "hmz.coganchor.agents.event",
+    "FLOW": "hmz.model.board",
+    "Failed": "hmz.coganchor.agents.event",
+    "Gate": "hmz.coganchor.agents.hooks",
+    "Hook": "hmz.coganchor.agents.hooks",
+    "Hooks": "hmz.coganchor.agents.hooks",
+    "HumanAgent": "hmz.coganchor.agents.human",
+    "HumanSession": "hmz.coganchor.agents.human",
+    "Hung": "hmz.coganchor.agents.hooks",
+    "Item": "hmz.coganchor.agents.board",
+    "KEEPING": "hmz.coganchor.agents.base",
+    "KINDS": "hmz.coganchor.agents.event",
+    "Ledger": "hmz.coganchor.agents.allowance",
+    "MILLION": "hmz.coganchor.agents.allowance",
+    "McpServer": "hmz.coganchor.agents.acp",
+    "Meter": "hmz.coganchor.agents.base",
+    "Moment": "hmz.coganchor.agents.hooks",
+    "OUTCOMES": "hmz.coganchor.agents.config",
+    "Occasion": "hmz.coganchor.agents.hooks",
+    "Question": "hmz.coganchor.agents.event",
+    "Reading": "hmz.coganchor.agents.allowance",
+    "ReflectiveCommand": "hmz.model.reflective",
+    "ReflectiveTool": "hmz.model.reflective",
+    "Refused": "hmz.coganchor.agents.board",
+    "SERVICE_TIERS": "hmz.coganchor.agents.config",
+    "SUBAGENTS": "hmz.coganchor.agents.hooks",
+    "SWARM": "hmz.model.accounts",
+    "Saying": "hmz.coganchor.agents.event",
+    "SessionBase": "hmz.coganchor.agents.base",
+    "Shelf": "hmz.coganchor.agents.clis",
+    "Stopped": "hmz.coganchor.agents.event",
+    "StreamSessionBase": "hmz.coganchor.agents.base",
+    "Toolbox": "hmz.coganchor.agents.tools",
+    "USER": "hmz.model.board",
+    "Unfenced": "hmz.coganchor.agents.config",
+    "Unhooked": "hmz.coganchor.agents.hooks",
+    "Unrecoverable": "hmz.coganchor.agents.event",
+    "Unserved": "hmz.coganchor.agents.config",
+    "Usage": "hmz.coganchor.agents.event",
+    "Verdict": "hmz.coganchor.agents.hooks",
+    "WHOSE": "hmz.model.board",
+    "WINDOW": "hmz.coganchor.agents.base",
+    "anchored": "hmz.coganchor.agents.config",
+    "blinded": "hmz.coganchor.agents.allowance",
+}
+
+
+def __getattr__(name: str) -> object:
+    """Hands through what this package offers, out of the module it is written in.
+
+    Args:
+      name: What was asked for.
+
+    Returns:
+      The same object that module holds, so that there is one of each however it was reached.
+
+    Raises:
+      AttributeError: If nothing here is called that, as for any other module. It is also
+        what sends Python looking for a module of that name beside this one.
+    """
+    from importlib import import_module
+
+    where_ = _WRITTEN.get(name)
+    if where_ is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(where_), name)

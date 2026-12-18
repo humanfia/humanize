@@ -263,8 +263,8 @@ file beyond its own stays in its layer. The test also holds that:
   it, waiting so for a package another thread is importing -- on CPython 3.13 for as long as the
   package's `__init__` runs, and before it for a moment only -- whose own import of that module
   waits for the lock in turn, and one of the two imports fails as a deadlock. Inside the package,
-  and under `TYPE_CHECKING`, a module may be named directly.
-  `BYPASSED` names the packages still imported around, and only shrinks.
+  and under `TYPE_CHECKING`, a module may be named directly; and so may a module of a package
+  whose import imports none, as a lazy front door's does.
 
 One rule no test checks: import another layer inside the function that needs it, not at the
 top of the module, so that `hmz run` pays only for what it uses. Ruff's `PLC0415` is off for

@@ -2145,7 +2145,7 @@ class Host:
         import traceback
 
         from hmz import telemetry
-        from hmz.flows.errors import fields, named
+        from hmz.flows import errors
         from hmz.model import Refused
         from hmz.runtime.chatting import ChatEnd
         from hmz.runtime.runner import ending
@@ -2172,7 +2172,7 @@ class Host:
             # As its record says it: one reading of what ended it (`ending`).
             how, typed, within = ending(ended)
             if typed is not None:
-                error, said = named(typed, within), fields(typed, within)
+                error, said = errors.named(typed, within), errors.fields(typed, within)
             if isinstance(ended, Refused):
                 current.refused = ended
             if how == "crashed":
