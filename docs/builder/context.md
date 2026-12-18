@@ -35,13 +35,16 @@ Hooks receive the same context at `params.ctx`. See [Budgets in a flow](budgets.
 
 ## Report progress
 
-Report how far along this call is with `ctx.progress(done, total)`. It is live state of the running call, shown beside it in the monitor and on the web page while it runs, in units the flow picks. Omitting `total` keeps the total last reported. Nothing is kept, so a resumed call reports afresh, and progress says nothing about cost or when the call ends.
+Report how far along this call is with `ctx.progress(done, total)`. It is live state of the
+running call, shown beside it in the monitor and on the web page while it runs, in units the
+flow picks. Omitting `total` keeps the total last reported. Nothing is kept, so a resumed call
+reports afresh, and progress says nothing about cost or when the call ends.
 
-This flow reports each round as it goes:
+This flow reports each round once it is done:
 
 ::: code-group
 
-```python [.hmz/flows/in_rounds/__init__.py]
+```python [.hmz/flows/reported_rounds/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -66,25 +69,29 @@ class Params(FlowParams):
 
 
 @flow(agents=Agents, envs=Envs, params=Params)
-async def in_rounds(
+async def reported_rounds(
     task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
 ) -> int:
-    """Work on the task in rounds, reporting each one as it goes."""
+    """Work on the task in rounds, reporting each one once it is done."""
     coder = agents["coder"]
+    session = await coder.spawn()
+    ctx.progress(0, params.rounds)
     for n in range(1, params.rounds + 1):
+        await coder.run(
+            f"{task}\n\nThis is round {n} of {params.rounds}.", session=session
+        )
         ctx.progress(n, params.rounds)
-        await coder.run(f"{task}\n\nThis is round {n} of {params.rounds}.")
     return params.rounds
 ```
 
-```toml [.hmz/flows/in_rounds/hmz.toml]
+```toml [.hmz/flows/reported_rounds/hmz.toml]
 format = "0"
 type = "flow"
-id = "in_rounds"
-name = "In rounds"
+id = "reported_rounds"
+name = "Reported rounds"
 
-[entries.in_rounds]
-function = "__init__:in_rounds"
+[entries.reported_rounds]
+function = "__init__:reported_rounds"
 ```
 
 :::

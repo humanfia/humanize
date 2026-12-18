@@ -82,7 +82,7 @@ The **Details** pane has these sections:
 | **Environments** | Where each session works, with a link to open that environment |
 | **Done in its environments** | The last 8 things a person did in those environments |
 | **Frontends** | Every interface attached to the run |
-| **Running flows** | The flows running now, as a tree, with their time |
+| **Running flows** | The flows running now, as a tree, with their time and, where a flow reports it, how far along each call is |
 | **Setup** | The epic's name, where it is written, workdir, agents, environments, params, budget and sessions |
 
 ![The Details pane: time, tokens and budget meters, the handovers, and spending by model](/shots/user-watch-a-run-panel.svg)
