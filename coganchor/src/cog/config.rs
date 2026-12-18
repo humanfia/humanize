@@ -86,12 +86,14 @@ impl AnchorConfig {
             .map(Virtual::loads)
             .transpose()
             .map_err(Refusal::Usage)?;
-        // An open fence holds nothing, so it needs nothing to put it up: it is as none.
+        // An open fence holds nothing, so it needs nothing to put it up: it is as none. But not
+        // one drawn from rules, open here alone: the target draws them again as its own user,
+        // for whom they may hold something.
         let fence = given(&args.fence)
             .map(Fence::loads)
             .transpose()
             .map_err(Refusal::Usage)?
-            .filter(|fence| !fence.open());
+            .filter(|fence| !fence.open() || !fence.drawn.is_empty());
         let target = Target::parse(&args.target).map_err(Refusal::Usage)?;
         // `os.path.abspath(self.workspace or os.getcwd())`: this directory only where needed.
         let workspace = match given(&args.workspace) {
@@ -754,6 +756,13 @@ mod tests {
         // An open fence holds nothing, and asks nothing of the machine.
         let open = AnchorConfig::from_args(&args(&[r#"--fence={"write":["/"]}"#, "claude"]));
         assert!(open.unwrap().fence.is_none());
+        // But one drawn from rules is kept for the target, which draws them again as its own
+        // user: a home written is all of `/` here, not for root there.
+        let drawn = AnchorConfig::from_args(&args(&[
+            r#"--fence={"write":["/"],"drawn":[["/","read"],["~","write"]]}"#,
+            "claude",
+        ]));
+        assert!(drawn.unwrap().fence.is_some());
         for bad in [
             "--redirect=relative=/b",
             "--map=/a=relative",

@@ -226,7 +226,7 @@ mod supervised {
     use crate::cog::shadow::{Root, ShadowTree, prepare_shadow_root};
     use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
-    use crate::cog::walls::{Walls, overlay};
+    use crate::cog::walls::{Walls, overlay, told};
     use crate::fence::seat::Seat;
     use crate::proto::path_within;
 
@@ -397,11 +397,7 @@ mod supervised {
             let path: Vec<String> = first.into_iter().chain(rest.map(str::to_owned)).collect();
             overlay(&mut env, "PATH".into(), path.join(":").into());
         }
-        let walls = config
-            .fence
-            .as_ref()
-            .map(|fence| Walls::around(fence, Path::new(shadow_root)))
-            .transpose()?;
+        let (walls, said) = walled(config.fence.as_ref(), Path::new(shadow_root))?;
         if let Some(walls) = &walls {
             // A supervised agent is walled in here by Landlock, whatever fences its commands on
             // the target: said by the supervisor once the walls are up.
@@ -421,7 +417,7 @@ mod supervised {
             alone: false,
             private: config.private.clone(),
             writes: walls.as_ref().is_none_or(|walls| walls.writes),
-            fence: walls.as_ref().map(|walls| walls.told.clone()),
+            fence: said,
             walls,
             stage: None,
         };
@@ -445,6 +441,25 @@ mod supervised {
         let _held = lending::lent(&answered, false)?;
         let supervisor = Supervisor::new(launch, client.clone(), router, shadow, net, options);
         Ok(supervisor.run()?)
+    }
+
+    /// The walls a supervised agent is put in on this machine, and what the target is told of
+    /// its fence with every command: walls only for a fence that holds something here, and its
+    /// rules all the same for one open here alone, which the target draws again as its own
+    /// user, for whom they may hold something.
+    fn walled(
+        fence: Option<&crate::fence::Fence>,
+        mirror: &Path,
+    ) -> io::Result<(Option<Walls>, Option<serde_json::Value>)> {
+        let walls = fence
+            .filter(|fence| !fence.open())
+            .map(|fence| Walls::around(fence, mirror))
+            .transpose()?;
+        let said = match &walls {
+            Some(walls) => Some(walls.told.clone()),
+            None => fence.map(told).transpose()?,
+        };
+        Ok((walls, said))
     }
 
     /// Where the agent starts: the mirror of `--chdir`, which must be inside the workspace.
@@ -548,6 +563,24 @@ mod supervised {
                 realpath(&format!("{}/m", dangling.display())),
                 format!("{}/later/m", real.display())
             );
+        }
+
+        #[test]
+        fn a_fence_open_here_alone_puts_no_wall_up_here_and_is_told_to_the_target() {
+            let fence = crate::fence::Fence::loads(
+                r#"{"write":["/"],"drawn":[["/","read"],["~","write"]]}"#,
+            )
+            .unwrap();
+            assert!(fence.open());
+            let (walls, said) = walled(Some(&fence), Path::new("/m")).unwrap();
+            assert!(walls.is_none());
+            let said = said.unwrap();
+            assert_eq!(
+                said["rules"],
+                serde_json::json!([["/", "read"], ["~", "write"]])
+            );
+            assert_eq!(said["online"], serde_json::json!(true));
+            assert!(walled(None, Path::new("/m")).unwrap().1.is_none());
         }
 
         #[test]

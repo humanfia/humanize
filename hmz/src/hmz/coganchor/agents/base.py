@@ -390,6 +390,31 @@ def _protected(
         raise Unfenced(f"cannot put the fence up here: {why}") from why
 
 
+def open_everywhere(fence: Fence) -> bool:
+    """Whether `fence` holds nothing on any machine it is held on, rather than on this one alone.
+
+    A fence drawn from rules is drawn again on the target, as the target's user and around its
+    home and directories. A rule that writes the home writes there whatever that user may change,
+    which is `/` for a user other than root but only root's own few directories for root
+    (:meth:`~hmz.coganchor.fence.Fence.of`). So a fence open here may hold something there, and
+    only one the rules that stand leave open wherever they are drawn
+    (:func:`~hmz.coganchor.fence.unconfined`) is open on every machine. One drawn path by path is
+    held as it is.
+
+    Args:
+      fence: The fence an anchored agent is held to.
+
+    Returns:
+      True where it is open, and would be open drawn on any machine.
+    """
+    from hmz.coganchor.fence import unconfined
+
+    # No home: a rule of the home grants something else on every machine, and so never counts.
+    return fence.open and (
+        not fence.drawn or unconfined(fence.standing, online=fence.online, home="")
+    )
+
+
 def _ready(fence: Fence, paths: Iterable[str] | None = None) -> None:
     """Makes the directories a fence lets be written, where they are not there yet.
 
@@ -1025,7 +1050,9 @@ class AgentBase(ABC):
 
         The whole fence, rather than what :meth:`natively` leaves of it: what a CLI enforces
         natively it enforces around the commands it starts on this machine, and a supervised
-        CLI's commands are started on another one.
+        CLI's commands are started on another one. Nor is it judged open here: one open here
+        may hold something on the target, which draws it again as its own user
+        (:func:`open_everywhere`).
 
         Args:
           config: What the agent is to run at, whose `machine` is set.
@@ -1039,7 +1066,7 @@ class AgentBase(ABC):
         from hmz.coganchor.anchor import elsewhere
 
         fence = config.fence
-        if fence is None or fence.open:
+        if fence is None or open_everywhere(fence):
             return
         name = type(self).__name__
         anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
@@ -1141,8 +1168,15 @@ class AgentBase(ABC):
                     if net
                     else ""
                 )
-                + f", or {bubblewrap_needs(net=net)}. You can grant the agent "
-                "everything, or run it where it can be fenced"
+                + f", or {bubblewrap_needs(net=net)}. "
+                + (
+                    "This permission writes your home, which here is everything your user may "
+                    "change; that machine draws it as its own user, for whom it may grant less. "
+                    if fence.open
+                    else ""
+                )
+                + "You can grant the agent everything with Full access and the network, or "
+                "run it where it can be fenced"
             )
         if writes and (why := answer.get("unheld")):
             raise Unfenced(f"{self._id}: {anchor.target} cannot fence the agent: {why}")
@@ -2647,7 +2681,9 @@ class AgentBase(ABC):
 
         provider = self.provider
         anchor = self.anchor
-        if anchor is not None and fence is not None and not fence.open:
+        # Open here is not open there: the target draws the rules again as its own user, who may
+        # be root, and holds what that drawing holds.
+        if anchor is not None and fence is not None and not open_everywhere(fence):
             anchor = self._walled(anchor, fence, argv[0])
         native = anchor is not None and anchor.native
         # A command this machine's PATH does not name is run by the path it is installed at
