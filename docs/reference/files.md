@@ -201,6 +201,7 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 ## An epic's directory {#epic-directory}
 
 `<data>/epics/<ws>/<stamp>-<hex6>/` holds one epic. The directory name is the epic's name. A directory is an epic only if it contains `epic.jsonl`.
+| `artifacts/<sha256>` | The bytes of a file the run registered, kept once per distinct content. |
 
 ```text
 <data>/epics/<ws>/<stamp>-<hex6>/

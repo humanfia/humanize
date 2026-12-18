@@ -258,8 +258,13 @@ class Runs(Family):
             layout = self.timeline(name)["layout"]
         return dict(self._call("runs.span", name=name, id=ident, layout=layout))
 
-    def bundle(self, name: str) -> Bundle:
+    def bundle(self, name: str, *, artifacts: bool = False) -> Bundle:
         """Has the daemon pack an epic as one `.hmzepic`, credentials struck out.
+
+        Args:
+          name: The epic.
+          artifacts: Whether to carry the bytes of the files the run registered, as well
+            as the records of them.
 
         Returns:
           The file, by a read handle the caller reads and ends. :meth:`export` does both.
@@ -267,7 +272,10 @@ class Runs(Family):
         Raises:
           hmz.sdk.Refused: 404 for a name no epic has.
         """
-        said = self._call("runs.bundle", name=name)
+        asked: dict[str, Any] = {"name": name}
+        if artifacts:
+            asked["artifacts"] = True
+        said = self._call("runs.bundle", **asked)
         return Bundle(
             str(said["handle"]),
             str(said["filename"]),
@@ -276,7 +284,13 @@ class Runs(Family):
             dict(said.get("manifest") or {}),
         )
 
-    def export(self, name: str, to: str | os.PathLike[str] | None = None) -> Exported:
+    def export(
+        self,
+        name: str,
+        to: str | os.PathLike[str] | None = None,
+        *,
+        artifacts: bool = False,
+    ) -> Exported:
         """Writes an epic to a `.hmzepic` file of this machine.
 
         Args:
@@ -284,12 +298,14 @@ class Runs(Family):
           to: The file to write, or a directory to write `<name>.hmzepic` into -- one
             there is, or a path ending in a separator, which is made; the working directory
             for None. A file already there is replaced.
+          artifacts: Whether to carry the bytes of the files the run registered,
+            rather than only the record that it did.
 
         Raises:
           hmz.sdk.Refused: 404 for a name no epic has.
           OSError: If the file cannot be written.
         """
-        packed = self.bundle(name)
+        packed = self.bundle(name, artifacts=artifacts)
         said = os.fspath(to) if to is not None else ""
         at = Path(said)
         # A directory there is, or one written as one: `epics/` is made where it is not.

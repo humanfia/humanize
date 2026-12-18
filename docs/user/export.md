@@ -21,6 +21,47 @@ The `<epic name>.hmzepic` file is a gzip-compressed tar archive. It holds:
 
 The archive keeps prompts and agent output intact, and removes credentials.
 
+### Files a flow produced
+
+A flow can register files as results of a run — a report, a model, a plot.
+Each registration is written into the epic's record: the name the flow gave
+the file, its size and its SHA-256. The bytes are kept once per distinct
+content, under `artifacts/<sha256>` inside the epic, so the same file
+registered twice is one file on disk and two registrations.
+
+A name is what a reader is shown, not a path: the bytes are found by digest.
+`/` separates the parts the tool that made the file names (`plots/throughput.png`),
+and control characters and direction overrides are refused. A run may register
+at most 256 files, 64 MiB each, and 256 MiB of distinct bytes in all — bytes
+registered twice count once.
+
+An export always carries the records. The bytes are carried only when asked for:
+`hmz epic export NAME --artifacts`, or `artifacts=True` on `runs.bundle` and
+`Runs.export`. `manifest.json` says what the archive holds:
+
+| Key | Carries |
+| --- | --- |
+| `artifacts.records` | every registration: `name`, `size`, `digest` |
+| `artifacts.carried` | the blobs the archive holds: `digest`, `size`, `names` |
+| `artifacts.omitted` | the blobs the export tried to carry and could not: `digest`, `reason` (`missing` or `damaged`), `names` |
+
+A blob in neither list was left out on purpose, which is how a plain export
+reads differently from an archive that lost bytes. Names are scrubbed like every
+other line of the record; the bytes of a carried file are the one thing in an
+archive that is not scrubbed — a flow's own output, sent as it was.
+
+On import, members are judged by where they will land, not by how they are
+spelled: a file under the epic's `artifacts` directory must be one of the blobs
+`artifacts.carried` lists, once, at the size and SHA-256 the manifest and every
+record give it. Anything else — an unlisted member, a duplicate, a size or hash
+that does not match, a blob said to be carried but missing — refuses the archive
+whole. A backup never carries artifact bytes and an import of one that holds
+them is refused.
+
+Registrations belong to the run that made them: a resumed run writes a new epic,
+which starts with no registered files, and the epic it continues from keeps its
+own — its record and manifest are where its files are found.
+
 ## What is scrubbed
 
 Humanize scrubs every file in the archive and replaces recognized secrets with `[redacted]`.

@@ -5053,7 +5053,7 @@
     {
       "name": "runs.bundle",
       "summary": "Write an epic's .hmzepic and give a read handle of it.",
-      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`, and manifest, the archive's manifest.json as written.",
+      "description": "Writes the epic's .hmzepic and answers handle (a read handle for files.read), filename `<name>.hmzepic`, size, type `application/vnd.hmz.epic+gzip`, and manifest, the archive's manifest.json as written. The records of the files the run registered always go in; artifacts says whether their bytes go in too. The manifest's artifacts.carried says which blobs the archive holds, each with its size and the names that registered it, and artifacts.omitted says which blobs it tried to carry and could not, with why (missing or damaged). A blob in neither list was left out on purpose.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5061,6 +5061,14 @@
           "required": true,
           "schema": {
             "type": "string"
+          }
+        },
+        {
+          "name": "artifacts",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
           }
         }
       ],
@@ -5210,7 +5218,7 @@
     {
       "name": "runs.import",
       "summary": "Import an archive from a write handle or a path.",
-      "description": "Exactly one of handle (a complete write handle, taken once answered) or path (absolute .hmzepic on the daemon's machine; a Windows path under WSL is translated). Answers name, workspace, resumable, why. An epic that says it goes on from one here, of its workspace, is put in place under that directory's `.picking` lock, its record, journal and directory synced first, and then claims that one, as epic.start's resume does (where one claimed it already, the line forks there); a claim that cannot be made takes it out of place again and refuses the import -- unless the claim was made or may have been, or it cannot be taken out of place, where it stays in place, the import refused saying so. An epic already present is 409 with data {name}; an incomplete handle 409; a bad archive, or a claim that cannot be made, 400.",
+      "description": "Exactly one of handle (a complete write handle, taken once answered) or path (absolute .hmzepic on the daemon's machine; a Windows path under WSL is translated). Answers name, workspace, resumable, why. An epic that says it goes on from one here, of its workspace, is put in place under that directory's `.picking` lock, its record, journal and directory synced first, and then claims that one, as epic.start's resume does (where one claimed it already, the line forks there); a claim that cannot be made takes it out of place again and refuses the import -- unless the claim was made or may have been, or it cannot be taken out of place, where it stays in place, the import refused saying so. Artifact bytes are checked against the archive's manifest and its records before anything is written: a member that lands under the epic's artifacts directory must be one of the blobs the manifest says it carries, once, at the size and SHA-256 the manifest and the records give it, or the archive is bad (400). A backup never carries artifact bytes. An epic already present is 409 with data {name}; an incomplete handle 409; a bad archive, or a claim that cannot be made, 400.",
       "paramStructure": "by-name",
       "params": [
         {

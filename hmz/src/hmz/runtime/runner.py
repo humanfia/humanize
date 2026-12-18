@@ -1346,6 +1346,7 @@ class Runner:
                         attempt=self._attempt,
                         reading=self._rules,
                         strict=self._strict.level,
+                        epic=epic.path,
                     )
                 except BaseException as why:
                     # Written down as its end is said: stopped for one stopped or spent,
@@ -1676,6 +1677,11 @@ class Recorder:
             log.exception("what the run has spent could not be written down")
             return False
         return True
+
+    def artifact(self, call: LiveCall, kept: Any) -> None:
+        """Writes down one file a flow registered, in the record of the call that did."""
+        record = self._records.get(id(call), self._epic)
+        record.write("artifact", name=kept.name, size=kept.size, digest=kept.digest)
 
     def entered(self, call: LiveCall) -> None:
         """A flow call started: the run's own, or one written into a record of its own."""

@@ -3457,6 +3457,7 @@ hmz epic export NAME [options]
 | --- | --- |
 | `NAME` | The epic's name, as `hmz epic list` prints it. |
 | `-o, --output FILE` | The file to write, or a directory to write it into; `&lt;name>.hmzepic` in the current directory when not given; an existing file is replaced. |
+| `--artifacts` | Carry the bytes of the files the run registered, not only the records of them. |
 
 | Example | What it does |
 | --- | --- |
