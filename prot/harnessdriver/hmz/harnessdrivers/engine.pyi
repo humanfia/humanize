@@ -101,7 +101,13 @@ rather than from every token reported at the model that served it, calls `Attemp
 what the records cannot see is a residual it states, never a bound. Either is for good, and an
 attempt's counting only ever falls (`Attempt.counting`); its charge is told it -- a `Charge`
 takes the `Counting` beside what was charged -- and a strict finite cap takes an accounted
-charge only under strict cost caps that take what is accounted, and one not known never. The
+charge only under strict cost caps that take what is accounted, and one not known never. A
+driver that verified, for the session an attempt is taken in, that its backend serves it under
+a subscription sign-in whose plan includes its use -- so far, a ChatGPT plan -- rather
+than billing it per use, calls `Attempt.subscribed()`, for good and never from the way an
+account was made alone: all the attempt is charged is then API-equivalent
+(`hmz.flows.Usage.api_equivalent`), its use priced at list rates, no less exact or accounted
+for that (metered until then; a `Charge` takes that after the `Counting`). The
 engine leaves an attempt not known for a try left -- failed, cut off, or its reader gone --
 while some of what was reported of it is settled by no end, what an end said was still going on
 included.

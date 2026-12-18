@@ -36,7 +36,7 @@ from hmz.harnessdrivers.builtin.codex.agent import (
     turning,
 )
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting
 from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_u4 import Process, Spawner, fenceable
@@ -781,11 +781,15 @@ def _exactness(session: CodexSession) -> list[bool]:
     """Whether each attempt `session` opens was last charged as exact, in the order opened."""
     told: list[bool] = []
 
-    def opened(_agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def opened(
+        _agent: object,
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         at = len(told)
         told.append(True)
 
-        def bill(_charged: Mapping[str, Usage], counting: Counting) -> None:
+        def bill(
+            _charged: Mapping[str, Usage], counting: Counting, _billing: Billing
+        ) -> None:
             told[at] = counting is Counting.EXACT
 
         return bill
@@ -1005,11 +1009,15 @@ def test_what_a_goal_spends_on_a_thread_picked_back_up_is_not_taken_for_a_replay
     session = agent.new(tmp_path)
     charged: list[float] = []
 
-    def opened(_agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def opened(
+        _agent: object,
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         at = len(charged)
         charged.append(0.0)
 
-        def bill(told: Mapping[str, Usage], _counting: Counting) -> None:
+        def bill(
+            told: Mapping[str, Usage], _counting: Counting, _billing: Billing
+        ) -> None:
             charged[at] = sum(usage.output for usage in told.values())
 
         return bill
@@ -1045,11 +1053,15 @@ def test_what_the_server_says_again_of_a_thread_picked_back_up_is_not_charged_ag
     session = agent.new(tmp_path)
     charged: list[float] = []
 
-    def opened(_agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def opened(
+        _agent: object,
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         at = len(charged)
         charged.append(0.0)
 
-        def bill(told: Mapping[str, Usage], _counting: Counting) -> None:
+        def bill(
+            told: Mapping[str, Usage], _counting: Counting, _billing: Billing
+        ) -> None:
             charged[at] = sum(usage.output for usage in told.values())
 
         return bill
@@ -1074,8 +1086,12 @@ def test_a_charge_that_raises_where_the_stream_is_read_ends_the_turn_rather_than
 ) -> None:
     session = _agent().new(tmp_path)
 
-    def opened(_agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
-        def bill(_told: Mapping[str, Usage], counting: Counting) -> None:
+    def opened(
+        _agent: object,
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
+        def bill(
+            _told: Mapping[str, Usage], counting: Counting, _billing: Billing
+        ) -> None:
             if counting is not Counting.EXACT:
                 raise RuntimeError("no more")
 
@@ -2041,10 +2057,10 @@ def test_what_a_goal_spends_is_charged_to_the_goal(
     charged: list[tuple[int, dict[str, float]]] = []
     opened = itertools.count()
 
-    def bill(agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def bill(agent: object) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         del agent
         attempt = next(opened)
-        return lambda told, _counting: charged.append(
+        return lambda told, _counting, _billing: charged.append(
             (attempt, {model: usage.output for model, usage in told.items()})
         )
 
@@ -2087,7 +2103,7 @@ def test_a_goal_on_another_model_is_charged_at_it_from_its_first_request(
     agent = _agent()
     session = agent.new(tmp_path)
     charged: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda told, _exact: charged.append(told))
+    session.bills(lambda _: lambda told, _exact, _billing: charged.append(told))
     try:
         assert session("one") == "first"
         _native(session, "/model gpt-z")
@@ -2143,10 +2159,10 @@ def test_what_is_said_late_of_a_long_goals_turns_is_still_the_goals(
     charged: list[tuple[int, dict[str, float]]] = []
     opened = itertools.count()
 
-    def bill(agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def bill(agent: object) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         del agent
         attempt = next(opened)
-        return lambda told, _counting: charged.append(
+        return lambda told, _counting, _billing: charged.append(
             (attempt, {model: usage.output for model, usage in told.items()})
         )
 

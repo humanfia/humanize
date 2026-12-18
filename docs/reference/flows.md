@@ -383,6 +383,7 @@ class Usage(BaseModel):
     output_tokens: int = 0
     cost_complete: bool = True
     cost_accounted: bool = True
+    api_equivalent: float = 0.0
 ```
 
 | Name | Meaning |
@@ -398,6 +399,7 @@ class Usage(BaseModel):
 | `output_tokens` | Output tokens allowed or spent. |
 | `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
 | `cost_accounted` | In `Usage`, whether `cost` is everything the turns cost where what is *accounted* counts as well as what is exact: `True` wherever `cost_complete` is, and also where some of it was counted from the backend's own record of each response under controls Humanize checked, each response priced at the model its record names. An accounted cost is a count, not a bound. `False`, and it stays `False`, for spending neither exact nor accounted. Given no value, it is what `cost_complete` is. |
+| `api_equivalent` | In `Usage`, how much of `cost` was spent under a subscription sign-in Humanize checked for the session, on a plan that includes its use, such as ChatGPT Plus, priced at list rates as though it were billed: a convention for budgeting, not what the subscription charges. Never below `0` nor above `cost`; the rest of `cost` is a list-price estimate of billed spend. A cost limit holds it as any other spending. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 

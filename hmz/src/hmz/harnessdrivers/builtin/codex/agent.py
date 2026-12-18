@@ -61,7 +61,7 @@ that does, and ``--disable apps``. And at `read-only` a fence that grants it is 
 Codex instead: that sandbox cuts a command's
 network with its writes, so a `read-only` turn whose fence grants the network is sent that
 sandbox with the network left on (:data:`_REACHING`). On Linux and macOS a sandbox under a
-fence held around Codex is left to that fence (:func:`_abroad`): Codex's own sandbox cannot
+fence held around Codex is left to that fence (:func:`held_outside`): Codex's own sandbox cannot
 start inside it.
 
 What the app server is started with -- the web search, the fence, the features, the overrides
@@ -84,7 +84,6 @@ from __future__ import annotations
 
 import functools
 import json
-import os
 import re
 import sys
 import threading
@@ -94,9 +93,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers.builtin.codex import accounted
-from hmz.harnessdrivers.builtin.codex.ledger import Ledger
+from hmz.harnessdrivers.builtin.codex.ledger import LIVE, Ledger
 from hmz.harnessdrivers.builtin.codex.server import (
-    _KINDS,
     _AppServer,
     _Knows,
     _Running,
@@ -105,15 +103,20 @@ from hmz.harnessdrivers.builtin.codex.settings import (
     _AGENTS,
     _ASIDE,
     _DRAWN,
+    _EXTERNAL,
     _FULL,
+    _HOLDING,
     _LANDLOCK,
     _MEMORIES,
     _MULTI_AGENT,
+    _REACHING,
     _READING,
     _SANDBOXED,
     _landlocked,
     _offered,
     _starts,
+    held_outside,
+    held_policy,
     sandboxing,
     turning,
 )
@@ -139,6 +142,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import (
         Callable,
         Iterable,
@@ -149,14 +153,6 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence, Loaded, Virtual
-
-#: What a thread is opened under in place of :data:`_WRITING` where Codex's own sandbox holds
-#: the fence (:meth:`CodexAgent.holds`): that sandbox rather than none, which each turn then
-#: says the whole of (:func:`_held`), and nothing asked. An approval granted is a command run
-#: outside Codex's sandbox, and there nothing else is around it -- so such a thread is never
-#: opened in a wider sandbox than this, and where requirements forbid `never` it asks and is
-#: refused whatever would leave the sandbox (:meth:`CodexAgent.grants`).
-_HOLDING = {"approvalPolicy": "never", "sandbox": "workspace-write"}
 
 #: The feature that offers the agent the ChatGPT apps its account has connected, as tools
 #: `chatgpt.com` serves and runs: a connector reaches whatever service it connects to from
@@ -183,103 +179,9 @@ _SYSTEM_PROXY = "respect_system_proxy"
 #: that machine, which is the state a capture taken there would have restored.
 _SHELL_SNAPSHOT = "shell_snapshot"
 
-#: A turn's `sandboxPolicy` for a `read-only` sandbox whose fence grants the network: the
-#: filesystem read-only, as the fence writes nothing, and the network the fence grants left to
-#: the commands. `turn/start` takes it and keeps it for every turn after, and it is sent with each.
-_REACHING = {"type": "readOnly", "networkAccess": True}
-
-#: A turn's `sandboxPolicy` for a sandbox whose turns land on another machine, where the
-#: fence holds what that sandbox would: Codex's own sandbox left out, and the model told the
-#: commands it runs are held by one from outside. Codex wraps a sandboxed command in a helper
-#: -- `bwrap`, or itself as `codex-linux-sandbox` -- and under an anchor that helper is a
-#: command like any other, run on the target where it may not be installed, cannot start, and
-#: would be handed this machine's paths besides: on codex-cli 0.153.4 every command of a
-#: `read-only` thread under a supervised anchor answered `bwrap: setting up uid map:
-#: Permission denied` and never ran. The anchor holds the fence on both machines instead
-#: (:meth:`~hmz.coganchor.agents.AgentBase._abroad`), and :func:`_abroad` says where that holds
-#: the sandbox -- and where a fence around Codex here does, Codex's own sandbox being one that
-#: cannot start inside it. `networkAccess` is filled in from the fence.
-_EXTERNAL = {"type": "externalSandbox"}
-
 #: What the agent is noted to have been told where its own sandbox holds its fence, beside
 #: the sandbox it has been told it runs below (:meth:`CodexAgent._stepped`).
 _NATIVE = "sandbox.native"
-
-
-def _abroad(config: AgentConfig, sandbox: object) -> bool:
-    """Whether a sandbox a turn runs in is held by the fence rather than by Codex.
-
-    Where the agent's turns land on another machine and its fence -- held there by the
-    anchor, on both machines -- is at least as narrow as the sandbox: writing nothing at
-    `read-only`, and nothing but the workdir at `workspace-write`. A fence wider than the
-    sandbox, or none, leaves it to Codex's own, which is what it always was.
-
-    And on Linux or a Mac wherever a fence is held around Codex here, in a sandbox, whatever
-    its width: Codex's own sandbox cannot start inside it. On Linux Landlock forbids the
-    mounts bubblewrap makes (`bwrap: Failed to make / slave: Operation not permitted`), and
-    codex-cli 0.163.0 with :data:`_LANDLOCK` on panics with `filesystem-restricted execution
-    requires bubblewrap`, so every command of a sandboxed turn failed. On a Mac the fence is
-    Seatbelt, and Codex's own sandbox is Seatbelt too, which cannot be applied inside another
-    -- on codex-cli 0.154.0 every command of a `read-only` thread inside a fence answered
-    `sandbox-exec: sandbox_apply: Operation not permitted` and never ran. What is held there
-    is the fence, which is the grant, its network included; a sandbox narrower than it --
-    `workspace-write` that a Codex refusing `danger-full-access` stepped down to, under a
-    fence that writes the home -- is not held beyond it.
-
-    Args:
-      config: What the agent runs at.
-      sandbox: The sandbox a turn runs in, as the server may have stepped it down.
-
-    Returns:
-      True where the turn is to be told its commands are sandboxed from outside
-      (:data:`_EXTERNAL`).
-    """
-    fence = config.fence
-    if fence is None or fence.open or sandbox not in _SANDBOXED:
-        return False
-    if config.machine is None:
-        return sys.platform in ("darwin", "linux")
-    if not fence.drawn:
-        return False
-    if sandbox == _READING["sandbox"]:
-        return not fence.writes
-    return not fence.outward
-
-
-def _held(fence: Fence, cwd: str) -> dict[str, Any]:
-    """The `sandboxPolicy` a turn is sent where Codex's own sandbox holds its fence.
-
-    Read-only where the fence does not let the directory it works in be written, the network
-    as the fence has it; else `workspaceWrite`, whose roots are what the fence writes but for
-    the devices and `/proc`, which a sandbox Codex makes already lets a command use, and
-    which leaves out `/tmp` and `$TMPDIR` where the fence does. Reading is everything, which
-    is all Codex's sandbox can say of it.
-
-    Args:
-      fence: The fence.
-      cwd: Where the session works.
-
-    Returns:
-      The policy.
-    """
-    if not fence.allows(cwd, write=True):
-        return {"type": "readOnly", "networkAccess": fence.online}
-    tmpdir = os.environ.get("TMPDIR", "")
-    return {
-        "type": "workspaceWrite",
-        "writableRoots": [
-            one
-            for one in fence.write
-            if not any(
-                one == at or one.startswith(f"{at}/") for at in ("/dev", "/proc")
-            )
-        ],
-        "networkAccess": fence.online,
-        "excludeSlashTmp": not fence.allows("/tmp", write=True),  # noqa: S108
-        "excludeTmpdirEnvVar": not (
-            tmpdir.startswith("/") and fence.allows(tmpdir, write=True)
-        ),
-    }
 
 
 #: The `/` commands of Codex's own prompt that hmz serves by calling the app server, with what
@@ -734,6 +636,7 @@ class CodexSession(SessionBase):
                 self._running.on = server
                 self._running.thread = thread
                 self._running.strictly_capped = self.strictly_capped
+                included = self._signs(server)
                 if server.ledger is not None and (
                     why := server.refused or self._unaccounted
                 ):
@@ -745,6 +648,10 @@ class CodexSession(SessionBase):
                 # This try's, at the turn's model, which nothing the server says names.
                 self._running.landed = functools.partial(self._checks, landed=True)
                 self._running.attempt = self._attempting()
+                if included:
+                    # A ChatGPT plan that includes its use, as read just now: what this try
+                    # spends is API-equivalent, its use priced at list rates.
+                    self._running.attempt.subscribed()
                 self._running.model = self.model
                 said = ""
                 spent: Mapping[str, int] = {}
@@ -1003,7 +910,7 @@ class CodexSession(SessionBase):
         config = self._agent.config
         fence = config.fence
         if fence is not None and self._agent.holds(fence):
-            said["sandboxPolicy"] = _held(fence, self.cwd)
+            said["sandboxPolicy"] = held_policy(fence, self.cwd)
             if self._agent._stepped(_NATIVE):
                 self._narrates(
                     "codex: held to its permission by Codex's own sandbox, as sandbox.native "
@@ -1011,7 +918,7 @@ class CodexSession(SessionBase):
                     "not Codex itself, its MCP servers or its hooks"
                 )
         # Read off the sandbox as this server runs it, after any step down.
-        elif _abroad(config, settings.get("sandbox")) and fence is not None:
+        elif held_outside(config, settings.get("sandbox")) and fence is not None:
             said["sandboxPolicy"] = _EXTERNAL | {
                 "networkAccess": "enabled" if fence.online else "restricted"
             }
@@ -1068,9 +975,10 @@ class CodexSession(SessionBase):
                         server.ledger.opened(
                             str(said["id"]), str(said.get("path") or "")
                         )
-                        self._unaccounted = self._unaccounted or accounted.unanswered(
-                            result
+                        answer = accounted.unanswered(
+                            result, cast("accounted.Route", server.route)
                         )
+                        self._unaccounted = self._unaccounted or answer
                 # A configured workspace effort is already in the opening reply.
                 self._overridden_on = None
                 self._default_effort = result.get("reasoningEffort")
@@ -1114,7 +1022,9 @@ class CodexSession(SessionBase):
             if server.ledger is not None:
                 # A thread still loaded may be picked up under what it was loaded with.
                 said = (
-                    accounted.unanswered(answered)
+                    accounted.unanswered(
+                        answered, cast("accounted.Route", server.route)
+                    )
                     if answered is not None
                     else "its thread/resume answer said nothing of it"
                 )
@@ -1153,6 +1063,38 @@ class CodexSession(SessionBase):
             server.confirm_alone(self._workspace(), forgets=not config.memory)
         if server.ledger is not None and not self._unaccounted:
             self._unaccounted = server.unaccounted(self._workspace(), self.model)
+
+    def _signs(self, server: _AppServer) -> bool:
+        """Reads a sign-in's account again before a turn: whether its plan includes its use.
+
+        Its thread was verified as it opened; what Codex reads the account by can change under a
+        running server, so it is read again for each turn, and what keeps it from being
+        accounted then stays for the thread's life (:meth:`_unaccountable`).
+
+        Args:
+          server: The server the turn is taken on.
+
+        Returns:
+          Whether what the turn spends is API-equivalent; False for any server but an accounted
+          sign-in's, and for a thread not accounted.
+        """
+        route = server.route
+        if route is None or not route.subscribed or server.refused or self._unaccounted:
+            return False
+        try:
+            auth = server.call(
+                "getAuthStatus", {"includeToken": False, "refreshToken": False}
+            )
+            account = server.call("account/read", {"refreshToken": False})
+        except Failed as failed:
+            why, included = (
+                f"its app server did not say what it signs in as ({failed})",
+                False,
+            )
+        else:
+            why, included = accounted.signed(auth, account)
+        self._unaccounted = why
+        return included and not why
 
     def _unaccountable(self, server: _AppServer, why: str) -> None:
         """What a call about to be made here does where it cannot be accounted.
@@ -1370,13 +1312,14 @@ class CodexAgent(AgentBase):
 
     #: What it counts, read off the same table its driver reads a usage with: the cached
     #: reads the server counts inside the input are reported beside it, as `cache_read`.
-    counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+    counts: ClassVar[frozenset[str]] = frozenset(LIVE)
 
     # Not `attributes`: what Codex reports is each thread's running total rather than each
     # request at the model that served it, and some of what it spends is reported nowhere --
     # its own agents where they run, a request retried or cut off, a response the stream never
     # finished -- so no setting here makes every token known at its model. What one of its
-    # custom providers spends can be accounted, off its per-response records (:attr:`counting`).
+    # custom providers or a ChatGPT sign-in spends can be accounted, off its per-response
+    # records (:attr:`counting`).
 
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent whose app server is not running yet.
@@ -1599,14 +1542,23 @@ class CodexAgent(AgentBase):
         # Read before the environment is built out of it: a fallback landing between the two
         # reads would name the account the new server is *not* signed into, and a server that
         # believes it is already elsewhere is one nothing ever starts again.
+        held = self.node()
+        # Where an accounted launch's turns go, read with the account it is started as: what
+        # its command line is given, and what its threads are verified against.
+        route = (
+            accounted.route(held.way, held.args)
+            if self.counting is Counting.ACCOUNTED
+            else None
+        )
         knows: _Knows = (
-            self.node().name,
+            held.name,
             offering,
-            tuple(self._argv(offering)),
+            tuple(self._argv(offering, route)),
             fence,
             self.shelf.names(),
             tuple(one.name for one in self.loaded),
             None if fence is None else self.natively(fence),
+            route,
         )
         self._forget_stopped()
         kept: list[_AppServer] = []
@@ -1664,9 +1616,8 @@ class CodexAgent(AgentBase):
                     # Read off the command it was started with, which the agent's config may
                     # have moved on from since: listed only once that is said.
                     server.alone = f"{_AGENTS}=false" in knows[2]
-                    if accounted.launched(knows[2]):
-                        held = self.node()
-                        server.route = accounted.route(held.args)
+                    if knows[7] is not None:
+                        server.route = knows[7]
                         server.ledger = Ledger(self.kept())
                     self._forget_stopped()
                     if self._reaping is None:
@@ -1705,7 +1656,7 @@ class CodexAgent(AgentBase):
         says, so it holds no part of a fence by the rules
         :meth:`~hmz.coganchor.agents.AgentBase.natively` sets -- unless the person at this
         machine named `codex` in `sandbox.native`, trading the rest for it (:meth:`holds`).
-        Then each turn is sent what it can say of the fence (:func:`_held`), and nothing is
+        Then each turn is sent what it can say of the fence (:func:`held_policy`), and nothing is
         put around Codex from outside.
 
         Args:
@@ -1783,7 +1734,7 @@ class CodexAgent(AgentBase):
         """Whether a fence around Codex, rather than its own sandbox, holds it at a sandbox.
 
         Never where Codex's own sandbox holds the fence (:meth:`holds`). At `read-only` and
-        `workspace-write` where a turn leaves Codex's sandbox to the fence (:func:`_abroad`);
+        `workspace-write` where a turn leaves Codex's sandbox to the fence (:func:`held_outside`);
         at full access, which Codex holds nothing of, wherever the fence is put up at all --
         around Codex on this Linux or Mac, or drawn on the machine its turns land on.
 
@@ -1797,7 +1748,7 @@ class CodexAgent(AgentBase):
         if fence is None or fence.open or self.holds(fence):
             return False
         if sandbox in _SANDBOXED:
-            return _abroad(self.config, sandbox)
+            return held_outside(self.config, sandbox)
         if self.config.machine is None:
             return sys.platform in ("darwin", "linux")
         return bool(fence.drawn)
@@ -1838,12 +1789,16 @@ class CodexAgent(AgentBase):
         machine = self.config.machine
         return isinstance(machine, AnchoredConfig) and machine.anchor.native
 
-    def _argv(self, offering: tuple[str, ...]) -> list[str]:
+    def _argv(
+        self, offering: tuple[str, ...], route: accounted.Route | None = None
+    ) -> list[str]:
         """The command that starts one more app server for this agent.
 
         Args:
           offering: The names of the flow's own callbacks this server is to be told about,
             read by the caller so that the deciding and the starting see one list.
+          route: Where the turns of a launch to be accounted go, None for one that is not
+            (:attr:`counting`), read by the caller with the account it is started as.
 
         Returns:
           The command, before whatever the agent's provider and anchor wrap it in.
@@ -1865,7 +1820,7 @@ class CodexAgent(AgentBase):
             argv += ["-c", f"{_DRAWN}=false"]
         # Launched to be accounted where its turns can be (:attr:`counting`): with what Codex
         # would spend outside its records off where the flow left it at its default.
-        accounting = self.counting is Counting.ACCOUNTED
+        accounting = route is not None
         own = getattr(self.config, "own_agents", None)
         if own is False or (own is None and accounting):
             # And by both of what lets Codex run agents of its own, and what runs a model of
@@ -1938,8 +1893,8 @@ class CodexAgent(AgentBase):
             # it wherever the person at this machine's `config.toml` leaves it.
             mode = "live" if searching else "disabled"
             argv += ["-c", f'web_search="{mode}"']
-        if accounting:
-            argv += accounted.controls()
+        if route is not None:
+            argv += accounted.controls(route)
         # Which is what `--listen stdio://` already is on 0.153.4, so this changes nothing
         # about how the server behaves -- it is said because this client can speak over one
         # transport and no other, and a default is a thing a CLI is free to move. A day when

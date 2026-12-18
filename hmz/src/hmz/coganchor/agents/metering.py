@@ -19,7 +19,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING
 
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting
 
 from .event import Usage
 
@@ -32,19 +32,22 @@ if TYPE_CHECKING:
 __all__ = ["Attempt", "Bill", "Charge", "statement", "states_cost"]
 
 #: Where one attempt's charges go: what the attempt has been charged in all, by each model,
-#: kind by kind with the one-hour writes and the long-context tiers beside them, and how well
-#: that is known (:class:`~hmz.model.budget.Counting`) -- told whole each time either changes,
-#: so that each telling replaces the one before. What one model is charged may fall, where
-#: tokens charged at the attempt's own model for want of a report naming another turn out to
-#: be another's, or where an end that states the answer whole supersedes what was reported of
+#: kind by kind with the one-hour writes and the long-context tiers beside them, how well
+#: that is known (:class:`~hmz.model.budget.Counting`) and how it is paid for
+#: (:class:`~hmz.model.budget.Billing`) -- told whole each time any of them changes, so that
+#: each telling replaces the one before. What one model is charged may fall, where tokens
+#: charged at the attempt's own model for want of a report naming another turn out to be
+#: another's, or where an end that states the answer whole supersedes what was reported of
 #: it. Exact until its driver says otherwise: accounted once the driver says it counts the
 #: attempt from its backend's own per-response records (:meth:`Attempt.accounted`), and not
 #: known once it can no longer say what it spent (:meth:`Attempt.inexact`), each for good: the
 #: charge is then what could be said, which a strict cap holds only as far as its strictness
-#: takes it. Told in the order the changes were made, from whichever thread read the backend's
-#: report, while the attempt is held: a charge may take locks of its own, and must wait on
-#: nothing that waits on the attempt.
-type Charge = Callable[[Mapping[str, Usage], Counting], None]
+#: takes it. Metered until its driver says it runs under a subscription sign-in it verified
+#: (:meth:`Attempt.subscribed`), for good: all it is charged is then API-equivalent. Told in
+#: the order the changes were made, from whichever thread read the backend's report, while the
+#: attempt is held: a charge may take locks of its own, and must wait on nothing that waits on
+#: the attempt.
+type Charge = Callable[[Mapping[str, Usage], Counting, Billing], None]
 
 #: Who answers where an attempt's charges go, asked as the attempt opens and told the agent it
 #: is taken at -- the conversation's own, or a stand-in's it fell back to: the owner of the
@@ -164,10 +167,13 @@ class Attempt:
     was reported of it. A report is of new spending: each request is reported once, and one
     reported after an end is a later answer's, charged as it came until an end says it. What its
     charge comes to is exact until its driver says it is accounted (:meth:`accounted`) or that it
-    cannot say what was spent (:meth:`inexact`).
+    cannot say what was spent (:meth:`inexact`), and metered until its driver says it runs under
+    a subscription sign-in (:meth:`subscribed`).
     """
 
     __slots__ = (
+        "_billed",
+        "_billing",
         "_charge",
         "_charged",
         "_counting",
@@ -200,6 +206,8 @@ class Attempt:
         self._told = Counting.EXACT
         #: How well what it comes to is known, as its driver says: only ever lower.
         self._counting = Counting.EXACT
+        #: How it is paid for, as its driver says, and as its charge was last told it.
+        self._billing = self._billed = Billing.METERED
         #: Whether an end has said what an answer of it cost: a backend's own reader may say
         #: it as each answer arrives, and what the try then ends on says nothing more.
         self.stated = False
@@ -297,6 +305,20 @@ class Attempt:
             self._counting = min(self._counting, Counting.ACCOUNTED)
             self._tell()
 
+    def subscribed(self) -> None:
+        """Says that this attempt runs under a subscription sign-in, for good.
+
+        Called by a driver that verified, for the session the attempt is taken in, that its
+        backend serves it under a subscription whose plan includes its use -- so far, a
+        ChatGPT plan -- rather than billing it per use: what it is charged is then
+        API-equivalent, its use priced at list rates
+        (:attr:`~hmz.model.budget.Billing.SUBSCRIBED`), and is no less exact or accounted for
+        that. Never said from the way an account was made alone.
+        """
+        with self._lock:
+            self._billing = Billing.SUBSCRIBED
+            self._tell()
+
     def inexact(self) -> None:
         """Says that what this attempt spent can no longer be said exactly, for good.
 
@@ -333,11 +355,17 @@ class Attempt:
         however many threads report: a later telling never reaches the charge first.
         """
         reckoned = self._reckoned()
-        if reckoned == self._charged and self._counting == self._told:
+        if (reckoned, self._counting, self._billing) == (
+            self._charged,
+            self._told,
+            self._billed,
+        ):
             return
         self._charged, self._told = reckoned, self._counting
+        self._billed = self._billing
         if self._charge is not None:
             self._charge(
                 {model: _usage(kinds) for model, kinds in reckoned.items()},
                 self._counting,
+                self._billing,
             )

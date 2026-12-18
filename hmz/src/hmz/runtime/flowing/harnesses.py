@@ -46,7 +46,9 @@ a kind or a long-context tier the list has no price for, a charge its conversati
 exactly (`Attempt.counting`), an agent that does not report every token at the model that served
 it (`AgentBase.counting`), a turn let go of while its CLI may still be spending. A charge its
 conversation counts from its backend's own per-response records is accounted rather than exact
-(`Usage.cost_accounted`), which a cost limit holds only under strict cost caps that take it. A turn
+(`Usage.cost_accounted`), which a cost limit holds only under strict cost caps that take it; one
+spent under a subscription sign-in its driver verified (`Attempt.billing`) is API-equivalent
+(`Usage.api_equivalent`), held by a limit as any other. A turn
 reaching a graceful limit runs to its end and answers as usual, whatever it spends, the engine
 refusing the next; one reaching a limit that is not graceful is cut off at once -- the CLI stops
 spending -- and raises the :class:`~hmz.flows.BudgetExceeded` leaf. Each limit is graceful or
@@ -117,7 +119,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookResult,
 )
-from hmz.model.budget import Counting, Strictness
+from hmz.model.budget import Billing, Counting, Strictness, api_part
 
 from . import harnessing
 from .specs import spelled
@@ -1407,6 +1409,9 @@ class _Booked:
 
     Attributes:
       cost: Its charge priced, in US dollars.
+      equivalent: What of `cost` is API-equivalent: all of it once its conversation says the
+        attempt runs under a subscription sign-in
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.subscribed`), and none before.
       written: The tokens it wrote, output and reasoning.
       counting: How well its conversation could say what it spent, as it last said, never
         better than its agent claims (:attr:`~hmz.coganchor.agents.AgentBase.counting`): a
@@ -1416,6 +1421,7 @@ class _Booked:
     """
 
     cost: float = 0.0
+    equivalent: float = 0.0
     written: float = 0.0
     counting: Counting = Counting.EXACT
 
@@ -1438,6 +1444,7 @@ class HarnessSession:
         "_counting",
         "_driver",
         "_duration",
+        "_equivalent",
         "_flying",
         "_hooks",
         "_hung",
@@ -1521,8 +1528,9 @@ class HarnessSession:
         #: that the sink is told in the order it was counted: the flow above holds its budget
         #: to the most it ever spent, which an order told otherwise would change.
         self._booking = threading.Lock()
-        # What the session has spent.
+        # What the session has spent, and what of it is API-equivalent.
         self._cost = 0.0
+        self._equivalent = 0.0
         #: How well `_cost` is known, as `Usage.cost_complete` and `Usage.cost_accounted`
         #: say it: never better again, once worse.
         self._counting = Counting.EXACT
@@ -1574,6 +1582,7 @@ class HarnessSession:
                 and math.isfinite(self._cost),
                 cost_accounted=self._counting >= Counting.ACCOUNTED
                 and math.isfinite(self._cost),
+                api_equivalent=api_part(self._equivalent, self._cost),
             )
 
     def keep(self, sessions: Path) -> Kept:
@@ -2108,7 +2117,7 @@ class HarnessSession:
 
     def _billing(
         self, agent: AgentBase
-    ) -> Callable[[Mapping[str, Tokens], Counting], None]:
+    ) -> Callable[[Mapping[str, Tokens], Counting, Billing], None]:
         """Where an attempt opening now is charged: the turn in flight, or else the last one.
 
         Asked by the conversation as each of its attempts opens (:meth:`SessionBase.bills`),
@@ -2131,6 +2140,7 @@ class HarnessSession:
         booked: _Booked,
         charged: Mapping[str, Tokens],
         counting: Counting,
+        billing: Billing,
     ) -> None:
         """Counts what an attempt of this session now comes to, and checks its turn's limits.
 
@@ -2158,11 +2168,15 @@ class HarnessSession:
             booking, never better again once worse (:attr:`_Booked.counting`). A charge not
             known leaves what was spent not known, as a price list's gap does; an accounted
             one leaves it accounted.
+          billing: How it is paid for, as its conversation says: all of a subscribed
+            attempt's charge is API-equivalent (:attr:`_Booked.equivalent`), what it was
+            charged before it said so among it.
         """
         booked.counting = min(booked.counting, counting)
         if turn is None:
             return
         cost, priced = self._priced(charged)
+        equivalent = cost if billing is Billing.SUBSCRIBED else 0.0
         quality = booked.counting if priced else Counting.UNKNOWN
         writing = sum(
             one.output + one.get("reasoning", 0.0) for one in charged.values()
@@ -2172,6 +2186,12 @@ class HarnessSession:
             # A charge no number counts stays one: nothing told after it can take it back.
             dollars = 0.0 if math.isinf(booked.cost) else cost - booked.cost
             booked.cost = booked.cost if math.isinf(booked.cost) else cost
+            api = (
+                0.0 if math.isinf(booked.equivalent) else equivalent - booked.equivalent
+            )
+            booked.equivalent = (
+                booked.equivalent if math.isinf(booked.equivalent) else equivalent
+            )
             wrote = max(writing - booked.written, 0.0)
             booked.written = max(booked.written, writing)
             with self._lock:
@@ -2179,6 +2199,7 @@ class HarnessSession:
                 tokens = int(written) - int(self._written)
                 self._written = written
                 self._cost += dollars
+                self._equivalent += api
                 self._counting = min(self._counting, quality)
                 self._tokens += tokens
                 duration = 0.0
@@ -2209,7 +2230,11 @@ class HarnessSession:
                     if over is not None and self._reaches(over) and self._running:
                         returned = self._returned
             turn.sink.add(
-                cost=dollars, output_tokens=tokens, duration=duration, counting=quality
+                cost=dollars,
+                output_tokens=tokens,
+                duration=duration,
+                counting=quality,
+                api_equivalent=api,
             )
         if returned is not None:
             self._cut("its budget is spent", returned)

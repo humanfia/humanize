@@ -47,7 +47,7 @@ from hmz.flows import (
     allow,
     deny,
 )
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting
 from hmz.runtime.flowing import harnessing
 from hmz.runtime.flowing.harnesses import (
     FlowHarness,
@@ -121,10 +121,13 @@ class Conversation:
         self.closed = 0
         self.cuts: list[str] = []
         self.bill: (
-            Callable[[Any], Callable[[Mapping[str, Usage], Counting], None]] | None
+            Callable[[Any], Callable[[Mapping[str, Usage], Counting, Billing], None]]
+            | None
         ) = None
         #: Where each attempt's charges went, as its bill answered, in order.
-        self.charges: list[Callable[[Mapping[str, Usage], Counting], None]] = []
+        self.charges: list[
+            Callable[[Mapping[str, Usage], Counting, Billing], None]
+        ] = []
 
     def stream(
         self, body: str, *, schema: Any = None, onward: bool = False
@@ -136,7 +139,7 @@ class Conversation:
             self.charges.append(self.bill(self.agent))
         yield Said("text", "thinking")
         for charged in self.charging:
-            self.charges[-1](charged, Counting.EXACT)
+            self.charges[-1](charged, Counting.EXACT, Billing.METERED)
         for call in self.during:
             call()
         yield Said("result", f"  {said}  ")
@@ -148,7 +151,8 @@ class Conversation:
 
     def bills(
         self,
-        to: Callable[[Any], Callable[[Mapping[str, Usage], Counting], None]] | None,
+        to: Callable[[Any], Callable[[Mapping[str, Usage], Counting, Billing], None]]
+        | None,
     ) -> None:
         self.bill = to
 
@@ -340,8 +344,9 @@ def _placed(workdir: Path) -> Placement:
 class Sink:
     def __init__(self) -> None:
         self.added: list[tuple[float, int, float]] = []
-        #: Whether each was all it came to, exactly, beside it.
+        #: Whether each was all it came to, exactly, and what of it was API-equivalent.
         self.whole: list[bool] = []
+        self.equivalent: list[float] = []
 
     def add(
         self,
@@ -350,9 +355,11 @@ class Sink:
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         self.added.append((cost, output_tokens, duration))
         self.whole.append(counting is Counting.EXACT)
+        self.equivalent.append(api_equivalent)
 
 
 class Rates:
@@ -1725,7 +1732,9 @@ async def test_each_models_tokens_cost_that_models_price_and_corrections_move_th
     charge = _talk(session).charges[-1]
     for cheap, output in ((6.0, 2.0), (5.0, 3.0), (6.0, 2.0)):
         charge(
-            {"cheap": Usage({"output": cheap}), "dear": dear(output)}, Counting.EXACT
+            {"cheap": Usage({"output": cheap}), "dear": dear(output)},
+            Counting.EXACT,
+            Billing.METERED,
         )
 
     # Each model at its own price, with its one-hour writes and tiers beside its kinds --
@@ -1746,6 +1755,38 @@ async def test_each_models_tokens_cost_that_models_price_and_corrections_move_th
     assert (session.usage.cost, session.usage.output_tokens) == (18.0, 8)
 
 
+async def test_all_a_subscribed_attempt_spent_is_api_equivalent_and_nothing_of_another(
+    coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _reads(monkeypatch, Rates())
+    Conversation.charging = [{"cheap": Usage({"output": 2.0})}]
+    session = await _session(open_agent(_spec()), tmp_path)
+    sink = Sink()
+    await session.turn(TurnRequest("x", limits=Limits(cost=100.0)), sink)
+
+    # A stand-in's attempt of that turn, said to run under a subscription once it had been
+    # charged: all of it is API-equivalent from then on, what came before included, and a
+    # correction takes from both. The metered attempt's spending stays billed.
+    bill = _talk(session).bill
+    assert bill is not None
+    standing = bill(SimpleNamespace(counting=Counting.EXACT))
+    standing({"cheap": Usage({"output": 3.0})}, Counting.EXACT, Billing.METERED)
+    standing({"cheap": Usage({"output": 3.0})}, Counting.EXACT, Billing.SUBSCRIBED)
+    standing({"cheap": Usage({"output": 1.0})}, Counting.EXACT, Billing.SUBSCRIBED)
+
+    assert [
+        (added[0], said)
+        for added, said in zip(sink.added, sink.equivalent, strict=True)
+        if added[0] or said
+    ] == [
+        (2.0, 0.0),
+        (3.0, 0.0),
+        (0.0, 3.0),
+        (-2.0, -2.0),
+    ]
+    assert (session.usage.cost, session.usage.api_equivalent) == (3.0, 1.0)
+
+
 async def test_what_an_attempt_spent_is_what_its_charge_comes_to_at_the_prices_as_they_stand(
     coganchor: type[CLI], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1758,7 +1799,9 @@ async def test_what_an_attempt_spent_is_what_its_charge_comes_to_at_the_prices_a
     # The price of the model it was charged at goes up before a report names the one that
     # served it: what was spent is the charge at the prices then, never less than nothing.
     _reads(monkeypatch, Rates({"cheap": 5.0, "dear": 3.0}))
-    _talk(session).charges[-1]({"dear": Usage({"output": 1.0})}, Counting.EXACT)
+    _talk(session).charges[-1](
+        {"dear": Usage({"output": 1.0})}, Counting.EXACT, Billing.METERED
+    )
 
     assert [dollars for dollars, _, _ in sink.added if dollars] == [1.0, 2.0]
     assert session.usage.cost == 3.0
@@ -1780,6 +1823,7 @@ async def test_a_turn_is_over_only_once_what_was_charged_to_it_reached_its_sink(
             output_tokens: int,
             duration: float,
             counting: Counting = Counting.EXACT,
+            api_equivalent: float = 0.0,
         ) -> None:
             if cost:
                 entered.set()
@@ -1789,6 +1833,7 @@ async def test_a_turn_is_over_only_once_what_was_charged_to_it_reached_its_sink(
                 output_tokens=output_tokens,
                 duration=duration,
                 counting=counting,
+                api_equivalent=api_equivalent,
             )
 
     session = await _session(open_agent(_spec()), tmp_path)
@@ -1797,7 +1842,7 @@ async def test_a_turn_is_over_only_once_what_was_charged_to_it_reached_its_sink(
         charge = _talk(session).charges[-1]
         threading.Thread(
             target=charge,
-            args=({"cheap": Usage({"output": 3.0})}, Counting.EXACT),
+            args=({"cheap": Usage({"output": 3.0})}, Counting.EXACT, Billing.METERED),
             daemon=True,
         ).start()
         entered.wait(5)
@@ -1839,7 +1884,9 @@ async def test_what_an_attempt_reports_after_its_turn_is_never_held_to_the_next_
     await session.turn(TurnRequest("x"), first)
     earlier = _talk(session).charges[-1]
     Conversation.during = [
-        lambda: earlier({"cheap": Usage({"output": 5.0})}, Counting.EXACT)
+        lambda: earlier(
+            {"cheap": Usage({"output": 5.0})}, Counting.EXACT, Billing.METERED
+        )
     ]
 
     # Reported while the next turn runs, under a dollar it could not afford.
@@ -1909,7 +1956,7 @@ async def test_a_step_a_stand_in_not_saying_whose_its_tokens_were_takes_is_not_k
         bill = _talk(session).bill
         assert bill is not None
         bill(SimpleNamespace(counting=Counting.UNKNOWN))(
-            {"cheap": Usage({"output": 1.0})}, Counting.EXACT
+            {"cheap": Usage({"output": 1.0})}, Counting.EXACT, Billing.METERED
         )
 
     Conversation.during = [standing_in]
@@ -2012,14 +2059,18 @@ async def test_an_attempt_not_charged_exactly_leaves_the_cost_not_known(
 
     def inexact() -> None:
         # As an attempt tells its charge again once it cannot say exactly what it spent.
-        _talk(session).charges[-1]({"cheap": Usage({"output": 1.0})}, Counting.UNKNOWN)
+        _talk(session).charges[-1](
+            {"cheap": Usage({"output": 1.0})}, Counting.UNKNOWN, Billing.METERED
+        )
 
     Conversation.during = [inexact]
     sink = Sink()
 
     await session.turn(TurnRequest("x", limits=Limits(cost=10.0)), sink)
     # And for good: what it is told after, exact or not, makes it no more known.
-    _talk(session).charges[-1]({"cheap": Usage({"output": 2.0})}, Counting.EXACT)
+    _talk(session).charges[-1](
+        {"cheap": Usage({"output": 2.0})}, Counting.EXACT, Billing.METERED
+    )
 
     # Counted as far as it could be, and the flow above told.
     assert (session.usage.cost, session.usage.cost_complete) == (2.0, False)

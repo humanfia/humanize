@@ -291,10 +291,11 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, `cost_complete` and `cost_accounted` among it.
+        """What the epic has spent so far, how well that is known and what is API-equivalent.
 
-        See `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
-        `cost_complete` says.
+        `cost_complete`, `cost_accounted` and `api_equivalent` among it. See
+        `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
+        `cost_complete` says, and from one too old to say `api_equivalent`, 0.
         """
 
     @property

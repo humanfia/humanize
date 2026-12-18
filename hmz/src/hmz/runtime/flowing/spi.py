@@ -481,6 +481,7 @@ class UsageSink(Protocol):
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         """Adds what was spent since the last call.
 
@@ -495,6 +496,9 @@ class UsageSink(Protocol):
             above the turn spent accounted from then on; or not known, where some of it could
             not be priced, or may go on being spent where nothing counts it, which leaves it
             not known from then on.
+          api_equivalent: What of `cost` was spent under a subscription sign-in, priced at
+            list rates (`Usage.api_equivalent`); less than nothing where a correction lowers
+            it, as `cost` falls.
         """
         ...
 
