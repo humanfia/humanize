@@ -43,7 +43,15 @@ if TYPE_CHECKING:
     from .specs import EnvSpec
     from .spi import EnvDriver
 
-__all__ = ["MachineEnvDriver", "local_env", "open_env", "probe", "settle"]
+__all__ = [
+    "MachineEnvDriver",
+    "afar",
+    "here",
+    "local_env",
+    "open_env",
+    "probe",
+    "settle",
+]
 
 
 def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
@@ -83,7 +91,7 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     """
     found = _package(str(spec.driver))
     if found is not None:
-        if found.id == EnvDriverKind.LOCAL and found.origin == "builtin":
+        if _own_local(found):
             # A directory here, as the run's own workspace is: one place, opened one way.
             return _here_env(Path(spec.workdir).expanduser(), found)
         return _driver_env(spec, role, found)
@@ -92,6 +100,51 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     if sources := project("env-driver", spec.driver):
         raise EnvUnavailable(sources[0].why)
     raise EnvUnavailable(f"there is no env driver {spec.driver}")
+
+
+def here(spec: EnvSpec) -> bool:
+    """Whether an `-e` names a directory on this machine, and nothing else whatever it meets.
+
+    Humanize's own `local` driver -- never a nearer one under its id, which may bring a machine
+    up anywhere -- on a runtime that falls back to nothing: what :func:`open_env` opens here at
+    once, and what :func:`settle` never moves elsewhere. So it is known before anything is
+    opened where an agent working in it is put, which is what an admission decides by
+    (:meth:`hmz.runtime.runner.Runner.unheld`).
+
+    Args:
+      spec: The environment, as `-e` gave it.
+    """
+    from .specs import fallbacks
+
+    found = _package(str(spec.driver))
+    return found is not None and _own_local(found) and not fallbacks(spec)
+
+
+def afar(spec: EnvSpec) -> bool:
+    """Whether an `-e` names a place on another machine, and nothing else whatever it meets.
+
+    One of Humanize's own drivers other than `local` -- a machine reached over ssh, a container,
+    a cluster's node -- on a runtime that falls back to nothing. What else an `-e` names may be
+    anywhere, this machine among them, at a directory known only once it is opened: what an
+    admission cannot ask of before then (:meth:`hmz.runtime.runner.Runner.unheld`).
+
+    Args:
+      spec: The environment, as `-e` gave it.
+    """
+    from .specs import fallbacks
+
+    found = _package(str(spec.driver))
+    return (
+        found is not None
+        and found.origin == "builtin"
+        and found.id != EnvDriverKind.LOCAL
+        and not fallbacks(spec)
+    )
+
+
+def _own_local(found: Driver) -> bool:
+    """Whether a driver package is Humanize's own `local`: this machine, worked in directly."""
+    return found.id == EnvDriverKind.LOCAL and found.origin == "builtin"
 
 
 def _package(driver: str) -> Driver | None:
@@ -216,11 +269,7 @@ def _builtin_local() -> Driver | None:
     except OSError:
         return None
     return next(
-        (
-            one
-            for one in (*found.drivers, *found.shadowed)
-            if one.id == EnvDriverKind.LOCAL and one.origin == "builtin"
-        ),
+        (one for one in (*found.drivers, *found.shadowed) if _own_local(one)),
         None,
     )
 

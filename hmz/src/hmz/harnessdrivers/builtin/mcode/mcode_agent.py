@@ -71,7 +71,6 @@ from hmz.harnessdrivers.engine import (
     Event,
     Failed,
     Moment,
-    Unfenced,
     Unrecoverable,
     Unserved,
     Usage,
@@ -772,26 +771,26 @@ class MiniMaxCodeAgent(AgentBase):
         super()._serves(config)
         taken(config.model, config.effort, config.provider)
 
-    def _fences(self, config: AgentConfig) -> None:
-        """Refuses a fence as the base class does, and every one that cuts the network.
+    def refuses(self, fence: Fence) -> str:
+        """Every fence that cuts the network, wherever MiniMax Code would run.
 
         Asked of the fence as it was written, because the hosts a cut network still lets
         through are where its web search runs: see the module.
 
         Args:
-          config: What the agent is to run at.
+          fence: The fence this agent would be held to.
 
-        Raises:
-          Unfenced: If the base class refuses it, or if it cuts the network.
+        Returns:
+          Why, where the fence cuts the network; "" otherwise.
         """
-        super()._fences(config)
-        if config.fence is not None and not config.fence.online:
-            raise Unfenced(
-                f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
-                "runs on MiniMax's own service, through the same hosts as its model, where "
-                "nothing here can take it away; grant it network=True to use "
-                f"{_COMMAND}"
-            )
+        if fence.online:
+            return ""
+        return (
+            f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
+            "runs on MiniMax's own service, through the same hosts as its model, where "
+            "nothing here can take it away; grant it network=True to use "
+            f"{_COMMAND}"
+        )
 
     def _locks(self) -> Path:
         """Where a fenced turn takes the lock beside its home instead, which its fence writes.

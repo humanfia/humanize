@@ -65,7 +65,7 @@ from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
 from .base import AgentBase, SessionBase, _programs
-from .config import AgentConfig, Unfenced
+from .config import AgentConfig
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
 from .watchdog import Watchdog
@@ -1415,8 +1415,8 @@ class AcpAgent(AgentBase):
             write=[os.path.expanduser(one) for one in state]  # noqa: PTH111
         )
 
-    def _fences(self, config: AgentConfig) -> None:
-        """Refuses a fence as the base class does, and one that would cut this CLI's model.
+    def refuses(self, fence: Fence) -> str:
+        """A fence that would cut this CLI's model, wherever it would run.
 
         A fence that grants no network lets through only the hosts the CLI cannot run
         without, and of a CLI known only by the protocol it speaks nothing says which those
@@ -1425,23 +1425,21 @@ class AcpAgent(AgentBase):
         refused where the agent is made, saying what to declare.
 
         Args:
-          config: What the agent is to run at.
+          fence: The fence this agent would be held to.
 
-        Raises:
-          Unfenced: If the base class refuses it, or if the network is cut and no host is
-            known for this CLI to reach.
+        Returns:
+          Why, where the network is cut and no host is known for this CLI to reach; ""
+          otherwise.
         """
-        super()._fences(config)
-        fence = config.fence
-        if fence is None or fence.online or fence.hosts:
-            return
+        if fence.online or fence.hosts:
+            return ""
         from hmz import settings
         from hmz.coganchor import backends
 
-        cli = getattr(config, "cli", "") or self.backend
+        cli = getattr(self.config, "cli", "") or self.backend
         if backends.declared(cli)[0]:
-            return
-        raise Unfenced(
+            return ""
+        return (
             f"{cli}: this permission cuts the network, and nothing says which hosts {cli}'s "
             f"model is at to leave it; declare them where it was added, under clis in "
             f"{settings.where()}, as "

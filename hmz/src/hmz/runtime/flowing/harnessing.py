@@ -91,10 +91,12 @@ from hmz.flows import (
     HookKind,
     ModelUnavailable,
     OutputSchemaError,
+    Permission,
     PermissionRequestHookResult,
     PreToolUseHookResult,
     SessionError,
     UnsupportedOperation,
+    deny,
 )
 
 if TYPE_CHECKING:
@@ -103,12 +105,14 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents import Occasion, Verdict
     from hmz.coganchor.backends import Profile
     from hmz.coganchor.fence import Fence
-    from hmz.flows import HookResult, Permission
+    from hmz.flows import HookResult
 
 __all__ = [
     "FAULTS",
     "MOMENTS",
+    "NARROWEST",
     "answer",
+    "confined",
     "fenced",
     "fields",
     "harness_error",
@@ -116,6 +120,15 @@ __all__ = [
     "searching",
     "verdict",
 ]
+
+
+#: The permission no other is narrower than: nothing reached beyond what every program needs,
+#: and the network cut. Every permission covers it, and its fence carves nothing out of a grant
+#: -- so a CLI one of Humanize's own drivers drives, which holds a fence in full or not at all
+#: short of what it carves out, holds this one where it holds any narrowing of a grant: what an
+#: admission asks of an agent whose grant a flow may narrow
+#: (:meth:`~.harnesses.FlowHarness.unheld`).
+NARROWEST = Permission(preset="read-only", network=False, granular=(deny("/"),))
 
 
 def searching(permission: Permission, *, tellable: bool) -> bool | None:
@@ -161,12 +174,34 @@ def fenced(
     from hmz.coganchor.fence import Fence
 
     return Fence.of(
-        rules=[(rule.path, str(rule.access)) for rule in permission.rules],
+        rules=_rules(permission),
         online=permission.network,
         workdir=workdir,
         home=home,
         hosts=backends.reachable(profile, environ) if profile is not None else (),
     )
+
+
+def confined(permission: Permission, *, home: str) -> bool:
+    """Whether every fence a permission comes to holds something, wherever it is drawn but at `/`.
+
+    As :func:`fenced` draws it around any workdir other than `/`
+    (:func:`hmz.coganchor.fence.confined`): one whose network is cut; or, where no temporary
+    directory (`TMPDIR` among them) is `/`, whose rules that are not of `.` write neither `/`
+    nor a home that writes it, which for anyone but root a home written does.
+
+    Args:
+      permission: What a session may touch.
+      home: The home directory of the user its CLI runs as.
+    """
+    from hmz.coganchor import fence
+
+    return fence.confined(_rules(permission), online=permission.network, home=home)
+
+
+def _rules(permission: Permission) -> list[tuple[str, str]]:
+    """A permission's rules, as coganchor's fence takes them."""
+    return [(rule.path, str(rule.access)) for rule in permission.rules]
 
 
 # ---------------------------------------------------------------------------------- hooks

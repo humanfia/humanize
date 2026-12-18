@@ -948,11 +948,14 @@ class AgentBase(ABC):
         """Refuses a fence that neither the CLI nor this machine can hold the agent to.
 
         Asked where the config arrives rather than where a turn is spawned, so that a flow is
-        refused when it opens the session and not an hour into it. What is asked is whether
-        what is left once the CLI has enforced its own part (:meth:`natively`) can be put
-        around it from outside here: on Linux by Landlock, at an ABI that can cut the network
-        where the network is to be cut, beside a seccomp filter for every protocol Landlock
-        cannot, or by bubblewrap, as `sandbox.backend` chooses; on a Mac by Seatbelt.
+        refused when it opens the session and not an hour into it. What is asked is first
+        whether the CLI takes the grant anywhere (:meth:`refuses`), then whether what is left
+        once the CLI has enforced its own part (:meth:`natively`) can be put around it from
+        outside here (:meth:`unenforceable`): on Linux by Landlock, at an ABI that can cut the
+        network where the network is to be cut, beside a seccomp filter for every protocol
+        Landlock cannot, or by bubblewrap, as `sandbox.backend` chooses; on a Mac by Seatbelt --
+        and last whether what the fence carves out of its grants, and Humanize's own stores, can
+        be held around the paths it was drawn at.
 
         An agent whose turns land on another machine is fenced by its anchor, on both
         machines and whatever its CLI enforces natively (:meth:`_abroad`), and is refused here
@@ -962,27 +965,23 @@ class AgentBase(ABC):
           config: What the agent is to run at.
 
         Raises:
-          Unfenced: If the fence is not held natively in full and this machine has neither
-            Landlock nor Seatbelt to hold the rest with, or Landlock cannot hold what it carves
-            out of a grant, or the agent's work lands on another machine and the fence cannot
-            be held there.
+          Unfenced: If the CLI refuses the grant, the fence is not held natively in full and
+            this machine has neither Landlock nor Seatbelt to hold the rest with, or Landlock
+            cannot hold what it carves out of a grant, or the agent's work lands on another
+            machine and the fence cannot be held there.
         """
         if config.fence is None:
             return
-        from hmz.coganchor.fence import enforceable, needs
-
+        if why := self.refuses(config.fence):
+            raise Unfenced(why)
         if config.machine is not None:
             self._abroad(config)
             return
+        if why := self.unenforceable(config.fence):
+            raise Unfenced(why)
         rest = self.natively(config.fence)
         if rest.open:
             return
-        if not enforceable(net=not rest.online):
-            raise Unfenced(
-                f"{type(self).__name__} cannot be held to its permission on this machine: "
-                "it does not enforce it natively, and fencing it from outside needs "
-                f"{needs(net=not rest.online)}"
-            )
         if not (rest.keep or rest.deny) or sys.platform == "darwin":
             _protected(rest, sandbox=config.fence_backend)
         else:
@@ -996,6 +995,53 @@ class AgentBase(ABC):
                     f"{type(self).__name__} cannot be held to its permission on this "
                     f"machine: what it carves out cannot be held ({why})"
                 )
+
+    def refuses(self, fence: Fence) -> str:
+        """Why this CLI refuses to be held to a fence wherever it runs, if it refuses.
+
+        The hook a driver overrides where its CLI has no way of keeping to some grant at all
+        -- one whose web tools run on its vendor's servers, through the very hosts its model is
+        at, cannot be kept off the web by a fence that cuts the network -- whatever machine it
+        would run on and whatever paths the fence was drawn around. Asked of the fence as the
+        rules drew it, before anything a machine says. The default refuses nothing.
+
+        Args:
+          fence: The fence this agent would be held to.
+
+        Returns:
+          The refusal, in words; "" where it takes the grant.
+        """
+        del fence
+        return ""
+
+    def unenforceable(self, fence: Fence) -> str:
+        """Why nothing on this machine could hold this agent to a fence, if nothing could.
+
+        What :meth:`natively` leaves of the fence is held from outside, which needs a backend
+        that starts here: Landlock, at an ABI that cuts the network where it is to be cut, or
+        bubblewrap, as `sandbox.backend` chooses; Seatbelt on a Mac. Only whether one starts
+        here is asked, never a path: whether it can hold what the fence carves out, and
+        Humanize's own stores, is asked as the session opens (:meth:`_fences`). The fence is
+        drawn around one workdir, and one drawn around another may be held otherwise -- open
+        there, or carving out what a CLI cannot hold itself.
+
+        Args:
+          fence: The fence this agent would be held to.
+
+        Returns:
+          The refusal, in words; "" where the CLI holds all of it, or a backend here holds the
+          rest.
+        """
+        from hmz.coganchor.fence import enforceable, needs
+
+        rest = self.natively(fence)
+        if rest.open or enforceable(net=not rest.online):
+            return ""
+        return (
+            f"{type(self).__name__} cannot be held to its permission on this machine: "
+            "it does not enforce it natively, and fencing it from outside needs "
+            f"{needs(net=not rest.online)}"
+        )
 
     def _abroad(self, config: AgentConfig) -> None:
         """Refuses a fence an anchored agent cannot be held to, as its config arrives.
@@ -1022,7 +1068,6 @@ class AgentBase(ABC):
             supervised here.
         """
         from hmz.coganchor.anchor import elsewhere
-        from hmz.coganchor.fence import landlocked
 
         fence = config.fence
         if fence is None or fence.open:
@@ -1044,18 +1089,37 @@ class AgentBase(ABC):
                 f"{name}: an agent whose own connections are sent to the target cannot "
                 "have its network cut here"
             )
-        # Landlock, and not whatever fences a turn here: a supervised agent is traced on
-        # Linux alone, and walled in by the supervisor that traces it.
-        if not landlocked(net=not fence.online):
-            raise Unfenced(
-                f"{name} cannot be held to its permission: it is supervised on this "
-                "machine, which has no Landlock"
-                + (
-                    " ABI 3 and seccomp"
-                    if fence.online
-                    else " ABI 4 and seccomp to cut the network"
-                )
+        if why := self.unsupervised(fence):
+            raise Unfenced(why)
+
+    def unsupervised(self, fence: Fence) -> str:
+        """Why this machine could not supervise this agent for work on another machine, if not.
+
+        A turn whose work lands elsewhere with its harness here is supervised here, the agent
+        walled in by Landlock -- and not whatever fences a turn here: a supervised agent is
+        traced on Linux alone, and walled in by the supervisor that traces it -- and its
+        commands by the other machine's fence (:meth:`_abroad`). What is asked is only the
+        part of that this machine answers, which reads no path.
+
+        Args:
+          fence: The fence this agent would be held to.
+
+        Returns:
+          The refusal, in words; "" where this machine can wall it in, or the fence is open.
+        """
+        from hmz.coganchor.fence import landlocked
+
+        if fence.open or landlocked(net=not fence.online):
+            return ""
+        return (
+            f"{type(self).__name__} cannot be held to its permission: it is supervised on "
+            "this machine, which has no Landlock"
+            + (
+                " ABI 3 and seccomp"
+                if fence.online
+                else " ABI 4 and seccomp to cut the network"
             )
+        )
 
     def _reached(
         self, anchor: AnchorConfig, fence: Fence, *, writes: bool = False

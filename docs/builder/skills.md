@@ -253,10 +253,10 @@ Fakes record the permission without enforcing it. See [Test a flow](testing.md).
 ## Good to know
 
 - Agents run with approvals bypassed and never ask before acting. Permissions and [hooks](hooks.md) are the only limits. Add `PermissionRequestHookAgentMixin` to a role to let your flow decide each tool request.
-- hmz never runs a session wider than its permission. If neither the coding agent nor the machine it runs on can enforce the permission, the turn raises `HarnessSandboxed`.
+- hmz never runs a session wider than its permission. If neither the coding agent nor the machine it runs on can enforce the permission, the turn raises `HarnessSandboxed`. Where every environment of the epic is a directory of this machine, the epic is refused as it starts instead, for a role that nothing here could hold to its declared permission nor to any narrower one, even if the flow never opens a session of that role or catches the error.
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
-- `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](../user/gateways.md)).
+- `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: the epic is refused before it starts, and `hmz flow check` refuses it. So is a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](../user/gateways.md)).
 - `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](turns.md#where-the-harness-runs)).
 - `skills/` is read from the flow's directory, the one holding its `hmz.toml`.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
