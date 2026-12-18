@@ -580,6 +580,12 @@ class Fence:
         workdir and home: the paths are this machine's, and the rules are what they mean
         anywhere.
       requested: The writes the rules asked for, including a writable workdir.
+      temporary: The temporary directories where the fence is drawn -- :data:`TEMPORARY` and
+        the `TMPDIR` there, each as spelled and with its links followed -- whether a writable
+        workdir writes them or a rule does: a write of one that Landlock would take back refuses
+        the fence, unless a build Humanize shipped to a machine it reaches holds it, which
+        reports it like any other withdrawal. A link in one is taken as one a fenced program
+        could have made, whatever the fence writes.
       private: Private paths on this machine in addition to the controller's own stores.
       stage: Where a supervisor keeps copies of the program's credentials that it answers
         reads with, on this machine alone: a directory of the agent's own that no other
@@ -603,11 +609,13 @@ class Fence:
     drawn: tuple[tuple[str, str], ...] = ()
     listen: tuple[int, ...] = ()
     requested: tuple[str, ...] = ()
+    temporary: tuple[str, ...] = ()
     private: tuple[str, ...] = ()
     stage: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "requested", _normal(self.requested))
+        object.__setattr__(self, "temporary", _normal(self.temporary))
         object.__setattr__(self, "private", _normal(self.private))
         write = _normal(self.write)
         object.__setattr__(self, "write", write)
@@ -695,8 +703,9 @@ class Fence:
         # write, for example when the workdir is below the system temp.
         writing = [dot for dot in dots if _deepest(held, dot) == WRITE]
         requested = tuple(writing)
+        temporary = _temporary()
         if dots[0] in writing:
-            writing.extend(_temporary())
+            writing.extend(temporary)
         # The home written as the home, and not as a workdir it happens to be inside.
         users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
         if (
@@ -709,7 +718,11 @@ class Fence:
         # holds beneath them and loses to them at their own path: the deeper decides, and at
         # one depth the wider.
         fence = cls(
-            online=online, hosts=tuple(hosts), drawn=drawn, requested=requested
+            online=online,
+            hosts=tuple(hosts),
+            drawn=drawn,
+            requested=requested,
+            temporary=temporary,
         ).granting(write=writing)
         return fence._at(held).granting(  # noqa: SLF001 -- its own class's
             read=(*SYSTEM, *_developer(), *_ours(), *read),
@@ -816,7 +829,7 @@ class Fence:
         )
 
     def protection(self, *, supervised: bool = False) -> tuple[Fence, dict[str, str]]:
-        """The effective grants and the stores costing requested paths their writes.
+        """The effective grants, and each write withdrawn with the store behind it.
 
         Helpers acting outside the wall must use the same policy as the
         program inside it. A locally supervised mirror always uses Landlock.
@@ -964,13 +977,14 @@ class Fence:
         """Reaches a path this fence writes from `/`, one name at a time, as checked.
 
         A symbolic link is followed only where no fenced program could have made it: in a
-        directory that neither this fence writes, nor holds one it writes, nor is
-        :data:`TEMPORARY`, `$TMPDIR` or the scratch -- told by device and inode, however it
-        is spelled. So `~/.claude` kept elsewhere through a link in a home the fence does not
-        write is followed, while a scratch or a state directory an earlier turn replaced with
-        a link out of the wall is refused. A fence that writes `/` follows every link -- but
-        where it carves something out, a link made anywhere could lead into that, so what it
-        leads to has to be what this fence writes, as it is spelled once reached.
+        directory that neither this fence writes, nor holds one it writes, nor is one of its
+        temporary directories -- those it names and this process's -- or the scratch, told by
+        device and inode, however it is spelled. So `~/.claude` kept elsewhere through a link in
+        a home the fence does not write is followed, while a scratch or a state directory an
+        earlier turn replaced with a link out of the wall is refused. A fence that writes `/`
+        follows every link -- but where it carves something out, a link made anywhere could lead
+        into that, so what it leads to has to be what this fence writes, as it is spelled once
+        reached.
 
         Args:
           path: The absolute path.
@@ -1065,10 +1079,17 @@ class Fence:
     def _written(self, chain: Iterable[tuple[int, int]]) -> bool:
         """Whether a fenced program could change a directory, given it and those above it.
 
-        The directories it writes looked up as they stand now, a root made since included.
+        The directories it writes, its temporary directories whatever it writes -- those it
+        names and this process's -- and its scratch, looked up as they stand now, a root made
+        since included.
         """
         written: set[tuple[int, int]] = set()
-        for root in (*self.write, *_temporary(), *((self.tmp,) if self.tmp else ())):
+        for root in (
+            *self.write,
+            *self.temporary,
+            *_temporary(),
+            *((self.tmp,) if self.tmp else ()),
+        ):
             with contextlib.suppress(OSError):
                 written.add(_identity(Path(root).stat()))
         return any(one in written for one in chain)
@@ -1076,7 +1097,7 @@ class Fence:
     def dumps(self) -> str:
         """This fence as JSON, which is the fence object a turn is held to."""
         fields = dataclasses.asdict(self)
-        for name in ("requested", "private", "stage"):
+        for name in ("requested", "temporary", "private", "stage"):
             if not fields[name]:
                 del fields[name]
         return json.dumps(fields, separators=(",", ":"))
@@ -1102,7 +1123,16 @@ class Fence:
         names = {one.name for one in dataclasses.fields(cls)}
         if unknown := set(held) - names:
             raise ValueError(f"not a fence's: {', '.join(sorted(unknown))}")
-        for name in ("read", "write", "keep", "deny", "hosts", "requested", "private"):
+        for name in (
+            "read",
+            "write",
+            "keep",
+            "deny",
+            "hosts",
+            "requested",
+            "temporary",
+            "private",
+        ):
             listed: object = held.get(name, [])
             if not isinstance(listed, list) or not all(
                 isinstance(one, str) for one in cast("list[object]", listed)
@@ -1328,8 +1358,13 @@ def unheld(fence: Fence) -> str | None:
     return why if isinstance(why, str) else None
 
 
-def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
+def _asked(
+    *, policy: Fence | None = None, sandbox: str, supervised: bool = False
+) -> dict[str, Any]:
     """What the controller says this machine can fence (`fence.able`).
+
+    `supervised` says the policy walls a supervised agent in, which Landlock alone holds: a
+    refusal then names no other backend.
 
     Raises:
       OSError: If there is no `coganchor` for this machine, or it could not say.
@@ -1347,6 +1382,7 @@ def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
     return controller.shared().fence_able(
         policy=json.loads(policy.dumps()) if policy is not None else None,
         sandbox=sandbox,
+        supervised=supervised,
     )
 
 
@@ -1365,9 +1401,9 @@ def forecast(
     Landlock.
 
     Returns:
-      The effective grants, the requested writes lost to them with the store behind each,
-      whether Landlock withholds the fence's pseudo-terminals, and the writes it takes apart
-      with the first path kept beneath each.
+      The effective grants, the writes lost to them with the store behind each, whether
+      Landlock withholds the fence's pseudo-terminals, and the writes it takes apart with
+      the first path kept beneath each.
 
     Raises:
       OSError: If the fence cannot be held here, or the controller returned no fence.
@@ -1375,7 +1411,9 @@ def forecast(
     if fence.open:
         return fence, {}, False, {}
     answer = _asked(
-        policy=fence, sandbox=LANDLOCK if supervised else sandbox or chosen()
+        policy=fence,
+        sandbox=LANDLOCK if supervised else sandbox or chosen(),
+        supervised=supervised,
     )
     if why := answer.get("unheld"):
         raise OSError(str(why))

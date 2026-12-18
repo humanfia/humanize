@@ -257,7 +257,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "2.3.0");
+    assert_eq!(record["protocol"], "2.4.0");
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -274,14 +274,14 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "2.4.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": "2.5.0", "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 2.3.0."
+        "The controller speaks protocol 2.4.0."
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "2.3.0");
+    assert_eq!(refused["error"]["data"]["protocol"], "2.4.0");
     // A client of the protocol before callbacks, whose tunnel.listen is gone, is refused at
     // hello rather than at the call it would have made.
     let older = client.call(
@@ -291,10 +291,10 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     assert_eq!(older["error"]["code"], 426);
     assert_eq!(
         older["error"]["message"],
-        "The controller speaks protocol 2.3.0."
+        "The controller speaks protocol 2.4.0."
     );
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "2.3.0");
+    assert_eq!(hello["protocol"], "2.4.0");
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(
@@ -1007,7 +1007,9 @@ fn a_fenced_native_turn_calls_back_through_its_relay_on_the_target() {
         "sandbox-exec must run here"
     );
     let dir = short();
-    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}});
+    // Its workdir read only: a fence that writes it writes the temporary directories too, and
+    // the anchor's machine directory is in one, which Landlock would refuse to hold.
+    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "read"]], "online": true}});
     called_back_natively(dir.path(), dir.path(), Some(fence));
 }
 

@@ -291,6 +291,14 @@ pub struct Fence {
     /// Writes from the rules, distinguished from implicit grants like shared temp.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requested: Vec<String>,
+    /// The temporary directories where the fence was drawn -- [`TEMPORARY`] and the `TMPDIR`
+    /// there, each as named and as it resolves -- whether a writable workdir writes them or a
+    /// rule does: a write of one that Landlock would take back refuses the fence, unless a build
+    /// Humanize shipped to a machine it reaches holds it, which reports it like any other
+    /// withdrawal. A link in one is taken as one a fenced program could have made, whatever
+    /// the fence writes (`Fence::written`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub temporary: Vec<String>,
     /// Additional private paths of the caller on this machine (e.g. an SDK daemon).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<String>,
@@ -314,6 +322,7 @@ impl Default for Fence {
             drawn: Vec::new(),
             listen: Vec::new(),
             requested: Vec::new(),
+            temporary: Vec::new(),
             private: Vec::new(),
             stage: String::new(),
         }
@@ -346,6 +355,7 @@ impl Fence {
             "drawn",
             "listen",
             "requested",
+            "temporary",
             "private",
             "stage",
         ];
@@ -417,6 +427,7 @@ impl Fence {
             drawn,
             listen,
             requested: strings("requested")?,
+            temporary: strings("temporary")?,
             private: strings("private")?,
             stage,
         }
@@ -434,6 +445,7 @@ impl Fence {
     pub fn settled(mut self) -> Result<Fence, String> {
         self.write = normal(&self.write);
         self.requested = normal(&self.requested);
+        self.temporary = normal(&self.temporary);
         self.private = normal(&self.private);
         self.read = normal(&self.read)
             .into_iter()
@@ -466,7 +478,8 @@ impl Fence {
     /// granted over it: [`SYSTEM`], the developer directory a Mac's `xcode-select` chose and
     /// this program to read, [`DEVICES`] and the GPUs' nodes to
     /// write; [`TEMPORARY`] to write where the workdir is written, and everything the user may
-    /// change where the home is written by a rule at it or above it.
+    /// change where the home is written by a rule at it or above it. The temporary directories
+    /// here are named in `temporary` whatever is written.
     #[allow(clippy::too_many_arguments)]
     pub fn of(
         rules: &[(String, String)],
@@ -501,8 +514,9 @@ impl Fence {
             .cloned()
             .collect();
         let requested = writing.clone();
+        let temporary = temporary();
         if writing.contains(&dots[0]) {
-            writing.extend(temporary());
+            writing.extend(temporary.iter().cloned());
         }
         if writes_home(&drawn, &dots, &homed)? {
             writing.extend(users());
@@ -514,6 +528,7 @@ impl Fence {
             online,
             hosts: hosts.to_vec(),
             requested,
+            temporary,
             drawn,
             ..Fence::default()
         }
@@ -750,11 +765,11 @@ impl Fence {
 
     /// Reaches a path this fence writes from `/`, one name at a time (`Fence.reach`).
     ///
-    /// A symbolic link is followed only where no fenced program could have made it: in a
-    /// directory that neither this fence writes, nor holds one it writes, nor is
-    /// [`TEMPORARY`], `$TMPDIR` or the scratch, told by device and inode. A fence that writes
-    /// `/` follows every link -- but where it carves something out, a link made anywhere could
-    /// lead into that, so what it leads to has to be what this fence writes, as it is spelled
+    /// A symbolic link is followed only where no fenced program could have made it: in a directory
+    /// that neither this fence writes, nor holds one it writes, nor is one of its temporary
+    /// directories (`Fence::temporaries`) or the scratch, told by device and inode. A fence that
+    /// writes `/` follows every link -- but where it carves something out, a link made anywhere
+    /// could lead into that, so what it leads to has to be what this fence writes, as it is spelled
     /// once reached. `make` makes what is missing on the way, `0700`.
     ///
     /// Returns a descriptor holding what was reached (`O_PATH`, Linux only; `None` elsewhere
@@ -872,20 +887,21 @@ impl Fence {
     /// program could have made.
     ///
     /// Walked from `/` one name at a time, as [`Fence::reach`] walks a write. A symbolic link is
-    /// one a fenced program could have made where this user may change its directory, owning it
-    /// or allowed to write it, and the directory is one such a program may change: this fence
-    /// writes it or a directory above it, or it is [`TEMPORARY`], `$TMPDIR` or the scratch or
-    /// beneath one, told by device and inode ([`Fence::written`]); unless a carve-out of this
-    /// fence, or a place among `guarded`, such as one of Humanize's own stores, lies on the way
-    /// below the deepest of those: the deeper decides, and at one depth the write, as for any
-    /// path. Such a link is followed only where this fence keeps it, as it reaches it, or where
-    /// it is the first link on the way to a place among `guarded` as that is named
-    /// ([`held_way`]): no program it holds can change either. A read that leads through any
-    /// other such link is not this fence's to grant: what it leads to is whatever the program
-    /// put there; nor is one whose directory on the way a link replaced since it was looked at.
-    /// A name that is not there, or that this process cannot look at, ends the walk, the rest
-    /// joined as it is said: there is no link beyond it that this process could follow either.
-    /// Past a `..` there, which would step back over a name never found, there is no lead.
+    /// one a fenced program could have made where this user may change its directory, owning it or
+    /// allowed to write it, and the directory is one such a program may change: this fence writes
+    /// it or a directory above it, or it is one of its temporary directories
+    /// (`Fence::temporaries`) or the scratch or beneath one, told by device and inode
+    /// (`Fence::written`); unless a carve-out of this fence, or a place among `guarded`, such as
+    /// one of Humanize's own stores, lies on the way below the deepest of those: the deeper
+    /// decides, and at one depth the write, as for any path. Such a link is followed only where
+    /// this fence keeps it, as it reaches it, or where it is the first link on the way to a place
+    /// among `guarded` as that is named (`held_way`): no program it holds can change either. A
+    /// read that leads through any other such link is not this fence's to grant: what it leads to
+    /// is whatever the program put there; nor is one whose directory on the way a link replaced
+    /// since it was looked at. A name that is not there, or that this process cannot look at, ends
+    /// the walk, the rest joined as it is said: there is no link beyond it that this process could
+    /// follow either. Past a `..` there, which would step back over a name never found, there is no
+    /// lead.
     ///
     /// For a fence as drawn: one already protected holds in `keep` and `deny` the spellings
     /// where its carve-outs and Humanize's stores led as it was judged, which this would take as
@@ -1029,13 +1045,14 @@ impl Fence {
 
     /// What a fenced program could change, a directory or one above it being among which
     /// makes a link in it one such a program could have made: the directories this fence
-    /// writes, looked up as they stand now (`Fence._written`).
+    /// writes, its temporary directories whatever it writes ([`Fence::temporaries`]) and its
+    /// scratch, looked up as they stand now (`Fence._written`).
     pub(crate) fn written(&self) -> HashSet<(u64, u64)> {
         let tmp = (!self.tmp.is_empty()).then(|| self.tmp.clone());
         self.write
             .iter()
             .cloned()
-            .chain(temporary())
+            .chain(self.temporaries())
             .chain(tmp)
             .filter_map(|root| nix::sys::stat::stat(root.as_str()).ok())
             .map(|seen| identity(&seen))
@@ -2034,6 +2051,17 @@ mod tests {
         let tmp = std::fs::canonicalize(scratch.path()).unwrap();
         std::os::unix::fs::symlink(&secret, tmp.join("link")).unwrap();
         assert_eq!(Fence::default().lead(&shown(&tmp.join("link")), &[]), None);
+        // Nor one in a temporary directory where the fence was drawn (`temporary`), which
+        // another process's `TMPDIR` named, though this process names another.
+        std::fs::create_dir(root.join("theirs")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.join("theirs/link")).unwrap();
+        let theirs = shown(&root.join("theirs/link"));
+        assert_eq!(Fence::default().lead(&theirs, &[]), Some(secret.clone()));
+        let drawn_there = Fence {
+            temporary: paths(&[&shown(&root.join("theirs"))]),
+            ..Fence::default()
+        };
+        assert_eq!(drawn_there.lead(&theirs, &[]), None);
     }
 
     #[test]

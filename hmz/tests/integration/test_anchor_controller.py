@@ -20,11 +20,11 @@ import stat
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+import hmz.places
 from hmz.coganchor import binary
 from hmz.coganchor.fence import READ, Fence
 from tests.integration.doubles_anchor import (
@@ -42,6 +42,7 @@ from tests.integration.doubles_anchor import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
@@ -128,7 +129,7 @@ def _ran(
 def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     control: Controlled,
 ) -> None:
-    assert control.greeted["protocol"] == "2.3.0"
+    assert control.greeted["protocol"] == "2.4.0"
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
 
@@ -238,7 +239,7 @@ def test_one_anchor_per_machine_is_shared_and_outlives_each_controller(
         found = one.call("fs.stat", anchor=opened["anchor"], path=f"{VIRTUAL}/a.txt")
         assert found["size"] == 2
     os.kill(pid, 0)  # the anchor waits out its idle time
-    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    machine = hmz.places.machine_path()
     assert json.loads((machine / "anchor.json").read_text())["pid"] == pid
     assert (machine / "anchor.sock").is_socket()
 
@@ -571,7 +572,7 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
 def test_turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them(
     real: Path,
 ) -> None:
-    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    machine = hmz.places.machine_path()
     with controlled() as one, controlled() as two:
         long = one.call("turns.start", argv=["/bin/sh", "-c", "echo up; exec sleep 60"])
         one.until("turns.output", long["sub"], timeout=PATIENCE)

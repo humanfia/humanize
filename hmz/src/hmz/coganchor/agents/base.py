@@ -1002,8 +1002,9 @@ class AgentBase(ABC):
         Args:
           anchor: What reaches it.
           fence: What the agent is held to.
-          writes: Also ask which requested writes the target would withdraw, and whether the
-            commands it fences could open no pseudo-terminal there.
+          writes: Also ask which writes the target would withdraw, whether the
+            commands it fences could open no pseudo-terminal there, and whether it
+            can put the fence up at all.
 
         Returns:
           Those writes, with the store behind each, and that answer: nothing where `writes`
@@ -1049,6 +1050,8 @@ class AgentBase(ABC):
                 + "You can grant the agent everything with Full access and the network, or "
                 "run it where it can be fenced"
             )
+        if writes and (why := answer.get("unheld")):
+            raise Unfenced(f"{self._id}: {anchor.target} cannot fence the agent: {why}")
         _FENCING.add(key)
         return answer.get("readonly", {}), answer.get("terminals") is False
 
@@ -1136,11 +1139,14 @@ class AgentBase(ABC):
         (:meth:`_drawn`).
 
         Returns:
-          The requested writes lost to it, with the store behind each; whether it withholds
-          the pseudo-terminals of the agent's commands there, never said of a fence that an
-          enclosing Landlock fence leaves without them; and the CLI's own writes it takes apart
-          to keep its program to reading, with the first path kept beneath each, which then
-          take no new entries.
+          The writes lost to it, asked for or not, with the store behind each; whether it
+          withholds the pseudo-terminals of the agent's commands there, never said of a fence
+          that an enclosing Landlock fence leaves without them; and the CLI's own writes it
+          takes apart to keep its program to reading, with the first path kept beneath each,
+          which then take no new entries.
+
+        Raises:
+          Unfenced: Where the machine the work is on says it cannot put the fence up.
         """
         fence = self._config.fence
         if fence is None or fence.open:
@@ -1163,7 +1169,12 @@ class AgentBase(ABC):
         if not anchor.native:
             whole, _ = self._drawn() or (fence, False)
             _, here, unseated_here, apart = _protected(whole, supervised=True)
-            withdrawn.update(here)
+            # A path withdrawn on both machines, for each one's store: both said.
+            for root, store in here.items():
+                there = withdrawn.get(root)
+                withdrawn[root] = (
+                    store if there in (None, store) else f"{there}, {store}"
+                )
             unseated = unseated or unseated_here
         return withdrawn, unseated, apart
 

@@ -225,8 +225,19 @@ fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
     Ok((apart && road::private_directory(dir)?).then(|| dir.to_path_buf()))
 }
 
-/// Each requested write Landlock withdrew, and the first store it was withdrawn to protect: one
-/// beneath it, or one whose way an entry beneath it is on ([`ways`]).
+/// Whether this program is a build Humanize shipped to a machine it reaches, rather than one
+/// installed otherwise, as on the machine Humanize runs on or for a `tcp://` target's anchor: a
+/// `coganchor-<digest>`, as a target's cache names each build, whose digest is that of what it
+/// is (a test build's name holds another hash).
+fn reached() -> bool {
+    ship::my_path().is_ok_and(|me| {
+        ship::shipped_digest(&me)
+            .is_some_and(|named| ship::digest(&me).is_ok_and(|held| held == named))
+    })
+}
+
+/// Each write Landlock withdrew, and the first store it was withdrawn to protect: one beneath it,
+/// or one whose way an entry beneath it is on ([`ways`]).
 pub(crate) type Withdrawn = BTreeMap<String, String>;
 
 /// Where each path a fence names leads: every link followed, and a tail that is not there yet
@@ -335,9 +346,20 @@ pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<Pa
 impl Fence {
     /// Check the kernel before considering Landlock, even for a pinned backend.
     pub(crate) fn prepared(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
+        self.prepared_as(asked, true)
+    }
+
+    /// [`Fence::prepared`], for a fence whose program could be held by another backend
+    /// (`switchable`) or not: a supervised agent's, which Landlock alone walls in on Linux, is
+    /// refused, where it is, without bubblewrap named as a way.
+    pub(crate) fn prepared_as(
+        &self,
+        asked: Sandbox,
+        switchable: bool,
+    ) -> Result<(Prepared, Self, Withdrawn), String> {
         let backend = wrap::required(!self.online, "program", asked)?;
         let method = match backend {
-            Backend::Landlock => return self.landlock_or_mask(asked),
+            Backend::Landlock => return self.landlock_or_mask(asked, switchable),
             Backend::Seatbelt => Prepared::Seatbelt,
             Backend::Bwrap => Prepared::Bwrap,
         };
@@ -345,21 +367,49 @@ impl Fence {
         Ok((method, held, Withdrawn::new()))
     }
 
-    /// Landlock is available. Prefer a working mask if a requested write
-    /// would be lost, a directory cannot be listed, the fence's program would
-    /// open no pseudo-terminal, or a write no rule asked for would be taken
-    /// apart around more than it keeps. Never retry a program.
-    fn landlock_or_mask(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
+    /// The temporary directories of this fence, which its workdir writes where it is written:
+    /// those it names (`temporary`, drawn where its rules were), those a fence drawn here would
+    /// ([`super::policy::temporary`]) and the one the turn's environment names, each as named
+    /// and where it leads.
+    pub(crate) fn temporaries(&self) -> Vec<String> {
+        let named = seat::var_os("TMPDIR")
+            .map(|said| said.to_string_lossy().into_owned())
+            .filter(|said| said.starts_with('/'));
+        let mut held: Vec<String> = Vec::new();
+        for one in (self.temporary.iter().cloned())
+            .chain(super::policy::temporary())
+            .chain(named)
+        {
+            for each in [realpath(&one), one] {
+                if !held.contains(&each) {
+                    held.push(each);
+                }
+            }
+        }
+        held
+    }
+
+    /// Landlock is available. Prefer a working mask if a write would be lost, a directory cannot be
+    /// listed, the fence's program would open no pseudo-terminal, or a write no rule asked for
+    /// would be taken apart around more than it keeps. Never retry a program, and never one whose
+    /// shared temporary directory Landlock would take the write of ([`Fence::temporaries_lost`]).
+    fn landlock_or_mask(
+        &self,
+        asked: Sandbox,
+        switchable: bool,
+    ) -> Result<(Prepared, Self, Withdrawn), String> {
         let (held, withdrawn) = self
             .protection(Backend::Landlock)
             .map_err(|why| spelled(&why))?;
         let expanded = wrap::walled(&held);
         // Bubblewrap can hold what Landlock cannot list, and what is kept to reading beneath a
-        // write the rules did not ask for -- a program's own state around its program --
-        // without taking that write apart, which would leave it no new entries; but no backend
-        // holds a carve-out beneath what is not a directory.
+        // write the rules did not ask for -- a program's own state around its program -- without
+        // taking that write apart, which would leave it no new entries; but no backend holds a
+        // carve-out beneath what is not a directory. Why it is not holding it, where auto tried it.
+        #[cfg(not(target_os = "linux"))]
+        let tried: Option<&str> = None;
         #[cfg(target_os = "linux")]
-        if asked == Sandbox::Auto
+        let tried = if asked == Sandbox::Auto
             && (!withdrawn.is_empty()
                 || expanded
                     .as_ref()
@@ -386,20 +436,140 @@ impl Fence {
             if let Err(why) = &expanded {
                 return Err(format!("{}. {reason}", spelled(why)));
             }
-        }
+            Some(reason)
+        } else {
+            None
+        };
         let (grants, terminals) = expanded.map_err(|why| {
             let message = spelled(&why);
-            if asked == Sandbox::Landlock && why.kind() == io::ErrorKind::PermissionDenied {
+            if switchable
+                && asked == Sandbox::Landlock
+                && why.kind() == io::ErrorKind::PermissionDenied
+            {
                 format!("{message}. Try bubblewrap if you cannot list this directory.")
             } else {
                 message
             }
         })?;
+        if let Some(why) = self.temporaries_lost(&withdrawn, switchable && tried.is_none()) {
+            return Err(match tried {
+                Some(reason) => format!("{why} {reason}"),
+                None => why,
+            });
+        }
         Ok((Prepared::Landlock(grants, terminals), held, withdrawn))
     }
 
     pub(crate) fn protected(&self, backend: Backend) -> io::Result<Self> {
         self.protection(backend).map(|(held, _)| held)
+    }
+
+    /// This fence protected for Landlock alone (a supervised turn's walls), refused where that
+    /// would take the write of a shared temporary directory ([`Fence::temporaries_lost`]).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn landlocked(&self) -> io::Result<Self> {
+        let (held, withdrawn) = self.protection(Backend::Landlock)?;
+        match self.temporaries_lost(&withdrawn, false) {
+            Some(why) => Err(io::Error::new(io::ErrorKind::PermissionDenied, why)),
+            None => Ok(held),
+        }
+    }
+
+    /// Why Landlock alone cannot hold this fence: where it withdrew (`withdrawn`) the write of
+    /// a temporary directory the fence grants -- one holding a store of Humanize's, such as the
+    /// machine directory a process with no `XDG_RUNTIME_DIR` makes there -- a program writing
+    /// there by name would be refused, so the fence is refused instead, saying why and what to
+    /// change, by what each store is. Never by a build Humanize shipped to a machine it reaches
+    /// ([`reached`]), which keeps its own stores where it must (a container's `/tmp`): there the
+    /// withdrawal is told as every other is. Anywhere else that can be changed.
+    /// Bubblewrap is named among the ways where `bubblewrap` (the backend was pinned, and could
+    /// be another), and as a way only where the agent is not walled in by Landlock alone. None
+    /// where no such write is lost.
+    fn temporaries_lost(&self, withdrawn: &Withdrawn, bubblewrap: bool) -> Option<String> {
+        if withdrawn.is_empty() {
+            return None;
+        }
+        // Each withdrawal by where its grant leads too, so another name for one is one.
+        let shared = self.temporaries();
+        let lost: Vec<(&String, &String)> = withdrawn
+            .iter()
+            .filter(|(root, _)| shared.contains(root) || shared.contains(&realpath(root)))
+            .collect();
+        if lost.is_empty() || reached() {
+            return None;
+        }
+        let roots = lost
+            .iter()
+            .map(|(root, _)| root.as_str())
+            .collect::<Vec<_>>()
+            .join(" and ");
+        let catalogue = stores(|name| seat::var_os(name)).unwrap_or_default();
+        let ours = road::machine_path();
+        let same = |store: &str, path: &Path| {
+            path == Path::new(store) || realpath(&path.to_string_lossy()) == store
+        };
+        let (mut said, mut machines, mut held) = (Vec::new(), false, false);
+        for (root, store) in &lost {
+            // What the store is, as the catalogue found it: never told from its path.
+            if !catalogue
+                .iter()
+                .any(|one| one.kind == Kind::Machine && same(store, &one.path()))
+            {
+                said.push(format!(
+                    "Landlock cannot keep {root} writable for the agent while it keeps out \
+                     {store}, which Humanize keeps out of every fence: keep it outside {root}."
+                ));
+                continue;
+            }
+            machines = true;
+            said.push(format!(
+                "Landlock cannot keep {root} writable for the agent while it keeps out \
+                 Humanize's machine directory {store}."
+            ));
+            if same(store, &ours) {
+                // Removing it would only have the next Humanize make it again.
+                held = true;
+            } else {
+                let quoted =
+                    String::from_utf8_lossy(&road::shell_quote(store.as_bytes())).into_owned();
+                said.push(format!(
+                    "Stop every Humanize process that uses it, remote jobs included, and keep \
+                     them from starting again; if it is no longer needed, look through it and \
+                     remove it with rm -ri -- {quoted}."
+                ));
+            }
+        }
+        if held {
+            let ours = ours.to_string_lossy();
+            let named = std::env::var("XDG_RUNTIME_DIR")
+                .ok()
+                .filter(|run| under(&ours, run) || under(&ours, &realpath(run)));
+            said.push(match named {
+                Some(run) => format!(
+                    "This Humanize keeps it there because XDG_RUNTIME_DIR names {run}, which \
+                     lies inside {roots}: set it to the same private directory outside {roots} \
+                     for every Humanize process on this machine, and start them again."
+                ),
+                None => format!(
+                    "This Humanize keeps it there because XDG_RUNTIME_DIR names no directory \
+                     of yours: set it to the same private directory outside {roots} for every \
+                     Humanize process on this machine, and start them again."
+                ),
+            });
+        } else if machines {
+            said.push(format!(
+                "Set XDG_RUNTIME_DIR to the same private directory outside {roots} for every \
+                 Humanize process on this machine."
+            ));
+        }
+        let mut said = said.join(" ");
+        if bubblewrap {
+            said.push_str(&format!(
+                " Where bubblewrap can hold the agent, sandbox.backend = \"bwrap\" keeps the rest \
+                 of {roots} writable."
+            ));
+        }
+        Some(said)
     }
 
     /// The writes the rules did not ask for -- each one the fence grants whatever its rules,
@@ -706,11 +876,9 @@ impl Fence {
                 } else {
                     return true;
                 };
-                if self.requested.contains(root) {
-                    withdrawn
-                        .entry(root.clone())
-                        .or_insert_with(|| cause.to_owned());
-                }
+                withdrawn
+                    .entry(root.clone())
+                    .or_insert_with(|| cause.to_owned());
                 self.read.push(root.clone());
                 false
             });
@@ -787,9 +955,7 @@ impl Fence {
                         if !way.iter().any(|step| holds(&step.at)) {
                             return true;
                         }
-                        if self.requested.contains(root) {
-                            withdrawn.entry(root.clone()).or_insert_with(|| at.clone());
-                        }
+                        withdrawn.entry(root.clone()).or_insert_with(|| at.clone());
                         self.read.push(root.clone());
                         false
                     });
@@ -965,11 +1131,17 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn at(home: &Path) -> seat::Holding {
+        held_at(home, home)
+    }
+
+    /// [`at`], with the turn's `TMPDIR` at `tmp`: for a home that is no temporary directory,
+    /// as the one the turn names is ([`Fence::temporaries`]).
+    fn held_at(home: &Path, tmp: &Path) -> seat::Holding {
         seat::hold(
             Some(vec![
                 ("HOME".into(), home.as_os_str().to_owned()),
                 ("XDG_RUNTIME_DIR".into(), home.as_os_str().to_owned()),
-                ("TMPDIR".into(), home.as_os_str().to_owned()),
+                ("TMPDIR".into(), tmp.as_os_str().to_owned()),
             ]),
             None,
         )
@@ -1056,6 +1228,84 @@ mod tests {
         }
     }
 
+    /// Landlock alone is refused where it would take the write of a temporary directory the
+    /// fence grants -- here one holding a machine directory a process with no `XDG_RUNTIME_DIR`
+    /// made -- whether the rules ask for that write or it comes with the workdir; the refusal
+    /// names the store, how to remove it and what to set, and bubblewrap only where it could
+    /// hold the fence. Every write it withdraws is told. A temporary directory the fence names
+    /// as its own, which neither this process nor the turn names -- a caller's `TMPDIR` where
+    /// it was drawn -- is refused the same way, and another name for one is that one.
+    #[test]
+    fn landlock_refuses_a_temporary_directory_it_would_take_the_write_of() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let uid = nix::unistd::getuid();
+        let machine = path(&format!("tmp/hmz-{uid}"));
+        for dir in ["home", "work", &format!("tmp/hmz-{uid}")] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::create_dir_all(root.join("shared/cache")).unwrap();
+        std::os::unix::fs::symlink(root.join("shared"), root.join("alias")).unwrap();
+        let _held = seat::hold(
+            Some(vec![
+                ("HOME".into(), root.join("home").into_os_string()),
+                ("TMPDIR".into(), root.join("tmp").into_os_string()),
+                (
+                    "XDG_CACHE_HOME".into(),
+                    root.join("shared/cache").into_os_string(),
+                ),
+            ]),
+            None,
+        );
+        let fence = Fence {
+            read: vec!["/".to_owned()],
+            write: vec![path("work"), path("tmp")],
+            requested: vec![path("work")],
+            ..Fence::default()
+        };
+        let (held, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert_eq!(lost.get(&path("tmp")), Some(&machine));
+        assert!(!held.allows(&path("tmp/new"), true) && held.allows(&path("work/x"), true));
+        let said = fence.temporaries_lost(&lost, true).unwrap();
+        for part in [
+            "machine directory",
+            &format!("rm -ri -- {machine}"),
+            "XDG_RUNTIME_DIR",
+            "bwrap",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        let alone = fence.landlocked().unwrap_err();
+        assert_eq!(alone.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!alone.to_string().contains("bwrap"), "{alone}");
+        // Asked for by name, it is refused the same way.
+        let asked = Fence {
+            requested: vec![path("work"), path("tmp")],
+            ..fence.clone()
+        };
+        let (_, told) = asked.protection(Backend::Landlock).unwrap();
+        assert!(asked.temporaries_lost(&told, false).is_some());
+        assert!(asked.landlocked().is_err());
+        for write in ["shared", "alias"] {
+            let named = Fence {
+                write: vec![path("work"), path(write)],
+                temporary: vec![path("shared")],
+                ..fence.clone()
+            };
+            let (_, lost) = named.protection(Backend::Landlock).unwrap();
+            assert!(
+                named.temporaries_lost(&lost, false).is_some(),
+                "{write}: {lost:?}"
+            );
+            let unnamed = Fence {
+                temporary: Vec::new(),
+                ..named
+            };
+            assert!(unnamed.temporaries_lost(&lost, false).is_none(), "{write}");
+        }
+    }
+
     /// What `auto` asks of a fence before it chooses Landlock: whether holding what it keeps to
     /// reading would take apart a write its rules did not ask for, around more than it keeps.
     #[cfg(target_os = "linux")]
@@ -1128,7 +1378,8 @@ mod tests {
         // Not under a temporary directory, which every fence counts as written.
         let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let home = fs::canonicalize(tmp.path()).unwrap();
-        let _held = at(&home);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _held = held_at(&home, elsewhere.path());
         let path = |name: &str| home.join(name).to_string_lossy().into_owned();
         fs::create_dir_all(home.join(".config/hmz")).unwrap();
         fs::write(home.join(".config/other"), "").unwrap();
@@ -1245,7 +1496,8 @@ mod tests {
         // Not under a temporary directory, which every fence counts as written.
         let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let root = fs::canonicalize(tmp.path()).unwrap();
-        let _held = at(&root);
+        let elsewhere = tempfile::tempdir().unwrap();
+        let _held = held_at(&root, elsewhere.path());
         let path = |name: &str| root.join(name).to_string_lossy().into_owned();
         for one in ["work/flow/skills", "secret", "shared/skill"] {
             fs::create_dir_all(root.join(one)).unwrap();
@@ -1266,6 +1518,11 @@ mod tests {
         assert!(!held.read.contains(&path("secret")));
         assert!(!held.allows(&path("secret/key"), false));
         assert!(held.read.contains(&path("shared/skill")));
+        // Nor through one in the directory the turn names as its `TMPDIR`.
+        drop(_held);
+        let _held = at(&root);
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.read.contains(&path("shared/skill")));
     }
 
     /// A path kept to reading that is a link grants nothing where it leads: what it leads to,

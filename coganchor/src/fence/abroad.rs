@@ -85,31 +85,33 @@ fn workdirs(exports: &ExportTable) -> Vec<String> {
         .collect()
 }
 
-/// Forecast the workdir at session start using this target's paths and backends: each
-/// requested write Landlock withdraws (`readonly`), and `terminals` false where the fence's
-/// program can open no pseudo-terminal here. There is no turn yet, so never create a requested
-/// scratch path.
+/// Forecast the workdir at session start using this target's paths and backends: each write
+/// Landlock withdraws (`readonly`), `terminals` false where the fence's program can open no
+/// pseudo-terminal here, or why the fence cannot be put up here at all (`unheld`); nothing for
+/// an open fence. There is no turn yet, so never create a requested scratch path.
 pub(crate) fn forecast(policy: &Map<String, Value>, exports: &ExportTable) -> Map<String, Value> {
-    let mut said = Map::new();
-    let Ok(mut held) = drawn(policy, &workdirs(exports), &wrap::home(), &[], &[]) else {
-        return said;
-    };
-    if held.open() {
-        return said;
-    }
-    held.tmp.clear();
-    let Ok((backend, held, withdrawn)) = held.prepared(super::Sandbox::Auto) else {
-        return said;
-    };
-    if !withdrawn.is_empty() {
-        said.insert("readonly".into(), serde_json::json!(withdrawn));
-    }
-    if let super::Prepared::Landlock(_, terminals) = backend
-        && terminals.withheld_from(&held)
-    {
-        said.insert("terminals".into(), false.into());
-    }
-    said
+    let held = drawn(policy, &workdirs(exports), &wrap::home(), &[], &[]).and_then(|mut held| {
+        let mut said = Map::new();
+        if held.open() {
+            return Ok(said);
+        }
+        held.tmp.clear();
+        let (backend, held, withdrawn) = held.prepared(super::Sandbox::Auto)?;
+        // As `fence.able` judges it: what bubblewrap would put up must hold its carve-outs.
+        if matches!(backend, super::Prepared::Bwrap) {
+            super::bubblewrap::carves(&held).map_err(|why| super::policy::spelled(&why))?;
+        }
+        if !withdrawn.is_empty() {
+            said.insert("readonly".into(), serde_json::json!(withdrawn));
+        }
+        if let super::Prepared::Landlock(_, terminals) = backend
+            && terminals.withheld_from(&held)
+        {
+            said.insert("terminals".into(), false.into());
+        }
+        Ok(said)
+    });
+    held.unwrap_or_else(|why| Map::from_iter([("unheld".to_owned(), Value::from(why))]))
 }
 
 /// A list of strings out of what was said, or a refusal of one that is not.

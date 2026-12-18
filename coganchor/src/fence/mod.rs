@@ -126,9 +126,9 @@ pub(crate) enum Prepared {
 /// that was: a machine pinned to a backend is refused rather than held some other way.
 ///
 /// Left to choose on Linux: Landlock where it can, else bubblewrap where it starts. A fence
-/// Landlock would hold without all it asks for -- a requested write, a write no rule requested
-/// that holds more than what it keeps read-only and that Landlock would close to new entries
-/// around it, a directory Landlock cannot list, or pseudo-terminals of its own
+/// Landlock would hold without all it asks for -- a write it would withdraw, a write no rule
+/// requested that holds more than what it keeps read-only and that Landlock would close to new
+/// entries around it, a directory Landlock cannot list, or pseudo-terminals of its own
 /// ([`Terminals`]) -- is moved to bubblewrap where bubblewrap can put that fence up
 /// ([`Fence::prepared`]).
 pub fn backend(net: bool, asked: Sandbox) -> Option<Backend> {
@@ -179,12 +179,20 @@ impl Backend {
 }
 
 /// Filesystem and network support. With a policy, also return the effective grants, backend,
-/// any writes lost to Landlock, the writes it takes apart to keep a program to reading, and
-/// whether its program gets no pseudo-terminal, or the cause of refusal.
+/// any writes lost to Landlock, the writes it takes apart to keep a program to reading, and whether
+/// its program gets no pseudo-terminal, or the cause of refusal: for a policy that walls in a
+/// supervised agent (`supervised`), which no other backend could hold, a refusal that names none
+/// ([`Fence::prepared_as`]).
 /// Selecting a backend may make missing private stores -- bubblewrap's mount points, and under
 /// Seatbelt each a fenced program could make -- and test the mounts, and asks a child whether a
 /// user and mount namespace can be made ([`landlock::offered`]).
-pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
+pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_json::Value {
+    // A supervised agent's wall is Landlock's alone, on Linux, whatever was asked.
+    let asked = if supervised && cfg!(target_os = "linux") {
+        Sandbox::Landlock
+    } else {
+        asked
+    };
     let able = able_with(asked);
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
     if let Some(policy) = policy {
@@ -195,7 +203,7 @@ pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
                     said["policy"] = serde_json::json!(fence);
                     return Ok(());
                 }
-                let (backend, held, withdrawn) = fence.prepared(asked)?;
+                let (backend, held, withdrawn) = fence.prepared_as(asked, !supervised)?;
                 if !withdrawn.is_empty() {
                     said["readonly"] = serde_json::json!(withdrawn);
                 }

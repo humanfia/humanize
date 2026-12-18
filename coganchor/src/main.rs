@@ -23,7 +23,10 @@ fn main() {
         Mode::Internal(Internal::Fence(args)) => coganchor::fence::main(args),
         Mode::Internal(Internal::Able(args)) => {
             let asked = coganchor::fence::Sandbox::of(args.sandbox.as_deref());
-            println!("{}", coganchor::fence::said(args.policy.as_deref(), asked));
+            println!(
+                "{}",
+                coganchor::fence::said(args.policy.as_deref(), asked, false)
+            );
             0
         }
         Mode::Internal(Internal::Tools) => coganchor::callbacks::tools(),

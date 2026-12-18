@@ -100,11 +100,15 @@ def test_a_scratch_directory_is_hmz_dot_something_and_private(tmp_path: Path) ->
         assert one.stat().st_mode & 0o777 == 0o700
 
 
-def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory() -> None:
+def test_where_a_private_daemon_keeps_its_home_and_its_machine_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Its home in `sdk/` of the user's cache directory, its machine directory in `sdk/` of the
     # user's machine directory, its temporary directory where the process's own is, and the
     # user's machine directory among what its fences keep out; nothing of it is left once it
     # closes.
+    # The user's machine directory in the temporary directory, there being no runtime one.
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     import tempfile
 
     from hmz.sdk.private import Fakes
@@ -156,6 +160,7 @@ def test_a_private_daemons_store_that_cannot_be_looked_at_stops_its_fences(
 
     if os.geteuid() == 0:
         pytest.skip("no mode keeps root out")
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
 
     def asked() -> None:
         pytest.fail("a fence was put to the controller")

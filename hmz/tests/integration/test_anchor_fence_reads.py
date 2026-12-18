@@ -5,8 +5,8 @@ work on keeps them where its agents may write. These tests draw an agent's fence
 (:meth:`AgentBase.fenced`) around such a skill and put it up for real with `hmz internal fence`,
 with each backend this machine has. A program inside it replaces the skill with a link to what
 the permission keeps it from; the fence drawn for the next turn reads none of what that link leads
-to. On Linux their workdir is under `/tmp`, as `tmp_path` is, which every fence counts as one a
-fenced program may change; the unit tests of `coganchor` hold the rule for a workdir elsewhere.
+to. Their fence writes their workdir, which makes a link left there one a fenced program could
+have made wherever the workdir is; the unit tests of `coganchor` hold the rule elsewhere.
 """
 
 from __future__ import annotations

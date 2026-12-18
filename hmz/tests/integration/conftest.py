@@ -68,15 +68,20 @@ def _held(record: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
-    """Ends every `coganchor controller`, shared anchor and cog a test left under its `TMPDIR`.
+    """Ends every `coganchor controller`, shared anchor and cog a test left in its places.
+
+    Under its `TMPDIR`, and under its runtime directory where it has one of its own.
 
     The daemon side starts a controller on demand, and a controller an anchor and a cog, and
     each outlives whatever started it, as it must outlive a daemon; one a test started would
     otherwise wait out its idle time long after the test is over, holding what it spawned.
     """
-    under = Path(os.environ["TMPDIR"])
+    under = [Path(os.environ["TMPDIR"])]
+    if run := os.environ.get("XDG_RUNTIME_DIR"):
+        under.append(Path(run))
     yield
-    end_controllers(under)
+    for one in under:
+        end_controllers(one)
 
 
 def end_controllers(under: Path) -> None:

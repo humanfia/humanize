@@ -155,6 +155,8 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         # Short, as a socket's path under it must be.
         TMPDIR=tempfile.mkdtemp(prefix="s", dir=os.environ["TMPDIR"]),
     )
+    # Its machine directory in that `TMPDIR`, as another daemon's, never in this one's.
+    there.pop("XDG_RUNTIME_DIR", None)
     serving = serve_tcp(there, tmp_path)
     try:
         assert serving.stdout is not None
