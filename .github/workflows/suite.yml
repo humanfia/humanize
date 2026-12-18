@@ -191,9 +191,11 @@ jobs:
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
               - .github/test-shards.yml
-              # test_core_release_gate.py runs publish.yml's gate against made-up runs, and
+              # test_core_release_gate.py runs publish.yml's gate against made-up runs,
+              # test_core_release_line.py the check of what a release line takes, and
               # test_core_alert.py alert.yml's step.
               - .github/scripts/release-gate.sh
+              - .github/scripts/release-line.sh
               - .github/scripts/alert.sh
             integration-anchor:
               - *shared

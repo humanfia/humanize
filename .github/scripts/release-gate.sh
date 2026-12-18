@@ -8,16 +8,19 @@
 # `.github/release-notes/X.Y.Z.md`, a regular file of at most 125,000 bytes (GitHub's limit on a
 # release's notes), which the release is created with: a tag carries no text of its own.
 #
-# The tagged commit's newest run on its line's branch decides, at its newest attempt: a run being
-# rerun is not done, and a rerun that fails is red, whatever an earlier attempt said. A first attempt
-# still requested, pending or queued is passed over if none of its jobs has started. Only a run that
-# a push to the branch started counts, rerun or not.
+# A release tag is `vX.Y.Z`, `vX.Y.Z-rc.N`, `vX.Y.0-alpha.N` or `vX.Y.0-beta.N`, and its version says
+# the branch it goes on: an alpha of X.Y.0, or its first beta (`-beta.1`), on `main`; every other
+# version of X.Y on `release/X.Y`, which starts at that first beta.
 #
-#   release-gate.sh admit                 the gate. The tag first. A tag `vX.Y.*` on a commit of its
-#                                         line's branch `release/X.Y` rests on that commit's own run
-#                                         there, and `main` is not asked. Any other tag is refused: one
-#                                         that names no release line, whose line has no branch, or
-#                                         whose commit is neither the branch's tip nor behind it.
+# The tagged commit's newest run on that branch decides, at its newest attempt: a run being rerun is
+# not done, and a rerun that fails is red, whatever an earlier attempt said. A first attempt still
+# requested, pending or queued is passed over if none of its jobs has started. On `main` any run
+# counts, nightly or by hand; on `release/X.Y` only a run that a push to it started, rerun or not.
+#
+#   release-gate.sh admit                 the gate. The tag first. A tag on a commit of its branch, the
+#                                         tip or behind it, rests on that commit's own run there. Any
+#                                         other tag is refused: one that is no release tag, whose
+#                                         branch does not exist, or whose commit is not on its branch.
 #                                         Writes the baseline to $GITHUB_OUTPUT, as `branch` and
 #                                         `baseline` (its commit), and the tag object's id as `tag`.
 #   release-gate.sh baseline BRANCH SHA   the baseline's newest run still passed: asked again right
@@ -31,21 +34,21 @@
 # GITHUB_SHA, `contents: read` and `actions: read`, and jq.
 set -euo pipefail
 
-# Whether commit $1's newest run on the release branch $2 passed; $3 says what it is, and $4 what to do when it
-# has none. A first attempt still requested, pending or queued with no job started -- a run waiting its turn, such
-# as one queued behind this very release -- says nothing yet and is passed over; a run being rerun, cancelled or
-# waiting for an approval is not. Its jobs decide, as GitHub calls a run `queued` while any job of it waits for a
-# runner, even once others ran. A run on the branch that a push did not start is passed over too. While it looks
-# for the run that decides, a run whose branch GitHub does not name stops the release, and so does a run on the
-# branch whose trigger GitHub does not name.
+# Whether commit $1's newest run on the branch $2 passed; $3 says what it is, and $4 what to do when it has none.
+# A first attempt still requested, pending or queued with no job started -- a run waiting its turn, such as one
+# queued behind this very release -- says nothing yet and is passed over; a run being rerun, cancelled or waiting
+# for an approval is not. Its jobs decide, as GitHub calls a run `queued` while any job of it waits for a runner,
+# even once others ran. A run on a release branch that a push did not start is passed over too. While it looks for
+# the run that decides, a run whose branch GitHub does not name stops the release, and so does a run on the branch
+# whose trigger GitHub does not name.
 passed() {
   local runs id attempt status conclusion counts
   runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$1&per_page=100" \
     --jq ".workflow_runs[] | ((.head_branch | type) != \"string\" or .head_branch == \"\") as \$nameless
       | select(\$nameless or .head_branch == \"$2\")
       | [.run_number, .id, .run_attempt, .status, .conclusion // \"none\",
-        if \$nameless then \"unknown\" elif .event == \"push\" then \"counts\"
-        elif (.event | type) == \"string\" and .event != \"\" then \"other\" else \"unknown\" end]
+        if \$nameless or (.event | type) != \"string\" or .event == \"\" then \"unknown\"
+        elif .head_branch == \"main\" or .event == \"push\" then \"counts\" else \"other\" end]
       | @tsv" \
     | sort -rn)"
   while IFS=$'\t' read -r _ id attempt status conclusion counts; do
@@ -140,38 +143,49 @@ released() {
 case "${1:-}" in
   admit)
     released
-    # Whether the tagged commit is on its line's branch: the branch exists (GitHub lists every branch whose name
-    # starts with the one asked for, so only that very name counts), and the commit is its tip or behind it. A tag
-    # anywhere else is refused, and a lookup that fails, or does not say, ends the gate.
-    if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+)\. ]]; then
-      echo "::error::$GITHUB_REF_NAME names no release line: a release tag vX.Y.Z goes on a commit of release/X.Y."
+    # The branch the tag goes on, by its version. Then whether the tagged commit is on it: the branch exists (GitHub
+    # lists every branch whose name starts with the one asked for, so only that very name counts), and the commit is
+    # its tip or behind it. A tag anywhere else is refused, and a lookup that fails, or does not say, ends the gate.
+    version='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.([1-9][0-9]*))?$'
+    line="" patch="" pre="" number=""
+    if [[ "$GITHUB_REF_NAME" =~ $version ]]; then
+      line="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+      pre="${BASH_REMATCH[5]}" number="${BASH_REMATCH[6]}"
+    fi
+    # An alpha or a beta is of X.Y.0: a patch has release candidates at most.
+    if [[ -z "$patch" || ("$patch" != 0 && ("$pre" == alpha || "$pre" == beta)) ]]; then
+      echo "::error::$GITHUB_REF_NAME is no release tag: vX.Y.Z, vX.Y.Z-rc.N, vX.Y.0-alpha.N or vX.Y.0-beta.N."
       exit 1
     fi
-    line="release/${BASH_REMATCH[1]}"
-    ref="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$line" --jq "if type != \"array\" then \"unknown\"
+    if [[ "$pre" == alpha || ("$pre" == beta && "$number" == 1) ]]; then
+      branch=main hint="Tag a commit of main whose check.yml run passed, nightly or by hand."
+    else
+      branch="release/$line"
+      hint="Tag the commit a push to $branch ran check.yml on, once that run passed."
+    fi
+    ref="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" --jq "if type != \"array\" then \"unknown\"
       elif (all(.[]; type == \"object\" and (.ref | type) == \"string\"
-        and (.ref | tostring | startswith(\"refs/heads/$line\"))) | not) then \"unknown\"
-      elif any(.[]; .ref == \"refs/heads/$line\") then \"exists\" else \"absent\" end")"
+        and (.ref | tostring | startswith(\"refs/heads/$branch\"))) | not) then \"unknown\"
+      elif any(.[]; .ref == \"refs/heads/$branch\") then \"exists\" else \"absent\" end")"
     if [[ "$ref" == absent ]]; then
-      echo "::error::$line does not exist: $GITHUB_REF_NAME goes on a commit of it."
+      echo "::error::$branch does not exist: $GITHUB_REF_NAME goes on a commit of it."
       exit 1
     fi
-    [[ "$ref" == exists ]] || { echo "::error::GitHub did not say whether $line exists (\"$ref\")."; exit 1; }
-    compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$line?per_page=1" --jq .status)"
+    [[ "$ref" == exists ]] || { echo "::error::GitHub did not say whether $branch exists (\"$ref\")."; exit 1; }
+    compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$branch?per_page=1" --jq .status)"
     if [[ "$compared" == behind || "$compared" == diverged ]]; then
-      echo "::error::$GITHUB_SHA is not on $line (its tip or behind it): $GITHUB_REF_NAME goes on a commit of it."
+      echo "::error::$GITHUB_SHA is not on $branch (its tip or behind it): $GITHUB_REF_NAME goes on a commit of it."
       exit 1
     fi
     [[ "$compared" == identical || "$compared" == ahead ]] \
-      || { echo "::error::GitHub did not say where $GITHUB_SHA stands against $line (\"$compared\")."; exit 1; }
-    echo "$GITHUB_SHA is on $line: its own run there decides, and main is not asked."
-    passed "$GITHUB_SHA" "$line" "the tagged commit ($GITHUB_SHA) on $line" \
-      "Tag the commit a push to $line ran check.yml on, once that run passed."
-    { echo "branch=$line"; echo "baseline=$GITHUB_SHA"; echo "tag=$object"; } >> "$GITHUB_OUTPUT"
+      || { echo "::error::GitHub did not say where $GITHUB_SHA stands against $branch (\"$compared\")."; exit 1; }
+    echo "$GITHUB_SHA is on $branch: its own run there decides."
+    passed "$GITHUB_SHA" "$branch" "the tagged commit ($GITHUB_SHA) on $branch" "$hint"
+    { echo "branch=$branch"; echo "baseline=$GITHUB_SHA"; echo "tag=$object"; } >> "$GITHUB_OUTPUT"
     ;;
   baseline)
-    [[ "${2:-}" =~ ^release/[0-9]+\.[0-9]+$ && "${3:-}" =~ ^[0-9a-f]{40}$ ]] \
-      || { echo "::error::No baseline given: its release branch and its commit."; exit 1; }
+    [[ "${2:-}" =~ ^(main|release/[0-9]+\.[0-9]+)$ && "${3:-}" =~ ^[0-9a-f]{40}$ ]] \
+      || { echo "::error::No baseline given: its branch and its commit."; exit 1; }
     passed "$3" "$2" "the release's baseline, $2 at $3" \
       "docs/maintainer/releasing.md says what to do, by whether PyPI has the version yet."
     ;;
