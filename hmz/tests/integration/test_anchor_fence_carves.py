@@ -51,6 +51,14 @@ def _fenceable(request: pytest.FixtureRequest) -> None:
     backend = callspec.params.get("backend") if callspec is not None else None
     if backend in (BWRAP, LANDLOCK) and not able(backend)[0]:
         pytest.skip(f"this machine cannot fence with {backend}")
+    # A Landlock fence is held with the suite's directories apart from the temporary ones; but
+    # the test that says it is refused where they are not (`runtime` false) runs either way.
+    if (
+        backend == LANDLOCK
+        and callspec is not None
+        and callspec.params.get("runtime", True)
+    ):
+        request.getfixturevalue("apart")
 
 
 _TRIES = """
@@ -714,8 +722,15 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
 @pytest.mark.parametrize("runtime", [True, False], ids=["runtime", "no-runtime"])
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, runtime: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    backend: str,
+    runtime: bool,
 ) -> None:
+    if runtime:
+        # The suite's runtime directory is the machine directory: held apart, or not at all.
+        request.getfixturevalue("apart")
     from dataclasses import replace
     from pathlib import Path
 
