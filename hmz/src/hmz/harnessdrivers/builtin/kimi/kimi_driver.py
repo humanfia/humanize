@@ -470,5 +470,5 @@ class KimiDriver:
         return Installing(
             modules=("websockets",),
             missing="Kimi Code is installed, but the websockets package is not",
-            requirement="'websockets>=15,<18'",
+            requirement="'websockets>=17.4,<18'",
         )
