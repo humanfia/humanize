@@ -1,8 +1,9 @@
 """The layers of `hmz/src/hmz`, as `docs/maintainer/architecture.md` draws them.
 
 Read off the source with `ast`, and then checked again against what an interpreter actually
-loads: a module imports only what its layer may, no two layers name each other, and a layer's
-front door costs no other layer.
+loads: a module imports only what its layer may, no two layers name each other, a layer's
+front door costs no other layer, and what a package's import imports is imported through the
+package from outside it.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
 once. Under every layer is `BOTTOM`: the modules at the top of `hmz/src/hmz/`, which any layer may
@@ -35,7 +36,7 @@ import pytest
 from hmz.flows.engine import DEFAULT
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
 #: The tree being read: `src/` beside `tests/`.
 SRC = Path(__file__).resolve().parents[2] / "src"
@@ -357,6 +358,21 @@ EDGES: dict[str, set[str]] = {
         "hmz.runtime.flowing",
     },
 }
+
+#: The packages still imported around, by the name of a module their own import imports, from
+#: outside them: each one that still is, every one to be taken away and to come off once it is.
+BYPASSED = frozenset(
+    {
+        "hmz.coganchor.agents",
+        "hmz.coganchor.machines",
+        "hmz.flows",
+        "hmz.harnessdrivers",
+        "hmz.reach",
+        "hmz.rpc",
+        "hmz.runtime.envdriving",
+        "hmz.runtime.tracing",
+    }
+)
 
 
 def _module(source: Path) -> str:
@@ -1055,6 +1071,112 @@ def test_no_import_cycle_crosses_a_layer() -> None:
             if module in seen:
                 cycles.append((module, one))
     assert not cycles, f"these cross-layer imports are part of a cycle: {cycles}"
+
+
+def _typing(test: ast.expr) -> bool:
+    """Whether an `if` asks `TYPE_CHECKING`, under which nothing ever runs."""
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or (
+        isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+    )
+
+
+def _run(
+    nodes: Iterable[ast.AST], *, called: bool
+) -> Iterator[ast.Import | ast.ImportFrom]:
+    """Every import statement among `nodes` that runs: none under `TYPE_CHECKING`.
+
+    Args:
+      nodes: The statements, as written.
+      called: Whether those inside a function count, which run once it is called; or only
+        those written to run as their module is imported, outside every function.
+    """
+    for node in nodes:
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            yield node
+        elif isinstance(node, ast.If) and _typing(node.test):
+            yield from _run(node.orelse, called=called)
+        elif called or not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            yield from _run(ast.iter_child_nodes(node), called=called)
+
+
+@cache
+def _at_import(module: str) -> frozenset[str]:
+    """The `hmz` modules a module imports as it is imported itself."""
+    path = SRC.joinpath(*module.split("."))
+    source = path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
+    package = _package(source)
+    return frozenset(
+        one
+        for node in _run(ast.parse(source.read_text()).body, called=False)
+        for one in {*_spelled(node, package), *_named(node, package)}
+        if _covers("hmz", one) and _is_module(one)
+    )
+
+
+@cache
+def _beneath(package: str) -> frozenset[str]:
+    """Every module beneath a package that the package's own import imports, however deep.
+
+    Each module reached imports the packages above it first, and what they import too: but
+    for the packages above this one, which are imported before it is.
+    """
+    above = set(_ancestors(package))
+    seen: set[str] = set()
+    reached = [package]
+    while reached:
+        one = reached.pop()
+        if one in seen:
+            continue
+        seen.add(one)
+        reached.extend(set(_ancestors(one)) - above)
+        reached.extend(_at_import(one))
+    return frozenset(one for one in seen if _covers(package, one) and one != package)
+
+
+def _ancestors(module: str) -> list[str]:
+    """The packages above a module, outermost first."""
+    parts = module.split(".")
+    return [".".join(parts[:end]) for end in range(1, len(parts))]
+
+
+def test_what_a_package_imports_beneath_it_is_imported_through_it() -> None:
+    """Outside a package, a module its import imports is imported through the package.
+
+    `from hmz.runtime.epic.lines import synced` takes the import lock of `lines` first, and
+    imports `hmz.runtime.epic` holding it, waiting with it held for a package another thread is
+    importing -- on CPython 3.13 for as long as the package's `__init__` runs -- whose own import
+    of `lines` then waits for that lock in turn: CPython fails one of the two imports as a
+    deadlock. `from hmz.runtime.epic import synced` takes the package's lock first, as the
+    package's own imports do. So such a module, however deep, or a package between it and the
+    package that the package's import also imports, is imported by its own name only inside the
+    package, whose modules run on the thread importing it or once it has been imported, or under
+    `TYPE_CHECKING`, which never runs. `BYPASSED` names each package still imported around. What
+    a package's import imports is read off the import statements it runs, as written: one made
+    inside a function called as it is imported, by `import_module` or by a statement, is not
+    followed.
+    """
+    imports = {
+        package: beneath
+        for source in sorted(SRC.rglob("__init__.py"))
+        if (beneath := _beneath(package := _module(source)))
+    }
+    assert "hmz.runtime.epic.lines" in imports["hmz.runtime.epic"], imports
+    bypassed: dict[str, set[str]] = {}
+    for source in sorted(SRC.rglob("*.py")):
+        module, package = _module(source), _package(source)
+        for node in _run(ast.parse(source.read_text()).body, called=True):
+            for first in _spelled(node, package):
+                # Held as it waits for whatever above it is being imported.
+                held = {first, *_ancestors(first)}
+                for outer, beneath in imports.items():
+                    if held & beneath and not _covers(outer, module):
+                        bypassed.setdefault(outer, set()).add(
+                            f"{module}: {ast.unparse(node)}"
+                        )
+    unlisted = {outer: bypassed[outer] for outer in set(bypassed) - BYPASSED}
+    assert not unlisted, f"import these through their package: {unlisted}"
+    owed = BYPASSED - set(bypassed)
+    assert not owed, f"imported through them now, so off BYPASSED: {owed}"
 
 
 def test_the_flow_api_names_nothing_outside_it() -> None:

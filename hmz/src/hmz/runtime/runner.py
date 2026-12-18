@@ -573,8 +573,19 @@ class Runner:
 
         from hmz.model.epics import Liveness
 
-        from .epic import Uncarried, certified, liveness, outlay, resumed, under
-        from .epic.lines import Unreadable, Unsaved, checked, newest, picking
+        from .epic import (
+            Uncarried,
+            Unreadable,
+            Unsaved,
+            certified,
+            checked,
+            liveness,
+            newest,
+            outlay,
+            picking,
+            resumed,
+            under,
+        )
 
         if resume is False:
             return None
@@ -1968,7 +1979,7 @@ def spent(
       settled: Whether no turn of it was under way: what one spends is in no figure until it
         ends, so a figure written while one is says no cost, which is what is not known.
     """
-    from .epic.spend import ACCOUNTED_COST
+    from .epic import ACCOUNTED_COST
 
     cost = usage.cost
     # Lasting a crash of the machine: what the run goes on to keep is never on disk without
