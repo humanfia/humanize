@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import re
 from typing import Any
@@ -13,6 +14,7 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    opened,
     records,
     summarize,
     text_of,
@@ -60,8 +62,11 @@ def collect(
     """
     metas: dict[str, tuple[pathlib.Path, dict[str, Any]]] = {}
     for path in _candidates(home, sessions):
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            head = stream.readline()
+        try:
+            with os.fdopen(opened(path), encoding="utf-8", errors="replace") as stream:
+                head = stream.readline()
+        except OSError:
+            continue  # no rollout reached through no link, or gone
         try:
             record: dict[str, Any] = json.loads(head)
         except json.JSONDecodeError:

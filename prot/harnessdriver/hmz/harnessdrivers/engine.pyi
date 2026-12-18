@@ -44,6 +44,12 @@ names, and what each is for, are:
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
   `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
   a module reading protobuf by field number, for a log kept with no schema to read it against.
+  A CLI's home is one an agent's fence may write, so its files are read through no link:
+  `records` (a JSON Lines log read as its records; none for a file it cannot open or read as
+  a regular file reached from `/` through no link, gone or unreadable as much as a link),
+  `opened` (such a file opened to be read, a descriptor the caller closes; `OSError` where it
+  is none) and `reached` (whether a path is one as it is asked, for what is opened by its
+  name, such as a database, which then opens whatever stands there).
 - Whole modules: `backends`, `litellm_params` (a litellm account as litellm's own model string
   and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `providers`,
   `settings`.
@@ -133,11 +139,13 @@ __all__ = [
     "named",
     "natives",
     "open_everywhere",
+    "opened",
     "popen",
     "prices",
     "program",
     "programs",
     "providers",
+    "reached",
     "records",
     "run",
     "rungs",

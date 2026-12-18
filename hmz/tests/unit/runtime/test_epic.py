@@ -1179,6 +1179,14 @@ def test_a_sessions_logs_are_found_as_its_cli_lays_them_out(
     assert epic.logs(tmp_path, one) == {"projects/p/s1.jsonl": kept / "s1.jsonl"}
     assert epic.logs(tmp_path, one._replace(backend="nobody")) == {}
     assert epic.logs(tmp_path, one._replace(ident="none")) == {}
+    # A link an agent's fence left where it writes, at a log's name or on the way to one,
+    # is no log of the session's, wherever it leads.
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "s1.jsonl").write_text("{}")
+    (kept.parent / "q").mkdir()
+    (kept.parent / "q" / "s1.jsonl").symlink_to(tmp_path / "elsewhere" / "s1.jsonl")
+    (kept.parent / "r").symlink_to(tmp_path / "elsewhere")
+    assert epic.logs(tmp_path, one) == {"projects/p/s1.jsonl": kept / "s1.jsonl"}
 
 
 def test_an_epic_from_before_sessions_were_kept_reads_its_links(
@@ -1195,6 +1203,35 @@ def test_an_epic_from_before_sessions_were_kept_reads_its_links(
     assert epic.where(tmp_path, one) == links
     assert epic.logs(tmp_path, one) == {"log.jsonl": target.resolve()}
     assert epic.logs(tmp_path, one._replace(name="other")) == {}
+
+
+@dataclass
+class Homed:
+    home: Path
+
+    def directory(self) -> Path:
+        return self.home
+
+
+def test_a_link_of_the_original_layout_leads_only_into_the_epic_or_the_cli_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "cli"
+    (home / "projects").mkdir(parents=True)
+    (home / "projects" / "s1.jsonl").write_text("{}")
+    (tmp_path / "secret").write_text("not for the agent")
+    monkeypatch.setattr(backends, "named", {"claude": Homed(home)}.get)
+    at = tmp_path / "epic"
+    one = Session("b", "claude", LOCAL, "s1", "b-claude@local-s1")
+    links = at / SESSIONS / one.name
+    links.mkdir(parents=True)
+    (links / "log.jsonl").symlink_to(home / "projects" / "s1.jsonl")
+    (links / "secret.jsonl").symlink_to(tmp_path / "secret")
+
+    assert epic.logs(at, one) == {"log.jsonl": home / "projects" / "s1.jsonl"}
+    # Brought in by an import: only what lies inside the epic.
+    (at / epic.MANIFEST).write_text("{}")
+    assert epic.logs(at, one) == {}
 
 
 # ------------------------------------------------------------------ spending

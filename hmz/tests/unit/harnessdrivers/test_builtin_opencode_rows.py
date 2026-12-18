@@ -141,6 +141,27 @@ def conversation(store: Store, sid: str) -> None:
 
 
 @pytest.mark.parametrize(("collect", "database", "backend", "columns"), READERS)
+def test_a_home_whose_path_holds_a_hash_is_read(
+    tmp_path: Path,
+    collect: Callable[..., list[Session]],
+    database: str,
+    backend: str,
+    columns: str,
+) -> None:
+    """A database is opened by its path's own URI: a `#` there is part of the name."""
+    home = tmp_path / "#2 Archive"
+    home.mkdir()
+    store = Store(home / database, columns)
+    store.session("s1-abcdefghijk", title="Fixing it")
+    conversation(store, "s1-abcdefghijk")
+    store.close()
+
+    [session] = collect(home, None, None, ALL)
+    assert session.key == f"{backend}:s1-abcdefghijk"
+    assert session.actions
+
+
+@pytest.mark.parametrize(("collect", "database", "backend", "columns"), READERS)
 def test_reads_a_conversation(
     tmp_path: Path,
     collect: Callable[..., list[Session]],

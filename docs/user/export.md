@@ -15,7 +15,7 @@ The `<epic name>.hmzepic` file is a gzip-compressed tar archive. It holds:
 
 - `manifest.json`: the flow, task, outcome, agents, workspace path, git commit, Humanize version, and the version and SHA-256 of each coding agent CLI.
 - `epic.jsonl`: the run record, plus one record for each flow it called.
-- `sessions/<session>/`: every session log file.
+- `sessions/<session>/`: every session log file, each a regular file reached through no link where the session was kept. In an epic from before Humanize kept sessions, each log is what its link leads to inside the epic or, for an epic of this machine's, inside the CLI's home.
 - `traces/`: the epic's traces.
 - The flow state of a resumable flow and any profiles.
 

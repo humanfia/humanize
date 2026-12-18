@@ -5,7 +5,10 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import json
+import os
 from typing import TYPE_CHECKING, Any, cast
+
+from hmz.coganchor.beneath import opened
 
 if TYPE_CHECKING:
     import pathlib
@@ -94,14 +97,22 @@ def records(path: pathlib.Path) -> Iterator[dict[str, Any]]:
     Every log here is read while whatever writes it may still be appending, and none of them is
     worth failing a whole trace over, so a line that is not a whole record is skipped rather
     than fatal -- a torn last line as much as one that holds something other than a record.
+    And a log lies in a CLI's home, which an agent's fence may write: it is read only as a
+    regular file reached through no link (:func:`hmz.coganchor.beneath.opened`), and one it
+    cannot so open or read -- a link, or one gone or unreadable -- holds no records.
 
     Args:
-        path: The log to read.
+        path: The log to read, under a home given with its own links followed.
 
     Yields:
         Each record of the log, in the order they were written.
     """
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    try:
+        with os.fdopen(opened(path), encoding="utf-8", errors="replace") as reading:
+            said = reading.read()
+    except OSError:
+        return
+    for line in said.splitlines():
         try:
             record = json.loads(line)
         except json.JSONDecodeError:

@@ -21,6 +21,11 @@ that is or lies in one is judged again as that store names it (:meth:`Resolved.a
 what the fence keeps the agent from there, it keeps the agent from however the path is
 spelled.
 
+What Humanize reads for itself out of a directory an agent's fence may write -- the files of a
+session where its CLI keeps them, read into a trace or a bundle -- is read only as a regular
+file reached from `/` through no link at all (:func:`opened`; :func:`reached` says whether a
+path is one): a link left there is no file of the session's, wherever it leads.
+
 The counterpart of coganchor's own walk (`beneath.rs`: `unlinked` and `Resolved`), and of the
 judge it acts by (`fence::Outside`).
 """
@@ -41,7 +46,7 @@ from hmz.atomic import creates, writes
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-__all__ = ["Resolved", "brought", "copied", "unlinked"]
+__all__ = ["Resolved", "brought", "copied", "opened", "reached", "unlinked"]
 
 #: What a file or a directory is, whatever names it: its device and its inode.
 type _Identity = tuple[int, int]
@@ -393,12 +398,7 @@ def brought(
         file, and whatever else the system said.
     """
     with Resolved.of(source) as found:
-        seen = found.entry()
-        if seen is None:
-            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), found.at)
-        if not stat.S_ISREG(seen.st_mode):
-            why = errno.ELOOP if stat.S_ISLNK(seen.st_mode) else errno.EINVAL
-            raise OSError(why, "not a regular file reached through no link", found.at)
+        seen = _regular(found)
         if not found.allowed(readable, seen):
             raise PermissionError(errno.EACCES, "the agent may not read it", found.at)
         with Resolved.of(into, make=writable) as target:
@@ -421,6 +421,78 @@ def brought(
                     follow_symlinks=False,
                     ns=(seen.st_atime_ns, seen.st_mtime_ns),
                 )
+
+
+def opened(path: str | os.PathLike[str]) -> int:
+    """The regular file at `path`, reached from `/` through no link, opened to be read.
+
+    No name on the way to it is a link, nor its own: what lies in a directory an agent's fence
+    may write is read as itself, never as what a link there leads to. Its directory is held as
+    it is reached (:meth:`Resolved.of`), and the file opened while its name still holds what was
+    found there (:meth:`Resolved.reopened`), so a link put in the way meanwhile fails the
+    reading rather than leading it.
+
+    Args:
+      path: The file, absolute. A directory the user keeps behind a link -- a CLI's home a
+        dotfiles manager links elsewhere -- is given with its links followed
+        (`os.path.realpath`), and the file as it lies under it.
+
+    Returns:
+      A descriptor reading it, the caller's to close.
+
+    Raises:
+      OSError: `ELOOP` where a name on the way to it or its own is a link, or `path` is not the
+        file's own -- relative, or stepping back --; `EINVAL` where it is no regular file;
+        `ENOENT` where it is not there; and whatever else the system said.
+    """
+    said = os.fspath(path)
+    with Resolved.of(said) as found:
+        return found.reopened(_reached(found, said))
+
+
+def reached(path: str | os.PathLike[str]) -> bool:
+    """Whether `path` is a regular file reached from `/` through no link, as :func:`opened` reads.
+
+    The file itself is not opened: a database this process holds open through SQLite keeps its
+    locks. And it is as it stands when asked: what opens it by its name afterwards -- SQLite,
+    a database -- opens whatever stands there then. Where the reading can be done on a
+    descriptor, it is done on the one :func:`opened` answers.
+    """
+    said = os.fspath(path)
+    try:
+        with Resolved.of(said) as found:
+            _reached(found, said)
+    except OSError:
+        return False
+    return True
+
+
+def _reached(found: Resolved, said: str) -> os.stat_result:
+    """What is at `found`'s name, where `said` reaches a regular file there through no link.
+
+    Raises:
+      OSError: As :func:`opened` says.
+    """
+    if found.at != said:
+        raise OSError(errno.ELOOP, "reached through a link", said)
+    return _regular(found)
+
+
+def _regular(found: Resolved) -> os.stat_result:
+    """What is at `found`'s name, never followed, where that is a regular file.
+
+    Raises:
+      FileNotFoundError: Where nothing is there.
+      OSError: `ELOOP` where a link is there, and `EINVAL` where something else is that is no
+        regular file.
+    """
+    seen = found.entry()
+    if seen is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), found.at)
+    if not stat.S_ISREG(seen.st_mode):
+        why = errno.ELOOP if stat.S_ISLNK(seen.st_mode) else errno.EINVAL
+        raise OSError(why, "not a regular file reached through no link", found.at)
+    return seen
 
 
 def _identity(seen: os.stat_result) -> _Identity:

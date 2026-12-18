@@ -1938,11 +1938,16 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
     Returns:
       Each by where it is under :func:`where` -- the CLI's own layout, such as
       `projects/<dir>/<id>.jsonl` -- and nothing at all for a backend that logs none or a
-      session whose logs have gone. For an epic written before sessions were kept, each link
-      that still leads somewhere, by the name the link is under. Sessions brought in by
-      an import can supply only files inside the epic. A session opened here afterwards
-      can use its local CLI home.
+      session whose logs have gone. Each a regular file reached through no link below where
+      the session is kept, as that directory's own links lead: an agent's fence may write
+      there, and a link it left is no log of the session's, wherever it leads. For an epic
+      written before sessions were kept, each link that leads to a file inside the epic, or
+      inside the session's CLI home for an epic of this machine's, by the name the link is
+      under. Sessions brought in by an import can supply only files inside the epic. A
+      session opened here afterwards can use its local CLI home.
     """
+    from hmz.coganchor.beneath import reached
+
     home = where(epic, session)
     at = home.resolve()
     root = epic.resolve()
@@ -1960,16 +1965,24 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
 
     if not at.is_relative_to(root) and not local():
         return {}
-    if home == epic / SESSIONS / session.name:
-        patterns = ("*",)  # A link per log in the original layout.
-    else:
-        profile = backends.named(session.backend)
-        patterns = profile.logged(session.ident) if profile is not None else ()
+    profile = backends.named(session.backend)
     held: dict[str, Path] = {}
-    for pattern in patterns:
+    if home == epic / SESSIONS / session.name:
+        # A link per log in the original layout, made by Humanize where no agent writes, and
+        # followed: to a file inside the epic, or inside the CLI's home where the session was
+        # this machine's, as that home's own links lead.
+        inside = [root]
+        if profile is not None and local():
+            inside.append(profile.directory().resolve())
+        with contextlib.suppress(OSError, ValueError):
+            for one in sorted(at.glob("*")):
+                source = one.resolve()
+                if any(map(source.is_relative_to, inside)) and reached(source):
+                    held[one.name] = source
+        return held
+    for pattern in profile.logged(session.ident) if profile is not None else ():
         with contextlib.suppress(OSError, ValueError):
             for one in sorted(at.glob(pattern)):
-                source = one.resolve()
-                if (source.is_relative_to(root) or local()) and source.is_file():
-                    held[one.relative_to(at).as_posix()] = source
+                if reached(one):
+                    held[one.relative_to(at).as_posix()] = one
     return held
