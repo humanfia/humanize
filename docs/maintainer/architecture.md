@@ -376,7 +376,7 @@ package under `envdrivers/builtin/<module>/`, found as `builtin`:
    mocked; `hmz/tests/integration/test_anchor_*.py` against a fake of the platform; an
    `e2e/test_machines_<id>.py` on the real one.
 4. **Say so** in the docs pages that list the drivers: [Environments and
-   runtimes](/reference/environments#drivers) and the user guide's
+   runtimes](../reference/environments.md#drivers) and the user guide's
    [Environments](../user/environments.md).
 
 ## Adding a command

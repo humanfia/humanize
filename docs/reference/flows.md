@@ -755,7 +755,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `DurationExceeded` | `BudgetExceeded`, `TimeoutError` | Budget `duration` elapsed. |
 | `CostExceeded` | `BudgetExceeded` | Budget `cost` was spent. |
 | `OutputTokensExceeded` | `BudgetExceeded` | Budget `output_tokens` were spent. |
-| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](/user/budgets#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
+| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](../user/budgets.md#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
 | `FlowCancelled` | `FlowRuntimeError` | The run was cancelled externally. |
 | `StateNotSerializable` | `FlowRuntimeError`, `TypeError` | A value assigned to `FlowState` is not JSON-serializable. |
 | `OutworlderAway` | `FlowRuntimeError` | The outworlder is away and the prompt has no default answer. |

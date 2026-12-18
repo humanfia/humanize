@@ -229,7 +229,7 @@ Deadlines behave differently inside the timed flow. When a flow call's `duration
 
 ## When spending cannot be counted
 
-On a machine with [strict cost caps](/user/budgets#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
+On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost` limit also has to be able to count what is spent against it. A turn under one that spends what cannot be counted, such as tokens of a kind the price list gives that model no price for, is stopped at once, whatever the limit's grace, and raises `CostUnknown`. Every later turn under the same limit raises `CostUnknown` before contacting the agent, because the limit can no longer hold anything.
 
 `CostUnknown` is a `FlowRuntimeError`, not a `BudgetExceeded`. When the epic's own budget has a finite `cost`, the epic ends refused once `CostUnknown` is raised in it, even if your flow catches it. When only a tighter limit was involved, such as the `budget=` of one turn or of a called flow, your flow may catch it and go on with work that no finite cost limit covers.
 

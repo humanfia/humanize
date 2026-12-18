@@ -223,7 +223,7 @@ See [Events and records](events.md).
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
 | The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
-| The epic ends refused: under [strict cost caps](/user/budgets#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
+| The epic ends refused: under [strict cost caps](../user/budgets.md#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
 | A second SIGINT | Forces the epic, closes open turns, and exits immediately. | `130` |
 
