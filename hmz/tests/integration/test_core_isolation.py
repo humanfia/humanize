@@ -50,20 +50,21 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.homes import THEIR_CACHE, THEIRS
+    from tests.homes import APART_IN, THEIRS
 
     mine = Path.home()
 
     monkeypatch.undo()
 
     # `~` is never the home of whoever runs the suite, nor in it but where the suite keeps its
-    # directories on a machine that has no other place for them, nor is what they installed found.
+    # directories where a CI runner has no other place for them or somebody named one
+    # (`HMZ_TEST_HOMES`), nor is what they installed found.
     nobody = Path.home()
     assert nobody not in (mine, Path(THEIRS["HOME"]))
     assert (nobody.name, nobody.parent) == ("nobody", hmz.places.data().parents[2])
     legacy = Path("~/.hmz").expanduser()
-    assert (
-        legacy.is_relative_to(THEIR_CACHE) or Path(THEIRS["HOME"]) not in legacy.parents
+    assert Path(THEIRS["HOME"]) not in legacy.parents or (
+        APART_IN is not None and legacy.is_relative_to(APART_IN)
     )
     searched = os.environ["PATH"].split(os.pathsep)
     assert set(searched) <= {
