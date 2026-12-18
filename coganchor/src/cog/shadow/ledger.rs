@@ -246,13 +246,19 @@ mod tests {
         other.exit();
         drop((one, other));
 
-        let _alone = Ledger::open(&base).unwrap();
-        assert_eq!(
-            std::fs::metadata(suffixed(&base, ".journal"))
-                .unwrap()
-                .len(),
-            0
-        );
+        // A flock belongs to the open file description, which a fork without exec hands on
+        // to its child: a program another test is starting at this moment holds `.live` for
+        // as long as it takes to exec, and the opener is alone once it has.
+        let journal = suffixed(&base, ".journal");
+        let begun_again = (0..200).any(|_| {
+            drop(Ledger::open(&base).unwrap());
+            let empty = std::fs::metadata(&journal).unwrap().len() == 0;
+            if !empty {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            empty
+        });
+        assert!(begun_again);
     }
 
     #[test]
