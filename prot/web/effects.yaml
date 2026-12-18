@@ -83,6 +83,17 @@ env:
     - DISPLAY
     - WAYLAND_DISPLAY
     - BROWSER  # by Python's webbrowser module
+    - WEBSOCKETS_MAX_REDIRECTS  # by websockets, as it is imported, as are the rest of these
+    - WEBSOCKETS_MAX_NUM_HEADERS
+    - WEBSOCKETS_MAX_LINE_LENGTH
+    - WEBSOCKETS_MAX_BODY_SIZE
+    - WEBSOCKETS_MAX_LOG_SIZE
+    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
+    - WEBSOCKETS_BACKOFF_MIN_DELAY
+    - WEBSOCKETS_BACKOFF_MAX_DELAY
+    - WEBSOCKETS_BACKOFF_FACTOR
+    - WEBSOCKETS_USER_AGENT
+    - WEBSOCKETS_SERVER
   write:
     - TMPDIR  # on the daemon it starts
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host

@@ -140,6 +140,17 @@ env:
     - TMUX
     - TERM_PROGRAM
     - LC_TERMINAL
+    - WEBSOCKETS_MAX_REDIRECTS  # by websockets, as it is imported, as are the rest of these
+    - WEBSOCKETS_MAX_NUM_HEADERS
+    - WEBSOCKETS_MAX_LINE_LENGTH
+    - WEBSOCKETS_MAX_BODY_SIZE
+    - WEBSOCKETS_MAX_LOG_SIZE
+    - WEBSOCKETS_BACKOFF_INITIAL_DELAY
+    - WEBSOCKETS_BACKOFF_MIN_DELAY
+    - WEBSOCKETS_BACKOFF_MAX_DELAY
+    - WEBSOCKETS_BACKOFF_FACTOR
+    - WEBSOCKETS_USER_AGENT
+    - WEBSOCKETS_SERVER
   write:
     # The installation snapshot, including unsets, passed to the daemon by its service manager.
     - HUMANIZE_HOME
