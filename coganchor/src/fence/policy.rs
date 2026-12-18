@@ -291,6 +291,13 @@ pub struct Fence {
     /// Writes from the rules, distinguished from implicit grants like shared temp.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub requested: Vec<String>,
+    /// The temporary directories where the fence was drawn -- [`TEMPORARY`] and the `TMPDIR`
+    /// there, each as named and as it resolves -- whether a writable workdir writes them or a
+    /// rule does: a write of one that Landlock would take back refuses the fence, unless a build
+    /// Humanize shipped to a machine it reaches holds it, which reports it like any other
+    /// withdrawal.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub temporary: Vec<String>,
     /// Additional private paths of the caller on this machine (e.g. an SDK daemon).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<String>,
@@ -314,6 +321,7 @@ impl Default for Fence {
             drawn: Vec::new(),
             listen: Vec::new(),
             requested: Vec::new(),
+            temporary: Vec::new(),
             private: Vec::new(),
             stage: String::new(),
         }
@@ -346,6 +354,7 @@ impl Fence {
             "drawn",
             "listen",
             "requested",
+            "temporary",
             "private",
             "stage",
         ];
@@ -417,6 +426,7 @@ impl Fence {
             drawn,
             listen,
             requested: strings("requested")?,
+            temporary: strings("temporary")?,
             private: strings("private")?,
             stage,
         }
@@ -434,6 +444,7 @@ impl Fence {
     pub fn settled(mut self) -> Result<Fence, String> {
         self.write = normal(&self.write);
         self.requested = normal(&self.requested);
+        self.temporary = normal(&self.temporary);
         self.private = normal(&self.private);
         self.read = normal(&self.read)
             .into_iter()
@@ -466,7 +477,8 @@ impl Fence {
     /// granted over it: [`SYSTEM`], the developer directory a Mac's `xcode-select` chose and
     /// this program to read, [`DEVICES`] and the GPUs' nodes to
     /// write; [`TEMPORARY`] to write where the workdir is written, and everything the user may
-    /// change where the home is written by a rule at it or above it.
+    /// change where the home is written by a rule at it or above it. The temporary directories
+    /// here are named in `temporary` whatever is written.
     #[allow(clippy::too_many_arguments)]
     pub fn of(
         rules: &[(String, String)],
@@ -501,8 +513,9 @@ impl Fence {
             .cloned()
             .collect();
         let requested = writing.clone();
+        let temporary = temporary();
         if writing.contains(&dots[0]) {
-            writing.extend(temporary());
+            writing.extend(temporary.iter().cloned());
         }
         // The home written as the home, and not as a workdir it happens to be inside.
         let users_rules: Vec<(String, String)> = drawn
@@ -523,6 +536,7 @@ impl Fence {
             online,
             hosts: hosts.to_vec(),
             requested,
+            temporary,
             drawn,
             ..Fence::default()
         }

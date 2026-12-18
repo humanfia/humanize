@@ -1016,7 +1016,9 @@ fn a_fenced_native_turn_calls_back_through_its_relay_on_the_target() {
         "sandbox-exec must run here"
     );
     let dir = short();
-    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}});
+    // Its workdir read only: a fence that writes it writes the temporary directories too, and
+    // the anchor's machine directory is in one, which Landlock would refuse to hold.
+    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "read"]], "online": true}});
     called_back_natively(dir.path(), dir.path(), Some(fence));
 }
 

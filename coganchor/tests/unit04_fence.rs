@@ -116,9 +116,11 @@ fn a_ruleset_keeps_signals_inside_it() {
         return;
     }
     // The wrapper is outside the ruleset: a signal to it does not reach. A fence that holds
-    // something, since an open one is no ruleset at all.
+    // something, since an open one is no ruleset at all: one writing a directory of its own,
+    // never a temporary directory that may hold a machine directory, which Landlock refuses.
+    let written = tempfile::tempdir().unwrap();
     let done = fence(
-        &policy("/tmp"),
+        &policy(&written.path().to_string_lossy()),
         &["sh", "-c", "kill -0 $PPID 2>/dev/null || echo kept"],
     );
     assert_eq!(String::from_utf8_lossy(&done.stdout), "kept\n");

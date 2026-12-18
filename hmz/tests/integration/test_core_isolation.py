@@ -39,7 +39,10 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
     between = Path(os.environ["TMPDIR"])
     assert (between.name, between.parent) == ("between", suite.parent.parent.parent)
     assert tempfile.gettempdir() == str(between)
-    assert hmz.places.machine() == between / mine.name
+    # The suite's runtime directory beside its home and `TMPDIR`, apart from both.
+    run = Path(os.environ["XDG_RUNTIME_DIR"])
+    assert (run.name, run.parent) == ("run", between.parent)
+    assert hmz.places.machine() == run / mine.name
     kept = (suite.parent.parent / "config" / "hmz" / "settings.toml").read_text()
     assert kept == QUIET
 
@@ -47,17 +50,21 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.homes import THEIRS
+    from tests.homes import THEIR_CACHE, THEIRS
 
     mine = Path.home()
 
     monkeypatch.undo()
 
-    # `~` is never the home of whoever runs the suite, nor is what they installed found.
+    # `~` is never the home of whoever runs the suite, nor in it but where the suite keeps its
+    # directories on a machine that has no other place for them, nor is what they installed found.
     nobody = Path.home()
     assert nobody not in (mine, Path(THEIRS["HOME"]))
     assert (nobody.name, nobody.parent) == ("nobody", hmz.places.data().parents[2])
-    assert Path(THEIRS["HOME"]) not in Path("~/.hmz").expanduser().parents
+    legacy = Path("~/.hmz").expanduser()
+    assert (
+        legacy.is_relative_to(THEIR_CACHE) or Path(THEIRS["HOME"]) not in legacy.parents
+    )
     searched = os.environ["PATH"].split(os.pathsep)
     assert set(searched) <= {
         str(Path(sys.executable).parent),

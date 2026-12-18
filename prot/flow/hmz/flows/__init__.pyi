@@ -1073,21 +1073,24 @@ class Permission:
     Bubblewrap requires a private PID namespace and a fresh `/proc` mount.
 
     A network cut or path restriction also fences Full access. Linux `auto`
-    prefers bubblewrap when a requested write (including `.`, `~` or `/`) would
-    be withdrawn, Landlock cannot list a required directory, or Landlock cannot
-    give the session pseudo-terminals of its own. If bubblewrap cannot hold the
-    fence or Landlock is pinned, hmz names lost writes and their stores once per
-    session and suggests a narrower rule, a different workdir or bubblewrap, and
-    says once per session where Landlock itself withholds the session's
-    pseudo-terminals, suggesting bubblewrap or unprivileged user namespaces; a
-    session left without them by an enclosing Landlock fence gets no such
-    notice. An unlistable directory then causes refusal with its path.
+    prefers bubblewrap when a write (including `.`, `~`, `/` or a temporary
+    directory) would be withdrawn, Landlock cannot list a required directory, or
+    Landlock cannot give the session pseudo-terminals of its own. If bubblewrap
+    cannot hold the fence or Landlock is pinned, hmz names lost writes and their
+    stores once per session and suggests a narrower rule, a different workdir or
+    bubblewrap, and says once per session where Landlock itself withholds the
+    session's pseudo-terminals, suggesting bubblewrap or unprivileged user
+    namespaces; a session left without them by an enclosing Landlock fence gets no
+    such notice. An unlistable directory then causes refusal with its path, and so
+    does a temporary directory the fence grants that holds a protected store, such
+    as a machine directory of the user: the session is refused, naming the store
+    and what to change, rather than running with that directory read-only. Where
+    the build Humanize installed on a machine it works on remotely holds the
+    fence, the directory is named read-only instead.
 
     Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
-    each write grant containing a protected path, including a temporary directory
-    holding any existing machine directory of the user. The agent's own
-    `TMPDIR`, unaffected temporary directories and independent grants below
-    the withdrawn write stay writable.
+    each write grant containing a protected path. The agent's own `TMPDIR` and
+    independent grants below the withdrawn write stay writable.
     Landlock grants existing siblings along each path to an exclusion. The program
     can traverse those ancestors but cannot list them, add entries there or reach
     entries added there after launch, including later automounts. With the

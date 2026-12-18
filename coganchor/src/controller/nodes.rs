@@ -375,7 +375,7 @@ pub struct Scoped {
     name: String,
     /// The exports it serves, as `scope.open` answered them.
     pub exports: Value,
-    /// What the target forecast of a fence it was asked about (`readonly`, `terminals`).
+    /// What the target forecast of a fence it was asked about (`readonly`, `terminals`, `unheld`).
     forecast: Map<String, Value>,
 }
 
@@ -401,7 +401,7 @@ impl Scoped {
             params.insert("fence".into(), fence.clone());
         }
         let said = anchor.call("scope.open", Value::Object(params)).await?;
-        let forecast = ["readonly", "terminals"]
+        let forecast = ["readonly", "terminals", "unheld"]
             .into_iter()
             .filter_map(|key| Some((key.to_owned(), said.get(key)?.clone())))
             .collect();

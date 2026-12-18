@@ -49,9 +49,9 @@ DAEMON_LOG = "daemon.log"
 #: How much of the end of each of those a failed test shows.
 _SHOWN = 1 << 14
 
-#: Where each test's own `TMPDIR` is kept, as its setup made it: a test may undo its
-#: monkeypatching before it fails, which sets back the suite's own.
-_TEMP = pytest.StashKey[Path]()
+#: Where each test's own `TMPDIR` and runtime directory are, as its setup made them: a test may
+#: undo its monkeypatching before it fails, which sets back the suite's own.
+_TEMP = pytest.StashKey[set[Path]]()
 
 
 @pytest.hookimpl(wrapper=True)
@@ -61,14 +61,19 @@ def pytest_runtest_makereport(
     """A test whose call failed shows the end of every `daemon.log` it left.
 
     Its failure often only says that a daemon or a runner went, "daemon.log says why": these
-    are those logs, each a regular file under the test's own `TMPDIR` or its `tmp_path`.
+    are those logs, each a regular file under the test's own `TMPDIR`, its runtime directory,
+    where its machine directory is, or its `tmp_path`.
     """
     report = yield
-    if call.when == "setup" and "TMPDIR" in os.environ:
-        item.stash[_TEMP] = Path(os.environ["TMPDIR"])
+    if call.when == "setup":
+        item.stash[_TEMP] = {
+            Path(os.environ[name])
+            for name in ("TMPDIR", "XDG_RUNTIME_DIR")
+            if name in os.environ
+        }
     if call.when != "call" or not report.failed:
         return report
-    places: set[Path] = {item.stash[_TEMP]} if _TEMP in item.stash else set()
+    places: set[Path] = set(item.stash[_TEMP]) if _TEMP in item.stash else set()
     tmp_path = getattr(item, "funcargs", {}).get("tmp_path")
     if isinstance(tmp_path, Path):
         places.add(tmp_path)
@@ -112,15 +117,20 @@ def _held(record: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
-    """Ends every `coganchor controller`, shared anchor and cog a test left under its `TMPDIR`.
+    """Ends every `coganchor controller`, shared anchor and cog a test left in its places.
+
+    Under its `TMPDIR`, and under its runtime directory where it has one of its own.
 
     The daemon side starts a controller on demand, and a controller an anchor and a cog, and
     each outlives whatever started it, as it must outlive a daemon; one a test started would
     otherwise wait out its idle time long after the test is over, holding what it spawned.
     """
-    under = Path(os.environ["TMPDIR"])
+    under = [Path(os.environ["TMPDIR"])]
+    if run := os.environ.get("XDG_RUNTIME_DIR"):
+        under.append(Path(run))
     yield
-    end_controllers(under)
+    for one in under:
+        end_controllers(one)
 
 
 def end_controllers(under: Path) -> None:

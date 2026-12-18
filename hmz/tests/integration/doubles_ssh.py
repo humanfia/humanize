@@ -102,6 +102,8 @@ for spec in forwards:
     ).start()
 
 env = dict(os.environ, HOME=HOME, TMPDIR=TMP, SHELL=SHELL, **PLACES)
+# Its machine directory in its own `TMPDIR`, never in the runtime directory of this one.
+env.pop("XDG_RUNTIME_DIR", None)
 os.chdir(HOME)
 if not command:
     threading.Event().wait()

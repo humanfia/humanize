@@ -35,7 +35,7 @@ filesystem:
     - "{fence:readable}/**"  # what a fence lets its program read
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
-    - "{self}"  # metadata: whether a path names this very program, told by device and inode
+    - "{self}"  # metadata: whether a path names this very program, told by device and inode; read whole where it is named as a shipped build, to tell by its digest whether it is one
     - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search

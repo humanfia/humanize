@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.3.0"
+PROTOCOL = "2.4.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -675,10 +675,17 @@ class Controller:
         )
 
     def fence_able(
-        self, *, policy: dict[str, Any] | None = None, sandbox: str | None = None
+        self,
+        *,
+        policy: dict[str, Any] | None = None,
+        sandbox: str | None = None,
+        supervised: bool = False,
     ) -> dict[str, Any]:
         """`fence.able`: what this machine can fence."""
-        return self.call("fence.able", _given(policy=policy, sandbox=sandbox))
+        return self.call(
+            "fence.able",
+            _given(policy=policy, sandbox=sandbox, supervised=supervised or None),
+        )
 
     def procs_run(
         self,

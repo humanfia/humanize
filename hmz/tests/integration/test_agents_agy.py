@@ -212,11 +212,26 @@ def test_a_hung_turn_is_ended_by_the_watchdog(
         AntigravityCLIAgent(CONFIG).new()("hang")
 
 
+def _plugins_sorted_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A workspace that sorts before the temporary directory the plugins are made in.
+
+    agy runs commands in the first of its directories by name, and the suite's temporary
+    directory need not sort after the working directory (on a CI runner it is in the home's
+    `.cache`): so both are named here, as the test of the refusal names them the other way.
+    """
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "b"))
+    return tmp_path / "a"
+
+
 def test_a_tool_the_flow_offers_is_called_through_a_plugin_of_humanizes(
-    agy: Standins,
+    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     asked: list[str] = []
-    session = AntigravityCLIAgent(CONFIG).new()
+    session = AntigravityCLIAgent(CONFIG).new(
+        _plugins_sorted_last(tmp_path, monkeypatch)
+    )
 
     def secret() -> str:
         asked.append("secret")
@@ -254,7 +269,7 @@ def test_an_ai_chan_conversation_s_harness_under_agy_offered_her_tools_starts(
     # The driver's own config with her role's pin on it, as her chat builds her harness.
     session = AntigravityCLIAgent(
         replace(CONFIG, fence_backend=played.fence_backend)
-    ).new()
+    ).new(_plugins_sorted_last(tmp_path, monkeypatch))
     session.offers(played.tools)
 
     assert session("hello") == "hello"
