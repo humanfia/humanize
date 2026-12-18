@@ -41,6 +41,9 @@ pub enum Kind {
     Err,
     Chunk,
     End,
+    /// What a command's fence was put up with, said before anything of its output
+    /// ([`Frame::fenced`]).
+    Fenced,
 }
 
 impl Kind {
@@ -52,6 +55,7 @@ impl Kind {
             Kind::Err => "e",
             Kind::Chunk => "c",
             Kind::End => "z",
+            Kind::Fenced => "f",
         }
     }
 
@@ -63,6 +67,7 @@ impl Kind {
             "e" => Kind::Err,
             "c" => Kind::Chunk,
             "z" => Kind::End,
+            "f" => Kind::Fenced,
             _ => return None,
         })
     }
@@ -365,6 +370,28 @@ impl Frame {
             meta,
             body: Vec::new(),
         }
+    }
+
+    /// What the fence of the command of exchange `id` was put up with, said once before
+    /// anything of its output: `landlock`, `bwrap` or `seatbelt`, or `open` where the fence
+    /// drawn for it holds nothing and it runs as it is.
+    pub fn fenced(id: u64, backend: &str) -> Frame {
+        let mut meta = Meta::new();
+        meta.insert("backend".into(), Value::from(backend));
+        Frame {
+            kind: Kind::Fenced,
+            id,
+            meta,
+            body: Vec::new(),
+        }
+    }
+
+    /// The backend a `FENCED` frame says, "" for a frame that says none.
+    pub fn backend(&self) -> &str {
+        self.meta
+            .get("backend")
+            .and_then(Value::as_str)
+            .unwrap_or("")
     }
 
     /// The requested operation, or `None` if absent or unknown to this build.

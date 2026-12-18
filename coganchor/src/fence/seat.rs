@@ -1,5 +1,5 @@
 //! Where a program runs: its streams, terminal, environment and working directory, and who
-//! is told its pid.
+//! is told its pid and what fenced it.
 //!
 //! A program run by `coganchor cog --plain` or `internal fence` has this process's own
 //! ([`Seat::own`]): the process stands for the program, passing on the signals meant for it
@@ -15,15 +15,45 @@
 //! [`forking`]), so that no program another turn starts meanwhile holds one.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ffi::{CString, OsStr, OsString};
-use std::io;
+use std::fmt;
+use std::fs::File;
+use std::io::{self, Write as _};
 use std::os::fd::{BorrowedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use crate::fence::Backend;
+
+/// Told what fenced a turn's program on another machine, as that machine said it --
+/// `landlock`, `bwrap`, `seatbelt`, or [`OPEN`] -- and whether it was a command the program ran
+/// there rather than the program itself.
+type Listener = Box<dyn Fn(&str, bool) + Send + Sync>;
+
+/// What a fence that holds nothing is said as, where what put a fence up is said: the program
+/// runs as it is.
+pub const OPEN: &str = "open";
+
+/// Who is told what fenced a turn's program on another machine, and what was told already:
+/// each backend once for the program, and once for the commands it ran.
+#[derive(Default)]
+struct Reports {
+    listener: OnceLock<Listener>,
+    said: Mutex<HashSet<(String, bool)>>,
+}
+
+impl fmt::Debug for Reports {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reports")
+            .field("listening", &self.listener.get().is_some())
+            .finish_non_exhaustive()
+    }
+}
 
 /// A program's pid once it is forked, and what it was asked before it was: the signals sent
 /// to it, which it is then sent, and whether it was ended, which it then is.
@@ -36,11 +66,36 @@ pub struct Started {
     /// Signals sent before it was forked; locked while it is told.
     pending: Mutex<Vec<i32>>,
     ended: AtomicBool,
+    /// What put its fence up here, once the fence is up.
+    backend: OnceLock<Backend>,
+    /// Whether its pid was told before its fence was up, and whether the fence went up is not
+    /// yet known ([`Started::settling`]).
+    settling: AtomicBool,
+    /// Where that is said once the fence is up, or [`OPEN`] for a fence that holds nothing,
+    /// where its caller named a descriptor for it (`internal fence --fenced-fd`): one line, and
+    /// the descriptor closed.
+    report: Mutex<Option<File>>,
+    /// Who is told what fenced it, or a command it ran, on another machine.
+    reports: Reports,
+    /// Whether what it writes is held back until what fenced it on another machine is told
+    /// ([`Started::hold`]).
+    held: Mutex<bool>,
+    /// Told once that is let go of.
+    let_go: Condvar,
 }
 
 impl Started {
     pub fn new() -> Arc<Started> {
         Arc::new(Started::default())
+    }
+
+    /// One whose fence's backend is said on `report` once the fence is up ([`Started::settle`]),
+    /// or [`OPEN`] where its fence holds nothing ([`Started::open`]).
+    pub fn reporting(report: File) -> Arc<Started> {
+        Arc::new(Started {
+            report: Mutex::new(Some(report)),
+            ..Started::default()
+        })
     }
 
     /// Its pid: 0 before it is forked, or once it has been waited for.
@@ -56,6 +111,94 @@ impl Started {
     /// Whether it was ended, forked or not.
     pub fn is_ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst)
+    }
+
+    /// Its pid is about to be told before its fence is up, so that whatever it is sent reaches
+    /// it while the fence goes up: whether the fence went up, and with what, is known once
+    /// [`Started::settle`] says so.
+    pub fn settling(&self) {
+        self.settling.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether its fence went up here is known: put up by `backend`, once nothing of the setup
+    /// was left to fail, and said where a report is named -- the first said holds -- or, where
+    /// `None`, not, and then nothing is said, the report closed.
+    pub fn settle(&self, backend: Option<Backend>) {
+        match backend {
+            Some(backend) if self.backend.set(backend).is_ok() => self.say(backend.name()),
+            _ => drop(self.report.lock().unwrap_or_else(|e| e.into_inner()).take()),
+        }
+        self.settling.store(false, Ordering::SeqCst);
+    }
+
+    /// Whether what put its fence up is known, or nothing was to be: false only between
+    /// [`Started::settling`] and [`Started::settle`].
+    pub fn settled(&self) -> bool {
+        !self.settling.load(Ordering::SeqCst)
+    }
+
+    /// Its fence holds nothing, and it runs as it is: said as [`OPEN`] where a report is
+    /// named. What put no fence up here is no backend of its.
+    pub fn open(&self) {
+        self.say(OPEN);
+    }
+
+    /// Says on the report, where one is named, what its fence was put up with: one line, and
+    /// then the report is closed, so that nothing the program starts could write to it.
+    fn say(&self, said: &str) {
+        let report = self.report.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(mut report) = report {
+            let _ = writeln!(report, "{said}");
+        }
+    }
+
+    /// Tells `listener` what fenced the program, or the commands it ran, on another machine
+    /// ([`Started::reported`]): the first listener stays.
+    pub fn listen(&self, listener: impl Fn(&str, bool) + Send + Sync + 'static) {
+        let _ = self.reports.listener.set(Box::new(listener));
+    }
+
+    /// Holds back what the program writes until [`Started::release`]: what fenced it on another
+    /// machine, which comes before anything it writes there, is to be told before anything
+    /// written meanwhile here, such as its terminal's echo of what it was sent.
+    pub fn hold(&self) {
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    }
+
+    /// Lets what the program writes go on, held back or not.
+    pub fn release(&self) {
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        self.let_go.notify_all();
+    }
+
+    /// Waits while what the program writes is held back.
+    pub fn released(&self) {
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.let_go
+                .wait_while(held, |held| *held)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+
+    /// The program (`command` false), or a command it ran (`command` true), was fenced on
+    /// another machine with `backend`, or there [`OPEN`]: told to whoever listens, once for
+    /// each backend of either.
+    pub fn reported(&self, backend: &str, command: bool) {
+        let Some(listener) = self.reports.listener.get() else {
+            return;
+        };
+        // Told while what was told is held: another command reporting the same backend at
+        // once waits here, and so writes nothing before it is told.
+        let mut said = self.reports.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.insert((backend.to_owned(), command)) {
+            listener(backend, command);
+        }
+    }
+
+    /// What put its fence up here, or `None` where it has none here.
+    pub fn backend(&self) -> Option<Backend> {
+        self.backend.get().copied()
     }
 
     /// The program is `pid`: sent what it was sent before, and killed if it was ended.
@@ -224,6 +367,28 @@ impl Seat {
             cwd,
             started: Some(started),
             callback: None,
+        }
+    }
+
+    /// Its pid is told before its fence is up ([`Started::settling`]).
+    pub fn settling(&self) {
+        if let Some(started) = &self.started {
+            started.settling();
+        }
+    }
+
+    /// Whether its fence went up here, and with what, said to whoever started it
+    /// ([`Started::settle`]).
+    pub fn settle(&self, backend: Option<Backend>) {
+        if let Some(started) = &self.started {
+            started.settle(backend);
+        }
+    }
+
+    /// Its fence holds nothing, and it runs as it is ([`Started::open`]).
+    pub fn open(&self) {
+        if let Some(started) = &self.started {
+            started.open();
         }
     }
 

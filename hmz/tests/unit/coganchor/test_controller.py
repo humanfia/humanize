@@ -375,7 +375,9 @@ def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
 
 def test_what_arrives_before_the_turn_is_taken_is_kept() -> None:
     def early(peer: FakePeer, _: dict[str, Any]) -> dict[str, Any]:
+        peer.tell("turns.fenced", sub="s1", backend="bwrap", command=False)
         peer.tell("turns.output", sub="s1", stream=1, data=b64(b"first"))
+        peer.tell("turns.fenced", sub="s1", backend="open", command=True)
         peer.tell("turns.exited", sub="s1", signal=int(signal.SIGTERM))
         return {"turn": "t1", "sub": "s1"}
 
@@ -384,6 +386,7 @@ def test_what_arrives_before_the_turn_is_taken_is_kept() -> None:
     assert turn.wait(timeout=5) == -signal.SIGTERM
     assert turn.stdout is not None
     assert turn.stdout.read() == b"first"
+    assert turn.fenced == (("bwrap", False), ("open", True))
 
 
 def test_signals_go_to_a_running_turn_only() -> None:

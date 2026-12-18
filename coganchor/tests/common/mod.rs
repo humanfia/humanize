@@ -104,3 +104,50 @@ pub fn check_terminals(found: u64) {
         ),
     }
 }
+
+/// What runs a program -- named after what this returns, with its arguments -- as root of a user
+/// and mount namespace of its own, with every capability there, where `/usr/bin/bwrap` is a
+/// script of `body` written into `dir`: the one bubblewrap such a root runs without asking who
+/// could replace it (`fence::bubblewrap::program`). The script finds `real`, this machine's own
+/// bubblewrap, at `$REAL`, and passes on as they are the calls it does not mean to change, such
+/// as the one asking whether bubblewrap holds a fence at all. Its `PATH` is `/usr/bin:/bin`.
+/// `None` where bubblewrap holds no fence on paths there, as `coganchor` says.
+#[cfg(target_os = "linux")]
+pub fn bwrap_stood_in(dir: &Path, body: &str, real: &Path, coganchor: &Path) -> Option<Command> {
+    let at = dir.join("real-bwrap");
+    fs::write(&at, "").unwrap();
+    let script = dir.join("bwrap");
+    write_executable(
+        &script,
+        &format!("#!/bin/sh\nREAL={}\n{body}", at.display()),
+    );
+    let wrapped = || {
+        let mut command = Command::new(real);
+        command
+            .args([
+                "--unshare-user",
+                "--uid",
+                "0",
+                "--gid",
+                "0",
+                "--cap-add",
+                "ALL",
+            ])
+            .args(["--dev-bind", "/", "/", "--ro-bind"])
+            .args([real.as_os_str(), at.as_os_str()])
+            .args([
+                "--ro-bind".as_ref(),
+                script.as_os_str(),
+                "/usr/bin/bwrap".as_ref(),
+            ])
+            .args(["--setenv", "PATH", "/usr/bin:/bin", "--"]);
+        command
+    };
+    let able = wrapped()
+        .arg(coganchor)
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .output()
+        .ok()?;
+    let able: serde_json::Value = serde_json::from_slice(&able.stdout).ok()?;
+    (able["fs"] == true).then(wrapped)
+}

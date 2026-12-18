@@ -9,9 +9,10 @@
 //! anchor on its target, over the edge between the two channels every turn of them shares
 //! ([`super::edges::Shared`]), its options the keys of `cog` and the call's `fence` and `cred`
 //! ([`crate::cog::options`]). Either way the cog is asked for the turn with `turn.start`, its
-//! output comes back as `turns.output` notifications, in base64, and its end as
-//! `turns.exited`; stopping it is the cog's `turn.stop`, which ends the turn and nothing else
-//! the cog runs. A channel or an edge lost under a turn ends it at once, with 255.
+//! output comes back as `turns.output` notifications, in base64, what fenced its program or
+//! its commands on its target as `turns.fenced`, ahead of what that program writes after, and
+//! its end as `turns.exited`; stopping it is the cog's `turn.stop`, which ends the turn and
+//! nothing else the cog runs. A channel or an edge lost under a turn ends it at once, with 255.
 //!
 //! A turn started with `callbacks`, a handle of some session's (`callbacks.open`), is given the
 //! cog's turn option `callbacks` (with its `clis` and `preload`), and every `turn.callback` its
@@ -409,6 +410,10 @@ async fn begun(
     let mut said = json!({"turn": turn, "sub": sub});
     if here && let Some(pid) = answer.get("pid").filter(|pid| pid.is_i64()) {
         said["pid"] = pid.clone();
+    }
+    // What put its fence up names no process: said of whichever machine its cog runs on.
+    if let Some(backend) = answer.get("backend").filter(|said| said.is_string()) {
+        said["backend"] = backend.clone();
     }
     Ok(said)
 }
@@ -828,8 +833,8 @@ async fn hand_on(
     }
 }
 
-/// Sends the session what the cog says of its turn, as `turns.output` and, last,
-/// `turns.exited`; then lets go of what the turn holds.
+/// Sends the session what the cog says of its turn, as `turns.output`, `turns.fenced` and,
+/// last, `turns.exited`; then lets go of what the turn holds.
 async fn relayed(
     session: Arc<Session>,
     turn: Arc<Turn>,
@@ -852,6 +857,7 @@ async fn relayed(
         said.insert("sub".into(), Value::from(sub.clone()));
         match method.as_str() {
             "turn.output" => session.notify("turns.output", Value::Object(said)),
+            "turn.fenced" => session.notify("turns.fenced", Value::Object(said)),
             "turn.exited" => {
                 exited = Some(said);
                 break;

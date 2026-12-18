@@ -120,8 +120,8 @@ struct NotInstalled(String);
 
 /// Runs `command` natively on the target `client` reaches, its streams `stdio` (standard
 /// input, output and error), on top of the target's own environment `env`, the turn's
-/// `signals` sent on to it; returns its status (127 where it is not installed there, having
-/// said so; 130 where it was given up on).
+/// `signals` sent on to it, and what fenced it there told to `started`; returns its status
+/// (127 where it is not installed there, having said so; 130 where it was given up on).
 pub fn drive(
     config: &AnchorConfig,
     command: &[OsString],
@@ -129,6 +129,7 @@ pub fn drive(
     stdio: [std::os::fd::RawFd; 3],
     env: &[(OsString, OsString)],
     signals: &Signals,
+    started: Option<&crate::fence::seat::Started>,
 ) -> anyhow::Result<i32> {
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
@@ -157,6 +158,7 @@ pub fn drive(
         &Watched {
             remote: client,
             signals,
+            started,
         },
         config,
         command,

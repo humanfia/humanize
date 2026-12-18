@@ -47,7 +47,9 @@ fn key_of(method: &str, params: &Value) -> Option<String> {
     match method {
         "exec.output" | "exec.exited" => named("exec").map(|exec| format!("exec:{exec}")),
         "tunnel.data" => named("tunnel").map(|tunnel| format!("tunnel:{tunnel}")),
-        "turn.output" | "turn.exited" => named("turn").map(|turn| format!("turn:{turn}")),
+        "turn.output" | "turn.fenced" | "turn.exited" => {
+            named("turn").map(|turn| format!("turn:{turn}"))
+        }
         "node.status" => named("edge").map(|edge| format!("status:{edge}")),
         "link.signal" => named("edge").map(|edge| format!("signal:{edge}")),
         _ => None,

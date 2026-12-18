@@ -148,6 +148,7 @@ pub fn turn(
             stdio,
             &seat.environ(),
             signals,
+            seat.started.as_deref(),
         )
     } else if config.elsewhere().map_err(anyhow::Error::msg)? {
         // The controller starts a harness on another machine there, as a cog of its own.
@@ -402,6 +403,8 @@ mod supervised {
             .map(|fence| Walls::around(fence, Path::new(shadow_root)))
             .transpose()?;
         if let Some(walls) = &walls {
+            // A supervised agent is walled in here by Landlock, whatever fences its commands on
+            // the target: said by the supervisor once the walls are up.
             env = walls.environ_over(env);
         }
         let launch = Launch {

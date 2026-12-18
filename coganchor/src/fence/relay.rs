@@ -561,20 +561,32 @@ fn refused(report: OwnedFd, why: &str) -> i32 {
 /// namespace. Its exit takes every remaining process with it. Where the network is cut,
 /// also carry loopback across the namespace's edge: through `directory` out, and over
 /// `inward`, the relay's end of the [`channel`], in. Where the program cannot be started, say
-/// why on `report` ([`refused`]).
+/// why on `report` ([`refused`]); once it is set up, just before it starts the program, say so
+/// on `ready` with one byte: the fence is up.
 pub fn main(
     directory: Option<&str>,
     report: RawFd,
     inward: Option<RawFd>,
+    ready: Option<RawFd>,
     argv: &[OsString],
 ) -> i32 {
     let Some(report) = reporting(report) else {
         eprintln!("hmz internal fence: --report {report} is not a pipe this process holds");
         return exit::USAGE;
     };
+    let ready = match ready.map(|fd| reporting(fd).ok_or(fd)).transpose() {
+        Ok(ready) => ready,
+        Err(fd) => {
+            eprintln!("hmz internal fence: --ready {fd} is not a pipe this process holds");
+            return exit::USAGE;
+        }
+    };
     #[cfg(target_os = "linux")]
     {
-        let kept: Vec<RawFd> = std::iter::once(report.as_raw_fd()).chain(inward).collect();
+        let kept: Vec<RawFd> = std::iter::once(report.as_raw_fd())
+            .chain(inward)
+            .chain(ready.as_ref().map(AsRawFd::as_raw_fd))
+            .collect();
         if let Err(why) = init(&kept) {
             return refused(report, &why);
         }
@@ -604,10 +616,15 @@ pub fn main(
     if let Some(signal) = crate::fence::wrap::pending_stop() {
         return crate::fence::seat::Ended::Signal(signal as i32).status();
     }
+    // The fence is up, and nothing of its setup is left to fail: said, and the descriptor
+    // closed before the program could hold it.
+    if let Some(ready) = ready {
+        let _ = std::fs::File::from(ready).write_all(b"!");
+    }
     let status = match program.spawn() {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
-            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()))
+            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()), || {})
         }
         Err(why) => {
             eprintln!(

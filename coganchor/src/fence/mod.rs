@@ -164,8 +164,8 @@ pub fn able() -> Able {
 }
 
 impl Backend {
-    /// The backend as `fence.able` says it.
-    fn name(self) -> &'static str {
+    /// The backend as `fence.able`, a turn's answer and a fenced program's report say it.
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Backend::Landlock => "landlock",
             Backend::Bwrap => "bwrap",

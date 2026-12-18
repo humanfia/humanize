@@ -271,6 +271,7 @@ async fn drain(replies: &mut Streaming<pb::ExecOut>) -> (Vec<u8>, Vec<u8>, pb::e
         match reply.msg.unwrap() {
             pb::exec_out::Msg::Output(output) if output.stream == 1 => out.extend(output.data),
             pb::exec_out::Msg::Output(output) => err.extend(output.data),
+            pb::exec_out::Msg::Fenced(_) => {}
             pb::exec_out::Msg::Exited(exited) => {
                 assert!(replies.message().await.unwrap().is_none());
                 return (out, err, exited.how.unwrap());

@@ -1362,6 +1362,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
     let watched = Watched {
         remote: &fake,
         signals: &signals,
+        started: None,
     };
     let said = std::thread::scope(|scope| {
         scope.spawn(|| {
@@ -1407,6 +1408,7 @@ fn a_short_command_given_up_on_is_given_up_on_at_once() {
     let watched = Watched {
         remote: &fake,
         signals: &signals,
+        started: None,
     };
     let said = std::thread::scope(|scope| {
         scope.spawn(|| {

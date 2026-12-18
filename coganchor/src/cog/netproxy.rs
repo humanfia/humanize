@@ -376,7 +376,7 @@ fn pump_inbound(events: Receiver<Event>, mut socket: TcpStream) {
                     let _ = socket.shutdown(Shutdown::Both);
                 }
             }
-            Event::Chunk(..) => {}
+            Event::Chunk(..) | Event::Fenced(_) => {}
             Event::End(_) => {
                 writable = false;
                 let _ = socket.shutdown(Shutdown::Write);

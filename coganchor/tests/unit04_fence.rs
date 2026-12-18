@@ -82,6 +82,138 @@ fn statuses_are_the_programs_or_the_wrappers_own() {
     assert_eq!(stderr(&bad), "hmz internal fence: not a fence's: nope\n");
 }
 
+/// What `--fenced-fd` says, and how the program ran: the program run as `internal fence --policy`
+/// put up by `sandbox`, with `--fenced-fd=3`, its descriptor 3 a pipe read here to its end, and
+/// the variables `env` set; `coganchor` itself run by `command`.
+fn reported_by(
+    mut command: Command,
+    policy: &str,
+    sandbox: &str,
+    env: &[(&str, &str)],
+    argv: &[&str],
+) -> (String, Output) {
+    use std::io::Read as _;
+    use std::os::unix::process::CommandExt as _;
+
+    // Close-on-exec at both ends, so that no program another test starts meanwhile holds one;
+    // the child takes its own copy of the writing end as its descriptor 3.
+    let (read, write) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).unwrap();
+    let writing = write.as_raw_fd();
+    command
+        .args([
+            "internal",
+            "fence",
+            &format!("--policy={policy}"),
+            &format!("--sandbox={sandbox}"),
+            "--fenced-fd=3",
+            "--",
+        ])
+        .args(argv);
+    command.envs(env.iter().copied());
+    // SAFETY: only dup2, which is async-signal-safe, runs between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::dup2(writing, 3) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("coganchor runs");
+    drop(write);
+    let mut said = String::new();
+    std::fs::File::from(read).read_to_string(&mut said).unwrap();
+    (said, child.wait_with_output().unwrap())
+}
+
+/// [`reported_by`] `coganchor` run as it is.
+fn reported(policy: &str, sandbox: &str, env: &[(&str, &str)], argv: &[&str]) -> (String, Output) {
+    let command = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+    reported_by(command, policy, sandbox, env, argv)
+}
+
+/// The backend that can hold paths here, Landlock first: what `internal able` says of each.
+fn holding() -> Option<&'static str> {
+    if landlock::able().fs {
+        return Some("landlock");
+    }
+    let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .output()
+        .ok()?;
+    let able: serde_json::Value = serde_json::from_slice(&able.stdout).ok()?;
+    (able["fs"] == true).then_some("bwrap")
+}
+
+#[test]
+fn what_put_the_fence_up_is_said_before_the_program_runs_and_never_by_it() {
+    let Some(sandbox) = holding() else {
+        eprintln!("skipped: neither Landlock nor bubblewrap can hold paths here");
+        return;
+    };
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let inside = std::fs::canonicalize(dir.path()).unwrap();
+    // The program writes to the descriptor it would hold, were it handed down.
+    let program = ["sh", "-c", "echo leaked >&3; echo ran"];
+    let walled = policy(&inside.to_string_lossy());
+    let (said, done) = reported(&walled, sandbox, &[], &program);
+    assert_eq!(said, format!("{sandbox}\n"), "{}", stderr(&done));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "ran\n");
+    // A fence that holds nothing: the program as it is, said so.
+    let (said, done) = reported(&policy("/"), sandbox, &[], &program);
+    assert_eq!(said, "open\n", "{}", stderr(&done));
+    assert_eq!(String::from_utf8_lossy(&done.stdout), "ran\n");
+    // No fence put up, nothing said, its backend chosen or not: the status says why.
+    let (said, done) = reported(r#"{"nope":1}"#, sandbox, &[], &program);
+    assert_eq!(said, "");
+    assert_eq!(done.status.code(), Some(126));
+    assert!(done.stdout.is_empty());
+    let (said, done) = reported(&walled, sandbox, &[("TMPDIR", "/dev/null")], &program);
+    assert_eq!(said, "", "{}", stderr(&done));
+    assert_eq!(done.status.code(), Some(126));
+    assert!(done.stdout.is_empty());
+}
+
+/// A bubblewrap that fails inside, once it has said it started what runs there -- a mount it
+/// cannot make -- puts no fence up: nothing is said, and the program never runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_bubblewrap_failing_inside_says_nothing_of_its_fence() {
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let inside = std::fs::canonicalize(dir.path()).unwrap();
+    // A mount it cannot make, for the program's fence alone: the one it is told to say what it
+    // started on.
+    let failing = "case \" $* \" in *\" --info-fd \"*) exec \"$REAL\" --ro-bind \
+                   /nonexistent-hmz-fenced /mnt \"$@\";; esac\nexec \"$REAL\" \"$@\"\n";
+    let coganchor = std::path::Path::new(env!("CARGO_BIN_EXE_coganchor"));
+    let Some(mut wrapper) = coganchor::fence::bubblewrap::program()
+        .ok()
+        .and_then(|real| common::bwrap_stood_in(&inside, failing, &real, coganchor))
+    else {
+        eprintln!("skipped: bubblewrap cannot hold paths here");
+        return;
+    };
+    wrapper.arg(coganchor);
+    let (said, done) = reported_by(
+        wrapper,
+        &policy(&inside.to_string_lossy()),
+        "bwrap",
+        &[],
+        &["sh", "-c", "echo ran"],
+    );
+    assert_eq!(said, "", "{}", stderr(&done));
+    assert!(
+        done.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&done.stdout)
+    );
+    assert_ne!(done.status.code(), Some(0));
+}
+
 #[test]
 fn a_scratch_left_a_link_out_is_refused_before_anything_runs() {
     if !landlock::able().fs {

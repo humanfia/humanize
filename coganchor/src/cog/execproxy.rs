@@ -26,6 +26,7 @@ use serde_json::Value;
 
 use crate::client::{Event, RemoteClient};
 use crate::cog::netproxy::{Conduit, Outlet, Remote, lock};
+use crate::fence::seat::Started;
 use crate::proto::json::from_os;
 use crate::proto::{CHUNK_SIZE, Meta, RemoteError, Stream};
 
@@ -94,10 +95,11 @@ pub struct ExecProxy {
 impl ExecProxy {
     /// Starts `request` on the target for stand-in `pid`, pumping through `fds` (its stdin,
     /// stdout, stderr). `tty` and the window size come from `fds[0]`; stdin is `/dev/null`
-    /// where `borrow_stdin` is false.
+    /// where `borrow_stdin` is false. What fenced it there is told to `told`, where given.
     ///
     /// The request goes out first: if the connection is gone this fails before any thread
     /// is started, and the descriptors are closed.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         client: Arc<RemoteClient>,
         pid: Pid,
@@ -106,11 +108,13 @@ impl ExecProxy {
         borrow_stdin: bool,
         done: Sender<Completion>,
         wake: RawFd,
+        told: Option<Arc<Started>>,
     ) -> io::Result<ExecProxy> {
-        ExecProxy::with(client, pid, request, fds, borrow_stdin, done, wake)
+        ExecProxy::with(client, pid, request, fds, borrow_stdin, done, wake, told)
     }
 
     /// [`ExecProxy::start`] over any [`Remote`].
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn with(
         remote: Arc<dyn Remote>,
         pid: Pid,
@@ -119,6 +123,7 @@ impl ExecProxy {
         borrow_stdin: bool,
         done: Sender<Completion>,
         wake: RawFd,
+        told: Option<Arc<Started>>,
     ) -> io::Result<ExecProxy> {
         let [stdin, stdout, stderr] = fds;
         // A copy of the wake pipe of the proxy's own, so the byte can never land in some
@@ -163,6 +168,7 @@ impl ExecProxy {
             stdin_pump,
             done,
             wake,
+            told,
         };
         spawn(format!("exec-out-{pid}"), move || output.run(events))
             .map_err(|error| unwatched(error, &stop))?;
@@ -258,6 +264,8 @@ struct Output {
     stdin_pump: Option<JoinHandle<()>>,
     done: Sender<Completion>,
     wake: OwnedFd,
+    /// Told what fenced the command on the target, where anyone is.
+    told: Option<Arc<Started>>,
 }
 
 impl Output {
@@ -295,6 +303,11 @@ impl Output {
             match event {
                 Event::Chunk(Stream::Stderr, data) => self.write(self.stderr.as_fd(), &data),
                 Event::Chunk(_, data) => self.write(self.stdout.as_fd(), &data),
+                Event::Fenced(backend) => {
+                    if let Some(told) = &self.told {
+                        told.reported(&backend, true);
+                    }
+                }
                 Event::End(_) => {}
                 Event::Done(Ok(reply)) => return Ending::from_reply(&reply),
                 Event::Done(Err(error)) => {
@@ -483,6 +496,7 @@ mod tests {
             borrow_stdin,
             done_tx,
             wake.as_raw_fd(),
+            None,
         )
         .unwrap();
         let anchor = opened.recv_timeout(WAIT).unwrap();
@@ -657,6 +671,7 @@ mod tests {
             true,
             done_tx,
             wake.as_raw_fd(),
+            None,
         );
         assert_eq!(result.err().unwrap().kind(), io::ErrorKind::BrokenPipe);
         assert_eq!(Stdio::drain(&mut stdio.stdout), b"");

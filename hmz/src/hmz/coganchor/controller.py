@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 #: The controller protocol version this side speaks, said in `session.hello`.
-PROTOCOL = "2.4.0"
+PROTOCOL = "2.5.0"
 
 #: What a client of the controller is.
 type Kind = Literal["daemon", "worker", "cli"]
@@ -1094,6 +1094,9 @@ class Controller:
         if isinstance(pid, int) and not isinstance(pid, bool):
             turn.pid = pid
             _here.add(turn)
+        backend = said.get("backend")
+        if isinstance(backend, str):
+            turn.backend = backend
         return turn
 
     def sessions_migrate(self, turn: str, to_harness: str) -> dict[str, Any]:
@@ -1466,11 +1469,31 @@ class Turn(_Running):
     """An agent's command the controller runs as a turn of a cog (`turns.start`).
 
     `pid` is its program's process where the cog of this machine forked it here: a child of
-    that cog, which every turn of this machine shares, and never of the controller.
+    that cog, which every turn of this machine shares, and never of the controller. `backend`
+    is what put its fence up on the machine its cog ran it on, as that cog answered:
+    `landlock`, `bwrap` or `seatbelt`, or "" for a turn its cog fenced nowhere there. `fenced`
+    is what its target said fenced its program there, or the commands it ran there, as
+    `turns.fenced` said it: each `(backend, command)` once, in the order said, `backend` one
+    of `landlock`, `bwrap`, `seatbelt`, or `open` where the fence drawn there held nothing,
+    and `command` whether it was a command the program ran there rather than the program
+    itself.
     """
 
     _METHODS = "turns"
     _KEY = "turn"
+
+    backend: str = ""
+    fenced: tuple[tuple[str, bool], ...] = ()
+
+    def _told(self, method: str, params: dict[str, Any]) -> None:
+        """Takes one notification, `turns.fenced` among them."""
+        if method == "turns.fenced":
+            backend = params.get("backend")
+            if isinstance(backend, str):
+                # Said once and kept: one reading it on another thread sees all or none.
+                self.fenced = (*self.fenced, (backend, params.get("command") is True))
+            return
+        super()._told(method, params)
 
 
 #: The turns this process has started that run on this machine.
