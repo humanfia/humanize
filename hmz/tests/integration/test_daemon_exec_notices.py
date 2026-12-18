@@ -1,8 +1,8 @@
 """Notices of epics run on exec hosts, which go as soon as their epic has ended.
 
-Each run here is a real `python -m hmz exec` against a daemon of the test's own, in this
+Each run here is a real `python -m hmz run` against a daemon of the test's own, in this
 process, which asks its own hosts how they stand as this machine's daemon does. The host of an
-`hmz exec` is gone by the time anybody next looks: what it said as it went is what its notice
+`hmz run` is gone by the time anybody next looks: what it said as it went is what its notice
 is made of.
 """
 
@@ -15,7 +15,7 @@ import pytest
 
 from hmz.daemon import routing
 from hmz.daemon.api import notices
-from tests.integration.doubles_core import hmz_exec, write_flow
+from tests.integration.doubles_core import hmz_run, write_flow
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,7 +38,7 @@ async def quick(task, *, agents, envs, params, ctx):
 @pytest.mark.parametrize(
     ("task", "status", "kind"), [("win", 0, "done"), ("fail it", 1, "failed")]
 )
-def test_an_epic_of_hmz_exec_is_noticed_though_its_host_went_as_it_ended(
+def test_an_epic_of_hmz_run_is_noticed_though_its_host_went_as_it_ended(
     task: str,
     status: int,
     kind: str,
@@ -53,7 +53,7 @@ def test_an_epic_of_hmz_exec_is_noticed_though_its_host_went_as_it_ended(
     watched.look()
     before = watched.last
 
-    ran = hmz_exec("-f", flow, "-p", "budget.cost=1", task)
+    ran = hmz_run("-f", flow, "-p", "budget.cost=1", task)
 
     assert ran.returncode == status, ran.stderr
     # Its host goes once it sees itself idle, a moment after: nobody is left to ask.

@@ -78,7 +78,7 @@ An agent mixin is named by its class's name in kebab case without `AgentMixin`:
 | `ask-user-hook` | `AskUserHookAgentMixin` |
 
 List a mixin only where your agent class does what it promises. The whole format is
-[`hmz.toml`](/reference/hmz-toml#harness-driver).
+[`hmz.toml`](../reference/hmz-toml.md#harness-driver).
 
 ### Naming the modules
 
@@ -137,6 +137,43 @@ home built for one run (`merged`, `merger`), the preload that watches a Node CLI
 (`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.model`, and nothing else of hmz's.
 
+### What a turn spends
+
+Budgets and cost figures count what your driver reports, attempt by attempt. Each try of a
+turn is an attempt: a retry, a try at a place the turn falls back to, a goal. What a failed
+attempt spent counts too. Report spending in two places:
+
+| When | How | What it says |
+| --- | --- | --- |
+| A request comes back | `self._spends(usage, model=...)` | Its tokens as a `Usage` by kind, and the model that served it as the CLI names it. Leave `model` out where the CLI does not say; the tokens then count at the agent's own model. |
+| An answer ends | the `result` event, or a `failed` event on a `StreamSessionBase` | Its `spent` by kind and its `tokens` by model: what the answer cost since the answer before it. Where your CLI says each model's spending by kind, put it in `models`. Without `models`, when `tokens` names one model, all of `spent` is that model's. A `failed` event that says none of these is no end: it settles nothing. |
+
+hmz charges each answer, kind by kind, the larger of the two, so a `result` that repeats what
+was reported as the turn went adds nothing. Report each request once: a report is of new
+spending, late ones too, and one after a `result` belongs to the next answer. A `Usage` reports only the kinds it names: report
+a request known to have cost nothing as its kinds at `0`, never as an empty `Usage`. A CLI
+whose one reader serves every session of an agent can report a request after its turn ended:
+pass that turn's attempt, which `self._attempting()` answers while the turn runs, as `to=`.
+Never guess a model: leave `model` out until the CLI names it. If your CLI states exactly what
+each answer cost, model by model, pass that to `Attempt.states` with `whole=True`: it then
+supersedes what was reported of the answer. Charge only what you can say exactly, and never
+apportion what you cannot. If you read both per-request reports and the CLI's totals, the
+charge is exact only where they reconcile: every request you settle has an id, its final usage
+and one model whose total rose, and the requests settled at each model add up, kind by kind, to
+what its total rose by. Anywhere else, such as a request whose model or end you cannot tell,
+one the CLI never showed, or one you cannot tell is still being written, charge what you can
+say and call `Attempt.inexact()`. The attempt's charge is then told as not exact, which a strict
+cap does not take as what was spent. hmz does the same for a try left while some of what you
+reported of it is settled by no end. If your agent's goal is a prompt of its own, take it with
+`self._goal_turn(prompt)` from `_pursue`, so that the turn holds the conversation as the goal
+did.
+
+An agent's `attributes` property says whether every token its turns spend is reported at the
+model that served it. It is `False` unless your agent overrides it. Answer `True` only where
+your driver names the serving model of every request, and the CLI spends on no model of its
+own choosing, such as its own subagents, that it does not report. Where it is `False`, what
+the agent's turns cost is never known: their `Usage.cost_complete` is `false`.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them
@@ -147,7 +184,7 @@ with `isinstance`; a harness whose driver is not one does not do that:
 | `CanListModels` | `listing()` | `Listing(read, advisory=())` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
 | `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. |
 | `CanAdopt` | `adoption()` | `Adoption(logs, ident, placed, stored, carried, package)` | Where it keeps the sessions a person had of it, for a chat to list and carry one on: the globs of its logs (taking `{plain}` and `{quoted}`, the workspace spelled as it spells a directory), what reads an id off a log's path, or the database its sessions are rows of. |
-| `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when. |
+| `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None, tier=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when, and at which service tier. |
 | `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. |
 | `CanHarnessFlows` | `flowing()` | `Flowing(configure=None, reasonless=False, unoffered=None)` | How a flow's session sets it up: the config fields to change for the hooks hung on it, whether a refusal reaches it with no reason, and why a fence keeps a turn from the flow's tools. |
 | `CanInstall` | `installing()` | `Installing(modules, missing, requirement, programless, ready)` | What says it is installed beyond its program on `PATH`: modules of this Python, the line that adds them, and whether it starts no program at all. |
@@ -159,13 +196,18 @@ A driver answers the same record every time it is asked. Every field of each is 
 
 ## How hmz loads a driver
 
-A driver is found in four places, each searched for directories and archives whose `hmz.toml`
+A project can keep sources in `.hmz/harnessdrivers/`. Listing reads their manifests and
+shows them as skipped. Review the code before running
+`hmz driver harness install ./.hmz/harnessdrivers/ID`. This installs an independent copy
+for all projects. It must contain no symbolic links or local dependency references.
+Reinstall after edits and restart any process that loaded the previous copy.
+
+Active drivers are found in three places, each searched for directories and archives whose `hmz.toml`
 says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `local` | `.hmz/harnessdrivers/` of the workspace | Put it there: it is used as it is. |
-| `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz harness-drivers install` of a path or URL. |
+| `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz driver harness install` of a path or URL. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
 | `builtin` | Inside hmz, `hmz/harnessdrivers/builtin/` | Shipped with it. |
 
@@ -180,9 +222,8 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
   nothing on it. `uv` must be on the daemon's `PATH`.
-  `hmz harness-drivers install` installs them, and so does the first turn of a driver found in
-  a workspace; until then, asking what the driver is refuses it rather than installing
-  anything. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
+  `hmz driver harness install` prepares dependencies. The first turn of an active driver
+  installs any missing dependencies. Listing alone never installs them. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
   after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
   them is said where the harness is offered, with the line that adds them.
 - A driver that loaded is kept for as long as the process runs: every agent and config made
@@ -197,8 +238,8 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   and the log says why; otherwise it is left out: its harness is no harness anybody can run,
   and every other harness is as it was. Building an agent of it says why. It is not tried again
   until its `hmz.toml` is edited, and then its modules are imported afresh.
-- Listing drivers reads only their `hmz.toml` files; `hmz harness-drivers list` also says
-  whether each loads.
+- `hmz driver harness list` attempts to import active and shadowed drivers to report
+  load errors. The daemon also does this when answering install and remove requests.
 
 ## Bind a role to one driver
 
@@ -350,29 +391,29 @@ class EchoCliDriver:
 
 Both files are in hmz's repository under `e2e/harnessdrivers/echo-cli/`, and
 `hmz/tests/integration/test_agents_harness_driver.py` drives them against a stand-in `echo-cli`.
-Copy the directory into `.hmz/harnessdrivers/` of a workspace, put an `echo-cli` on `PATH`, and
-it is a harness:
+Put an `echo-cli` on `PATH` and install the example from the repository root:
 
 ```sh
-hmz harness-drivers list
-hmz harness-drivers show echo
-hmz exec -f my-flow -a coder=echo/echo-small "say hello"
+hmz driver harness install ./e2e/harnessdrivers/echo-cli
+hmz driver harness list
+hmz driver harness show echo
+hmz run -f my-flow -a coder=echo/echo-small "say hello"
 ```
 
 ## Publish and install
 
-`hmz harness-drivers install` takes:
+`hmz driver harness install` takes:
 
 | Source | Example |
 | --- | --- |
-| A directory | `hmz harness-drivers install ./my-cli-driver` |
-| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz harness-drivers install ./my-cli-driver.tar.gz` |
-| A git repository | `hmz harness-drivers install git+https://github.com/alex/my-cli-driver@v1.0.0` |
-| An archive's URL | `hmz harness-drivers install https://example.com/my-cli-driver.tar.gz` |
+| A directory | `hmz driver harness install ./my-cli-driver` |
+| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz driver harness install ./my-cli-driver.tar.gz` |
+| A git repository | `hmz driver harness install git+https://github.com/alex/my-cli-driver@v1.0.0` |
+| An archive's URL | `hmz driver harness install https://example.com/my-cli-driver.tar.gz` |
 
-Installing copies the driver into the user's place in place of one installed under the same
-id, with its dependencies; `hmz harness-drivers remove <id>` takes it away. Neither runs while
-an epic is going. A driver of the workspace's or hmz's own is not installed, and is not removed.
+Installing replaces the user copy under the same id and prepares its dependencies.
+`hmz driver harness rm <id>` removes that copy. Project sources and built-ins stay
+in place. Neither command runs while an epic is going.
 
 ## Read hmz's own
 
@@ -396,6 +437,6 @@ under `builtin/`, its constant and its protocol, and its effects to
 
 ## Next
 
-- [Agent roles](/builder/agents): declare the agents a flow drives.
-- [Env drivers](/builder/env-drivers): the same kind of package, for the machines environments are on.
-- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.
+- [Agent roles](agents.md): declare the agents a flow drives.
+- [Env drivers](env-drivers.md): the same kind of package, for the machines environments are on.
+- [`hmz.toml`](../reference/hmz-toml.md#harness-driver): every key of a driver's `hmz.toml`.

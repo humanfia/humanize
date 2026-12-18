@@ -9,12 +9,12 @@ import pytest
 from textual.widgets import OptionList
 
 import hmz.reach.local
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.daemon import linked, routing
 from hmz.runtime import Holding, Host
 from hmz.runtime.epic import Epic
 from hmz.tui import Humanize
-from hmz.tui.pick import Epics
+from hmz.tui.pick.epics import Epics
 from hmz.tui.settings import Adjusts
 from tests.integration.doubles_tui import (
     OWN,

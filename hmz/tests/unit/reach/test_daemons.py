@@ -31,7 +31,7 @@ from hmz.reach.daemons import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: A secret, as a daemon's `hmz daemon secrets generate` prints one.
+#: A secret, as a daemon's `hmz secret create` prints one.
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 
@@ -96,7 +96,7 @@ def trust(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 @pytest.fixture
 def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """The settings file, as a dict that `read` and `changes` read and write."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     file: dict[str, Any] = {"other": {"kept": True}}
 
@@ -115,7 +115,7 @@ def held(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch) -> None:
     """An ssh config naming `gpu` and `box.one`."""
-    from hmz.coganchor.machines import sshconfig
+    from hmz.reach import sshconfig
 
     def aliases(*_: object) -> list[str]:
         return ["gpu", "box.one", "local"]
@@ -403,12 +403,15 @@ def _stands(remotes: Remotes, name: str, state: str) -> dict[str, str]:
 def test_a_daemon_is_reached_and_its_client_called(
     held: dict[str, Any], reached: list[str], trust: SimpleNamespace
 ) -> None:
-    from hmz.rpc import RpcError
+    from hmz.rpc import Closed, RpcError, Unsent
 
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
     _Peer.ANSWERS = {
         "settings.set": {"btw": "x"},
         "epic.stop": RpcError(404, "There is no epic e1.", {"epic": "e1"}),
+        "epic.start": RpcError(409, "this host has closed", {"lost": True}),
+        "runs.get": Closed("gone"),
+        "hosts.list": Unsent("gone"),
     }
     remotes = Remotes(version="1.2.3")
     try:
@@ -426,6 +429,18 @@ def test_a_daemon_is_reached_and_its_client_called(
         with pytest.raises(Refused, match=r"There is no epic e1\.") as refused:
             client.call("epic.stop", {})
         assert getattr(refused.value, "code", None) == 404
+        # Carried and lost on its way back, said apart from a refusal: it may have been
+        # carried out.
+        with pytest.raises(Refused, match="this host has closed") as lost:
+            client.call("epic.start", {})
+        assert lost.value.data == {"lost": True}
+        with pytest.raises(Refused, match="the daemon went away") as lost:
+            client.call("runs.get", {})
+        assert (lost.value.code, lost.value.data) == (503, {"lost": True})
+        # Never sent: refused, nothing of it carried out.
+        with pytest.raises(Refused, match="the daemon went away") as unsent:
+            client.call("hosts.list", {})
+        assert unsent.value.data == {}
 
         heard: list[tuple[str, dict[str, Any]]] = []
         client.heard(lambda method, params: heard.append((method, params)))
@@ -440,8 +455,10 @@ def test_a_daemon_is_reached_and_its_client_called(
             time.sleep(0.01)
         assert heard == [("epic.event", {"a": 1})]
         client.close()
-        with pytest.raises(Refused, match="the daemon went away"):
+        # Never sent once it had closed: nothing of it was carried out.
+        with pytest.raises(Refused, match="the daemon went away") as unsent:
             client.call("settings.get")
+        assert unsent.value.data == {}
         # Another client of the same session goes on.
         assert remotes.client("box").call("settings.set") == {"btw": "x"}
         assert reached == ["unix:/run/box.sock"]
@@ -693,3 +710,14 @@ def test_a_batch_carries_no_reports_where_none_were_ever_answered() -> None:
     assert carried(["general"], settings=settings, nous={}, runtimes={}) == [
         ("settings.set", {"details": False})
     ]
+
+
+def test_a_daemon_that_closes_before_it_says_hello_is_a_reset_not_a_refusal() -> None:
+    from hmz.reach.daemons import Client
+    from hmz.rpc.pipe import SocketPipe
+
+    ours, theirs = socket.socketpair()
+    theirs.close()
+
+    with pytest.raises(ConnectionResetError, match="closed before it said hello"):
+        Client.over(SocketPipe(ours, trusted=True))

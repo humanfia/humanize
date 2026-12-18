@@ -5,7 +5,7 @@ description: Look up every key of settings.toml, with its type, its default and 
 
 # settings.toml
 
-Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` under `$XDG_CONFIG_HOME/hmz`, or `~/.config/hmz` if `XDG_CONFIG_HOME` is unset. The interfaces write most keys for you; see [Settings](/user/settings).
+Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` under `$XDG_CONFIG_HOME/hmz`, or `~/.config/hmz` if `XDG_CONFIG_HOME` is unset. The interfaces write most keys for you; see [Settings](../user/settings.md).
 
 ## File rules
 
@@ -20,7 +20,7 @@ Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` u
 | Exists but unreadable or invalid TOML | Never overwritten. Fix or remove the file. |
 | `settings.yaml` from an earlier release | `hmz migrate` can convert it to `settings.toml` with mode `0600` and drop YAML nulls. The YAML file stays until you separately approve cleanup. An existing TOML file takes precedence. |
 | Failed write | A change to `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`, or a runtime is refused with an error naming the file. Any other change stays in effect for the running process only, with no error. |
-| Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](/reference/files). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
+| Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](files.md). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
 
 A writer waits up to 30 seconds for the lock, then writes without it.
 
@@ -114,33 +114,34 @@ Every top-level key except `workspaces` applies to the whole machine.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `enable_sentry` | boolean | absent (unasked) | Send error reports. The terminal interface asks on first start. No environment variable overrides it. See [Report a problem](/user/reporting). |
+| `enable_sentry` | boolean | absent (unasked) | Send error reports. The terminal interface asks on first start. No environment variable overrides it. See [Report a problem](../user/reporting.md). |
 | `details` | boolean | `false` | Show every tool call and thinking step of a turn, not only responses. Only `true` enables it. |
-| `harness_sessions` | boolean | `false` | Include standalone coding CLI sessions in a folder's chat list. Only `true` enables it. See [Continue sessions from other CLIs](/user/harness-sessions). |
+| `harness_sessions` | boolean | `false` | Include standalone coding CLI sessions in a folder's chat list. Only `true` enables it. See [Continue sessions from other CLIs](../user/harness-sessions.md). |
 | `every_epic` | boolean | `false` | Make `/epics` in the terminal list epics from the whole machine, not only the current folder. Only `true` enables it. |
-| `ai_chan` | string | `""` | Nous used for the last Ai-chan conversation: a nous name or `<harness>[@<account>]/<model>[:<effort>]`. Written by the daemon; new conversations start with it. See [Ai-chan](/user/ai-chan). |
-| `chat.prefer` | `native` or `flow` | `native` | Meaning of `$<name>` in a chat when it matches both a harness skill and a flow. Other values read as `native`. A chat's own choice overrides this. See [Commands, skills and files in a chat](/user/chat-input). |
+| `ai_chan` | string | `""` | Nous used for the last Ai-chan conversation: a nous name or `<harness>[@<account>]/<model>[:<effort>]`. Written by the daemon; new conversations start with it. See [Ai-chan](../user/ai-chan.md). |
+| `chat.prefer` | `native` or `flow` | `native` | Meaning of `$<name>` in a chat when it matches both a harness skill and a flow. Other values read as `native`. A chat's own choice overrides this. See [Commands, skills and files in a chat](../user/chat-input.md). |
 | `chat.titles` | boolean | `true` | `false`: a new chat keeps the first line of its first message as its title, and its agent is not asked for a short one. Edited by hand only. |
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
-| `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz exec`, and the SDK. See [`daemons`](#daemons). |
-| `listen` | list of strings | `[]` | Extra listeners opened by this machine's daemon beside its socket. See [`listen`](#listen). |
+| `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz run`, and the SDK. See [`daemons`](#daemons). |
+| `listen` | list of strings | `[]` | Listeners `hmz daemon serve` opens for this machine's daemon. See [`listen`](#listen). |
 | `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
-| `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](/user/environment-panels). |
+| `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](../user/environment-panels.md). |
 | `nous` | mapping | `{}` | Retries, fallback, and virtual nous. See [`nous`](#nous). |
 | `clis` | mapping | `{}` | Custom coding CLIs. See [`clis`](#clis). |
 | `runtimes` | mapping | `{}` | Saved machines where environments run. See [`runtimes`](#runtimes). |
 | `backup` | mapping | no targets | Git repositories where epics are backed up. See [`backup`](#backup). |
 | `releases` | string or `false` | `"https://pypi.org/pypi/hmz/json"` | Where Humanize checks for its newest release, at most once every 24 hours: a URL (holding `://`) or a file path. `false` or `""` stops the check. Edited by hand only. |
-| `prices` | string or `false` | `"https://openllmprices.com/data/prices.json"` | Where the price list behind [cost](/user/usage) and money [budgets](/user/budgets) comes from, fetched at most once every 24 hours: a URL or a file path. `false` or `""` stops fetching. Edited by hand only. |
+| `prices` | string or `false` | `"https://openllmprices.com/data/prices.json"` | Where the price list behind [cost](../user/usage.md) and money [budgets](../user/budgets.md) comes from, fetched at most once every 24 hours: a URL or a file path. `false` or `""` stops fetching. Edited by hand only. |
+| `strict_cost_caps` | boolean | `false` | `true`: a cost limit Humanize cannot hold refuses the epic instead of being warned of. Each run reads it once, as it is checked or starts. See [Strict cost caps](../user/budgets.md#strict). Edited by hand only. |
 | `scan_harnesses` | boolean | `true` | `false`: the daemon does not ask installed harnesses for their models as it starts; models appear only when you scan. Edited by hand only. |
 | `sessions_in_epic` | boolean | `true` | `false`: each harness keeps its sessions in its own home, and Humanize keeps none inside the epic. Edited by hand only. |
 | `watchdog` | number of seconds | absent: `900`; `360` for `dsh` | How long a turn may stay silent before the watchdog acts, for every harness. `0` or less turns the watchdog off. A value that is not a number is ignored. Edited by hand only. |
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
-| `ssh_reuse` | boolean | `true` | `true`: every `ssh` Humanize runs to one host shares one connection (`ControlMaster=auto`, `ControlPersist=120`). `false` turns sharing off, also for the `coganchor` a session starts. Edited by hand only. |
+| `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
-| `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`. Do not edit. |
+| `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
 
@@ -159,7 +160,7 @@ Set terminal notifications with `/settings notifications`. Only the terminal int
 | `kinds.listening` | boolean | `true` | Notify when a flow waits for what you say next. |
 | `system` | boolean | `true` | Also show operating system notifications. |
 
-Only `false` disables a notice. See [Notifications](/user/notifications).
+Only `false` disables a notice. See [Notifications](../user/notifications.md).
 
 ### `tui` {#tui}
 
@@ -171,34 +172,34 @@ Set these with `/settings themes` and `/settings language`. Only the terminal in
 | `appearance` | string | `auto` | Which side is drawn: `auto`, `light`, `dark`, or `terminal` for the terminal's own colours. |
 | `language` | string | `""` | `en`, `zh-Hans` or `zh-Hant`; empty follows `LC_ALL`, `LC_MESSAGES` or `LANG`. |
 
-Any other value reads as the default. `TEXTUAL_THEME` and `NO_COLOR` override `theme` and `appearance`. See [Themes and language](/user/themes).
+Any other value reads as the default. `TEXTUAL_THEME` and `NO_COLOR` override `theme` and `appearance`. See [Themes and language](../user/themes.md).
 
 ### `daemons` {#daemons}
 
-Add remote daemons with `/settings daemons` or `hmz daemons add`. The app and browser page keep their own lists. See [Connect to other machines](/user/daemons).
+Add remote daemons with `/settings daemons` or `hmz remote add`. The app and browser page keep their own lists. See [Connect to other machines](../user/daemons.md).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `name` | string | Daemon name. Starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. Cannot be `local`. Must be unique. |
-| `routes` | list of strings | Routes tried in order (at least one). See [Daemon and wire](/reference/daemon). |
-| `secret` | string | The [named secret](/reference/daemon#named-secrets) that daemon made for this machine. Needed for `tcp` and `p2p` routes; absent when every route is trusted. |
+| `routes` | list of strings | Routes tried in order (at least one). See [Daemon and wire](daemon.md). |
+| `secret` | string | The [named secret](daemon.md#named-secrets) that daemon made for this machine. Needed for `tcp` and `p2p` routes; absent when every route is trusted. |
 
 Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries an earlier release wrote in its ssh form (with the keys `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`) are still read, and rewritten in this form on the next write. Entries v0.3.0 wrote are read as follows, and rewritten on the next write: `stdio:ssh://…` becomes `ssh://…`, `stdio:wsl…` becomes `wsl…`, `stdio:local` becomes `unix:`, `tcp` routes are kept but need a `secret`, `ws`, `wss`, `easytier`, `relay` and `webrtc` routes are dropped, and so is `id`. An entry left with no route is dropped.
 
 ### `listen` {#listen}
 
-Each item is a listener spec. If empty, the daemon listens only on its local socket.
+Each item is a listener spec, which the network connector of `hmz daemon serve`, or of the service `hmz daemon install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
 
 | Spec | Listener |
 | --- | --- |
 | `tcp://<address>:<port>` | TCP, under TLS with a secret |
 | `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
 
-Port `0` selects any free port. Invalid specs are skipped and logged by the daemon. A listener opens only while the daemon has at least one secret; make one with `hmz daemon secrets generate <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](/user/daemon).
+Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](../user/daemon.md).
 
 ### `ice_servers` {#ice-servers}
 
-A list of ICE server entries for `p2p` routes, used on top of a built-in list of public STUN servers. See [Daemon and wire](/reference/daemon#p2p).
+A list of ICE server entries for `p2p` routes, used on top of a built-in list of public STUN servers. See [Daemon and wire](daemon.md#p2p).
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -208,7 +209,7 @@ A list of ICE server entries for `p2p` routes, used on top of a built-in list of
 
 ### `sandbox` {#sandbox}
 
-Humanize never writes this key. See [The sandbox](/user/sandbox).
+Humanize never writes this key. See [The sandbox](../user/sandbox.md).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -243,13 +244,15 @@ Located under `workspaces.<path>.flows.<flow>`.
 
 Saving a flow setup updates `flow` and replaces that flow's entry, carrying over any omitted keys from the existing file.
 
-The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz exec` and the SDK ignore `workspaces`.
+A client of the daemon reads one entry with `settings.get`, given the workspace and the flow by the exact key it is kept under, which answers it as `remembered` without finding or loading the flow. A flow on offer is set up with `flows.setup`, which checks it against what it declares; a flow given by its path or a repository ref, which nothing offers, is set up with `settings.set`, given the workspace, the flow and `remembered`, which checks each agent, the budget and each backup target's name.
 
-See [Start an epic](/user/epics), [Budgets](/user/budgets), and [Trace a run with Exomyth](/user/tracing).
+The app and terminal interface read these entries to configure epics. In the terminal, a flow starts without prompting only when its entry is complete: agent roles match the flow, all required environment roles are set, parameters validate, and a budget is present. `hmz run` and the SDK ignore `workspaces`.
+
+See [Start an epic](../user/epics.md), [Budgets](../user/budgets.md), and [Trace a run with Exomyth](../user/tracing.md).
 
 ## `nous`
 
-Maps a nous name to retry and fallback rules. A name is either a concrete nous (`<harness>[@<account>]/<model>[:<effort>]`) or a virtual nous matching `[A-Za-z][A-Za-z0-9_.-]*` that is not a harness name. See [Nous: models, retries and fallback](/user/nous).
+Maps a nous name to retry and fallback rules. A name is either a concrete nous (`<harness>[@<account>]/<model>[:<effort>]`) or a virtual nous matching `[A-Za-z][A-Za-z0-9_.-]*` that is not a harness name. See [Nous: models, retries and fallback](../user/nous.md).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -278,15 +281,17 @@ Each node is either a use node or a balance node, plus routing edges:
 | `on` | mapping | Edges mapping a fault class (or `*` for any other failure) to the next node ID. |
 | `next` | string | Shorthand for `on` with only `*`. |
 
-See [Agents and harnesses](/reference/agents) for fault classes.
+See [Agents and harnesses](agents.md) for fault classes.
 
 A virtual nous may name other virtual nous at most 32 levels deep. A walk that goes deeper, re-enters a name, or reaches a virtual nous with no entry fails at that point with the fault `missing`, which follows the node's `missing` or `*` edge.
+
+A flow run reads `nous` once, as it starts, and walks every turn of every agent through that reading, retries included, until it ends. A change saved while it runs applies to the next run, a resumed run included. A chat reads `nous` again at each turn.
 
 An entry is ignored if its name is invalid, its graph is invalid, a concrete nous defines `graph`, a virtual nous omits `graph`, or a concrete nous has `tries` set to `0` and no `then`. Negative or non-numeric `tries` and `timeout` values read as `0`. Unknown `policy` values read as `exponential-jitter`.
 
 ## `clis`
 
-Maps a custom coding CLI name to the command that starts it. The CLI must speak the Agent Client Protocol. See [Gateways, LiteLLM and custom CLIs](/user/gateways).
+Maps a custom coding CLI name to the command that starts it. The CLI must speak the Agent Client Protocol. See [Gateways, LiteLLM and custom CLIs](../user/gateways.md).
 
 A value is either a command (list of strings) or a mapping:
 
@@ -298,11 +303,11 @@ A value is either a command (list of strings) or a mapping:
 
 Editing a CLI in the interfaces preserves `hosts` and `state`.
 
-When the file is read, Humanize fixes two kinds of mistakes in it and logs each fix: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
+Humanize fixes two kinds of mistakes in it: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Reading the file never changes it: an entry is read fixed, and the next write of the file, of any setting, writes it fixed and logs each fix. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
 
 ## `runtimes`
 
-Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtimes drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](/user/runtimes) and [Environments and runtimes](/reference/environments).
+Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtime drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](../user/runtimes.md) and [Environments and runtimes](environments.md).
 
 Every runtime has these fields:
 
@@ -377,7 +382,7 @@ Requires `host` or `alias`.
 
 ## `backup`
 
-Git repositories for epic backups, read whenever an epic starts. See [Back up to git](/user/backups).
+Git repositories for epic backups, read whenever an epic starts. See [Back up to git](../user/backups.md).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -392,5 +397,5 @@ Invalid targets and duplicate target names are skipped. Default entries that do 
 
 ## Related
 
-- [Environment variables](/reference/environment): environment variables read by `hmz`.
-- [Files on disk](/reference/files): all other files in the Humanize home directory.
+- [Environment variables](environment.md): environment variables read by `hmz`.
+- [Files on disk](files.md): all other files in the Humanize home directory.

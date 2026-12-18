@@ -130,8 +130,8 @@ class SlurmConfig(MachineConfig):
       memory: How many bytes of memory, or None for the default; asked in whole MiB.
       gpus: How many GPUs.
       constraint: The node features it needs, as `--constraint` takes them, or "".
-      python: A Python of at least 3.12 on the job's node, for nodes whose own are older:
-        absolute, or under `~/`; "" for whatever the node has.
+      python: Accepted and not used: `coganchor` needs no Python on a node. If set, absolute,
+        or under `~/`.
       via: Accepted and not used, one of :data:`VIA`: the controller picks how the job's
         node is reached.
       sbatch_args: What else `sbatch` is told, ahead of what the job asks for.

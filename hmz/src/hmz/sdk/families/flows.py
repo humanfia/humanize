@@ -10,6 +10,8 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from hmz.model.kinds import AgentSpec, EnvSpec
+
 __all__ = [
     "Account",
     "AgentRole",
@@ -22,6 +24,7 @@ __all__ = [
     "Forked",
     "Model",
     "Offered",
+    "Parsed",
     "Running",
 ]
 
@@ -123,6 +126,8 @@ class Declared:
     resumable: bool
     resumes: bool
     """Whether an epic of it there is to be picked up now."""
+    resumed: str
+    """The epic a run of it with `resume=True` picks up, by name, or "" for none."""
     agents: tuple[AgentRole, ...]
     envs: tuple[EnvRole, ...]
     params: dict[str, Any]
@@ -149,6 +154,16 @@ class Checked:
     """The backup targets it would go to."""
     unreadable: str
     """Every limit of the budget nothing it drives can enforce, in words, or ""."""
+    answer: dict[str, Any]
+    """Everything the daemon answered."""
+
+
+@dataclass(frozen=True)
+class Parsed:
+    """`-a` and `-e` read as a run reads them, each resolved on the daemon's machine."""
+
+    agents: tuple[AgentSpec, ...]
+    envs: tuple[EnvSpec, ...]
     answer: dict[str, Any]
     """Everything the daemon answered."""
 
@@ -182,6 +197,8 @@ class Backends:
     """Each harness that could be installed, and what it runs."""
     envs: tuple[str, ...]
     """Every env driver an environment can be put on, as `-e` spells each."""
+    swarms: tuple[str, ...]
+    """The harnesses, installed or not, whose turns can run wide, as a fleet."""
     answer: dict[str, Any]
     """Everything the daemon answered."""
 
@@ -194,6 +211,8 @@ class Forked:
     """What was done, in the daemon's words."""
     at: str
     """Where the copy is."""
+    name: str
+    """The qualified name of the copy, including any requested entry key."""
 
 
 def _models(said: Sequence[Mapping[str, Any]]) -> tuple[Model, ...]:
@@ -207,6 +226,7 @@ def _declared(said: Mapping[str, Any]) -> Declared:
         description=said["description"],
         resumable=bool(said["resumable"]),
         resumes=bool(said["resumes"]),
+        resumed=str(said.get("resumed") or ""),
         agents=tuple(
             AgentRole(
                 one["name"],
@@ -255,6 +275,7 @@ class Flows(Family):
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.parse",
         "flows.params",
         "flows.fork",
     )
@@ -313,6 +334,7 @@ class Flows(Family):
             },
             {cli: _models(found) for cli, found in said["installable"].items()},
             tuple(said["envs"]),
+            tuple(said["swarms"]),
             dict(said),
         )
 
@@ -381,11 +403,11 @@ class Flows(Family):
         resume: bool | str | None = None,
         backup: Sequence[str] | None = None,
     ) -> Checked:
-        """Checks the epic a flow and its set-up make, as `hmz exec` does, starting nothing.
+        """Checks the epic a flow and its set-up make, as `hmz run` does, starting nothing.
 
         Args:
           workspace: The workspace.
-          flow: The flow: a name, a path or a ref, as `hmz exec -f` takes one.
+          flow: The flow: a name, a path or a ref, as `hmz run -f` takes one.
           agents: What each agent role runs, as `setup` takes it.
           envs: What each environment role is.
           params: The flow's params, None for its defaults.
@@ -396,7 +418,7 @@ class Flows(Family):
           backup: The backup targets it goes to, None for the defaults.
 
         Raises:
-          hmz.sdk.Refused: 400, with what `hmz exec` prints after `hmz exec: error: `.
+          hmz.sdk.Refused: 400, with what `hmz run` prints after `hmz run: error: `.
         """
         said = self._call(
             "flows.check",
@@ -419,6 +441,60 @@ class Flows(Family):
             said["budget"],
             tuple(said["backup"]),
             said["unreadable"],
+            dict(said),
+        )
+
+    def parse(
+        self,
+        agents: Sequence[str] = (),
+        envs: Sequence[str] = (),
+        *,
+        workspace: str | None = None,
+    ) -> Parsed:
+        """Reads `-a` and `-e` as `hmz run` reads them in a workspace, starting nothing.
+
+        Accepts no flow reference and loads no flow. Use `check` to check a flow
+        with its roles. A workspace flow needs `@local/<id>` or a path.
+
+        Args:
+          agents: What each `-a` was given: `<role>=<spec>`, several comma-separated.
+          envs: What each `-e` was given, likewise.
+          workspace: The absolute workspace path, or None for the home directory.
+            Project-only env and harness drivers are refused with an install command
+            naming their source in this workspace.
+
+        Raises:
+          hmz.sdk.Refused: 400, with what `hmz run` prints after `hmz run: error: `.
+        """
+        from pathlib import PurePosixPath
+
+        from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, HarnessKind
+
+        said = self._call(
+            "flows.parse", workspace=workspace, agents=list(agents), envs=list(envs)
+        )
+        return Parsed(
+            tuple(
+                AgentSpec(
+                    one["role"],
+                    HarnessKind(one["harness"]),
+                    one["provider"],
+                    one["model"],
+                    one["effort"],
+                    one["cli"],
+                    one["nous"],
+                )
+                for one in said["agents"]
+            ),
+            tuple(
+                EnvSpec(
+                    one["role"],
+                    EnvDriverKind(one["driver"]),
+                    one["provider"],
+                    PurePosixPath(one["workdir"]),
+                )
+                for one in said["envs"]
+            ),
             dict(said),
         )
 
@@ -463,4 +539,4 @@ class Flows(Family):
           hmz.sdk.Refused: 400, with why it was not copied.
         """
         said = self._call("flows.fork", idem=idem, workspace=workspace, flow=flow)
-        return Forked(said["said"], said["at"])
+        return Forked(said["said"], said["at"], said["name"])

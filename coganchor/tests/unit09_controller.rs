@@ -7,9 +7,20 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use coganchor::controller::PROTOCOL;
 use serde_json::{Value, json};
 
+mod common;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
+
+/// What a client a minor version newer than the controller speaks, which it refuses.
+fn newer(protocol: &str) -> String {
+    let mut parts = protocol.split('.');
+    let major = parts.next().unwrap();
+    let minor: u32 = parts.next().unwrap().parse().unwrap();
+    format!("{major}.{}.0", minor + 1)
+}
 
 fn b64(data: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(data)
@@ -29,9 +40,33 @@ struct Started {
     record: PathBuf,
     /// The machine directory the test gives it, where the shared anchor and cog listen.
     machine: PathBuf,
+    /// Its standard error: its log, at `info`.
+    log: PathBuf,
 }
 
 impl Started {
+    /// Asserts that every edge the controller brought up came up on a Unix socket, which is
+    /// what an edge between two nodes of this machine is: none fell back from one to TCP, on
+    /// every address, which is not what these tests mean to exercise.
+    fn edges_on_unix(&self) {
+        let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+        let by = |said: &str| -> Vec<String> {
+            log.lines()
+                .filter_map(|line| line.split_once(said))
+                .map(|(_, way)| way.trim().to_owned())
+                .collect()
+        };
+        let up = by(" came up by ");
+        assert!(!up.is_empty(), "no edge came up: {log}");
+        assert!(
+            up.iter()
+                .chain(&by(" up again by "))
+                .all(|way| way == "unix"),
+            "{log}"
+        );
+        assert!(!log.contains(" not up by unix"), "{log}");
+    }
+
     /// The pid the record `name` of the machine directory says.
     fn node(&self, name: &str) -> Option<i64> {
         std::fs::read(self.machine.join(name))
@@ -57,19 +92,61 @@ impl Drop for Started {
     }
 }
 
+/// The longest path a Unix socket is bound at, the macOS limit.
+const LONGEST: usize = 103;
+
+/// The longest socket an edge between two nodes of the machine directory in `dir` is bound at.
+fn edge_socket(dir: &Path) -> PathBuf {
+    dir.join("hmz").join("edge-0000000000000000.sock")
+}
+
+/// A directory of the test's own, which [`start`] makes its controller's machine directory in:
+/// under the temporary directory, or under `/tmp` where that leaves no room for an edge's
+/// socket in it.
+fn short() -> tempfile::TempDir {
+    let fits = |root: &Path| edge_socket(&root.join(".tmpXXXXXX")).as_os_str().len() <= LONGEST;
+    let temporary = std::env::temp_dir();
+    let root = if fits(&temporary) {
+        temporary
+    } else {
+        PathBuf::from("/tmp")
+    };
+    tempfile::tempdir_in(root).unwrap()
+}
+
+/// Panics where an edge's socket in the machine directory in `runtime` would be too long a
+/// path: an edge there would fall back to TCP, a transport these tests do not mean to exercise.
+fn fits(runtime: &Path) {
+    let edge = edge_socket(runtime);
+    let length = edge.as_os_str().len();
+    assert!(
+        length <= LONGEST,
+        "{}: {length} bytes, too long for an edge's socket; run with a shorter TMPDIR",
+        edge.display()
+    );
+}
+
+/// Starts a controller whose machine directory is in `dir`, which has to leave room for the
+/// socket of an edge between two nodes there: one that would not fit falls back to TCP.
 fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
+    fits(dir);
+    start_in(dir, dir, idle, stdin)
+}
+
+/// As [`start`], with `runtime` as the `XDG_RUNTIME_DIR` its shared anchor and cog listen under.
+fn start_in(dir: &Path, runtime: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
     let socket = dir.join("run").join("c.sock");
     let record = dir.join("c.json");
     // To a file: the controller keeps its standard error, which a pipe would wait on.
     let errors = dir.join(format!("err.{}", std::process::id()));
     let mut child = Command::new(BIN)
-        .args(["controller", "--socket"])
+        .args(["controller", "--log-level=info", "--socket"])
         .arg(&socket)
         .arg("--record")
         .arg(&record)
         .args(["--idle", idle])
         // The machine directory, where a shared anchor listens, is the test's own.
-        .env("XDG_RUNTIME_DIR", dir)
+        .env("XDG_RUNTIME_DIR", runtime)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(std::fs::File::create(&errors).unwrap())
@@ -88,7 +165,8 @@ fn start(dir: &Path, idle: &str, stdin: &str) -> Result<Started, String> {
             pid: pid.parse().unwrap(),
             socket,
             record,
-            machine: dir.join("hmz"),
+            machine: runtime.join("hmz"),
+            log: errors,
         }),
         _ => Err(std::fs::read_to_string(&errors).unwrap_or_default()),
     }
@@ -176,7 +254,7 @@ impl Client {
 
 #[test]
 fn sessions_say_hello_first_and_errors_carry_their_codes() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let record: Value = serde_json::from_slice(&std::fs::read(&started.record).unwrap()).unwrap();
     let mut keys: Vec<&str> = record
@@ -188,7 +266,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     keys.sort_unstable();
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
-    assert_eq!(record["protocol"], "2.0.0");
+    assert_eq!(record["protocol"], PROTOCOL);
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -205,14 +283,14 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     );
     let refused = client.call(
         "session.hello",
-        json!({"protocol": "2.1.0", "client": {"name": "t", "kind": "cli"}}),
+        json!({"protocol": newer(PROTOCOL), "client": {"name": "t", "kind": "cli"}}),
     );
     assert_eq!(refused["error"]["code"], 426);
     assert_eq!(
         refused["error"]["message"],
-        "The controller speaks protocol 2.0.0."
+        format!("The controller speaks protocol {PROTOCOL}.")
     );
-    assert_eq!(refused["error"]["data"]["protocol"], "2.0.0");
+    assert_eq!(refused["error"]["data"]["protocol"], PROTOCOL);
     // A client of the protocol before callbacks, whose tunnel.listen is gone, is refused at
     // hello rather than at the call it would have made.
     let older = client.call(
@@ -222,10 +300,10 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     assert_eq!(older["error"]["code"], 426);
     assert_eq!(
         older["error"]["message"],
-        "The controller speaks protocol 2.0.0."
+        format!("The controller speaks protocol {PROTOCOL}.")
     );
     let hello = client.hello();
-    assert_eq!(hello["protocol"], "2.0.0");
+    assert_eq!(hello["protocol"], PROTOCOL);
     assert_eq!(hello["pid"], started.pid);
     assert!(hello["version"].as_str().unwrap().starts_with("coganchor "));
     let twice = client.call(
@@ -259,7 +337,7 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
 
 #[test]
 fn programs_and_turns_run_here() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(
         dir.path(),
         "600",
@@ -357,7 +435,7 @@ fn programs_and_turns_run_here() {
 
 #[test]
 fn an_anchor_carries_files_and_commands() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let work = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&work).unwrap();
@@ -436,11 +514,14 @@ fn an_anchor_carries_files_and_commands() {
 
 /// A cog's turn: the cog and an anchor started, the edge between them up, the program run.
 fn cog_turn(native: bool) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     std::fs::write(ws.join("said.txt"), b"from the target\n").unwrap();
+    // A command in the workspace can be a link to a program installed on the target. The link
+    // has the program's own name: a multicall build such as uutils runs only under it.
+    std::os::unix::fs::symlink("/bin/cat", ws.join("cat")).unwrap();
     let mut client = Client::connect(&started.socket);
     client.hello();
     // The mirror in a directory of the test's own: the workspace's path is nobody's here.
@@ -457,7 +538,7 @@ fn cog_turn(native: bool) {
         "turns.start",
         json!({
             "cog": cog,
-            "argv": ["sh", "-c", "read x; cat said.txt; echo got $x; echo m > made.txt; exit 4"],
+            "argv": ["sh", "-c", "read x; ./cat said.txt; echo got $x; echo m > made.txt; exit 4"],
         }),
     );
     client.ok(
@@ -484,6 +565,45 @@ fn cog_turn(native: bool) {
     assert_eq!(exited["exit_code"], 4, "{exited}");
     // Its work landed on the target.
     assert_eq!(std::fs::read(ws.join("made.txt")).unwrap(), b"m\n");
+    started.edges_on_unix();
+}
+
+/// A supervised turn is refused a virtual home beside a fence, before anything is started for
+/// it: the home would be built and written back on this machine outside the fence.
+#[test]
+fn a_supervised_turn_is_refused_a_home_beside_a_fence() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let rules = [
+        ("/".to_owned(), "read".to_owned()),
+        (".".to_owned(), "write".to_owned()),
+    ];
+    let workdir = ws.display().to_string();
+    let fence =
+        coganchor::fence::Fence::of(&rules, true, &workdir, "/h", "", &[], &[], &[]).unwrap();
+    let home = json!({
+        "variable": "X", "default": ".x", "rewrites": [], "outside": [], "lodges": "",
+        "secures": "", "private": [], "made": [], "kept": [], "skills": [],
+    });
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let refused = client.call(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{workdir}"), "workspace": "/w", "home": home.to_string()},
+            "fence": {"policy": serde_json::from_str::<Value>(&fence.dumps()).unwrap()},
+            "argv": ["true"],
+        }),
+    );
+    assert_eq!(refused["error"]["code"], 400, "{refused}");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|said| said.contains("--home and --fence")),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -500,9 +620,66 @@ fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
     cog_turn(false);
 }
 
+/// A supervised turn's own directory is first on its `PATH`, ahead of every `--path`, as
+/// `--callbacks` says.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_supervised_turns_own_directory_comes_before_its_paths() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (ws, first, second) = (root.join("ws"), root.join("first"), root.join("second"));
+    for one in [&ws, &first, &second] {
+        std::fs::create_dir(one).unwrap();
+    }
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {
+                "target": format!("local:{}", ws.display()),
+                "workspace": "/w",
+                "shadow": ws.with_file_name("mirror").display().to_string(),
+                "path": [first.display().to_string(), second.display().to_string()],
+            },
+            "argv": ["sh", "-c", "echo \"$PATH\"; echo \"${HMZ_CALLBACK#*:}\""],
+            "env": {"PATH": "/usr/bin:/bin"},
+            "callbacks": handle,
+        }),
+    );
+    let (output, exited) = client.until("turns.exited", &turn["sub"]);
+    let out: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 1)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert_eq!(exited["exit_code"], 0, "{exited} {out}");
+    let mut lines = out.lines();
+    let path = lines.next().unwrap_or_default();
+    let socket = Path::new(lines.next().unwrap_or_default());
+    let own = socket.parent().unwrap().display().to_string();
+    // Its own directory, then each `--path` in the order given, then the PATH it was given.
+    assert_eq!(
+        path,
+        format!(
+            "{own}:{}:{}:/usr/bin:/bin",
+            first.display(),
+            second.display()
+        ),
+        "{out}"
+    );
+    started.edges_on_unix();
+}
+
 #[test]
 fn an_idle_controller_ends() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "3", "").unwrap();
     {
         let mut client = Client::connect(&started.socket);
@@ -524,7 +701,7 @@ fn an_idle_controller_ends() {
 
 #[test]
 fn ice_servers_come_on_a_line_or_not_at_all() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let wrong = start(dir.path(), "600", "{\"ice_servers\": 3}\n")
         .err()
         .unwrap();
@@ -545,7 +722,7 @@ fn ice_servers_come_on_a_line_or_not_at_all() {
 
 #[test]
 fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let (ws, project, tell) = (root.join("ws"), root.join("project"), root.join("tell"));
@@ -592,6 +769,7 @@ fn a_turns_state_is_migrated_by_cogs_over_an_edge_of_their_own() {
         b"project state"
     );
     assert_eq!(std::fs::read(tell.join("told")).unwrap(), b"tell state");
+    started.edges_on_unix();
 }
 
 /// Reads what the controller sends until `turns.exited` for `sub`, answering each
@@ -641,7 +819,7 @@ fn flow(asked: &Value) -> Value {
 
 #[test]
 fn a_turns_callbacks_are_called_of_the_session_holding_their_handle() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let mut flow_side = Client::connect(&started.socket);
     flow_side.hello();
@@ -687,9 +865,35 @@ fn a_turns_callbacks_are_called_of_the_session_holding_their_handle() {
     assert_eq!(twice["error"]["code"], 404, "{twice}");
 }
 
+/// A handle a client holds from one controller names no handle of another, such as one started
+/// after the first ended: a turn started with it is refused, never called back of whoever holds
+/// a handle of the same name.
+#[test]
+fn a_handle_of_one_controller_names_none_of_another() {
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let started: Vec<Started> = dirs
+        .iter()
+        .map(|dir| start(dir.path(), "600", "").unwrap())
+        .collect();
+    let mut handles = Vec::new();
+    let mut clients = Vec::new();
+    for one in &started {
+        let mut client = Client::connect(&one.socket);
+        client.hello();
+        handles.push(client.ok("callbacks.open", json!({}))["callbacks"].clone());
+        clients.push(client);
+    }
+    assert_ne!(handles[0], handles[1]);
+    let stale = clients[1].call(
+        "turns.start",
+        json!({"argv": ["true"], "callbacks": handles[0]}),
+    );
+    assert_eq!(stale["error"]["code"], 404, "{stale}");
+}
+
 #[test]
 fn a_callback_whose_session_has_gone_closes_its_connection() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let mut flow_side = Client::connect(&started.socket);
     flow_side.hello();
@@ -719,7 +923,7 @@ fn a_callback_whose_session_has_gone_closes_its_connection() {
 ))]
 #[test]
 fn a_harness_elsewhere_calls_its_tools_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "600", "").unwrap();
     let here = std::fs::canonicalize(dir.path()).unwrap();
     let ws = here.join("ws");
@@ -743,35 +947,160 @@ fn a_harness_elsewhere_calls_its_tools_back() {
     assert_eq!(called[0]["kind"], "tools");
 }
 
+/// `turns.start` says a pid only where the cog forked the program on this machine: the one the
+/// cog of another machine forked is that machine's, which nothing here may take for one of its
+/// own. A plain turn, forked by this machine's cog, says its own.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_turn_whose_harness_is_another_machine_says_no_pid() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let ws = here.join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let far = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                    "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+            "argv": ["sh", "-c", "echo far"],
+            "env": {"PATH": "/usr/bin:/bin"},
+        }),
+    );
+    let (_, exited) = client.until("turns.exited", &far["sub"]);
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert!(far.get("pid").is_none(), "{far}");
+    let plain = client.ok("turns.start", json!({"argv": ["true"]}));
+    client.until("turns.exited", &plain["sub"]);
+    assert!(plain["pid"].as_i64().is_some_and(|pid| pid > 0), "{plain}");
+}
+
 /// A turn of the target's own CLI calls back from the target, through a relay there.
 #[test]
 fn a_native_turn_calls_back_through_its_relay_on_the_target() {
-    let dir = tempfile::tempdir().unwrap();
-    let started = start(dir.path(), "600", "").unwrap();
-    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    let dir = short();
+    called_back_natively(dir.path(), dir.path(), None);
+}
+
+/// The same where the cog's socket has a path too long for an address, which does not disturb
+/// a native turn: its callbacks never go through that socket, the relay's connections being
+/// handed to the turn's callbacks in the cog. A relay's own socket too long for an address is
+/// test_anchor_sockets.py's relay test; a turn's socket bound beneath its directory and reached
+/// from inside it, cog_callbacks' `a_callback_reaches_a_cog_whose_socket_path_is_too_long...`.
+#[test]
+fn a_native_turn_calls_back_however_long_its_cogs_socket_path() {
+    let dir = short();
+    let runtime = common::deep(dir.path());
+    called_back_natively(dir.path(), &runtime, None);
+}
+
+/// A native turn held to a fence calls back from the target as well: the socket its relay
+/// allocated there is handed to the fence there (`ExecStart.callback_socket`, `--callback`),
+/// checked as one allocated in the target's machine directory before the program runs, and
+/// connected to through the fence.
+#[test]
+fn a_fenced_native_turn_calls_back_through_its_relay_on_the_target() {
+    #[cfg(target_os = "linux")]
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    assert!(
+        coganchor::fence::seatbelt::available(),
+        "sandbox-exec must run here"
+    );
+    let dir = short();
+    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}});
+    called_back_natively(dir.path(), dir.path(), Some(fence));
+}
+
+/// Starts the shared anchor of the machine directory under `runtime`, as `attach anchor` would,
+/// with `own` as its own `XDG_RUNTIME_DIR`, where it makes the sockets of its edges.
+fn anchor_in(runtime: &Path, own: &Path) {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let machine = runtime.join("hmz");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&machine)
+        .unwrap();
+    let done = Command::new(BIN)
+        .arg("anchor")
+        .arg("--listen")
+        .arg(format!("unix:{}", machine.join("anchor.sock").display()))
+        .arg("--record")
+        .arg(machine.join("anchor.json"))
+        .args(["--idle", "600"])
+        .env("XDG_RUNTIME_DIR", own)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&done.stdout);
+    assert!(
+        said.starts_with("listening "),
+        "{said}{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+/// A native turn's command lines, tools and hook, called back through its relay, with the shared
+/// cog under `runtime`, and its program held to `fence` where one is given.
+fn called_back_natively(dir: &Path, runtime: &Path, fence: Option<Value>) {
+    // The turn's edge is the cog's to the shared anchor, which listens for it on a socket of its
+    // machine directory: one under `runtime` could be too long for an address, and the edge
+    // carried over TCP instead. So the anchor is started first, where the controller looks for
+    // it, keeping its machine directory under as short a directory as a temporary one can be.
+    let edges = tempfile::Builder::new()
+        .prefix("")
+        .rand_bytes(2)
+        .tempdir()
+        .unwrap();
+    fits(edges.path());
+    anchor_in(runtime, edges.path());
+    let started = start_in(dir, runtime, "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     let mut client = Client::connect(&started.socket);
     client.hello();
     let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    // Its directory, and so the socket its relay binds there, in `tmp` of the anchor's machine
+    // directory.
     let script = "tix go; echo \"tix=$?\"; echo '{\"id\":3}' | coganchor internal tools; \
-                  case \"$HMZ_CALLBACK\" in *:*/hmz.*/s) echo relayed;; esac";
-    let turn = client.ok(
-        "turns.start",
-        json!({
-            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
-            "argv": ["sh", "-c", script],
-            "callbacks": handle,
-            "clis": ["tix"],
-        }),
-    );
-    let (out, exited, called) = answering(&mut client, &turn["sub"], &flow);
+                  echo '{\"hook_event_name\":\"PreToolUse\"}' | coganchor internal hook; \
+                  case \"$HMZ_CALLBACK\" in *:*/tmp/*/s) echo relayed;; esac";
+    let mut asked = json!({
+        "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
+        "argv": ["sh", "-c", script],
+        "callbacks": handle,
+        "clis": ["tix"],
+    });
+    if let Some(fence) = fence {
+        asked["fence"] = fence;
+    }
+    let turn = client.ok("turns.start", asked);
+    // A refusal the flow gives, written out as it was given: the hook reached the flow.
+    let refused = r#"{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"not here"}}"#;
+    let answer = |asked: &Value| {
+        if asked["kind"] == "hook" {
+            return json!({"line": refused});
+        }
+        flow(asked)
+    };
+    let (out, exited, called) = answering(&mut client, &turn["sub"], &answer);
     assert_eq!(
-        out, "\"tix\" [\"go\"]\ntix=3\necho {\"id\":3}\nrelayed\n",
+        out,
+        format!("\"tix\" [\"go\"]\ntix=3\necho {{\"id\":3}}\n{refused}\nrelayed\n"),
         "{exited}"
     );
     assert_eq!(exited["exit_code"], 0, "{exited}");
     let kinds: Vec<&Value> = called.iter().map(|one| &one["kind"]).collect();
-    assert_eq!(kinds, [&json!("cli"), &json!("tools")]);
+    assert_eq!(kinds, [&json!("cli"), &json!("tools"), &json!("hook")]);
+    started.edges_on_unix();
 }
 
 /// The pids of the `coganchor attach <kind>` processes the controller `pid` runs.
@@ -829,7 +1158,7 @@ fn within(what: &str, done: impl Fn() -> bool) {
 
 #[test]
 fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = short();
     let started = start(dir.path(), "2", "").unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
     let mut client = Client::connect(&started.socket);
@@ -865,6 +1194,7 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
         assert_eq!(ended[0].0, *name);
         assert_eq!(ended[0].1["exit_code"], 0, "{}", ended[0].1);
     }
+    started.edges_on_unix();
 
     // The channel to the cog lost: the turn on it ends with 255, and the next opens another.
     let lost = attached(started.pid, "cog");
@@ -894,4 +1224,6 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
         client.ok("fence.able", json!({})).is_object(),
         "the session is open"
     );
+    // The edge to the cog it lost was never brought up again by anything but its Unix socket.
+    started.edges_on_unix();
 }

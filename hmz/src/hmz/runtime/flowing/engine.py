@@ -33,7 +33,6 @@ import json
 import logging
 import math
 import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Mapping
@@ -48,6 +47,7 @@ from hmz.flows import (
     Budget,
     CapabilityMissing,
     CostExceeded,
+    CostUnknown,
     DurationExceeded,
     FlowCancelled,
     FlowDefinitionError,
@@ -108,6 +108,7 @@ if TYPE_CHECKING:
         Flow,
         Outworlder,
     )
+    from hmz.model.nous import Nous
 
     from .loading import FlowModule, Remote
     from .pooling import EnvSource
@@ -119,7 +120,7 @@ if TYPE_CHECKING:
         SessionHandle,
         Skill,
     )
-    from .viewing import Opened, Releasable
+    from .viewing import Opened, Releasable, Uncounted
 
 __all__ = [
     "DEPTH",
@@ -989,11 +990,15 @@ class Call:
       since: When it started, on the monotonic clock.
       deadline: When its budget's duration is spent, its own or any above it.
       state: What it keeps, for a resumable flow.
+      peak: The most it has been counted as spending. A correction moving tokens to a
+        cheaper model lowers what it spent, which a budget it has not reached is held to; one
+        it reached on the way is spent for good (:meth:`leaves`).
     """
 
     __slots__ = (
         "_record",
         "clock",
+        "complete",
         "cost",
         "deadline",
         "default",
@@ -1005,6 +1010,7 @@ class Call:
         "old",
         "own",
         "parent",
+        "peak",
         "res",
         "resumed",
         "run",
@@ -1035,6 +1041,9 @@ class Call:
         self.since = time.monotonic()
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
+        self.peak = 0.0
+        #: Whether `cost` is all it and every call under it spent, as `Usage.cost_complete`.
+        self.complete = True
         self.tokens = 0
         self.secs = 0.0
         self.live = 1
@@ -1067,6 +1076,18 @@ class Call:
             raise FlowRuntimeError("the run's own call is no flow's")
         return impl
 
+    def leaves(self, cost: float) -> float:
+        """What a cap of `cost` dollars on this call leaves it, once it is spent nothing at all.
+
+        Spent once what it has been counted as spending reached it, at any moment: a turn cut
+        off by it, or refused for it, stays so, whatever a correction takes back after.
+        """
+        return cost - self.cost if self.peak < cost else 0.0
+
+    @property
+    def attempt(self) -> str:
+        return self.run.attempt
+
     @property
     def budget(self) -> Budget:
         cost = tokens = _INF
@@ -1077,7 +1098,7 @@ class Call:
                 own = node.own
                 if own is not None:
                     if own.cost is not None:
-                        left = own.cost - node.cost + self.cost
+                        left = node.leaves(own.cost) + self.cost
                         # Nothing left where what was spent cannot be counted, rather than a
                         # NaN `min` would pass over as no limit at all.
                         cost = 0.0 if math.isnan(left) else min(cost, left)
@@ -1113,8 +1134,13 @@ class Call:
     def usage(self) -> Usage:
         with self.run.lock:
             cost, tokens, secs = self.cost, self.tokens, self.secs
+            complete = self.complete
         return Usage.model_construct(
-            duration=datetime.timedelta(seconds=secs), cost=cost, output_tokens=tokens
+            duration=datetime.timedelta(seconds=secs),
+            cost=cost,
+            output_tokens=tokens,
+            # A sum past what a float holds is no sum of dollars, however it was priced.
+            cost_complete=complete and math.isfinite(cost),
         )
 
     # --------------------------------------------------------------- what views ask
@@ -1154,6 +1180,8 @@ class Call:
         # turn mid-turn when reached -- where the budget that leaves it is not graceful for
         # it, each limit on its own: a hard limit stays hard under a graceful one, and the
         # other way round.
+        if self.run.strict:
+            self._counted()
         cost = tokens = until = cut = _INF
         cost_hard = tokens_hard = until_hard = False
         node: Call | None = self
@@ -1170,7 +1198,7 @@ class Call:
             if own is not None:
                 grace = own.graces
                 if own.cost is not None:
-                    left, hard = own.cost - node.cost, not grace.cost
+                    left, hard = node.leaves(own.cost), not grace.cost
                     if left < cost or (hard and left == cost):
                         cost, cost_hard = left, hard
                 if own.output_tokens is not None:
@@ -1235,6 +1263,34 @@ class Call:
             deadline_graceful=not until_hard,
         )
         return limits, None if until_hard or cut == _INF else cut
+
+    def _counted(self) -> None:
+        """Refuses a turn under a finite cost that cannot count what was spent against it.
+
+        Under strict cost caps such a cost holds nothing more, however much the spend came to
+        -- a sum no number holds among them -- and wherever under it it was spent.
+
+        Raises:
+          FlowCancelled: If the call's caller, or the run, is over.
+          CostUnknown: For a call over this one, it included, whose own cost is finite and
+            whose spending is not all known.
+        """
+        node: Call | None = self
+        while node is not None:
+            if node.ended:
+                self.check()
+            own = node.own
+            if (
+                own is not None
+                and own.cost is not None
+                and math.isfinite(own.cost)
+                and not node.complete
+            ):
+                raise self.run.uncountable(
+                    f"{self.ref}: what has been spent cannot be counted, so "
+                    f"cost={own.cost:g} can hold no further turn"
+                )
+            node = node.parent
 
     def turning(self, delta: int) -> None:
         """A turn of this call started (+1) or ended (-1), which a deadline waits on."""
@@ -1392,9 +1448,9 @@ async def _released(res: Reversible[Releasable]) -> None:
 class Recorder(Protocol):
     """What a way in hears of a run as it goes, to write it down.
 
-    `began`, `named` and `closed` may be left out by a recorder that has no use for them:
-    :func:`run_flow` stands in for the ones missing, so one written before they were asked
-    goes on working.
+    `began`, `named`, `closed`, `turning` and `turned` may be left out by a recorder that has
+    no use for them: :func:`run_flow` stands in for the ones missing, so one written before
+    they were asked goes on working.
     """
 
     def began(self, spent: Callable[[], Usage]) -> None:
@@ -1425,20 +1481,53 @@ class Recorder(Protocol):
         """A session the run opened has closed, and will spend nothing more."""
         ...
 
+    def turning(self) -> bool:
+        """A turn of an agent is about to be sent: what it spends is in nothing `spent()` said.
 
-#: What a recorder may leave out: the three a recorder was first written without, which one
+        Of an agent alone -- what spends -- and not of an outworlder's answer waited for,
+        which spends nothing. Each is followed by one `turned`, however the turn ends, so that
+        the turns under way are what a recorder counts of the two.
+
+        Returns:
+          Whether that was written down: the turn is not sent where it was not, since a run
+          that went in the middle of it would read as having spent no more than it had.
+        """
+        ...
+
+    def turned(self) -> bool:
+        """A turn of an agent is over, and cleaned up after: what `spent()` says now stands.
+
+        What `spent()` says is all the run spent only where no other turn is under way.
+
+        Returns:
+          Whether it was written down: a run that cannot say what it spent takes no further
+          turn, which nothing could then hold a cost cap to.
+        """
+        ...
+
+
+#: What a recorder may leave out: the five a recorder was first written without, which one
 #: that has no use for them -- a test counting calls, say -- need not grow.
-_LATER = ("began", "named", "closed")
+_LATER = ("began", "named", "closed", "turning", "turned")
 
 
 class _Whole:
-    """A recorder written before `began`, `named` and `closed` were asked of one, made whole.
+    """A recorder written before the five it may leave out (:data:`_LATER`), made whole.
 
-    Put in front of only such a recorder, so that one answering all six is called directly and
-    costs a run nothing to have been given.
+    Put in front of only such a recorder, so that one answering all eight is called directly
+    and costs a run nothing to have been given.
     """
 
-    __slots__ = ("began", "closed", "entered", "left", "named", "spawned")
+    __slots__ = (
+        "began",
+        "closed",
+        "entered",
+        "left",
+        "named",
+        "spawned",
+        "turned",
+        "turning",
+    )
 
     def __init__(self, recorder: object) -> None:
         self.entered = getattr(recorder, "entered", _nothing)
@@ -1447,6 +1536,8 @@ class _Whole:
         self.began = getattr(recorder, "began", _nothing)
         self.named = getattr(recorder, "named", _nothing)
         self.closed = getattr(recorder, "closed", _nothing)
+        self.turning = getattr(recorder, "turning", _nothing)
+        self.turned = getattr(recorder, "turned", _nothing)
 
 
 def _nothing(*_: object) -> None:
@@ -1512,7 +1603,9 @@ class Run:
     """One run: its calls, its drivers' views, and what it keeps until it ends."""
 
     __slots__ = (
+        "attempt",
         "bringing",
+        "capped",
         "closing",
         "conversing",
         "derived",
@@ -1536,6 +1629,7 @@ class Run:
         "past",
         "person",
         "pinned",
+        "reading",
         "reapers",
         "recorder",
         "released",
@@ -1543,9 +1637,12 @@ class Run:
         "roles",
         "skills",
         "specs",
+        "strict",
         "tasks",
         "thread",
         "turns",
+        "unaccounted",
+        "uncounted",
         "variables",
     )
 
@@ -1555,6 +1652,8 @@ class Run:
         person: Source,
         local: EnvDriver | None,
         recorder: Recorder | None,
+        reading: Mapping[str, Nous] | None = None,
+        strict: bool = False,
     ) -> None:
         """A run about to start, on the loop running now.
 
@@ -1562,9 +1661,15 @@ class Run:
           RuntimeError: If no loop is.
         """
         self.loop = asyncio.get_running_loop()
+        #: The reading of the nous book (`hmz.coganchor.nous.book`) every session of the run
+        #: walks its turns through, whichever thread opens it (`spi.READING`); None for the
+        #: book as it stands as each turn begins.
+        self.reading = reading
         self.thread = threading.get_ident()
         self.lock = threading.Lock()
         self.live: dict[Call, None] = {}
+        #: What the start of the run is called, which every call of it reads.
+        self.attempt = ""
         self.person = person
         self.local = local
         self.opened = False
@@ -1615,6 +1720,48 @@ class Run:
         #: Every turn under way, by the session taking it, with the task asking for it: what
         #: the run interrupts as it ends, whatever has become of that task.
         self.turns: dict[int, tuple[Interruptible, asyncio.Task[Any] | None]] = {}
+        #: Whether what the run spent as a turn of it ended could not be written down: it
+        #: then takes no further turn, which nothing could hold a cost cap to afterwards.
+        self.unaccounted = False
+        #: Whether its finite cost limits are held strictly: one that cannot count what is
+        #: spent against it stops the turn spending it and holds no further turn.
+        self.strict = strict
+        #: The first `CostUnknown` a finite cost limit of the run raised, under strict cost
+        #: caps: what its end says, where the epic's own budget was one of them.
+        self.uncounted: CostUnknown | None = None
+        #: Under strict cost caps, every turn under way some finite cost limit is over, by the
+        #: session taking it: each stopped once what is spent under one of its limits cannot
+        #: be counted. Read and written under `lock`, from any thread.
+        self.capped: dict[int, Uncounted] = {}
+
+    def accounted(self, ref: str) -> None:
+        """Refuses a turn of a run that could not say what an earlier turn of it spent.
+
+        Args:
+          ref: The flow whose turn it is, for what the refusal says.
+
+        Raises:
+          FlowRuntimeError: Where it could not.
+        """
+        if self.unaccounted:
+            raise FlowRuntimeError(
+                f"{ref}: what the run spent could not be written down, so it takes no "
+                "further turn"
+            )
+
+    def uncountable(self, said: str) -> CostUnknown:
+        """A finite cost limit cannot count what was spent against it: what that raises.
+
+        The first is kept, for the end of an epic held to a finite cost to say.
+
+        Args:
+          said: Why, in words.
+        """
+        error = CostUnknown(said)
+        with self.lock:
+            if self.uncounted is None:
+                self.uncounted = error
+        return error
 
     def joined(self) -> None:
         """Counts the task running now among the flow's, until it ends.
@@ -1632,15 +1779,18 @@ class Run:
         """Where a session a flow's state keeps is copied, beside the sessions of its CLI.
 
         The run's own sessions beside its journal, for a run picking it up to carry it on
-        from; for a run that keeps none, a temporary directory that goes with the run.
+        from; for a run that keeps none, a directory of the run's own in `sessions/` of the
+        state directory, which goes with the run.
         """
+        from hmz.places import scratch, state
+
         conversing = self.conversing
         if conversing is None:
             journal = self.journal
             if journal is not None:
                 conversing = (journal.path.parent / SESSIONS, False)
             else:
-                conversing = (Path(tempfile.mkdtemp(prefix="hmz.")), True)
+                conversing = (scratch(state() / SESSIONS), True)
             self.conversing = conversing
         return conversing[0]
 
@@ -2084,6 +2234,9 @@ async def run_flow(
     local: EnvDriver | None = None,
     recorder: Recorder | None = None,
     pools: Mapping[str, EnvSource] | None = None,
+    attempt: str = "",
+    reading: Mapping[str, Nous] | None = None,
+    strict: bool = False,
 ) -> Any:
     """Runs a flow at the top of a run, over drivers: what every way in calls.
 
@@ -2111,6 +2264,13 @@ async def run_flow(
       recorder: What hears of every call and session as the run goes, or None.
       pools: What opens an environment for each pool role, by role: for a flow that
         declares pools.
+      attempt: What the start of the run is called, which its flow reads; "" for none.
+      reading: The reading of the nous book (`hmz.coganchor.nous.book`) every session the
+        run opens walks its turns through, or None for the book as it stands as each turn
+        begins.
+      strict: Whether every finite cost limit of the run is held strictly: a turn under one
+        that spends what cannot be counted is stopped at once and raises `CostUnknown`, as
+        does every later turn under it.
 
     Returns:
       What the flow returned.
@@ -2118,6 +2278,8 @@ async def run_flow(
     Raises:
       RequirementError: If the drivers do not meet the declaration. Nothing has run.
       ParamsError: If the params do not validate.
+      CostUnknown: Under strict cost caps, where `budget` has a finite cost and what the
+        run spent cannot be counted, whatever the flow made of it.
       FlowException: Whatever the flow raised, as it raised it.
     """
     from .loading import Remote, home_of
@@ -2136,8 +2298,11 @@ async def run_flow(
         person=Source(outworlder, made=False, node=None),
         local=local,
         recorder=None if recorder is None else _whole(recorder),
+        reading=reading,
+        strict=strict,
     )
     run.given = recorder
+    run.attempt = attempt
     top = Call(run, None, None, 0, budget, task)
     if run.recorder is not None:
         run.recorder.began(lambda: top.usage)
@@ -2193,7 +2358,7 @@ async def run_flow(
             )
         token = CALLING.set(top)
         try:
-            return await impl(
+            returned = await impl(
                 task, agents=views, envs=env_views, params=said, pools=pool_views
             )
         except asyncio.CancelledError:
@@ -2207,8 +2372,50 @@ async def run_flow(
             top.ended = True
             if top.clock is not None:
                 top.clock.stop()
-    finally:
+    except Exception as raised:
+        # Decided once the run is closed: a turn let go of as it closes may yet say what it
+        # spent, and what the flow made of an epic's cost it could not count -- a deadline of
+        # its own among it -- is not its to say.
         await _closed(run)
+        uncounted = _uncounted(run, top, impl.ref)
+        if uncounted is not None and uncounted is not raised:
+            raise uncounted from raised
+        raise
+    except BaseException:
+        # Stopped from outside, which is how it ends whatever it spent.
+        await _closed(run)
+        raise
+    await _closed(run)
+    if (uncounted := _uncounted(run, top, impl.ref)) is not None:
+        raise uncounted
+    return returned
+
+
+def _uncounted(run: Run, top: Call, ref: str) -> CostUnknown | None:
+    """What ends a run its own finite cost could not count, under strict cost caps, or None.
+
+    However the flow went on: a `CostUnknown` it caught, or spending it never saw counted --
+    one reported after its turn ended.
+
+    Args:
+      run: The run.
+      top: Its own call, held to the epic's budget.
+      ref: The flow at the top of it, which what is raised names.
+    """
+    own = top.own
+    if (
+        not run.strict
+        or own is None
+        or own.cost is None
+        or not math.isfinite(own.cost)
+        or top.complete
+    ):
+        return None
+    with run.lock:
+        uncounted = run.uncounted
+    return uncounted or run.uncountable(
+        f"{ref}: what the run spent cannot be counted, so cost={own.cost:g} cannot hold it"
+    )
 
 
 async def _closed(run: Run) -> None:

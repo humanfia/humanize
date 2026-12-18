@@ -15,7 +15,7 @@
 <text x="40" y="185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#141a1f">hmz</text>
 <path d="M224 180L294 188" stroke="#5d6a72" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 <rect x="24" y="208" width="200" height="40" rx="8" fill="#fbe3ee" stroke="#b83a72" stroke-width="1.5"/>
-<text x="40" y="233" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#141a1f">hmz exec, hmz chat</text>
+<text x="40" y="233" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#141a1f">hmz run, hmz chat</text>
 <path d="M224 228L294 208" stroke="#5d6a72" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 <rect x="24" y="256" width="200" height="40" rx="8" fill="#fbe3ee" stroke="#b83a72" stroke-width="1.5"/>
 <text x="40" y="281" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" fill="#141a1f">a Python program</text>
@@ -35,5 +35,5 @@
 <path d="M464 216L534 260" stroke="#5d6a72" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 <rect x="536" y="232" width="200" height="56" rx="8" fill="#d9f1f4" stroke="#0b7080" stroke-width="1.5"/>
 <text x="552" y="256" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" font-weight="600" fill="#141a1f">Host</text>
-<text x="552" y="274" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="#435058">one hmz exec run</text>
+<text x="552" y="274" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="12" fill="#435058">one hmz run</text>
 </svg>

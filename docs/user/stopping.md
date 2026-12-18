@@ -70,7 +70,7 @@ In a chat, `/stop` interrupts the open turn and keeps the chat. With no turn ope
 
 ## From the command line {#from-the-command-line}
 
-Send a signal to `hmz exec` to stop its epic. The command waits for the epic to close everything, then exits with 128 plus the signal number.
+Send a signal to `hmz run` to stop its epic. The command waits for the epic to close everything, then exits with 128 plus the signal number.
 
 | Signal | How to send it | Exit status |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ Send a signal to `hmz exec` to stop its epic. The command waits for the epic to 
 | `SIGTERM` | `kill <pid>` | `143` |
 | `SIGHUP` | closing the terminal | `129` |
 
-![hmz exec interrupted with ctrl+c: the turn is cut off and the exit status is 130](/shots/user-stopping-exec.svg)
+![hmz run interrupted with ctrl+c: the turn is cut off and the exit status is 130](/shots/user-stopping-exec.svg)
 
 A second <kbd>ctrl+c</kbd> while the epic is stopping forces it and ends the command at once. A second `SIGTERM` or `SIGHUP` is ignored.
 
@@ -89,21 +89,21 @@ Sending a signal to `hmz chat` does not stop the turn. The command detaches from
 ```bash
 hmz epic stop                        # the epic of this directory
 hmz epic stop --force                # also close turns that are still open
-hmz hosts list --running             # find the workspace and slot of another epic
+hmz host list --running              # find the workspace and slot of another epic
 hmz epic stop -w ~/work/app --slot exec:1f2e
 ```
 
-`hmz hosts stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz hosts detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
+`hmz host stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz host detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
 
 ## What a stop leaves {#what-a-stop-leaves}
 
-A stopped epic is recorded as `stopped`, and its sessions and figures remain readable. Files stay as they were when interrupted, without rolling back partial writes. You cannot restart a stopped epic, so [resume it](/user/resuming) if the flow supports resuming, or start a new epic.
+A stopped epic is recorded as `stopped`, and its sessions and figures remain readable. Files stay as they were when interrupted, without rolling back partial writes. You cannot restart a stopped epic, so [resume it](resuming.md) if the flow supports resuming, or start a new epic.
 
 ## Good to know {#good-to-know}
 
-- An epic that exhausts its [budget](/user/budgets) is also recorded as `stopped`.
+- An epic that exhausts its [budget](budgets.md) is also recorded as `stopped`.
 - Stopping a chat ends only its open turn; the chat stays ready for your next message. You cannot force-stop a chat turn.
-- In the terminal, running `/stop` while following [Ai-chan](/user/ai-chan) stops only her open turn.
-- Closing the browser tab or the app does not stop an epic. Leaving the terminal interface while a flow runs asks whether to stop it or leave it running; see [Leave it running and come back](/user/leaving).
-- If `hmz exec` is killed any other way, such as with `kill -9`, its epic keeps running in the daemon.
-- Any signal already ignored when `hmz exec` starts stays ignored, such as `SIGHUP` under `nohup` or `SIGINT` for a background job in a script.
+- In the terminal, running `/stop` while following [Ai-chan](ai-chan.md) stops only her open turn.
+- Closing the browser tab or the app does not stop an epic. Leaving the terminal interface while a flow runs asks whether to stop it or leave it running; see [Leave it running and come back](leaving.md).
+- If `hmz run` is killed any other way, such as with `kill -9`, its epic keeps running in the daemon.
+- Any signal already ignored when `hmz run` starts stays ignored, such as `SIGHUP` under `nohup` or `SIGINT` for a background job in a script.

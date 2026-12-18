@@ -11,7 +11,7 @@ Write a flow with two roles: an actor that works on a goal, and a reviewer that 
 
 ## What you need
 
-- `hmz` installed, and one coding agent signed in. This page uses Claude Code. See [Coding agents](/user/agents).
+- `hmz` installed, and one coding agent signed in. This page uses Claude Code. See [Coding agents](../user/agents.md).
 - [uv](https://github.com/astral-sh/uv), to run the tests.
 - A project in git. This page uses `~/shop`.
 
@@ -126,7 +126,7 @@ async def test_notes_go_back_until_approved() -> None:
     )
 
     approved = await fakes.run_fake(
-        "review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
+        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
     )
 
     assert approved is True
@@ -138,7 +138,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
     reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
 
     approved = await fakes.run_fake(
-        "review_loop",
+        "@local/review_loop",
         "add a coupon",
         agents={"reviewer": reviewer},
         params={"rounds": 2},
@@ -150,7 +150,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
 
 `run_fake` runs the flow with a `FakeAgentDriver` in each role, which answers from a script at once.
 
-![The same flow run two ways: hmz exec gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
+![The same flow run two ways: hmz run gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
 
 A list in `reply` gives one answer per turn, and a mapping is parsed as the `Verdict`. Any role you omit gets a fake that answers `ok`. On each fake, `prompts` records every prompt received and `sessions` records every session opened.
 
@@ -209,7 +209,7 @@ Run the pytest command again. Both tests pass in about a second without starting
 Run the flow with `-a` to assign each role an agent and `-p` to set the required budget:
 
 ```sh
-hmz exec -f @local/review_loop \
+hmz run -f @local/review_loop \
     -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```
@@ -243,7 +243,7 @@ Click the **Exomyth** icon (the chart) at the top right of the epic to inspect e
 
 ## Next
 
-- [Test a flow](/builder/testing): scripted environments, people and budgets.
-- [Typed answers](/builder/shapes): what happens when an answer does not fit the model.
-- [Goals](/builder/goals): what `/goal` does, and which coding agents serve it.
-- [Loops](/builder/loops): what a session remembers, and what ends a loop.
+- [Test a flow](../builder/testing.md): scripted environments, people and budgets.
+- [Typed answers](../builder/shapes.md): what happens when an answer does not fit the model.
+- [Goals](../builder/goals.md): what `/goal` does, and which coding agents serve it.
+- [Loops](../builder/loops.md): what a session remembers, and what ends a loop.

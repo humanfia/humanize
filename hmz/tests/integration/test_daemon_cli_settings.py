@@ -1,4 +1,4 @@
-"""`hmz settings`, `hmz accounts` and `hmz nous`, asked of a real daemon over its socket.
+"""`hmz settings`, `hmz account` and `hmz nous`, asked of a real daemon over its socket.
 
 The accounts here are made of credentials that are nobody's: what is held to is that a value
 goes in by the environment or standard input and never comes out again.
@@ -173,9 +173,9 @@ def test_a_workspace_with_nothing_set_up_has_nothing_to_forget(
 def test_an_account_goes_in_by_the_environment_and_its_credential_never_comes_out(
     hmz: Line, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert hmz("accounts", "list") == ""
-    assert "    ANTHROPIC_API_KEY  the API key\n" in hmz("accounts", "ways", "claude")
-    ways = hmz.json("accounts", "ways", "claude")["backends"]
+    assert hmz("account", "list") == ""
+    assert "    ANTHROPIC_API_KEY  the API key\n" in hmz("account", "ways", "claude")
+    ways = hmz.json("account", "ways", "claude")["backends"]
     assert [one["cli"] for one in ways] == ["claude"]
     key = next(one for one in ways[0]["ways"] if one["name"] == "key")
     assert key["asks"][0] == {
@@ -185,23 +185,23 @@ def test_an_account_goes_in_by_the_environment_and_its_credential_never_comes_ou
         "fixed": "",
     }
 
-    add = ["accounts", "add", "claude", "work", "--way", "key"]
+    add = ["account", "add", "claude", "work", "--way", "key"]
     on_the_line = hmz(*add, "--set", f"ANTHROPIC_API_KEY={SECRET}", status=2)
     assert "ANTHROPIC_API_KEY is a credential" in on_the_line
-    assert hmz("accounts", "list") == ""
+    assert hmz("account", "list") == ""
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", SECRET)
     assert hmz(*add, "--env", "ANTHROPIC_API_KEY") == "Made claude@work.\n"
     taken = hmz(*add, "--env", "ANTHROPIC_API_KEY", status=1)
-    assert taken == "hmz accounts add: claude has an account called work already.\n"
+    assert taken == "hmz account add: claude has an account called work already.\n"
     assert "which needs a terminal" in hmz(
-        "accounts", "add", "claude", "mine", "--way", "login", status=1
+        "account", "add", "claude", "mine", "--way", "login", status=1
     )
 
-    listed = hmz("accounts", "list").splitlines()
+    listed = hmz("account", "list").splitlines()
     assert " ".join(listed[0].split()) == "claude work key ANTHROPIC_API_KEY 0 models"
     assert listed[1].split()[:2] == ["claude", "Local"]
-    work = hmz.json("accounts", "list")["accounts"][0]
+    work = hmz.json("account", "list")["accounts"][0]
     assert (work["cli"], work["name"], work["way"]) == ("claude", "work", "key")
     assert work["sets"] == ["ANTHROPIC_API_KEY"]
     assert SECRET not in hmz.printed
@@ -210,45 +210,45 @@ def test_an_account_goes_in_by_the_environment_and_its_credential_never_comes_ou
 def test_an_account_is_corrected_copied_and_removed(
     hmz: Line, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    gateway = ["accounts", "add", "claude", "proxy", "--way", "anthropic-gateway"]
+    gateway = ["account", "add", "claude", "proxy", "--way", "anthropic-gateway"]
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{SECRET}\n"))
     url = "ANTHROPIC_BASE_URL=https://llm.example.org"
     hmz(*gateway, "--set", url, "--stdin", "ANTHROPIC_AUTH_TOKEN")
 
-    correct = ["accounts", "correct", "claude", "proxy"]
+    correct = ["account", "correct", "claude", "proxy"]
     moved = "ANTHROPIC_BASE_URL=https://llm2.example.org"
     assert hmz(*correct, "--set", moved) == "Saved.\n"
     hmz(*correct, "--set", f"ANTHROPIC_AUTH_TOKEN={SECRET}", status=2)
     unasked = hmz(*correct, "--set", "ELSE=1", status=1)
     assert unasked == (
-        "hmz accounts correct: anthropic-gateway asks nothing called ELSE.\n"
+        "hmz account correct: anthropic-gateway asks nothing called ELSE.\n"
     )
-    nobody = hmz("accounts", "correct", "claude", "nobody", status=1)
+    nobody = hmz("account", "correct", "claude", "nobody", status=1)
     assert nobody == (
-        "hmz accounts correct: claude has no account called nobody to correct.\n"
+        "hmz account correct: claude has no account called nobody to correct.\n"
     )
 
-    proxy = hmz.json("accounts", "list")["accounts"][0]
+    proxy = hmz.json("account", "list")["accounts"][0]
     assert proxy["sets"] == ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"]
 
     # An API key is the vendor's, and so an account another harness could be run as.
     monkeypatch.setenv("NOBODYS_KEY", SECRET)
     key = ["--way", "key", "--env", "ANTHROPIC_API_KEY=NOBODYS_KEY"]
-    hmz("accounts", "add", "claude", "work", *key)
-    work = hmz.json("accounts", "list")["accounts"][1]
+    hmz("account", "add", "claude", "work", *key)
+    work = hmz.json("account", "list")["accounts"][1]
     into = work["serves"][0]
-    assert hmz("accounts", "copy", "claude", "work", into) == f"Copied to {into}\n"
-    held = hmz.json("accounts", "list")["accounts"]
+    assert hmz("account", "copy", "claude", "work", into) == f"Copied to {into}\n"
+    held = hmz.json("account", "list")["accounts"]
     assert (into, "work") in {(one["cli"], one["name"]) for one in held}
 
-    assert hmz("accounts", "remove", into, "work") == "Removed\n"
-    assert hmz("accounts", "remove", "claude", "work") == "Removed\n"
-    assert hmz("accounts", "remove", "claude", "proxy") == "Removed\n"
-    gone = hmz("accounts", "remove", "claude", "proxy", status=1)
-    assert gone == "hmz accounts remove: claude has no account called proxy.\n"
-    unknown = hmz("accounts", "models", "claude", "nobody", status=1)
-    assert unknown == "hmz accounts models: claude has no account called nobody.\n"
-    assert hmz("accounts", "list") == ""
+    assert hmz("account", "rm", into, "work") == "Removed\n"
+    assert hmz("account", "rm", "claude", "work") == "Removed\n"
+    assert hmz("account", "rm", "claude", "proxy") == "Removed\n"
+    gone = hmz("account", "rm", "claude", "proxy", status=1)
+    assert gone == "hmz account rm: claude has no account called proxy.\n"
+    unknown = hmz("account", "models", "claude", "nobody", status=1)
+    assert unknown == "hmz account models: claude has no account called nobody.\n"
+    assert hmz("account", "list") == ""
     assert SECRET not in hmz.printed
 
 
@@ -282,12 +282,12 @@ def test_a_nous_is_written_listed_renamed_and_cleared(hmz: Line) -> None:
     assert hmz("nous", "rename", "careful", "slow") == "Renamed\n"
     names = [one["name"] for one in hmz.json("nous", "list")["nous"]]
     assert sorted(names) == sorted([opus, "slow", "claude/claude-haiku-4-5"])
-    named = hmz("nous", "clear", "slow", status=1)
-    assert named.startswith("hmz nous clear: ")
+    named = hmz("nous", "rm", "slow", status=1)
+    assert named.startswith("hmz nous rm: ")
     hmz("nous", "set", "claude/claude-haiku-4-5", "--no-then")
-    assert hmz("nous", "clear", "slow") == "Removed\n"
-    nothing = hmz("nous", "clear", "slow", status=1)
-    assert nothing == "hmz nous clear: Nothing is written down against slow.\n"
+    assert hmz("nous", "rm", "slow") == "Removed\n"
+    nothing = hmz("nous", "rm", "slow", status=1)
+    assert nothing == "hmz nous rm: Nothing is written down against slow.\n"
 
 
 def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:

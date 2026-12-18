@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: a coder that may change the project but
 not what is vendored in it, and a reviewer that reads only and carries a skill the flow
-brings. It is run with `hmz exec`, shown in the app's New epic form, and refused where a
+brings. It is run with `hmz run`, shown in the app's New epic form, and refused where a
 role names a skill the flow has not got or widens what it was granted.
 
 Nothing a picture shows of a write refused or of a skill carried is scripted. The stand-in
@@ -173,7 +173,7 @@ def _bash(command: str) -> dict[str, object]:
 def _exec() -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/guarded",
         "-a",

@@ -80,10 +80,10 @@ function = "__init__:until_green"
 
 :::
 
-Pass a budget when you run it. `hmz exec` requires one.
+Pass a budget when you run it. `hmz run` requires one.
 
 ```sh
-hmz exec -f @local/until_green -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/until_green -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -114,6 +114,8 @@ for _ in range(params.rounds):
 | Cost | every round reads the project again | the conversation grows with every round |
 | In the official flowverse | `ralph_loop` | `stateful_ralph`, `continue_loop` |
 
+Neither reads what a CLI remembers across sessions: Humanize keeps each harness's own memory out of a flow's turns. See [Memory across sessions](../user/security.md#memory-across-sessions).
+
 In Humanize Desktop, a fresh-session loop shows one session per round:
 
 ![Humanize Desktop on the finished epic: the coder's card lists sessions 1 and 2, each with one turn on its timeline, and the sidebar lists both sessions under the agent](/shots/builder-loops-fresh.svg)
@@ -131,7 +133,7 @@ Pass context between fresh sessions in one of four ways:
 | The repository | The agent's files and commits stay on disk for the next round. |
 | The prompt | Put output from the last round into the next prompt, as `until_green` does with test results. |
 | A notes file | Tell the agent to maintain and read a file such as `NOTES.md`. |
-| `ctx.state` | In a resumable flow, store values here to survive stops and resumes. See [Resumable flows](/builder/resumable). |
+| `ctx.state` | In a resumable flow, store values here to survive stops and resumes. See [Resumable flows](resumable.md). |
 
 A counter in a local variable starts again from zero when a run resumes. Keep state that must survive a stop in `ctx.state`.
 
@@ -141,29 +143,29 @@ Give your loop more than one exit condition.
 
 | What ends it | How |
 | --- | --- |
-| A check of your own | `return` or `break` on a command's exit status: `status, out, err = await workspace.exec(TESTS)`. See [Environment roles](/builder/environments). |
-| A round limit | `for _ in range(params.rounds)`. Let the user override it with `-p rounds=3`. See [Params](/builder/params). |
-| A verdict | Ask an agent for a typed answer and branch on a field. See [Typed answers](/builder/shapes). |
-| The budget | Always active. Reaching a limit makes the next `run` raise `BudgetExceeded`, ending the flow and marking the epic stopped rather than failed. Check `ctx.usage` and `ctx.budget` to exit early. See [Budgets in a flow](/builder/budgets). |
+| A check of your own | `return` or `break` on a command's exit status: `status, out, err = await workspace.exec(TESTS)`. See [Environment roles](environments.md). |
+| A round limit | `for _ in range(params.rounds)`. Let the user override it with `-p rounds=3`. See [Params](params.md). |
+| A verdict | Ask an agent for a typed answer and branch on a field. See [Typed answers](shapes.md). |
+| The budget | Always active. Reaching a limit makes the next `run` raise `BudgetExceeded`, ending the flow and marking the epic stopped rather than failed. Check `ctx.usage` and `ctx.budget` to exit early. See [Budgets in a flow](budgets.md). |
 | A failed turn | `run` raises `HarnessError`. If uncaught, the flow ends and the epic fails. |
 | The person | Stopping the epic cancels the flow at its current `await`. |
-| The agent | Delegate the loop to the harness's goal command so the agent decides when it is done. See [Goals](/builder/goals). |
+| The agent | Delegate the loop to the harness's goal command so the agent decides when it is done. See [Goals](goals.md). |
 
 A `while True` loop such as `ralph_loop` relies entirely on the budget to stop. Give it a budget you are willing to spend in full.
 
-To extend a single turn instead of starting a new one, use a stop hook. See [Hooks](/builder/hooks).
+To extend a single turn instead of starting a new one, use a stop hook. See [Hooks](hooks.md).
 
 ## Keep going after a failed turn
 
 Catch `HarnessError` around `run` to lose only the current round when a turn fails, as `until_green` does.
 
-`run` raises `HarnessError` if the harness dies, hits rate limits, or loses its connection, after Humanize has already exhausted automatic retries and the fallbacks in the agent's [nous](/user/nous).
+`run` raises `HarnessError` if the harness dies, hits rate limits, or loses its connection, after Humanize has already exhausted automatic retries and the fallbacks in the agent's [nous](../user/nous.md).
 
 ::: warning Catch `HarnessError`, not `Exception`
 `BudgetExceeded` is not a `HarnessError`, so it passes through and ends the loop. `except Exception` catches it too. A spent budget raises again on every later turn, so a `while True` loop written that way spins without end.
 :::
 
-See [Sessions and turns](/builder/turns) for every error a turn can raise.
+See [Sessions and turns](turns.md) for every error a turn can raise.
 
 ## Handle a stalled turn
 
@@ -186,7 +188,7 @@ The watchdog pauses while a turn waits on a person for a permission request, a q
 | `watchdog = 120` | Sets the window to 120 seconds for every harness. |
 | `watchdog = 0` | Disables the watchdog (0 or negative). |
 
-Write the setting in the `settings.toml` of the machine whose daemon holds the epic. See [settings.toml](/reference/settings).
+Write the setting in the `settings.toml` of the machine whose daemon holds the epic. See [settings.toml](../reference/settings.md).
 
 ## Test a loop
 
@@ -203,7 +205,7 @@ async def test_it_stops_at_the_first_green_run() -> None:
     workspace = fakes.FakeEnvDriver(run=lambda argv, env: next(results))
 
     done = await fakes.run_fake(
-        "until_green", "add a coupon", agents={"coder": coder}, local=workspace
+        "@local/until_green", "add a coupon", agents={"coder": coder}, local=workspace
     )
 
     assert done is True
@@ -211,13 +213,13 @@ async def test_it_stops_at_the_first_green_run() -> None:
     assert coder.prompts[1].endswith("1 failed")
 ```
 
-See [Test a flow](/builder/testing).
+See [Test a flow](testing.md).
 
 ## Good to know
 
 - Trust your own check, such as a command's exit status, rather than the agent's claim that it is done.
 - A single long session grows each round; exceeding the model's context window raises `HarnessUnrecoverable`, which retries cannot fix.
-- A session runs one turn at a time. To run rounds in parallel, see [Concurrent turns](/builder/async).
+- A session runs one turn at a time. To run rounds in parallel, see [Concurrent turns](async.md).
 - A fresh-session loop needs no saved state to resume; running it again continues from the repository.
 - Find ready-made loops in the [catalogue of official flows](https://humanfia.ai/flows/). Humanize ships none built in.
-- To watch rounds live, see [Watch a run](/user/watch-a-run).
+- To watch rounds live, see [Watch a run](../user/watch-a-run.md).

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import gc
 import json
+import secrets
 import threading
+import time
+import weakref
 from typing import Any
 from unittest import mock
 
@@ -11,7 +15,8 @@ import pytest
 
 from hmz.daemon import sessions
 from hmz.daemon.sessions import Idems, Outgoing, Session
-from hmz.rpc import RpcError
+from hmz.rpc import RpcError, Untaken
+from tests import held
 
 
 def _line(said: dict[str, Any]) -> bytes:
@@ -157,7 +162,7 @@ def test_a_subscription_ended_for_falling_behind_is_told_so_after_another_fall(
         behind.release()
 
     out = Outgoing(pipe, falls)
-    session = Session(out, trusted=True, device="local")
+    session = Session(out, device="local")
     session.peer = _Peer(out)  # pyright: ignore[reportAttributeAccessIssue]
     out.sendall(
         _answer(0)
@@ -187,13 +192,14 @@ def test_a_closed_queue_takes_nothing() -> None:
     out.close()
 
     assert pipe.closed.is_set()
-    with pytest.raises(OSError, match="closed"):
+    # Taken none of, which its peer says apart from a line lost on its way.
+    with pytest.raises(Untaken, match="closed"):
         out.sendall(_answer(1))
 
 
 def test_falling_behind_ends_every_subscription_of_the_session() -> None:
     out = mock.Mock(ended=set())
-    session = Session(out, trusted=True, device="local")
+    session = Session(out, device="local")
     session.peer = mock.Mock()
     epic = mock.Mock()
     session.subs["s1"] = epic
@@ -209,8 +215,8 @@ def test_falling_behind_ends_every_subscription_of_the_session() -> None:
 
 
 def test_a_session_names_its_subscriptions_afresh() -> None:
-    session = Session(mock.Mock(), trusted=False, device="laptop")
-    assert session.device == "laptop"
+    session = Session(mock.Mock(), device="laptop", identity="i" * 32)
+    assert (session.device, session.trusted) == ("laptop", False)
     assert [session.named(), session.named()] == ["s1", "s2"]
 
 
@@ -252,3 +258,101 @@ def test_an_answer_is_kept_ten_minutes() -> None:
     idems.once("d", "k", "epic.say", doing)
 
     assert doing.call_count == 2
+
+
+def test_a_line_written_is_held_no_longer_by_the_writer() -> None:
+    marker = secrets.token_hex(24).encode()
+    writers: list[int] = []
+    written = threading.Event()
+
+    class Writing(_Pipe):
+        """A pipe that keeps how long each line was, never the line."""
+
+        def sendall(self, data: bytes) -> None:
+            writers.append(threading.get_ident())
+            self.wrote.append(b"x" * len(data))
+            written.set()
+
+    out = Outgoing(Writing(), mock.Mock())
+    out.sendall(_line({"jsonrpc": "2.0", "id": 1, "result": {"text": marker.decode()}}))
+    assert written.wait(5)
+    deadline = time.monotonic() + 5
+    while (found := held.in_thread(writers[0], marker)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert found == []
+    out.close()
+
+
+class _RefusalError(RpcError):
+    """A refusal of the test's own, which a weak reference can follow."""
+
+
+class _Local:
+    """What a frame the refusal was raised through holds."""
+
+
+def test_a_refusal_is_kept_as_its_words_and_nothing_it_was_raised_with() -> None:
+    idems = Idems()
+    followed: list[weakref.ref[object]] = []
+
+    def doing() -> object:
+        local = _Local()
+        refusal = _RefusalError(409, "no", {"why": "taken"})
+        followed.extend((weakref.ref(local), weakref.ref(refusal)))
+        raise refusal
+
+    with pytest.raises(_RefusalError):
+        idems.once("d", "k", "epic.start", doing)
+    gc.collect()
+    assert [one() for one in followed] == [None, None]
+    with pytest.raises(RpcError) as again:
+        idems.once("d", "k", "epic.start", doing)
+    assert type(again.value) is RpcError
+    assert (again.value.code, again.value.message, again.value.data) == (
+        409,
+        "no",
+        {"why": "taken"},
+    )
+
+
+def test_a_failure_nobody_anticipated_is_answered_again_as_it_was_answered() -> None:
+    idems = Idems()
+    doing = mock.Mock(side_effect=ValueError("boom"))
+
+    with pytest.raises(ValueError, match="boom"):
+        idems.once("d", "k", "epic.say", doing)
+    with pytest.raises(RpcError) as again:
+        idems.once("d", "k", "epic.say", doing)
+    assert (again.value.code, again.value.message) == (
+        -32603,
+        "Something went wrong here: boom",
+    )
+    assert doing.call_count == 1
+
+
+class _Halt(BaseException):
+    """What cuts a write short that is no exception, as an exit or an interrupt is."""
+
+
+def test_a_write_cut_short_is_answered_minus_32603_and_no_repeat_waits_for_ever() -> (
+    None
+):
+    idems = Idems()
+    doing = mock.Mock(side_effect=_Halt())
+    answered: list[tuple[int, str]] = []
+
+    def repeats() -> None:
+        try:
+            idems.once("d", "k", "epic.say", doing)
+        except RpcError as why:
+            answered.append((int(why.code), why.message))
+
+    with pytest.raises(_Halt):
+        idems.once("d", "k", "epic.say", doing)
+    # On a thread of its own: a repeat waiting for ever holds up nothing but itself.
+    repeat = threading.Thread(target=repeats, daemon=True)
+    repeat.start()
+    repeat.join(5)
+
+    assert answered == [(-32603, "Something went wrong here: _Halt")]
+    assert doing.call_count == 1

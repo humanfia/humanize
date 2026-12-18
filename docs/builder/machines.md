@@ -95,23 +95,23 @@ Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[a
 | `apple-container` | The container's CPUs and memory. Any GPU request is refused because Apple containers have none. | Used |
 | `slurm` | Submitted as `--cpus-per-task`, `--mem` and `--gpus`. | Ignored |
 
-If `image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh` and no Humanize installation.
+If `image` is `""`, the container uses the saved runtime's image, or `python:3.12-slim` if the runtime sets none. The image needs only `/bin/sh`, the core utilities (`mktemp` among them) and `find`, and no Humanize installation.
 
-See [Runtimes](/user/runtimes) for saved runtimes and fallbacks, and [Environments and runtimes](/reference/environments) for the `-e` syntax.
+See [Runtimes](../user/runtimes.md) for saved runtimes and fallbacks, and [Environments and runtimes](../reference/environments.md) for the `-e` syntax.
 
 ### Handle machines that are too small
 
 Humanize refuses an undersized environment with `ResourceUnmet` before starting any agent. On the command line, you see a one-line error:
 
-![The command hmz exec with -e box=local/~/shop is refused in one line: 'box' needs 1 GPUs, and the environment given has 0](/shots/builder-machines-refused.svg)
+![The command hmz run with -e box=local/~/shop is refused in one line: 'box' needs 1 GPUs, and the environment given has 0](/shots/builder-machines-refused.svg)
 
 If your flow calls another flow with an undersized environment, the call raises `ResourceUnmet`, which you can catch.
 
-To get machines while the flow runs, each with the resources one job needs, declare a [pool](/builder/pools) instead of a fixed environment role.
+To get machines while the flow runs, each with the resources one job needs, declare a [pool](pools.md) instead of a fixed environment role.
 
 ## Move a session between environments
 
-Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it. Moving a session into another directory needs `ForkAgentMixin` on the agent's role; without it the turn fails with `CapabilityNotGranted`. See [Branching](/builder/branching) for which harnesses support it.
+Take the next turn of the same session inside `with` another environment. A session has no environment of its own: each turn works in the default environment of its moment, so the conversation moves with it. Moving a session into another directory needs `ForkAgentMixin` on the agent's role; without it the turn fails with `CapabilityNotGranted`. See [Branching](branching.md) for which harnesses support it.
 
 ::: code-group
 
@@ -179,10 +179,10 @@ Run the flow and open its epic. You see two sessions under the single agent, and
 
 ### From the command line
 
-Run the flow with `hmz exec` to see the move printed as a second conversation:
+Run the flow with `hmz run` to see the move printed as a second conversation:
 
 ```sh
-hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
 ![The command's output: the agent reads a file and gives its plan, then the line "conversation 2 of 2", an edit, a test run and the final answer](/shots/builder-machines-exec.svg)
@@ -195,9 +195,9 @@ hmz exec -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.ou
 | Another workdir on the same machine | `claude`, `codex` and `kimi` move the conversation there. Other harnesses raise `UnsupportedOperation`. |
 | On another machine | Every harness raises `UnsupportedOperation`. |
 
-Where the session's harness runs does not move: a turn whose `harness_runtime` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+Where the session's harness runs does not move: a turn whose `harness_runtime` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](turns.md#where-the-harness-runs).
 
-A refused turn leaves the session in its previous environment. Catch `UnsupportedOperation` to run the turn in the old environment, or call `spawn()` for a new session and run that in the new one. See [Branch a conversation](/builder/branching) to explore multiple paths, and [Worktrees, clones and scratch](/builder/worktrees) for worktrees.
+A refused turn leaves the session in its previous environment. Catch `UnsupportedOperation` to run the turn in the old environment, or call `spawn()` for a new session and run that in the new one. See [Branch a conversation](branching.md) to explore multiple paths, and [Worktrees, clones and scratch](worktrees.md) for worktrees.
 
 ## Reach another machine from Python
 
@@ -233,11 +233,11 @@ drive(["claude", "--print", "fix the failing test"], box)  # the agent runs ther
 | `drive(command, config)` | Runs the CLI installed on the target and forwards its three streams. Raises `hmz.coganchor.anchor.NotInstalled` if missing. | The CLI's exit status |
 | `Mapped(config)` | Exposes the target's workspace via `read_text`, `read_bytes`, `write_text`, `write_bytes`, `listdir`, `exists`, `mkdir`, `remove`, and `run` (returns a `Ran` with `argv`, `status`, `output` and `ok`). | |
 
-Format a target as `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER`, `apple-container://CONTAINER`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]` (see [Target spellings](/reference/environments#target-spellings)). An invalid format raises `ValueError` when creating `AnchorConfig`. `check`, `connect` and `Mapped` require no pre-installed software on the target because Humanize copies its own helper binary over. Each of them goes through `coganchor controller`, which Humanize starts on this machine the first time anything needs it and reaches over a Unix-domain socket only; the controller starts the helper on the target and carries every file operation and command to it. On each target machine one helper serves you, shared by every session and controller that reaches it, and ends by itself once nothing has used it for ten minutes; a Slurm job gets one per session instead.
+Format a target as `ssh://[USER@]HOST[:PORT]`, `docker://CONTAINER`, `apple-container://CONTAINER`, `slurm://JOBID`, `exec://NAME?argv=WORD&...`, `tcp://HOST:PORT` or `local[:DIR]` (see [Target spellings](../reference/environments.md#target-spellings)). An invalid format raises `ValueError` when creating `AnchorConfig`. `check`, `connect` and `Mapped` require no pre-installed software on the target because Humanize copies its own helper binary over. Each of them goes through `coganchor controller`, which Humanize starts on this machine the first time anything needs it and reaches over a Unix-domain socket only; the controller starts the helper on the target and carries every file operation and command to it. On each target machine one helper serves you, shared by every session and controller that reaches it, and ends by itself once nothing has used it for ten minutes; a Slurm job gets one per session instead.
 
 ### Configure AnchorConfig
 
-Pass keyword arguments to construct a frozen `AnchorConfig`. These match the options of `coganchor cog` in the [CLI reference](/reference/cli).
+Pass keyword arguments to construct a frozen `AnchorConfig`. These match the options of `coganchor cog` in the [CLI reference](../reference/cli.md).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the opt
 | `net` | `"local"` | Network used for the agent's own connections: `local` or `remote`. Subprocesses always use the target's network. |
 | `net_allow` | `()` | `HOST[:PORT]` entries kept local when `net` is `remote`. |
 | `token` | `None` | Shared secret for a `tcp://` target. |
-| `fence` | `None` | Sandbox limits enforced on both machines. See [The sandbox](/user/sandbox). |
+| `fence` | `None` | Sandbox limits enforced on both machines. See [The sandbox](../user/sandbox.md). |
 | `hushes` | `()` | Native: environment variables unset on the target during the turn. |
 | `projects` | `()` | Native: `(variable, local directory)` credentials copied to the target for the turn and deleted afterward. |
 | `brings` | `()` | Native: `(VARIABLE/PATH, local directory)` files retrieved from a projected directory after the turn. |
@@ -287,5 +287,5 @@ Call `allocations(endpoint="local")` to list running Humanize Docker containers 
 - A `docker` runtime attached to an already-running container ignores `image`.
 - A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
-- Running an agent's CLI on a different machine than its workspace raises `UnsupportedOperation` if the project configuration launches programs such as hooks or MCP servers. See [The sandbox](/user/sandbox).
-- In tests, `run_fake` provides a large enough fake machine for any omitted role. Pass `FakeEnvDriver(gpu_count=0)` to trigger `ResourceUnmet`. See [Test a flow](/builder/testing).
+- Running an agent's CLI on a different machine from its workspace raises `UnsupportedOperation` if [project settings](../user/sandbox.md#project-settings-on-a-different-machine) such as Claude Code's hooks or `env` would act on the CLI's machine.
+- In tests, `run_fake` provides a large enough fake machine for any omitted role. Pass `FakeEnvDriver(gpu_count=0)` to trigger `ResourceUnmet`. See [Test a flow](testing.md).

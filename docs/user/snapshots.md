@@ -36,7 +36,7 @@ The change list updates to show the worktree as the snapshot had it.
 
 Above **Snapshots**, **Commits** shows the branch's last 50 commits (short hash, subject, author, and age) for reference; you can only rewind to snapshots.
 
-With no snapshots, the section says `No snapshots yet.`; if a rewind is refused, it shows the reason. Once the environment has closed, the **Rewind** buttons are disabled. The section is hidden if the environment's machine has no git. For the rest of the tab, see [Files, changes and terminal](/user/environment-panels).
+With no snapshots, the section says `No snapshots yet.`; if a rewind is refused, it shows the reason. Once the environment has closed, the **Rewind** buttons are disabled. The section is hidden if the environment's machine has no git. For the rest of the tab, see [Files, changes and terminal](environment-panels.md).
 
 ## In the terminal
 
@@ -88,7 +88,7 @@ with envs["workspace"] as repo:
         await repo.rewind(ref)
 ```
 
-See [Worktrees, clones and scratch](/builder/worktrees).
+See [Worktrees, clones and scratch](../builder/worktrees.md).
 
 ## Good to know
 
@@ -96,7 +96,7 @@ See [Worktrees, clones and scratch](/builder/worktrees).
 A rewind cannot be undone. Every committed or uncommitted change since the snapshot is lost: the branch resets to the snapshot's checked-out commit, and files added after the snapshot are deleted.
 :::
 
-Rewinding is refused while an agent has an open turn in that environment. The error names the role and says `stop it first`; wait for the turn to end or [stop the run](/user/stopping).
+Rewinding is refused while an agent has an open turn in that environment. The error names the role and says `stop it first`; wait for the turn to end or [stop the run](stopping.md).
 
 A rewind changes files only and records an entry in the run's history. Agents keep their sessions and still remember what they did.
 

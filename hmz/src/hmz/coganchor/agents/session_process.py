@@ -24,6 +24,7 @@ from typing import (
 from hmz.coganchor.launch import popen
 
 from .event import Event, Failed, Usage, say
+from .metering import statement, states_cost
 from .session import SessionBase, _ended
 from .watchdog import Watchdog
 
@@ -509,6 +510,9 @@ class StreamSessionBase(SessionBase):
             said = cut = ""
             spent: Counter[str] = Counter()
             costing = Usage()
+            # What each answer told apart of what it spent, model by model, while every answer
+            # of the turn so far told its models apart; None once one did not.
+            models: dict[str, Usage] | None = {}
             settled = False
             # Under a clock, since a read blocked on a pipe is the one thing this loop
             # cannot see going wrong: a backend still holding stdout open and never
@@ -526,6 +530,8 @@ class StreamSessionBase(SessionBase):
                             # The backend answered, and what it answered is that it could
                             # not. A turn that returned this as its text would be a Ralph
                             # loop feeding an error message forward as the turn's own work.
+                            # What it spent failing is spent all the same.
+                            self._tells_answer(event)
                             status = proc.poll() or 1
                             # Ended before its complaints are waited on: a process still up
                             # holds stderr open, and the reader would wait out the whole timeout.
@@ -543,6 +549,14 @@ class StreamSessionBase(SessionBase):
                             # counted by model and by kind, which are the same spending twice.
                             spent.update(event.tokens)
                             costing = costing + event.spent
+                            # Told as each answer arrives, whether or not the turn ends on it:
+                            # one that stops before its last answer has spent the rest.
+                            self._tells_answer(event)
+                            if models is not None and event.models:
+                                for model, usage in event.models.items():
+                                    models[model] = models.get(model, Usage()) + usage
+                            elif event.tokens or event.spent.total:
+                                models = None
                             with self._writing:
                                 self._owed -= 1 + self._folded
                                 self._folded = 0
@@ -593,7 +607,32 @@ class StreamSessionBase(SessionBase):
                 # on the terminal it was run from. Something watching the agent has had it
                 # already, as the turn said it, and would then be shown it twice.
                 say(said, sys.stdout)
-            yield Event(kind="result", text=said, tokens=spent, spent=costing, cut=cut)
+            yield Event(
+                kind="result",
+                text=said,
+                tokens=spent,
+                spent=costing,
+                cut=cut,
+                models=models or {},
+            )
+
+    def _tells_answer(self, end: Event) -> None:
+        """Tells the attempt what one answer of the turn cost, as the event it ends on says.
+
+        Each answer on its own, as it arrives -- one to a word put in mid-turn as much as the
+        one the turn ends on -- and whether or not the turn ends on it: one that stops before
+        its last answer has spent the rest. A driver that tells the attempt itself, as its
+        backend settles each answer, says nothing more here.
+
+        A `failed` event saying nothing of what the answer cost is no end of it: what was
+        reported of the answer stays unsettled, as one left without a word.
+
+        Args:
+          end: The `result` or `failed` event the answer ends on.
+        """
+        if end.kind == "failed" and not states_cost(end):
+            return
+        self._attempting().states(*statement(end))
 
     def interject(self, text: str) -> None:
         """Says something to the agent now, whether or not a turn is running.

@@ -44,7 +44,7 @@ class HarnessDriverPackage:
     """The product it drives: `Claude Code`."""
     description: str
     origin: str
-    """`local`, `user`, `flowverse` or `builtin`: the place it is found in."""
+    """`user`, `flowverse` or `builtin`: the place it is found in."""
     verse: str
     at: str
     """Its directory, or the archive holding it, on the daemon's machine."""
@@ -160,7 +160,7 @@ class HarnessDrivers(Family):
         """Every harness driver, the packages a nearer place hides, and what was skipped.
 
         Args:
-          workspace: A workspace, as a whole path, whose `.hmz/harnessdrivers` counts too;
+          workspace: The absolute workspace path whose `.hmz/harnessdrivers` sources are skipped;
             None for the home directory's.
         """
         return _kept(self._call("harnessdrivers.list", workspace=workspace))
@@ -190,7 +190,7 @@ class HarnessDrivers(Family):
         Args:
           source: A directory or archive on the daemon's machine, as a whole path,
             `git+<url>[@<ref>][#<dir>]` or an archive's `https://` URL.
-          workspace: A workspace, as a whole path, whose `.hmz/harnessdrivers` counts too.
+          workspace: The absolute workspace path whose `.hmz/harnessdrivers` sources are skipped.
           idem: The key this is done once under.
 
         Raises:

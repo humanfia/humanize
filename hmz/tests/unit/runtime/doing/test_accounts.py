@@ -23,7 +23,9 @@ ONE = cast("Any", object())
     [
         ("all", (), providers, "providers", ("",)),
         ("all", ("claude",), providers, "providers", ("claude",)),
-        ("ways", ("claude",), providers, "ways", ("claude",)),
+        ("accounting", ("claude",), providers, "accounting", ("claude",)),
+        ("ways", ("claude",), providers, "ways", ("claude", None)),
+        ("ways", ("claude", ONE), providers, "ways", ("claude", ONE)),
         ("way", ("claude", "api"), login, "way_of", ("claude", "api")),
         ("find", ("claude", "work"), providers, "find", ("claude", "work")),
         ("where", ("claude", "work"), providers, "where", ("claude", "work")),

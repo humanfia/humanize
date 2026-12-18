@@ -19,8 +19,8 @@ function decorated with `@flow`.
 
 A flow's directory is imported as a package of its own -- named after its `id` where that name
 is free -- so that its modules import one another relatively, `__init__` being the directory's
-own `__init__.py`; and the directory itself is on `sys.path` too, so that what it keeps beside
-its entry points -- `_humanize1/` -- is imported by its plain name as well, which is the same
+own `__init__.py`. The directory is on `sys.path` during package import. The finder serves
+its sibling modules by plain name afterwards too, so `_humanize1` and `._humanize1` are one
 module either way rather than two copies of it. Those names are the flow's while a run uses
 it: nothing a run imported is taken out of `sys.modules` while that run goes, two flows
 claiming one name in one run is a :class:`~hmz.flows.FlowLoadConflict`, and a flow whose files
@@ -51,7 +51,8 @@ import sys
 import threading
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit
 
 from hmz.flows import (
@@ -70,7 +71,6 @@ from .verses import pathed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
-    from types import ModuleType
 
     from hmz.flows import (
         AgentCollection,
@@ -81,6 +81,7 @@ if TYPE_CHECKING:
     )
 
     from .engine import Run
+    from .manifest import Entry
 
 __all__ = [
     "FlowModule",
@@ -89,6 +90,7 @@ __all__ = [
     "cached",
     "forget",
     "load",
+    "located",
     "module_of",
     "of_module",
     "parse",
@@ -109,6 +111,9 @@ _AT = re.compile(r"(?<!/)@")
 
 #: The module an entry point names for the flow's own `__init__.py`.
 _OWN = "__init__"
+
+#: How a module keeps its namespace, read past whatever its class computes in its stead.
+_NAMESPACE = vars(ModuleType)["__dict__"]
 
 
 class Ref:
@@ -652,8 +657,6 @@ def _imported(at: Path) -> FlowModule:
         held = FlowModule(at, said, name, there, claims, stamp)
         _registered(held)
         return held
-    if str(at) not in sys.path:
-        sys.path.insert(0, str(at))
     importlib.invalidate_caches()
     own = at / ENTRY
     if own.is_file():
@@ -670,6 +673,9 @@ def _imported(at: Path) -> FlowModule:
     _registered(held)
     sys.modules[name] = module
     if own.is_file() and spec.loader is not None:
+        added = str(at) not in sys.path
+        if added:
+            sys.path.append(str(at))
         try:
             spec.loader.exec_module(module)
         except BaseException as error:
@@ -679,6 +685,10 @@ def _imported(at: Path) -> FlowModule:
             raise FlowDefinitionError(
                 f"importing the flow at {at} failed: {error!r}"
             ) from error
+        finally:
+            if added:
+                with contextlib.suppress(ValueError):
+                    sys.path.remove(str(at))
     return held
 
 
@@ -689,7 +699,7 @@ def _registered(held: FlowModule) -> None:
 
 
 def _evict(held: FlowModule) -> None:
-    """Forgets a flow nobody is running: out of `sys.modules`, off `sys.path`."""
+    """Releases the modules and names of a flow nobody is running."""
     if _MODULES.get(str(held.at)) is held:
         del _MODULES[str(held.at)]
     for claimed in held.claims:
@@ -701,8 +711,6 @@ def _evict(held: FlowModule) -> None:
             module is held.module or _from(module, held.at)
         ):
             del sys.modules[name]
-    with contextlib.suppress(ValueError):
-        sys.path.remove(str(held.at))
 
 
 def forget(under: str | os.PathLike[str] | None = None) -> None:
@@ -774,21 +782,21 @@ def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
 
 
 def _found(where: str, ref: str) -> Path:
-    """The directory of a flow named where no flow is asking: nearest first, or a path.
+    """Find a flow by qualified name, bare name in protected storage, or path.
 
     Raises:
       FlowNotFound: For a name nothing answers to.
     """
-    from .finding import find
+    from .finding import find, missing
 
     found = find(where)
-    if not found:
-        raise FlowNotFound(
-            f"{ref}: there is no flow at {where}"
-            if pathed(where)
-            else f"{ref}: no flow is called {where!r}"
-        )
-    return Path(found)
+    if found:
+        return Path(found)
+    if pathed(where):
+        raise FlowNotFound(f"{ref}: there is no flow at {where}")
+    why = missing(ref.strip())
+    hint = f" -- {why}" if why else ""
+    raise FlowNotFound(f"{ref}: no flow is called {where!r}{hint}")
 
 
 class _Scope:
@@ -888,6 +896,128 @@ def _sub(asking: FlowModule | _Scope, sub: str, ref: str) -> FlowImpl:
 def home_of(flow: FlowImpl) -> FlowModule | None:
     """The flow a flow function was defined in, if it was imported as one."""
     return _within(placed(flow.fn.__code__.co_filename))
+
+
+def located(flow: object) -> str | None:
+    """The ref a daemon loads a flow made in this process by: its directory and entry key.
+
+    Its directory is that of the flow it was loaded as part of, or else the nearest directory
+    above its module's file holding an `hmz.toml`; its key, the entry point that `hmz.toml`
+    declares it as -- by its function's name where it was not loaded as one.
+
+    Args:
+      flow: What a program handed over as a flow.
+
+    Returns:
+      `<where>:<key>`; None for an object that is no flow the engine made.
+
+    Raises:
+      Refused: For a flow a daemon cannot load from a flow's directory -- one made inside a
+        function, one of `__main__`, with no file or in no flow's directory -- one whose
+        `hmz.toml` cannot be read or is no flow's, and one it declares no entry point of.
+    """
+    from hmz.model import Refused
+    from hmz.places import imported_from
+
+    if type(flow) is not FlowImpl:
+        return None
+    # Wherever it was found since: one made inside a function is none of its module's flows,
+    # though one of them may be a function of the same name; and one of `__main__`, or of no
+    # file, is in none a daemon can import.
+    if (
+        flow.locals is not flow.globals
+        or flow.globals.get("__name__") == "__main__"
+        or not isinstance(flow.globals.get("__file__"), str)
+    ):
+        raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+    home = flow.home or home_of(flow)
+    if home is not None:
+        where, said = str(home.at), home.manifest
+    else:
+        where = imported_from(flow.globals)
+        if where is None:
+            raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
+        try:
+            written = read(Path(where))
+        except ManifestError as why:
+            raise Refused(f"{flow.ref}: {why}") from None
+        if not isinstance(written, Flow):
+            raise Refused(f"{flow.ref}: {where} holds a {written.type}, not a flow")
+        said = written
+    key = _entry_key(flow, Path(where), said)
+    if key is None:
+        raise Refused(f"{flow.ref}: {where}'s hmz.toml declares no entry point of it")
+    return f"{where}:{key}"
+
+
+def _entry_key(flow: FlowImpl, root: Path, said: Flow) -> str | None:
+    """The key of the entry point a flow's `hmz.toml` declares it as, or None for none.
+
+    The key it was loaded by, where it was loaded as one; else the entry whose module hands
+    it out by the entry's name: a module already imported whose attribute it is -- one that
+    imports it from another of its modules, too -- or else the module it was defined in, told
+    by its file, which no other module's flow of the same name is.
+    """
+    key = flow.ref.rpartition(":")[2]
+    if flow.home is not None and key in said.entries:
+        return key
+    return next(
+        (one for one, entry in said.entries.items() if _hands_out(entry, root, flow)),
+        None,
+    )
+
+
+def _hands_out(entry: Entry, root: Path, flow: FlowImpl) -> bool:
+    """Whether the module an entry names hands a flow out by the entry's name.
+
+    That module is the one file importing it finds, binding the entry's name to the flow
+    itself: the module the flow was defined in, under whatever name a program imported it,
+    or a module already imported that hands it on from another. Each module is read as it
+    already is: nothing is imported, and nothing lazy is made to load.
+    """
+    file = _file(root, entry.module)
+    if file is None:
+        return False
+    if (
+        flow.globals.get(entry.attr) is flow
+        and placed(flow.fn.__code__.co_filename) == file
+    ):
+        return True
+    for module in list(sys.modules.values()):
+        names = _names(module)
+        if (
+            names.get(entry.attr) is flow
+            and isinstance(said := names.get("__file__"), str)
+            and placed(said) == file
+        ):
+            return True
+    return False
+
+
+def _names(module: object) -> Mapping[str, object]:
+    """A module's own names as they are, asked of nothing it could compute; none for another.
+
+    A lazily loaded module loads at the first attribute asked of it, and a module of a class
+    of its own may compute even its namespace, neither of which a scan of every module there
+    is may set off: the namespace is read as a module keeps it.
+    """
+    if not issubclass(type(module), ModuleType):
+        return {}
+    return cast("Mapping[str, object]", _NAMESPACE.__get__(module))
+
+
+def _file(root: Path, module: str) -> Path | None:
+    """The file a module of a flow's directory is, as importing it finds it, or None for none.
+
+    A package before a module of the same name, as Python takes it.
+    """
+    if module == _OWN:
+        return placed(root / ENTRY)
+    at = root.joinpath(*module.split("."))
+    for one in (at / ENTRY, at.with_suffix(".py")):
+        if one.is_file():
+            return placed(one)
+    return None
 
 
 # ------------------------------------------------------------------------- flowverses
@@ -1017,7 +1147,7 @@ _FETCHING_LOCK = threading.Lock()
 
 def _pins(url: str) -> Path:
     """Where the checkouts of one repository, one per commit, are kept."""
-    from hmz import machine
+    from hmz.places import machine
 
     return (
         machine() / "pinned" / hashlib.blake2b(url.encode(), digest_size=8).hexdigest()

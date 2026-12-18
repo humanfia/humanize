@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Generator, Iterable, Mapping, Sequence
     from typing import IO
 
     from hmz.coganchor.controller import Turn
@@ -161,10 +161,10 @@ def spawnable(argv: Sequence[str]) -> list[str]:
         spec["cog"] = cog
     # The controller this process reaches, whatever the spawned process's environment says:
     # an SDK may hand it another `TMPDIR`, or none.
-    from hmz import machine
+    from hmz.places import machine
 
     spec["machine"] = str(machine())
-    return [sys.executable, "-m", "hmz.coganchor.launch", json.dumps(spec)]
+    return [sys.executable, "-Pm", "hmz.coganchor.launch", json.dumps(spec)]
 
 
 def popen(
@@ -197,6 +197,10 @@ def popen(
 
     Returns:
       The process, a :class:`Carried` for a launch the controller runs.
+
+    Raises:
+      OSError: Where it could not be started, as `Popen` raises it: the controller's refusal
+        too (:func:`_refused`).
     """
     launch = Launch.of(argv)
     if not launch.held:
@@ -480,7 +484,8 @@ class Carried(subprocess.Popen[Any]):
 
     def send_signal(self, sig: int) -> None:
         if self.poll() is None:
-            self._turn.send_signal(sig)
+            with _refused():
+                self._turn.send_signal(sig)
 
     def terminate(self) -> None:
         self.send_signal(signal.SIGTERM)
@@ -580,17 +585,33 @@ def _started(
 
     # A turn with no cog to anchor it is a program of the controller's own machine, under
     # the cred or the fence it is held to.
-    return controller.shared().start_turn(
-        launch.cog,
-        list(launch),
-        cred=launch.cred,
-        fence=launch.fence,
-        callbacks=launch.callbacks,
-        env=dict(env) if env is not None else dict(os.environ),
-        cwd=os.fspath(cwd)
-        if cwd is not None
-        else (None if launch.cog else str(Path.cwd())),
-    )
+    with _refused():
+        return controller.shared().start_turn(
+            launch.cog,
+            list(launch),
+            cred=launch.cred,
+            fence=launch.fence,
+            callbacks=launch.callbacks,
+            env=dict(env) if env is not None else dict(os.environ),
+            cwd=os.fspath(cwd)
+            if cwd is not None
+            else (None if launch.cog else str(Path.cwd())),
+        )
+
+
+@contextlib.contextmanager
+def _refused() -> Generator[None]:
+    """The controller's refusal of what a launch is asked, raised as a process's own failure.
+
+    An `OSError`, as `Popen` raises one: whoever starts or signals a launch handles it as it
+    handles a command's, and none of the controller's protocol reaches it.
+    """
+    from hmz.rpc import RpcError
+
+    try:
+        yield
+    except RpcError as error:
+        raise OSError(error.message) from error
 
 
 def _pumped(
@@ -665,9 +686,9 @@ def main(argv: Sequence[str]) -> int:
     (spec,) = argv
     said = json.loads(spec)
     if isinstance(at := said.get("machine"), str):
-        import hmz
+        from hmz import places
 
-        hmz._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        places._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     cog = said.get("cog")
     if cog is not None and "token-file" in cog:
         # Named by the file :func:`spawnable` kept it in; the controller is told the secret
@@ -684,4 +705,7 @@ def main(argv: Sequence[str]) -> int:
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     sys.exit(main(sys.argv[1:]))

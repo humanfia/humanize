@@ -7,7 +7,9 @@ own workspace: no coganchor in between, and nothing reached over a pipe.
 Commands are the event loop's own subprocesses, each in a process group of its own so that
 a timeout kills everything it started; a terminal is a pty `ptyprocess` forks, which the
 loop reads and writes as the kernel says it can. Files are read, written and listed by
-this process on a worker thread -- no process per read -- and written atomically. What the
+this process on a worker thread -- no process per read -- and written atomically; one a flow
+names relative to its workdir is reached beneath the workspace held open, as an anchor
+walks a path beneath an export (:func:`_beneath`). What the
 machine has is read once per process: CPUs and memory from the kernel, as they are asked
 for, and GPUs from `nvidia-smi`, which :meth:`Here.probe` runs off the loop.
 """
@@ -15,7 +17,9 @@ for, and GPUs from `nvidia-smi`, which :meth:`Here.probe` runs off the loop.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
+import enum
 import errno
 import fcntl
 import os
@@ -28,8 +32,8 @@ import threading
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
-from hmz import state
 from hmz.flows import EnvDriverKind, EnvError, EnvUnavailable, TempCloneBusy
+from hmz.places import state
 
 from .environing import (
     GPU_QUERY,
@@ -496,6 +500,209 @@ def _written(path: Path, data: bytes) -> None:
         raise
 
 
+#: How a directory on the way to a path beneath a workspace is opened: to search it, never
+#: through a link. Where Python has neither `O_PATH` (Linux) nor `O_SEARCH`, it is opened to
+#: read, so a directory that may be searched but not read stops a path through it.
+_PASSING = (
+    getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    | os.O_DIRECTORY
+    | os.O_NOFOLLOW
+    | os.O_CLOEXEC
+)
+
+#: How many links one walk may follow, as the kernel counts them.
+_HOPS = 40
+
+
+class _Last(enum.Enum):
+    """What of the last name of a path walked beneath a workspace is reached."""
+
+    #: What a link there leads to, which must be there.
+    READ = enum.auto()
+    #: Where a write lands: what a link there leads to, there or not, and the directories
+    #: missing above it made.
+    LAND = enum.auto()
+    #: The directory it names, made with those missing above it; a link there is followed
+    #: only to a directory that is there, as `mkdir -p` and an anchor's `fs.mkdir` follow one.
+    MAKE = enum.auto()
+
+
+def _beneath(root: PurePosixPath, path: PurePosixPath, last: _Last) -> tuple[int, str]:
+    """Reaches a path from the workspace held open, as an anchor walks one beneath an export.
+
+    One name at a time from `root`, each directory opened in the one before it and never
+    through a link. A link is read where it is and followed only while it stays beneath
+    `root` -- one with an absolute target only where that names `root` as it is written --
+    and a `..` in it steps back to the directory before. Directories missing on the way are
+    made only once the whole path is known to stay beneath `root`.
+
+    Args:
+      root: The workspace, absolute; the links in its own path are followed.
+      path: A path under it as written, with no `..`.
+      last: What of its last name is reached.
+
+    Returns:
+      The directory holding what was reached, open and the caller's to close, and its name
+      there: `.` for a directory reached as such.
+
+    Raises:
+      OSError: `EXDEV` where the walk would lead out of `root`, and otherwise what the
+        system said.
+    """
+
+    def failed(number: int) -> OSError:
+        return OSError(number, os.strerror(number), str(path))
+
+    spelled = root.parts[1:]
+    todo = collections.deque(path.relative_to(root).parts)
+    held = [os.open(root, _PASSING & ~os.O_NOFOLLOW)]
+    # Below the last directory held: nothing is in them to look up, so all are made.
+    missing: list[str] = []
+    # Whether the last name of a directory to make was a link: what it leads to is not made.
+    there = False
+    hops = 0
+    try:
+        while todo:
+            name = todo.popleft()
+            if name == ".":
+                continue  # a link said it leads to a directory, which was opened as one
+            if name == "..":
+                if missing:
+                    raise failed(errno.ENOENT)
+                if len(held) == 1:
+                    raise failed(errno.EXDEV)
+                os.close(held.pop())
+                continue
+            leaf = not todo
+            if missing:
+                if leaf and last is _Last.LAND:
+                    _made(held, missing)
+                    return held.pop(), name
+                missing.append(name)
+                continue
+            at = held[-1]
+            if leaf and last is not _Last.MAKE:
+                try:
+                    seen = os.stat(name, dir_fd=at, follow_symlinks=False)
+                except FileNotFoundError:
+                    if last is _Last.READ:
+                        raise
+                    return held.pop(), name
+                if not stat.S_ISLNK(seen.st_mode):
+                    return held.pop(), name
+                target = os.readlink(name, dir_fd=at)
+            else:
+                try:
+                    held.append(os.open(name, _PASSING, dir_fd=at))
+                    continue
+                except FileNotFoundError:
+                    if last is _Last.READ:
+                        raise
+                    if there:
+                        raise failed(errno.EEXIST) from None
+                    missing.append(name)
+                    continue
+                except OSError as error:
+                    if error.errno not in (errno.ELOOP, errno.ENOTDIR):
+                        raise
+                try:
+                    target = os.readlink(name, dir_fd=at)
+                except OSError as error:
+                    if error.errno != errno.EINVAL:
+                        raise
+                    # A file: on the way, or where a directory is to be, which is taken.
+                    taken = last is _Last.MAKE and (leaf or there)
+                    raise failed(errno.EEXIST if taken else errno.ENOTDIR) from None
+                there = there or (leaf and last is _Last.MAKE)
+            hops += 1
+            if hops > _HOPS:
+                raise failed(errno.ELOOP)
+            ahead = [one for one in target.split("/") if one not in ("", ".")]
+            if target.startswith("/"):
+                if tuple(ahead[: len(spelled)]) != spelled:
+                    raise failed(errno.EXDEV)
+                ahead = ahead[len(spelled) :]
+                for one in held[1:]:
+                    os.close(one)
+                del held[1:]
+            if target.endswith("/") or target.rsplit("/", 1)[-1] == ".":
+                ahead.append(".")
+            todo.extendleft(reversed(ahead))
+        if last is _Last.LAND:
+            raise failed(errno.EISDIR)
+        if last is _Last.MAKE:
+            _made(held, missing)
+        return held.pop(), "."
+    finally:
+        for one in held:
+            os.close(one)
+
+
+def _made(held: list[int], missing: list[str]) -> None:
+    """Makes each missing directory in the one before it, the first in the last one held.
+
+    Each is held as it is made; a link found where one is to be is refused, not followed.
+    """
+    for name in missing:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(name, 0o777, dir_fd=held[-1])
+        held.append(os.open(name, _PASSING, dir_fd=held[-1]))
+    missing.clear()
+
+
+def _read_beneath(root: PurePosixPath, path: PurePosixPath) -> bytes:
+    """What a file under the workspace holds, reached beneath it."""
+    at, name = _beneath(root, path, _Last.READ)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=at)
+    finally:
+        os.close(at)
+    try:
+        file = os.fdopen(fd, "rb")  # refuses a directory, leaving it open
+    except BaseException:
+        os.close(fd)
+        raise
+    with file:
+        return file.read()
+
+
+def _written_beneath(root: PurePosixPath, path: PurePosixPath, data: bytes) -> None:
+    """Replaces a file under the workspace whole, as :func:`_written` does, beneath it.
+
+    Written beside where it lands in the directory held open, and renamed over it there:
+    the mode of the file it replaces is kept.
+    """
+    at, name = _beneath(root, path, _Last.LAND)
+    temporary = f".{secrets.token_hex(6)}.hmz-tmp"
+    try:
+        fd = os.open(
+            temporary,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+            0o666,
+            dir_fd=at,
+        )
+        try:
+            with os.fdopen(fd, "wb") as out:
+                out.write(data)
+                with contextlib.suppress(FileNotFoundError):
+                    was = os.stat(name, dir_fd=at, follow_symlinks=False)
+                    if stat.S_ISREG(was.st_mode):
+                        os.fchmod(fd, stat.S_IMODE(was.st_mode))
+            os.replace(temporary, name, src_dir_fd=at, dst_dir_fd=at)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temporary, dir_fd=at)
+            raise
+    finally:
+        os.close(at)
+
+
+def _made_beneath(root: PurePosixPath, path: PurePosixPath) -> None:
+    """Makes a directory under the workspace and those above it, beneath it."""
+    at, _ = _beneath(root, path, _Last.MAKE)
+    os.close(at)
+
+
 def _opened_up(top: Path) -> None:
     """Makes every directory of a tree one its owner may list, enter and write in.
 
@@ -682,23 +889,43 @@ class Here(Machine):
             raise started_error(error, argv, str(cwd)) from error
         return _LocalRun(transport, collected)
 
-    async def read(self, path: PurePosixPath) -> bytes:
+    async def read(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> bytes:
         try:
-            return await asyncio.to_thread(_local(path).read_bytes)
+            if beneath is None:
+                return await asyncio.to_thread(_local(path).read_bytes)
+            return await asyncio.to_thread(_read_beneath, beneath, path)
         except OSError as error:
-            raise env_error(error, f"could not read {path}", missing=True) from error
+            raise env_error(
+                error, f"could not read {path}", missing=True, beneath=beneath
+            ) from error
 
-    async def write(self, path: PurePosixPath, data: bytes) -> None:
+    async def write(
+        self, path: PurePosixPath, data: bytes, *, beneath: PurePosixPath | None = None
+    ) -> None:
         try:
-            await asyncio.to_thread(_written, _local(path), data)
+            if beneath is None:
+                await asyncio.to_thread(_written, _local(path), data)
+            else:
+                await asyncio.to_thread(_written_beneath, beneath, path, data)
         except OSError as error:
-            raise env_error(error, f"could not write {path}") from error
+            raise env_error(
+                error, f"could not write {path}", beneath=beneath
+            ) from error
 
-    async def mkdir(self, path: PurePosixPath) -> None:
+    async def mkdir(
+        self, path: PurePosixPath, *, beneath: PurePosixPath | None = None
+    ) -> None:
         try:
-            await asyncio.to_thread(_local(path).mkdir, parents=True, exist_ok=True)
+            if beneath is None:
+                await asyncio.to_thread(_local(path).mkdir, parents=True, exist_ok=True)
+            else:
+                await asyncio.to_thread(_made_beneath, beneath, path)
         except OSError as error:
-            raise env_error(error, f"could not make the directory {path}") from error
+            raise env_error(
+                error, f"could not make the directory {path}", beneath=beneath
+            ) from error
 
     async def is_dir(self, path: PurePosixPath) -> bool:
         return await asyncio.to_thread(_is_dir, _local(path))

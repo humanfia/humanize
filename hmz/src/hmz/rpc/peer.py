@@ -19,6 +19,14 @@ answer then fails with :class:`Closed`, and each call being carried out is marke
 Where it was the pipe failing that ended it, that failure is the `__cause__` of the
 :class:`Closed`, of a call waiting and of one made later alike: what a carrier that ended badly
 said, such as the last line of its process.
+
+A peer keeps no line longer than it handles it, since a line may carry what no one is to keep:
+its reader lets go of what it read before it waits for more, and a call or notification that
+cannot be sent leaves no copy of its line in what is raised. The failure a :class:`Closed`
+chains is a copy of the pipe's error made from its words (:func:`_copied`), never the error
+itself, whose traceback holds the pipe's frames and the line they were writing; and a message
+that cannot be written is refused with an error of its own, raised where no other is being
+handled.
 """
 
 from __future__ import annotations
@@ -28,10 +36,10 @@ import itertools
 import json
 import logging
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 from typing import TYPE_CHECKING, Any, TypeIs, cast
 
-from hmz.rpc.errors import Closed, Code, RpcError
+from hmz.rpc.errors import Closed, Code, RpcError, Unsent, Untaken
 from hmz.rpc.lines import LineError, Lines, encode
 
 if TYPE_CHECKING:
@@ -57,6 +65,39 @@ def _is_id(value: object) -> TypeIs[str | int]:
 def _not_json(constant: str) -> object:
     """Refuses `NaN` and the infinities, which Python's reader takes and JSON does not have."""
     raise ValueError(f"{constant} is not JSON")
+
+
+def _encoded(message: dict[str, Any]) -> bytes | None:
+    """A message's line, or None for one too long to carry, keeping nothing of what failed.
+
+    Raises:
+      ValueError: For a message holding text that is not UTF-8, raised afresh: the error
+        encoding raised holds the whole line it was writing.
+    """
+    try:
+        return encode(message)
+    except LineError:
+        return None
+    except UnicodeEncodeError:
+        pass
+    raise ValueError("That message holds text that is not UTF-8.")
+
+
+def _copied(error: OSError) -> OSError:
+    """A pipe's error as the words it said: its type and arguments again, with no traceback.
+
+    The error raised holds every frame it went through, and a pipe's frames hold the line being
+    written or read; a copy says what the carrier said and holds none of them. Arguments are
+    copied only where they are words and numbers, since an error among them holds frames of its
+    own; otherwise, or where the type will not take its arguments back, the copy is a
+    :class:`ConnectionError` of the error's words, keeping an `errno` that is a number.
+    """
+    if all(arg is None or type(arg) in (int, str) for arg in error.args):
+        with contextlib.suppress(Exception):
+            return type(error)(*error.args)
+    if type(error.errno) is not int:
+        return ConnectionError(str(error))
+    return ConnectionError(error.errno, str(error.strerror or error))
 
 
 class Call:
@@ -217,25 +258,37 @@ class Peer:
 
         Raises:
           RpcError: 413, if the call is more than a line may carry; it is not sent.
-          Closed: If the session has closed.
+          ValueError: If it holds text that is not UTF-8; it is not sent.
+          Unsent: If the session had closed before it was sent: it was never carried out.
+          Closed: If the session closed as it was sent.
         """
         ident = next(self._ids)
         message: dict[str, Any] = {"jsonrpc": "2.0", "id": ident, "method": method}
         if params is not None:
             message["params"] = params
-        try:
-            line = encode(message)
-        except LineError:
-            raise RpcError(
-                Code.TOO_LARGE, "That is more than a call here may carry."
-            ) from None
+        line = _encoded(message)
+        if line is None:
+            raise RpcError(Code.TOO_LARGE, "That is more than a call here may carry.")
         future: Future[Any] = Future()
+        try:
+            self._waits(ident, future)
+            self._write(line)
+        except BaseException:
+            # What is raised keeps this frame: never with the line it did not send.
+            del line
+            raise
+        return Pending(self, ident, future)
+
+    def _waits(self, ident: int, future: Future[Any]) -> None:
+        """Holds a call's future until it is answered; refused once the session has closed.
+
+        Raises:
+          Unsent: If the session has closed.
+        """
         with self._lock:
             if self.closed:
-                raise Closed("the session has closed") from self._why
+                raise Unsent("the session has closed") from self._why
             self._pending[ident] = future
-        self._write(line)
-        return Pending(self, ident, future)
 
     def call(
         self,
@@ -257,6 +310,8 @@ class Peer:
 
         Raises:
           RpcError: If the call was answered with an error, or was too large to send.
+          ValueError: If it holds text that is not UTF-8; it is not sent.
+          Unsent: If the session had closed before it was sent: it was never carried out.
           Closed: If the session closed before it was answered.
           TimeoutError: If `timeout` passed first.
         """
@@ -280,17 +335,22 @@ class Peer:
           params: Its parameters by name, or `None` to send none.
 
         Raises:
+          ValueError: If it holds text that is not UTF-8; it is not sent.
           Closed: If the session has closed.
         """
         message: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             message["params"] = params
-        try:
-            line = encode(message)
-        except LineError:
+        line = _encoded(message)
+        if line is None:
             _log.warning("dropped %s: more than a line may carry", method)
             return
-        self._write(line)
+        try:
+            self._write(line)
+        except BaseException:
+            # What is raised keeps this frame: never with the line it did not send.
+            del line
+            raise
 
     def close(self) -> None:
         """Closes the session: its pipe, every call waiting, every call being carried out.
@@ -307,30 +367,58 @@ class Peer:
             self._serving.clear()
         with contextlib.suppress(OSError):
             self._pipe.close()
-        for waiting in pending:
-            closed = Closed("the session closed")
-            closed.__cause__ = self._why
-            waiting.set_exception(closed)
-        for call in serving:
-            call.cancelled.set()
-        if self._on_close is not None:
-            self._on_close()
-        with self._lock:
-            closing, self._closing = self._closing, []
-        for told in closing:
-            told()
+        try:
+            for waiting in pending:
+                closed = Closed("the session closed")
+                closed.__cause__ = self._why
+                # One its waiter cancelled is told nothing.
+                with contextlib.suppress(InvalidStateError):
+                    waiting.set_exception(closed)
+            for call in serving:
+                call.cancelled.set()
+            if self._on_close is not None:
+                self._on_close()
+        finally:
+            # Each is told whatever `on_close`, or another of them, raised.
+            with self._lock:
+                closing, self._closing = self._closing, []
+            for told in closing:
+                try:
+                    told()
+                except Exception:  # noqa: BLE001 -- one's failure is that one's
+                    _log.exception("telling of a session's close failed")
 
     def _write(self, line: bytes) -> None:
-        """Writes one line, closing the session where the pipe will not take it."""
-        if self.closed:
-            raise Closed("the session has closed") from self._why
+        """Writes one line, closing the session where the pipe will not take it.
+
+        Whatever it raises holds no frame with the line in it: this frame lets go of it, and
+        the pipe's own error is chained as a copy of its words, raised once it is handled.
+        """
+        failed: OSError | None = None
+        unsent = False
         try:
-            with self._writing:
-                self._pipe.sendall(line)
-        except OSError as e:
+            if self.closed:
+                raise Unsent("the session has closed") from self._why
+            try:
+                with self._writing:
+                    # Closed while it waited its turn to write: never sent.
+                    unsent = self.closed
+                    if not unsent:
+                        self._pipe.sendall(line)
+            except Untaken:
+                # Closed before it took any of it.
+                unsent = True
+            except OSError as e:
+                failed = _copied(e)
+        finally:
+            del line
+        if unsent:
+            self.close()
+            raise Unsent("the session has closed") from self._why
+        if failed is not None:
             self.close()
             # What the read was told first is why, where the pipe took no more for it.
-            raise Closed("the session closed") from (self._why or e)
+            raise Closed("the session closed") from (self._why or failed)
 
     def _answer(self, call: Call, answer: dict[str, Any]) -> None:
         """Sends a call's one answer, and nothing for a notification or a call answered."""
@@ -365,22 +453,38 @@ class Peer:
         self._respond(ident, {"error": RpcError(code, message).to_json()})
 
     def _read(self) -> None:
-        """Reads the pipe until it ends, handing on each line that arrives."""
+        """Reads the pipe until it ends, handing on each line that arrives.
+
+        Why the pipe failed is kept as a copy of its words (:func:`_copied`), not as the error
+        raised, whose traceback holds what was being read.
+        """
         lines = Lines()
+        failed: OSError | None = None
         try:
-            while not self.closed:
-                data = self._pipe.recv(_READ)
-                if not data:
-                    break
-                for payload in lines.feed(data):
-                    self._take(payload)
+            while not self.closed and self._feeds(lines):
+                pass
         except LineError as e:
             for payload in e.whole:
                 self._take(payload)
         except OSError as why:
-            self._why = why
+            failed = _copied(why)
         finally:
+            if failed is not None:
+                self._why = failed
             self.close()
+
+    def _feeds(self, lines: Lines) -> bool:
+        """Reads the pipe once and hands on each line now whole; False once it has ended.
+
+        A frame of its own, gone before the next read waits: a line handed on is held by
+        whatever it was handed to, and no longer here.
+        """
+        data = self._pipe.recv(_READ)
+        if not data:
+            return False
+        for payload in lines.feed(data):
+            self._take(payload)
+        return True
 
     def _take(self, payload: bytes) -> None:
         """Takes one line: a call, a notification or a response."""
@@ -477,15 +581,21 @@ class Peer:
         if pending is None:
             return
         error = said.get("error")
-        if error is None:
-            pending.set_result(said.get("result"))
-            return
-        told = cast("dict[str, Any]", error) if isinstance(error, dict) else {}
-        code, message, data = told.get("code"), told.get("message"), told.get("data")
-        pending.set_exception(
-            RpcError(
-                code if isinstance(code, int) else Code.INTERNAL_ERROR,
-                message if isinstance(message, str) else "",
-                cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+        # One its waiter cancelled is never answered.
+        with contextlib.suppress(InvalidStateError):
+            if error is None:
+                pending.set_result(said.get("result"))
+                return
+            told = cast("dict[str, Any]", error) if isinstance(error, dict) else {}
+            code, message, data = (
+                told.get("code"),
+                told.get("message"),
+                told.get("data"),
             )
-        )
+            pending.set_exception(
+                RpcError(
+                    code if isinstance(code, int) else Code.INTERNAL_ERROR,
+                    message if isinstance(message, str) else "",
+                    cast("dict[str, Any]", data) if isinstance(data, dict) else None,
+                )
+            )

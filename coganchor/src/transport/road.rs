@@ -1,11 +1,11 @@
 //! How a command is run on a target. Port of `Road` in `hmz.coganchor.transport`. [Unit 7]
 //!
-//! `ssh` (with connection reuse under a private control directory), `docker exec -i` (with the
+//! `ssh` (with a configured or private control socket for reuse), `docker exec -i` (with the
 //! endpoint, user, variables and wrapper words the target names), `container exec -i`, an
 //! `srun` step sharing a Slurm job's allocation, and for an `exec://` target the argv prefix
 //! it names; `local` has no prefix.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
@@ -13,7 +13,7 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -37,19 +37,19 @@ pub const CONTAINER_CACHE: &str = "/tmp/hmz";
 pub const CONTAINER_MIRRORS: &str = "/tmp/hmz-mirrors";
 
 /// What every `ssh` carries: `-T`, the far side being a pipe, and a keepalive.
-/// `transport._SSH_OPTIONS`.
+/// `reach.ssh._OPTIONS`.
 const SSH_OPTIONS: [&str; 5] = ["-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30"];
 
 /// What lets the second `ssh` to a host ride the first one's connection.
-/// `transport._SSH_REUSE`.
+/// `reach.ssh._REUSE`.
 const SSH_REUSE: [&str; 4] = ["-o", "ControlMaster=auto", "-o", "ControlPersist=120"];
 
 /// What a control socket's path spends after its directory: `%C`'s 40 digits, the `-<8>` of a
-/// target's options and the `.<16>` ssh binds it under first. `transport._CONTROL`.
+/// target's options and the `.<16>` ssh binds it under first. `reach.ssh._CONTROL`.
 const CONTROL: usize = 40 + 9 + 17;
 
 /// The longest path a Unix socket can be bound at, the macOS limit. `unix.LONGEST`.
-const LONGEST: usize = 103;
+pub(crate) const LONGEST: usize = 103;
 
 /// What a `docker` sent to any daemon but this machine's default runs without.
 /// `transport._DOCKER_AMBIENT`.
@@ -151,16 +151,23 @@ impl Road {
         let words: Vec<String> = match target.scheme.as_str() {
             "local" => Vec::new(),
             "ssh" => {
-                // The target's own options first: ssh keeps the first value it is given for
-                // a setting, so what somebody wrote for this host wins over what hmz assumes.
                 let mut words = vec!["ssh".to_owned()];
                 words.extend(ssh_flags(&target.options));
                 words.extend(SSH_OPTIONS.map(str::to_owned));
-                words.extend(ssh_reuse(&target.options));
+                let reuse_at = words.len();
                 if let Some(port) = target.port.filter(|port| *port != 0) {
                     words.extend(["-p".to_owned(), port.to_string()]);
                 }
-                words.push(target.login());
+                let login = target.login();
+                // OpenSSH keeps the first value. Disabling sharing overrides the target,
+                // while private socket defaults yield to the target's own options.
+                if shared() {
+                    let reuse = ssh_reuse(&target.options, &words[1..], &login);
+                    words.splice(reuse_at..reuse_at, reuse);
+                } else {
+                    words.splice(1..1, reuse_flags(false, ""));
+                }
+                words.push(login);
                 words
             }
             "docker" => {
@@ -239,11 +246,11 @@ impl Road {
         }
     }
 
-    /// Whether [`Road::cache`] and [`Road::mirrors`] have to be checked to be the far side's
-    /// user's alone before anything goes in them: a docker target naming a `user`, and an
-    /// `exec://` target saying `owned=1`.
+    /// Whether [`Road::cache`] has to be checked to be the far side's user's alone before
+    /// coganchor goes in it: every container's, its `/tmp` being shared by all of its users,
+    /// and an `exec://` target's saying `owned=1`.
     pub fn owned(&self) -> bool {
-        (self.target.scheme == "docker" && !self.user().is_empty()) || self.said("owned").is_some()
+        matches!(self.target.scheme.as_str(), "docker" | APPLE) || self.said("owned").is_some()
     }
 
     /// The uid a docker target's `user` names, or "".
@@ -309,20 +316,25 @@ impl Road {
 fn wait_within(mut child: std::process::Child, limit: Duration) -> io::Result<Output> {
     use std::io::Read;
     let mut out = child.stdout.take().expect("piped");
-    let mut err = child.stderr.take().expect("piped");
     let reading = std::thread::spawn(move || {
         let mut said = Vec::new();
         let _ = out.read_to_end(&mut said);
         said
     });
-    let erring = std::thread::spawn(move || {
-        let mut said = Vec::new();
-        let _ = err.read_to_end(&mut said);
-        said
+    let erring = child.stderr.take().map(|mut err| {
+        std::thread::spawn(move || {
+            let mut said = Vec::new();
+            let _ = err.read_to_end(&mut said);
+            said
+        })
     });
     let started = Instant::now();
     let status = loop {
-        if let Some(status) = child.try_wait()? {
+        // A wrapper can exit while a descendant still holds its output pipes.
+        if let Some(status) = child.try_wait()?
+            && reading.is_finished()
+            && erring.as_ref().is_none_or(|reader| reader.is_finished())
+        {
             break status;
         }
         if started.elapsed() >= limit {
@@ -338,7 +350,9 @@ fn wait_within(mut child: std::process::Child, limit: Duration) -> io::Result<Ou
     Ok(Output {
         status,
         stdout: reading.join().unwrap_or_default(),
-        stderr: erring.join().unwrap_or_default(),
+        stderr: erring
+            .and_then(|reader| reader.join().ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -478,42 +492,178 @@ pub fn shared() -> bool {
     SHARED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The ssh options that let every command to a host ride one connection, worked out once per
-/// process. Port of `transport._reuse`.
-pub fn ssh_reuse(options: &[(String, String)]) -> Vec<String> {
+/// A config dump depends on the ssh binary, home and full ordered invocation.
+#[derive(PartialEq, Eq, Hash)]
+struct ConfigKey {
+    path: Option<OsString>,
+    home: Option<OsString>,
+    flags: Vec<String>,
+    login: String,
+}
+
+/// Reuse decisions from successful config probes in a bounded, short-lived cache.
+fn configured_reuse(flags: &[String], login: &str) -> Option<bool> {
+    const TTL: Duration = Duration::from_secs(60);
+    const MAX_CACHE: usize = 256;
+    static CACHE: LazyLock<Mutex<HashMap<ConfigKey, (Instant, bool)>>> =
+        LazyLock::new(Mutex::default);
+    let key = ConfigKey {
+        path: std::env::var_os("PATH"),
+        home: std::env::var_os("HOME"),
+        flags: flags.to_vec(),
+        login: login.to_owned(),
+    };
+    if let Some((seen, decision)) = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&key)
+        && seen.elapsed() < TTL
+    {
+        return Some(*decision);
+    }
+    let child = Command::new("ssh")
+        .arg("-G")
+        .args(flags)
+        .args(["--", login])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let dump = wait_within(child, Duration::from_secs(5)).ok()?;
+    if !dump.status.success() {
+        return None;
+    }
+    let decision = reuse_in_dump(&String::from_utf8_lossy(&dump.stdout))?;
+    let mut cache = CACHE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    cache.retain(|_, (seen, _)| seen.elapsed() < TTL);
+    if cache.len() >= MAX_CACHE {
+        cache.clear();
+    }
+    cache.insert(key, (Instant::now(), decision));
+    Some(decision)
+}
+
+/// OpenSSH may omit an unset controlpath or print "none". Both forms have a
+/// hostname and a controlmaster setting, which distinguish a dump from other output.
+fn reuse_in_dump(dump: &str) -> Option<bool> {
+    let mut host = "";
+    let mut master = "";
+    let mut path = "";
+    for line in dump.lines() {
+        if let Some((key, value)) = line.trim().split_once(char::is_whitespace) {
+            match key.to_ascii_lowercase().as_str() {
+                "hostname" => host = value.trim(),
+                "controlmaster" => master = value.trim(),
+                "controlpath" => path = value.trim(),
+                _ => {}
+            }
+        }
+    }
+    if host.is_empty() || master.is_empty() {
+        return None;
+    }
+    Some(!path.is_empty() && !path.eq_ignore_ascii_case("none"))
+}
+
+/// Supply a private socket only when neither the target nor its OpenSSH config selects reuse.
+fn ssh_reuse(options: &[(String, String)], flags: &[String], login: &str) -> Vec<String> {
     static HELD: OnceLock<Vec<String>> = OnceLock::new();
-    let base = HELD.get_or_init(|| {
-        reuse_flags(
-            SHARED.load(std::sync::atomic::Ordering::Relaxed),
-            &std::env::var("XDG_RUNTIME_DIR").unwrap_or_default(),
-        )
-    });
+    let master_disabled = options
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("ControlMaster"))
+        .is_some_and(|(_, value)| {
+            value.eq_ignore_ascii_case("no") || value.eq_ignore_ascii_case("false")
+        });
+    if master_disabled
+        || options
+            .iter()
+            .any(|(key, _)| key.eq_ignore_ascii_case("ControlPath"))
+        || configured_reuse(flags, login) == Some(true)
+    {
+        return Vec::new();
+    }
+    let base = HELD
+        .get_or_init(|| reuse_flags(true, &std::env::var("XDG_RUNTIME_DIR").unwrap_or_default()));
     with_options(base, options)
 }
 
-/// The reuse options for whether connections are shared and an `XDG_RUNTIME_DIR`: none where
-/// they are not, and none where the control directory, `hmz-ssh-<uid>`, is not a directory of
-/// this user's alone.
+/// Disable the control socket when sharing is off. Otherwise supply a private socket where
+/// the control directory, `hmz-ssh-<uid>`, belongs to this user alone.
 pub fn reuse_flags(shared: bool, runtime: &str) -> Vec<String> {
     if !shared {
-        return Vec::new();
+        return vec!["-o".to_owned(), "ControlPath=none".to_owned()];
     }
-    let uid = nix::unistd::getuid().as_raw();
-    let name = format!("hmz-ssh-{uid}");
+    let name = controls_named();
     let under = sockets(format!("/{name}/").len() + CONTROL, runtime);
     let control = under.join(&name);
-    let _ = fs::DirBuilder::new().mode(0o700).create(&control);
-    match fs::symlink_metadata(&control) {
-        // Under `/tmp` a directory of this name may be anybody's, made first, and a socket
-        // in it one they could take this user's connections over.
-        Ok(found) if found.is_dir() && found.uid() == uid && found.mode() & 0o077 == 0 => {
-            let mut flags: Vec<String> = SSH_REUSE.map(str::to_owned).to_vec();
-            flags.push("-o".to_owned());
-            flags.push(format!("ControlPath={}/%C", control.display()));
-            flags
-        }
-        _ => Vec::new(),
+    if !private(&control) {
+        return Vec::new();
     }
+    let mut flags: Vec<String> = SSH_REUSE.map(str::to_owned).to_vec();
+    flags.push("-o".to_owned());
+    flags.push(format!("ControlPath={}/%C", control.display()));
+    flags
+}
+
+/// Whether `control` is a directory of ssh masters that is this user's alone, made mode 0700
+/// where it is missing and can be: a directory, no link, this user's, open to nobody else.
+/// Under `/tmp` a directory of this name may be anybody's, made first, and a socket in it one
+/// they could take this user's connections over: [`reuse_flags`] shares none through it.
+fn private(control: &Path) -> bool {
+    let _ = fs::DirBuilder::new().mode(0o700).create(control);
+    fs::symlink_metadata(control).is_ok_and(|found| alone(&found))
+}
+
+/// Whether what `found` says of a path, not followed, is a directory of this user's alone: no
+/// link, this user's, and open to nobody else.
+fn alone(found: &fs::Metadata) -> bool {
+    owned(found) && found.mode() & 0o077 == 0
+}
+
+/// Whether what `found` says of a path, not followed, is a directory of this user's: no link,
+/// whatever its mode.
+fn owned(found: &fs::Metadata) -> bool {
+    found.is_dir() && found.uid() == nix::unistd::getuid().as_raw()
+}
+
+/// Every directory this user's shared ssh connections may keep their masters in, whatever
+/// the environment of the process that runs ssh -- `hmz-ssh-<uid>` in `XDG_RUNTIME_DIR` (this
+/// process's), in the temporary directory and in `/tmp`, where [`reuse_flags`] puts it when
+/// neither leaves room -- that is this user's ([`owned`]), made mode 0700 where it is missing:
+/// what a fence keeps its program from, whatever its mode has become since. Any other holds no
+/// master of this user's, whoever made it -- maybe a link into the very directory the fence
+/// grants -- and is left alone.
+pub fn masters() -> Vec<PathBuf> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    masters_in(
+        runtime
+            .into_iter()
+            .chain([temporary(), PathBuf::from("/tmp")]),
+    )
+}
+
+/// [`masters`], of the directories `under` it may be in.
+fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for under in under {
+        let one = under.join(controls_named());
+        if !one.is_absolute() || found.contains(&one) {
+            continue;
+        }
+        let _ = fs::DirBuilder::new().mode(0o700).create(&one);
+        if fs::symlink_metadata(&one).is_ok_and(|held| owned(&held)) {
+            found.push(one);
+        }
+    }
+    found
+}
+
+/// The name of this user's ssh control directory, wherever it is: `hmz-ssh-<uid>`.
+fn controls_named() -> String {
+    format!("hmz-ssh-{}", nix::unistd::getuid().as_raw())
 }
 
 /// The reuse options for a target's own options: a digest of them joins the socket's name,
@@ -566,16 +716,23 @@ fn sockets(room: usize, under: &str) -> PathBuf {
     }
 }
 
+/// Locations a simultaneous invocation can use for its temporary directory.
+pub(crate) fn temporary_candidates(
+    var: impl Fn(&str) -> Option<OsString>,
+) -> impl Iterator<Item = OsString> {
+    let named = ["TMPDIR", "TEMP", "TMP"]
+        .into_iter()
+        .filter_map(var)
+        .filter(|said| !said.is_empty());
+    let fixed = ["/tmp", "/var/tmp", "/usr/tmp"].map(OsString::from);
+    named.chain(fixed)
+}
+
 /// The temporary directory, as Python's `tempfile.gettempdir` finds it: the first of
 /// `TMPDIR`, `TEMP` and `TMP`, then `/tmp`, `/var/tmp` and `/usr/tmp`, that is a directory
 /// this user can write in, spelled without a trailing `/`.
 pub fn temporary() -> PathBuf {
-    let named = ["TMPDIR", "TEMP", "TMP"]
-        .into_iter()
-        .filter_map(std::env::var_os)
-        .filter(|said| !said.is_empty());
-    let fixed = ["/tmp", "/var/tmp", "/usr/tmp"].map(OsString::from);
-    for candidate in named.chain(fixed) {
+    for candidate in temporary_candidates(|key| std::env::var_os(key)) {
         let bytes = candidate.as_bytes();
         let trimmed = match bytes.iter().rposition(|byte| *byte != b'/') {
             Some(last) => &bytes[..=last],
@@ -595,21 +752,98 @@ pub fn temporary() -> PathBuf {
     PathBuf::from("/tmp")
 }
 
-/// This machine's own directory for this user: `hmz` in `XDG_RUNTIME_DIR` where that names an
-/// absolute directory of this user's, else `<tmp>/hmz-<uid>`; made `0700` and refused where it
-/// is not a directory of this user's that nobody else can write. Port of `hmz.machine`.
-pub fn machine() -> io::Result<PathBuf> {
+/// The machine directory, without creating it when drawing a fence.
+pub(crate) fn machine_path() -> PathBuf {
     let uid = nix::unistd::getuid().as_raw();
-    let mine = match running(uid) {
+    match running(uid) {
         Some(run) => run.join("hmz"),
         None => temporary().join(format!("hmz-{uid}")),
+    }
+}
+
+/// A directory owned by this user that nobody else can write. Never accept a link.
+pub(crate) fn private_directory(path: &Path) -> io::Result<bool> {
+    let found = path.symlink_metadata()?;
+    Ok(
+        found.is_dir()
+            && found.uid() == nix::unistd::getuid().as_raw()
+            && found.mode() & 0o022 == 0,
+    )
+}
+
+/// Where in the machine directory the directories of turns are made.
+pub const TURNS: &str = "tmp";
+
+/// The directory of this machine's turns: [`TURNS`] in the machine directory, as it resolves,
+/// made this user's alone where it is missing and refused where it is not that.
+pub fn turns() -> io::Result<PathBuf> {
+    let under = fs::canonicalize(machine()?)?.join(TURNS);
+    match fs::DirBuilder::new().mode(0o700).create(&under) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    if !alone(&fs::symlink_metadata(&under)?) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not a directory of this user's alone",
+                under.display()
+            ),
+        ));
+    }
+    Ok(under)
+}
+
+/// A socket allocated for one turn's callbacks, as it resolves: a socket in a directory of
+/// this user's alone directly in the directory of a machine's turns ([`turns`]). Made by
+/// [`allocated`] alone, so that one holds what was checked once, wherever it is taken on to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Allocated(PathBuf);
+
+impl Allocated {
+    /// The socket, as it resolves.
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// `socket` as it resolves, where it is one allocated for a turn's callbacks in `turns`, the
+/// directory of a machine's turns as it resolves: a socket in a directory of this user's
+/// alone directly in it. `Err` where it is not that.
+pub fn allocated(socket: &Path, turns: &Path) -> io::Result<Allocated> {
+    let refused = || {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "{} is no socket allocated for a turn's callbacks",
+                socket.display()
+            ),
+        )
     };
+    let resolved = fs::canonicalize(socket).map_err(|_| refused())?;
+    let turn = resolved.parent().ok_or_else(refused)?;
+    if turn.parent() != Some(turns) {
+        return Err(refused());
+    }
+    let socket = fs::symlink_metadata(&resolved)?;
+    if !alone(&fs::symlink_metadata(turn)?)
+        || !std::os::unix::fs::FileTypeExt::is_socket(&socket.file_type())
+    {
+        return Err(refused());
+    }
+    Ok(Allocated(resolved))
+}
+
+/// This machine's own directory for this user: `hmz` in `XDG_RUNTIME_DIR` where that names an
+/// absolute directory of this user's, else `<tmp>/hmz-<uid>`; made `0700` and refused where it
+/// is not a directory of this user's that nobody else can write. Port of `hmz.places.machine`.
+pub fn machine() -> io::Result<PathBuf> {
+    let mine = machine_path();
     match fs::DirBuilder::new().mode(0o700).create(&mine) {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
         _ => {}
     }
-    let found = fs::symlink_metadata(&mine)?;
-    if !found.is_dir() || found.uid() != uid || found.mode() & 0o022 != 0 {
+    if !private_directory(&mine)? {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!(
@@ -656,6 +890,34 @@ pub fn shell_quote(word: &[u8]) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_masters_are_the_users_own_directories_made_or_found_and_no_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let name = controls_named();
+        let [missing, open, linked, file] = ["missing", "open", "linked", "file"].map(|one| {
+            let under = root.join(one);
+            fs::create_dir(&under).unwrap();
+            under
+        });
+        // One of the user's whatever its mode, which decides only whether it is shared through.
+        fs::create_dir(open.join(&name)).unwrap();
+        fs::set_permissions(open.join(&name), fs::Permissions::from_mode(0o755)).unwrap();
+        // A link -- into a directory a fence grants, maybe -- and a file hold no master.
+        std::os::unix::fs::symlink(&open, linked.join(&name)).unwrap();
+        fs::write(file.join(&name), "").unwrap();
+
+        let found = masters_in([missing.clone(), open.clone(), linked.clone(), file]);
+        assert_eq!(found, [missing.join(&name), open.join(&name)]);
+        let made = fs::symlink_metadata(missing.join(&name)).unwrap();
+        assert!(made.is_dir() && made.mode() & 0o777 == 0o700);
+        assert!(
+            fs::symlink_metadata(linked.join(&name))
+                .unwrap()
+                .is_symlink()
+        );
+    }
+
     fn line(target: &str, argv: &[&str]) -> Vec<String> {
         let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
         Road::to(&Target::parse(target).unwrap())
@@ -664,6 +926,97 @@ mod tests {
             .into_iter()
             .map(|word| word.into_string().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn detects_reuse_in_openssh_dumps() {
+        for (master, path, configured) in [
+            ("false", "controlpath /sockets/a b", true),
+            ("auto", "controlpath /sockets/master", true),
+            ("auto", "", false),
+            ("yes", "", false),
+            ("ask", "controlpath none", false),
+            ("autoask", "", false),
+            ("false", "", false),
+            ("no", "controlpath NONE", false),
+            ("FALSE", "controlpath  ", false),
+        ] {
+            let dump = format!("hostname box\ncontrolmaster {master}\n{path}\n");
+            assert_eq!(reuse_in_dump(&dump), Some(configured), "{dump}");
+        }
+        for invalid in [
+            "",
+            "unexpected output",
+            "controlpath /sock",
+            "hostname box",
+            "controlmaster yes",
+        ] {
+            assert_eq!(reuse_in_dump(invalid), None);
+        }
+    }
+
+    #[test]
+    fn explicit_control_options_are_kept_without_the_private_trio() {
+        for option in [
+            "controlPATH=none",
+            "CONTROLMASTER=no",
+            "ControlMaster=FALSE",
+            "ControlPath=/custom",
+        ] {
+            let target = format!("ssh://box?{option}&ControlPersist=7");
+            let prefix = Road::to(&Target::parse(&target).unwrap()).prefix().unwrap();
+            let mut expected = vec!["ssh", "-o", option, "-o", "ControlPersist=7"];
+            expected.extend(SSH_OPTIONS);
+            expected.push("box");
+            assert_eq!(prefix, expected);
+        }
+    }
+
+    #[test]
+    fn target_master_options_get_a_private_socket_without_a_configured_path() {
+        let socket = format!("/hmz-ssh-{}/%C-", nix::unistd::getuid());
+        for master in ["auto", "yes", "ask", "autoask"] {
+            let option = format!("ControlMaster={master}");
+            let target = Target::parse(&format!("ssh://box?F=/dev/null&{option}")).unwrap();
+            let prefix = Road::to(&target).prefix().unwrap();
+            assert_eq!(prefix[4], option.as_str());
+            assert!(prefix.contains(&"ControlPersist=120".into()));
+            assert!(prefix.iter().any(|w| w.to_string_lossy().contains(&socket)));
+        }
+    }
+
+    #[test]
+    fn reads_real_ssh_config_and_retries_after_a_failed_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config");
+        let road = |config: &Path| {
+            Road::to(
+                &Target::parse(&format!("ssh://guest@box:2222?F={}", config.display())).unwrap(),
+            )
+        };
+        let host = road(&file);
+        assert!(
+            host.prefix()
+                .unwrap()
+                .contains(&"ControlMaster=auto".into())
+        );
+        fs::write(&file, "Host box\n  ControlPath /custom/%C\n").unwrap();
+        let prefix = host.prefix().unwrap();
+        assert!(
+            !prefix
+                .iter()
+                .any(|w| w.to_string_lossy().starts_with("Control"))
+        );
+        fs::write(&file, "").unwrap();
+        assert_eq!(host.prefix().unwrap(), prefix, "a valid decision is cached");
+        let master_only = dir.path().join("master_only");
+        fs::write(&master_only, "Host box\n  ControlMaster auto\n").unwrap();
+        let prefix = road(&master_only).prefix().unwrap();
+        assert!(
+            prefix
+                .iter()
+                .any(|w| w.to_string_lossy().starts_with("ControlPath="))
+        );
     }
 
     #[test]
@@ -767,7 +1120,7 @@ mod tests {
 
     #[test]
     fn reuse_is_off_when_said_so() {
-        assert!(reuse_flags(false, "").is_empty());
+        assert_eq!(reuse_flags(false, ""), ["-o", "ControlPath=none"]);
         // Short enough for a socket path, as an XDG_RUNTIME_DIR is.
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let flags = reuse_flags(true, dir.path().to_str().unwrap());

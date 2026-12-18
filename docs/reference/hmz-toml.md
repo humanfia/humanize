@@ -8,8 +8,8 @@ description: Every type and key of the hmz.toml that describes a flow, a flowver
 A flow, a flowverse, an env driver and a harness driver are each a directory, or an archive of
 one, whose root holds an `hmz.toml`. The file says which of five things the directory is: one of
 those four, or a `ref` to one of them that is somewhere else. To write one step by step,
-see [Anatomy of a flow](/builder/flow#write-a-flow) and
-[Publish and version a flow](/builder/publishing).
+see [Anatomy of a flow](../builder/flow.md#write-a-flow) and
+[Publish and version a flow](../builder/publishing.md).
 
 ## Common keys
 
@@ -54,7 +54,8 @@ Each `[entries.<key>]`:
 | `name` | string | no | Shown instead of the `@flow` function's own name. Default `""`. |
 | `description` | string | no | Shown instead of the function's docstring. Default `""`. |
 
-A flow is called `<id>:<key>`, or `<id>` alone when it declares one entry point. Naming a flow
+For a project flow use `@local/<id>:<key>`, or `@local/<id>` for a single entry point.
+Bare names search only user and installed flows. Naming a flow
 of several entry points by its `id` alone is refused with the keys it has. When a flow is
 loaded, the object `function` names must be a function decorated with `@flow`; anything else
 raises `FlowDefinitionError`. Nothing is imported to list flows: listing reads only the
@@ -80,7 +81,7 @@ flows = "flows"
 
 Under `flows`, an entry is a `flow` the flowverse holds or a `ref` of `of = "flow"`, or an
 `env-driver` it holds or a `ref` of `of = "env-driver"`, which are listed apart as its drivers. See
-[Publish and version a flow](/builder/publishing#list-a-flow) for how each is listed.
+[Publish and version a flow](../builder/publishing.md#list-a-flow) for how each is listed.
 
 ## `ref`
 
@@ -140,9 +141,9 @@ A ref of `of = "flowverse"` is taken only in a folder of your own flows, `.hmz/f
 project or `~/.local/share/hmz/flows/`. The flowverse is named after the directory holding the
 `hmz.toml`, or the archive's name without its extension. The name matches
 `[A-Za-z0-9][A-Za-z0-9._-]*` and is not `official`, `local` or `user`. When two refs give one
-name, the project's wins over yours and a shallower one over a deeper one; the other is
-skipped with the reason, and `hmz flowverses list` prints it under `skipped`.
-`hmz flowverses add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
+name, your user ref takes precedence over the project's. Within each folder the
+shallower ref wins. `hmz flowverse list` prints the other ref and the reason under `skipped`.
+`hmz flowverse add` writes `<name>/hmz.toml` of this kind into `~/.local/share/hmz/flows/`.
 
 Each flowverse is listed with its `origin`: `builtin` for `official`, `workspace` for one a
 ref in the project's `.hmz/flows/` names, and `user` for any other. A ref `add`
@@ -153,18 +154,18 @@ wrote and one you wrote by hand into `~/.local/share/hmz/flows/` are alike, so b
 
 Inside a flowverse, a ref of `of = "env-driver"` is listed among its drivers under the id its
 URL ends in, which must match `[a-z][a-z0-9-]*`, with versions as a ref to a flow has them.
-Given to `hmz env-drivers install`, it is followed once.
+Given to `hmz driver env install`, it is followed once.
 
 ### A ref to a harness driver
 
-A ref of `of = "harness-driver"`, given to `hmz harness-drivers install`, is followed once.
+A ref of `of = "harness-driver"`, given to `hmz driver harness install`, is followed once.
 Flowverses do not list harness drivers yet: inside one, it is skipped with the reason.
 
 ## `env-driver`
 
 An env driver opens the environments of one kind of machine: the `docker` of
 `-e docker@<runtime>/<path>`. Its code is imported into each process that opens its
-environments, after hmz on the module path. To write one, see [Env drivers](/builder/env-drivers).
+environments, after hmz on the module path. To write one, see [Env drivers](../builder/env-drivers.md).
 
 ```toml
 format = "0"
@@ -203,15 +204,16 @@ here-default = false
 | `here-default` | boolean | no | Whether `-e <role>=<id>/<path>`, naming no runtime, is a machine on this one that no runtime has to be saved for, opened with the driver's defaults. Default `false`. |
 | `address` | string | no | A Python regular expression the whole of `<address>` in `-e <role>=<id>@[<address>]/<path>` must match, for a machine nobody saved a runtime for. The object must then implement `hmz.envdrivers.CanAddress`. Absent: brackets after the id are refused. |
 
-Nothing is imported to list drivers: listing reads only the `hmz.toml` files.
+`hmz driver env list` reads metadata. Asking for runtime schemas can import active drivers.
+Project sources under `.hmz/envdrivers/` appear as skipped. Run
+`hmz driver env install ./.hmz/envdrivers/ID` to activate a copy.
 
 ### Where drivers are found
 
 | Place | Path |
 | --- | --- |
-| `local` | `.hmz/envdrivers/` of the workspace. |
-| `user` | `~/.local/share/hmz/envdrivers/`. `hmz env-drivers install` puts one given by a path or a URL in `<id>/` here. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz env-drivers install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
+| `user` | `~/.local/share/hmz/envdrivers/`. `hmz driver env install` puts one given by a path or a URL in `<id>/` here. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/`. `hmz driver env install @<verse>/<id>` puts one the flowverse lists in `<id>/` here. |
 | `builtin` | Shipped in the `hmz` package. |
 
 An id is answered by the first place in that order that holds one; the ones it hides are listed
@@ -219,7 +221,12 @@ as shadowed. Within one place, the first entry of an id is taken and a later one
 
 ### Dependencies
 
-`hmz env-drivers install` installs `dependencies` with `uv pip install --target` for the Python
+For both driver types, install only trusted code. Installation skips `.venv`, `.git`
+and `__pycache__`. The copy must contain no symbolic links or local dependency
+references. The data directory itself may be a symlink. Reinstall after editing
+the source and restart processes that already loaded the old copy.
+
+`hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
 Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
 requirements and that Python. They are installed before the driver is copied into place; if
 that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
@@ -228,7 +235,7 @@ that fails, nothing is installed. `uv` must be on the daemon's `PATH`.
 
 A harness driver drives one coding agent CLI: the `claude` of `-a <role>=claude/<model>`. Its
 code is imported into the process that drives the CLI. To write one, see
-[Harness drivers](/builder/harness-drivers).
+[Harness drivers](../builder/harness-drivers.md).
 
 ```toml
 format = "0"
@@ -269,15 +276,16 @@ environment = true
 | `environment` | boolean | no | Whether its turns work in an environment. `false`: it starts no program, its turns are given no `env`, and its sessions are opened in the run's own workspace. Default `true`. |
 | `order` | integer | no | Where the harness is offered among the harnesses, lower first; harnesses of one order are offered by id. Humanize's own give theirs in tens below 1000. Default `1000`. |
 
-Listing drivers reads only their `hmz.toml` files; a driver is imported when it is first asked
-for.
+`hmz driver harness list` attempts to load active and shadowed drivers on the daemon's
+machine. The install and remove responses also include this list. Project sources under
+`.hmz/harnessdrivers/` are listed as skipped from their manifests alone. Run
+`hmz driver harness install ./.hmz/harnessdrivers/ID` to activate a copy.
 
 ### Where harness drivers are found
 
 | Place | Path |
 | --- | --- |
-| `local` | `.hmz/harnessdrivers/` of the workspace. |
-| `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz harness-drivers install` puts one given by a path or a URL in `<id>/` here. |
+| `user` | `~/.local/share/hmz/harnessdrivers/`. `hmz driver harness install` puts one given by a path or a URL in `<id>/` here. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/`. Flowverses do not list harness drivers yet. |
 | `builtin` | Shipped in the `hmz` package. |
 
@@ -287,7 +295,7 @@ taken, and an entry naming a name an earlier or nearer driver answers to is skip
 harness Humanize ships is a `builtin` driver, so one of a nearer place under its id drives it
 instead; one that will not load hides nothing, the next of its id being driven in its place.
 
-`hmz harness-drivers install` installs `dependencies` as an env driver's are, into
+`hmz driver harness install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
 process the driver is imported into. A driver built into Humanize is the exception: its
 `dependencies` are Humanize's extra of its id (`hmz[dsh]`), installed with Humanize and never
@@ -313,7 +321,7 @@ Every place is searched the same way, all the way down:
 | [The places harness drivers are found in](#where-harness-drivers-are-found) | `harness-driver` | Skipped with the reason. |
 
 An entry whose `hmz.toml` cannot be read, does not validate, or has an `id` an earlier entry of
-the same place already has, is skipped. `hmz flows list` and `hmz flowverses show` print what
+the same place already has, is skipped. `hmz flow list` and `hmz flowverse show` print what
 was skipped and why.
 
 ## Archives
@@ -323,7 +331,7 @@ was skipped and why.
 | Formats | `.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`, told by the end of the file's name, in any case. |
 | Where `hmz.toml` is | At the archive's root, or inside its one top-level directory. Names starting with `.` and `__MACOSX` beside that directory do not count. |
 | Refused | A member with an absolute path or `..`, a symbolic or hard link, two files of one name, more than 100,000 members, or more than 4 GiB unpacked. Also an encrypted or damaged archive. |
-| Unpacked to | `${XDG_CACHE_HOME:-~/.cache}/hmz/archives/<sha256>/`, named by the SHA-256 of the archive's bytes, once per content. See [Files on disk](/reference/files#the-cache-directory). |
+| Unpacked to | `${XDG_CACHE_HOME:-~/.cache}/hmz/archives/<sha256>/`, named by the SHA-256 of the archive's bytes, once per content. See [Files on disk](files.md#the-cache-directory). |
 
 ## URLs
 

@@ -1,6 +1,10 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The harness driver API: the module a harness driver is written against.
 
+Only user, flowverse and built-in packages are active, in that order. Sources under
+`.hmz/harnessdrivers/` are metadata only. Use `hmz driver harness install PATH` to
+install an independent copy and reinstall after edits.
+
 A harness driver is the object an `hmz.toml` of `type = "harness-driver"` names by its
 `[driver] object = "MODULE:ATTR"` (`schemas/harness-driver.schema.json`), the module a dotted
 path from the driver's root: an instance satisfying `HarnessDriver`, or a class whose instance
@@ -220,6 +224,8 @@ class Tallying:
         one already counted is that request again anywhere.
       hour: How many of a row's cache writes went to a one-hour cache, or None for a log that
         never says.
+      tier: The service tier a row's request was served at, as its provider names it (`fast`),
+        "" for the standard one, or None for a log that never says.
     """
 
     kinds: tuple[tuple[str, str], ...]
@@ -229,6 +235,7 @@ class Tallying:
     written: Callable[[dict[str, Any]], float | None]
     everywhere: bool = ...
     hour: Callable[[dict[str, Any]], int] | None = ...
+    tier: Callable[[dict[str, Any]], str] | None = ...
 
 @dataclass(frozen=True, slots=True)
 class Mirroring:
@@ -325,7 +332,7 @@ class Described:
         `agent-mixins` gives them.
       reflective: The modes of a reflective tool it takes: `cli`, `mcp`.
       environment: Whether its turns work in an environment.
-      origin: The place it was found in: `local`, `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user`, `flowverse` or `builtin`.
       at: Its directory, or the archive holding it.
       order: Where it is offered among the harnesses, lower first; those of one order by id:
         its `[driver] order`.

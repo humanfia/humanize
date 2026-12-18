@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` installed and one coding agent signed in. See [Install and update](/user/install) and [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- A computer with `hmz` installed and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.
@@ -97,10 +97,18 @@ Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
 listen = ["tcp://0.0.0.0:41817"]
 ```
 
+Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
+
+```sh
+hmz daemon install
+```
+
+Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+
 Make a secret for the computer that runs `hmz web`, named for it:
 
 ```sh
-hmz daemon secrets generate studio
+hmz secret create studio
 ```
 
 Copy the secret it prints, 8 groups of 4 letters and digits joined by `-`. It is shown only once. The listener opens once the secret exists.
@@ -127,10 +135,10 @@ The computer running `hmz web` connects to `devbox`, not your phone, so `devbox`
 - Reached the page from your phone through a forwarded port.
 - Navigated with the sidebar drawer on a small screen.
 - Allowed system notifications and saw the dot that marks an unread chat.
-- Added a second machine with a secret from `hmz daemon secrets generate` and switched between daemons.
+- Added a second machine with a secret from `hmz secret create` and switched between daemons.
 
 ## Next
 
-- [The browser page](/user/web): everything the page does.
-- [Connect to other machines](/user/daemons): SSH, TCP, P2P, secrets and routes.
-- [Notifications](/user/notifications): every kind and where it shows.
+- [The browser page](../user/web.md): everything the page does.
+- [Connect to other machines](../user/daemons.md): SSH, TCP, P2P, secrets and routes.
+- [Notifications](../user/notifications.md): every kind and where it shows.

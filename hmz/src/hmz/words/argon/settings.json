@@ -376,337 +376,352 @@
    "text": "no setting named {name}"
   },
   {
-   "wants": "summary of `hmz accounts`: list, add and remove the accounts agents run as",
+   "wants": "summary of `hmz account`: list, add and remove the accounts agents run as",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "list, add and remove the accounts agents run as"
   },
   {
-   "wants": "paragraph for `hmz accounts`, saying all of this and nothing more: An account is a named set of credentials for one harness, kept apart from the harness's own sign-in. An agent is given one as `-a` spells it: `HARNESS@ACCOUNT/MODEL`. No command prints a credential, and a credential is never taken from the command line.",
+   "wants": "paragraph for `hmz account`, saying all of this and nothing more: An account is a named set of credentials for one harness, kept apart from the harness's own sign-in. An agent is given one as `-a` spells it: `HARNESS@ACCOUNT/MODEL`. No command prints a credential, and a credential is never taken from the command line.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
    "text": "An account is a named set of credentials for one harness, kept apart from the harness's own sign-in. An agent is given one as `-a` spells it: `HARNESS@ACCOUNT/MODEL`. No command prints a credential, and a credential is never taken from the command line."
   },
   {
-   "wants": "summary of `hmz accounts list`: list the accounts",
+   "wants": "summary of `hmz account list`: list the accounts",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "list the accounts"
   },
   {
-   "wants": "what `hmz accounts list` prints as text: One line per account: harness, name (`Local` for the machine's own sign-in), sign-in method, the variables it sets, how many models it runs.",
+   "wants": "what `hmz account list` prints as text: One line per account: harness, name (`Local` for the machine's own sign-in), sign-in method, the variables it sets, how many models it runs.",
    "where": "sentence in the Output section of --help",
    "text": "One line per account: harness, name (`Local` for the machine's own sign-in), sign-in method, the variables it sets, how many models it runs."
   },
   {
-   "wants": "what the example line `hmz accounts list --json | jq -r '.accounts[] | \"\\(.cli)@\\(.name)\"'` does: print each account as `HARNESS@ACCOUNT` with jq",
+   "wants": "what the example line `hmz account list --json | jq -r '.accounts[] | \"\\(.cli)@\\(.name)\"'` does: print each account as `HARNESS@ACCOUNT` with jq",
    "where": "what an example line does, lower case start, no full stop",
    "text": "print each account as `HARNESS@ACCOUNT` with jq"
   },
   {
-   "wants": "the JSON field `accounts` (list) that `hmz accounts list --json` prints: every account, the machine's own sign-in listed with an empty name",
+   "wants": "the JSON field `accounts` (list) that `hmz account list --json` prints: every account, the machine's own sign-in listed with an empty name",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "every account, the machine's own sign-in listed with an empty name"
   },
   {
-   "wants": "the JSON field `accounts[].cli` (string) that `hmz accounts list --json` prints: the harness the account is for",
+   "wants": "the JSON field `accounts[].cli` (string) that `hmz account list --json` prints: the harness the account is for",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the harness the account is for"
   },
   {
-   "wants": "the JSON field `accounts[].name` (string) that `hmz accounts list --json` prints: name of the account, empty for the machine's own sign-in",
+   "wants": "the JSON field `accounts[].name` (string) that `hmz account list --json` prints: name of the account, empty for the machine's own sign-in",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "name of the account, empty for the machine's own sign-in"
   },
   {
-   "wants": "the JSON field `accounts[].way` (string) that `hmz accounts list --json` prints: the sign-in method it was made by",
+   "wants": "the JSON field `accounts[].way` (string) that `hmz account list --json` prints: the sign-in method it was made by",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the sign-in method it was made by"
   },
   {
-   "wants": "the JSON field `accounts[].sets` (list) that `hmz accounts list --json` prints: names of the environment variables it sets, never their values",
+   "wants": "the JSON field `accounts[].sets` (list) that `hmz account list --json` prints: names of the environment variables it sets, never their values",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "names of the environment variables it sets, never their values"
   },
   {
-   "wants": "the JSON field `accounts[].made` (string) that `hmz accounts list --json` prints: when it was made, ISO 8601, or empty for the machine's own sign-in",
+   "wants": "the JSON field `accounts[].made` (string) that `hmz account list --json` prints: when it was made, ISO 8601, or empty for the machine's own sign-in",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "when it was made, ISO 8601, or empty for the machine's own sign-in"
   },
   {
-   "wants": "the JSON field `accounts[].models` (list) that `hmz accounts list --json` prints: the models its harness last said it runs as this account",
+   "wants": "the JSON field `accounts[].models` (list) that `hmz account list --json` prints: the models its harness last said it runs as this account",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the models its harness last said it runs as this account"
   },
   {
-   "wants": "the JSON field `accounts[].asked` (string) that `hmz accounts list --json` prints: when the harness was last asked for its models, ISO 8601, or empty if never",
+   "wants": "the JSON field `accounts[].asked` (string) that `hmz account list --json` prints: when the harness was last asked for its models, ISO 8601, or empty if never",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "when the harness was last asked for its models, ISO 8601, or empty if never"
   },
   {
-   "wants": "the JSON field `accounts[].serves` (list) that `hmz accounts list --json` prints: the other harnesses the account can be copied to",
+   "wants": "the JSON field `accounts[].serves` (list) that `hmz account list --json` prints: the other harnesses the account can be copied to",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the other harnesses the account can be copied to"
   },
   {
-   "wants": "summary of `hmz accounts ways`: list the sign-in methods of each harness and what each asks for",
+   "wants": "the JSON field `accounts[].usable` (boolean) that `hmz account list --json` prints: whether a turn of its harness runs under it, as the harness's driver says",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "whether a turn of its harness runs under it, as the harness's driver says"
+  },
+  {
+   "wants": "summary of `hmz account ways`: list the sign-in methods of each harness and what each asks for",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "list the sign-in methods of each harness and what each asks for"
   },
   {
-   "wants": "paragraph for `hmz accounts ways`, saying all of this and nothing more: Lists how an account can be made for each harness. A method marked `(at a terminal)` runs the harness's own sign-in and can only be used from `/settings` in `hmz`; any other is made by `hmz accounts add` from the answers it asks for.",
+   "wants": "paragraph for `hmz account ways`, saying all of this and nothing more: Lists how an account can be made for each harness. A method marked `(at a terminal)` runs the harness's own sign-in and can only be used from `/settings` in `hmz`; any other is made by `hmz account add` from the answers it asks for.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Lists how an account can be made for each harness. A method marked `(at a terminal)` runs the harness's own sign-in and can only be used from `/settings` in `hmz`; any other is made by `hmz accounts add` from the answers it asks for."
+   "text": "Lists how an account can be made for each harness. A method marked `(at a terminal)` runs the harness's own sign-in and can only be used from `/settings` in `hmz`; any other is made by `hmz account add` from the answers it asks for."
   },
   {
-   "wants": "what `hmz accounts ways` prints as text: One line per sign-in method: harness, method, what it is. Under it, indented, one line per answer it asks for: the variable and what it is.",
+   "wants": "what `hmz account ways` prints as text: One line per sign-in method: harness, method, what it is. Under it, indented, one line per answer it asks for: the variable and what it is.",
    "where": "sentence in the Output section of --help",
    "text": "One line per sign-in method: harness, method, what it is. Under it, indented, one line per answer it asks for: the variable and what it is."
   },
   {
-   "wants": "the CLI argument of `hmz accounts ways`: list the sign-in methods of this harness only",
+   "wants": "the CLI argument of `hmz account ways`: list the sign-in methods of this harness only",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "list the sign-in methods of this harness only"
   },
   {
-   "wants": "what the example line `hmz accounts ways claude` does: list the sign-in methods of `claude` and the variables each asks for",
+   "wants": "what the example line `hmz account ways claude` does: list the sign-in methods of `claude` and the variables each asks for",
    "where": "what an example line does, lower case start, no full stop",
    "text": "list the sign-in methods of `claude` and the variables each asks for"
   },
   {
-   "wants": "what the example line `hmz accounts ways --json | jq '.backends[].ways[] | select(.terminal | not) | .name'` does: print the sign-in methods `hmz accounts add` can use with jq",
+   "wants": "what the example line `hmz account ways --json | jq '.backends[].ways[] | select(.terminal | not) | .name'` does: print the sign-in methods `hmz account add` can use with jq",
    "where": "what an example line does, lower case start, no full stop",
-   "text": "print the sign-in methods `hmz accounts add` can use with jq"
+   "text": "print the sign-in methods `hmz account add` can use with jq"
   },
   {
-   "wants": "the JSON field `backends` (list) that `hmz accounts ways --json` prints: every harness of the daemon",
+   "wants": "the JSON field `backends` (list) that `hmz account ways --json` prints: every harness of the daemon",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "every harness of the daemon"
   },
   {
-   "wants": "the JSON field `backends[].cli` (string) that `hmz accounts ways --json` prints: name of the harness",
+   "wants": "the JSON field `backends[].cli` (string) that `hmz account ways --json` prints: name of the harness",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "name of the harness"
   },
   {
-   "wants": "the JSON field `backends[].ways` (list) that `hmz accounts ways --json` prints: its sign-in methods",
+   "wants": "the JSON field `backends[].ways` (list) that `hmz account ways --json` prints: its sign-in methods",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "its sign-in methods"
   },
   {
-   "wants": "the JSON field `backends[].ways[].name` (string) that `hmz accounts ways --json` prints: name of the sign-in method, as `--way` takes it",
+   "wants": "the JSON field `backends[].ways[].name` (string) that `hmz account ways --json` prints: name of the sign-in method, as `--way` takes it",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "name of the sign-in method, as `--way` takes it"
   },
   {
-   "wants": "the JSON field `backends[].ways[].about` (string) that `hmz accounts ways --json` prints: what the sign-in method is",
+   "wants": "the JSON field `backends[].ways[].about` (string) that `hmz account ways --json` prints: what the sign-in method is",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "what the sign-in method is"
   },
   {
-   "wants": "the JSON field `backends[].ways[].terminal` (boolean) that `hmz accounts ways --json` prints: whether it needs a terminal and so cannot be used by `hmz accounts add`",
+   "wants": "the JSON field `backends[].ways[].terminal` (boolean) that `hmz account ways --json` prints: whether it needs a terminal and so cannot be used by `hmz account add`",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
-   "text": "whether it needs a terminal and so cannot be used by `hmz accounts add`"
+   "text": "whether it needs a terminal and so cannot be used by `hmz account add`"
   },
   {
-   "wants": "the JSON field `backends[].ways[].asks` (list) that `hmz accounts ways --json` prints: the answers it asks for",
+   "wants": "the JSON field `backends[].ways[].asks` (list) that `hmz account ways --json` prints: the answers it asks for",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the answers it asks for"
   },
   {
-   "wants": "the JSON field `backends[].ways[].asks[].env` (string) that `hmz accounts ways --json` prints: the variable the answer is given as",
+   "wants": "the JSON field `backends[].ways[].asks[].env` (string) that `hmz account ways --json` prints: the variable the answer is given as",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the variable the answer is given as"
   },
   {
-   "wants": "the JSON field `backends[].ways[].asks[].about` (string) that `hmz accounts ways --json` prints: what the answer is",
+   "wants": "the JSON field `backends[].ways[].asks[].about` (string) that `hmz account ways --json` prints: what the answer is",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "what the answer is"
   },
   {
-   "wants": "the JSON field `backends[].ways[].asks[].secret` (boolean) that `hmz accounts ways --json` prints: whether the answer is a credential, taken by `--env` or `--stdin` only",
+   "wants": "the JSON field `backends[].ways[].asks[].secret` (boolean) that `hmz account ways --json` prints: whether the answer is a credential, taken by `--env` or `--stdin` only",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "whether the answer is a credential, taken by `--env` or `--stdin` only"
   },
   {
-   "wants": "the JSON field `backends[].ways[].asks[].fixed` (string) that `hmz accounts ways --json` prints: its value where left unanswered, or empty where it must be answered",
+   "wants": "the JSON field `backends[].ways[].asks[].fixed` (string) that `hmz account ways --json` prints: its value where left unanswered, or empty where it must be answered",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "its value where left unanswered, or empty where it must be answered"
   },
   {
-   "wants": "summary of `hmz accounts add`: make an account from the answers to a sign-in method",
+   "wants": "the JSON field `backends[].accounting.local` (string) that `hmz account ways --json` prints: what the machine's own sign-in is where it is not one made outside Humanize, or empty",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "what the machine's own sign-in is where it is not one made outside Humanize, or empty"
+  },
+  {
+   "wants": "the JSON field `backends[].accounting.unaccounted` (string) that `hmz account ways --json` prints: what is said where it has no account a turn runs under, or empty",
+   "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
+   "text": "what is said where it has no account a turn runs under, or empty"
+  },
+  {
+   "wants": "summary of `hmz account add`: make an account from the answers to a sign-in method",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "make an account from the answers to a sign-in method"
   },
   {
-   "wants": "paragraph for `hmz accounts add`, saying all of this and nothing more: Makes an account for a harness. `hmz accounts ways CLI` lists the sign-in methods and the answers each asks for. Give an answer that is a credential with `--env` or `--stdin`; `--set` refuses one, and no answer is ever printed.",
+   "wants": "paragraph for `hmz account add`, saying all of this and nothing more: Makes an account for a harness. `hmz account ways CLI` lists the sign-in methods and the answers each asks for. Give an answer that is a credential with `--env` or `--stdin`; `--set` refuses one, and no answer is ever printed.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Makes an account for a harness. `hmz accounts ways CLI` lists the sign-in methods and the answers each asks for. Give an answer that is a credential with `--env` or `--stdin`; `--set` refuses one, and no answer is ever printed."
+   "text": "Makes an account for a harness. `hmz account ways CLI` lists the sign-in methods and the answers each asks for. Give an answer that is a credential with `--env` or `--stdin`; `--set` refuses one, and no answer is ever printed."
   },
   {
-   "wants": "what `hmz accounts add` prints as text: The line `Made HARNESS@ACCOUNT.`",
+   "wants": "what `hmz account add` prints as text: The line `Made HARNESS@ACCOUNT.`",
    "where": "sentence in the Output section of --help",
    "text": "The line `Made HARNESS@ACCOUNT.`."
   },
   {
-   "wants": "the CLI argument of `hmz accounts add`: the harness the account is for, such as `claude` or `codex`",
+   "wants": "the CLI argument of `hmz account add`: the harness the account is for, such as `claude` or `codex`",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "the harness the account is for, such as `claude` or `codex`"
   },
   {
-   "wants": "the NAME argument of `hmz accounts add`: name for the new account, such as `work`",
+   "wants": "the NAME argument of `hmz account add`: name for the new account, such as `work`",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "name for the new account, such as `work`"
   },
   {
-   "wants": "the --way WAY option of `hmz accounts add`: the sign-in method, as `hmz accounts ways` names it",
+   "wants": "the --way WAY option of `hmz account add`: the sign-in method, as `hmz account ways` names it",
    "where": "option description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
-   "text": "the sign-in method, as `hmz accounts ways` names it"
+   "text": "the sign-in method, as `hmz account ways` names it"
   },
   {
-   "wants": "the --set NAME=VALUE option of `hmz accounts add`: an answer that is not a credential, as NAME=VALUE, NAME being the variable the way asks for",
+   "wants": "the --set NAME=VALUE option of `hmz account add`: an answer that is not a credential, as NAME=VALUE, NAME being the variable the way asks for",
    "where": "option description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "an answer that is not a credential, as NAME=VALUE, NAME being the variable the way asks for"
   },
   {
-   "wants": "the --env NAME[=VAR] option of `hmz accounts add`: take the answer NAME from the environment variable of the same name, or from VAR where written NAME=VAR; for credentials",
+   "wants": "the --env NAME[=VAR] option of `hmz account add`: take the answer NAME from the environment variable of the same name, or from VAR where written NAME=VAR; for credentials",
    "where": "option description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "take the answer NAME from the environment variable of the same name, or from VAR where written NAME=VAR; for credentials"
   },
   {
-   "wants": "the --stdin NAME option of `hmz accounts add`: read the answer NAME from standard input, without its trailing line feed; for a credential",
+   "wants": "the --stdin NAME option of `hmz account add`: read the answer NAME from standard input, without its trailing line feed; for a credential",
    "where": "option description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "read the answer NAME from standard input, without its trailing line feed; for a credential"
   },
   {
-   "wants": "what the example line `hmz accounts add claude work --way key --env ANTHROPIC_API_KEY` does: make `claude@work` from the API key in the environment variable `ANTHROPIC_API_KEY`",
+   "wants": "what the example line `hmz account add claude work --way key --env ANTHROPIC_API_KEY` does: make `claude@work` from the API key in the environment variable `ANTHROPIC_API_KEY`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "make `claude@work` from the API key in the environment variable `ANTHROPIC_API_KEY`"
   },
   {
-   "wants": "what the example line `pass show anthropic | hmz accounts add claude work --way key --stdin ANTHROPIC_API_KEY` does: read the API key from standard input instead",
+   "wants": "what the example line `pass show anthropic | hmz account add claude work --way key --stdin ANTHROPIC_API_KEY` does: read the API key from standard input instead",
    "where": "what an example line does, lower case start, no full stop",
    "text": "read the API key from standard input instead"
   },
   {
-   "wants": "what the example line `hmz accounts add claude proxy --way anthropic-gateway --set ANTHROPIC_BASE_URL=https://llm.example.org --env ANTHROPIC_AUTH_TOKEN=PROXY_TOKEN` does: give a URL on the command line and a credential from the environment variable `PROXY_TOKEN`",
+   "wants": "what the example line `hmz account add claude proxy --way anthropic-gateway --set ANTHROPIC_BASE_URL=https://llm.example.org --env ANTHROPIC_AUTH_TOKEN=PROXY_TOKEN` does: give a URL on the command line and a credential from the environment variable `PROXY_TOKEN`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "give a URL on the command line and a credential from the environment variable `PROXY_TOKEN`"
   },
   {
-   "wants": "summary of `hmz accounts correct`: write an account again with new answers",
+   "wants": "summary of `hmz account correct`: write an account again with new answers",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "write an account again with new answers"
   },
   {
-   "wants": "paragraph for `hmz accounts correct`, saying all of this and nothing more: Changes the answers an account was made from. An answer not given stays as it was. Give a credential with `--env` or `--stdin`.",
+   "wants": "paragraph for `hmz account correct`, saying all of this and nothing more: Changes the answers an account was made from. An answer not given stays as it was. Give a credential with `--env` or `--stdin`.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
    "text": "Changes the answers an account was made from. An answer not given stays as it was. Give a credential with `--env` or `--stdin`."
   },
   {
-   "wants": "the NAME argument of `hmz accounts correct`: name of the account, as `hmz accounts list` prints it",
+   "wants": "the NAME argument of `hmz account correct`: name of the account, as `hmz account list` prints it",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
-   "text": "name of the account, as `hmz accounts list` prints it"
+   "text": "name of the account, as `hmz account list` prints it"
   },
   {
-   "wants": "what the example line `hmz accounts correct claude work --env ANTHROPIC_API_KEY` does: replace the API key of `claude@work` with the one in the environment",
+   "wants": "what the example line `hmz account correct claude work --env ANTHROPIC_API_KEY` does: replace the API key of `claude@work` with the one in the environment",
    "where": "what an example line does, lower case start, no full stop",
    "text": "replace the API key of `claude@work` with the one in the environment"
   },
   {
-   "wants": "what the example line `hmz accounts correct claude proxy --set ANTHROPIC_BASE_URL=https://llm2.example.org` does: change the URL of `claude@proxy` and keep its credential",
+   "wants": "what the example line `hmz account correct claude proxy --set ANTHROPIC_BASE_URL=https://llm2.example.org` does: change the URL of `claude@proxy` and keep its credential",
    "where": "what an example line does, lower case start, no full stop",
    "text": "change the URL of `claude@proxy` and keep its credential"
   },
   {
-   "wants": "summary of `hmz accounts remove`: remove an account, credentials and all",
+   "wants": "summary of `hmz account rm`: remove an account, credentials and all",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "remove an account, credentials and all"
   },
   {
-   "wants": "what `hmz accounts remove` prints as text: The line `Removed`",
+   "wants": "what `hmz account rm` prints as text: The line `Removed`",
    "where": "sentence in the Output section of --help",
    "text": "The line `Removed`."
   },
   {
-   "wants": "what the example line `hmz accounts remove claude work` does: remove the account `claude@work`",
+   "wants": "what the example line `hmz account rm claude work` does: remove the account `claude@work`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "remove the account `claude@work`"
   },
   {
-   "wants": "summary of `hmz accounts models`: ask a harness which models it runs as an account",
+   "wants": "summary of `hmz account models`: ask a harness which models it runs as an account",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "ask a harness which models it runs as an account"
   },
   {
-   "wants": "paragraph for `hmz accounts models`, saying all of this and nothing more: Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz accounts list` and `hmz nous list` show from then on.",
+   "wants": "paragraph for `hmz account models`, saying all of this and nothing more: Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz accounts list` and `hmz nous list` show from then on."
+   "text": "Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on."
   },
   {
-   "wants": "what `hmz accounts models` prints as text: One model per line, or `No models listed`.",
+   "wants": "what `hmz account models` prints as text: One model per line, or `No models listed`.",
    "where": "sentence in the Output section of --help",
    "text": "One model per line, or `No models listed`."
   },
   {
-   "wants": "the NAME argument of `hmz accounts models`: name of the account; the machine's own sign-in where not given",
+   "wants": "the NAME argument of `hmz account models`: name of the account; the machine's own sign-in where not given",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "name of the account; the machine's own sign-in where not given"
   },
   {
-   "wants": "what the example line `hmz accounts models claude work` does: ask `claude` which models it runs as the account `work`",
+   "wants": "what the example line `hmz account models claude work` does: ask `claude` which models it runs as the account `work`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "ask `claude` which models it runs as the account `work`"
   },
   {
-   "wants": "what the example line `hmz accounts models codex` does: ask `codex` which models it runs as the machine's own sign-in",
+   "wants": "what the example line `hmz account models codex` does: ask `codex` which models it runs as the machine's own sign-in",
    "where": "what an example line does, lower case start, no full stop",
    "text": "ask `codex` which models it runs as the machine's own sign-in"
   },
   {
-   "wants": "the JSON field `cli` (string) that `hmz accounts models --json` prints: the harness that was asked",
+   "wants": "the JSON field `cli` (string) that `hmz account models --json` prints: the harness that was asked",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the harness that was asked"
   },
   {
-   "wants": "the JSON field `models` (list) that `hmz accounts models --json` prints: the models the harness runs as the account",
+   "wants": "the JSON field `models` (list) that `hmz account models --json` prints: the models the harness runs as the account",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "the models the harness runs as the account"
   },
   {
-   "wants": "the JSON field `asked` (string) that `hmz accounts models --json` prints: when the harness was asked, ISO 8601, or empty where the daemon does not say",
+   "wants": "the JSON field `asked` (string) that `hmz account models --json` prints: when the harness was asked, ISO 8601, or empty where the daemon does not say",
    "where": "description of a JSON field in --help, lower case start, no full stop; keep every fact",
    "text": "when the harness was asked, ISO 8601, or empty where the daemon does not say"
   },
   {
-   "wants": "summary of `hmz accounts copy`: copy an account to another harness",
+   "wants": "summary of `hmz account copy`: copy an account to another harness",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "copy an account to another harness"
   },
   {
-   "wants": "paragraph for `hmz accounts copy`, saying all of this and nothing more: Writes an account down again for another harness its credentials can run. The `serves` field of `hmz accounts list --json` names the harnesses an account can be copied to.",
+   "wants": "paragraph for `hmz account copy`, saying all of this and nothing more: Writes an account down again for another harness its credentials can run. The `serves` field of `hmz account list --json` names the harnesses an account can be copied to.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
-   "text": "Writes an account down again for another harness its credentials can run. The `serves` field of `hmz accounts list --json` names the harnesses an account can be copied to."
+   "text": "Writes an account down again for another harness its credentials can run. The `serves` field of `hmz account list --json` names the harnesses an account can be copied to."
   },
   {
-   "wants": "what `hmz accounts copy` prints as text: The line `Copied to HARNESS`",
+   "wants": "what `hmz account copy` prints as text: The line `Copied to HARNESS`",
    "where": "sentence in the Output section of --help",
    "text": "The line `Copied to HARNESS`."
   },
   {
-   "wants": "the INTO argument of `hmz accounts copy`: the harness to copy it to",
+   "wants": "the INTO argument of `hmz account copy`: the harness to copy it to",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "the harness to copy it to"
   },
   {
-   "wants": "what the example line `hmz accounts copy claude work pi` does: copy the account `claude@work` to the harness `pi`",
+   "wants": "what the example line `hmz account copy claude work pi` does: copy the account `claude@work` to the harness `pi`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "copy the account `claude@work` to the harness `pi`"
   },
   {
-   "wants": "what `hmz accounts` says when a command line cannot be read: {name} is a credential: give it with `--env` or `--stdin`, not on the command line",
+   "wants": "what `hmz account` says when a command line cannot be read: {name} is a credential: give it with `--env` or `--stdin`, not on the command line",
    "where": "usage error after `hmz <command>: `, lower case start, no full stop; keep `{names}` and backticks",
    "text": "{name} is a credential: give it with `--env` or `--stdin`, not on the command line"
   },
   {
-   "wants": "what `hmz accounts` says when a command line cannot be read: the environment variable {name} is not set",
+   "wants": "what `hmz account` says when a command line cannot be read: the environment variable {name} is not set",
    "where": "usage error after `hmz <command>: `, lower case start, no full stop; keep `{names}` and backticks",
    "text": "the environment variable {name} is not set"
   },
@@ -961,22 +976,22 @@
    "text": "rename the virtual nous `careful` to `slow`"
   },
   {
-   "wants": "summary of `hmz nous clear`: forget what is written of a nous",
+   "wants": "summary of `hmz nous rm`: forget what is written of a nous",
    "where": "command summary in a --help listing, lower-case verb first, no full stop",
    "text": "forget what is written of a nous"
   },
   {
-   "wants": "paragraph for `hmz nous clear`, saying all of this and nothing more: Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.",
+   "wants": "paragraph for `hmz nous rm`, saying all of this and nothing more: Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused.",
    "where": "paragraph of --help; may run to 60 words; keep every fact",
    "text": "Removes the tries, limit and graph written of a nous; a virtual nous is removed whole. A nous that another nous names in its graph is refused."
   },
   {
-   "wants": "the NAME argument of `hmz nous clear`: the nous, as `hmz nous list` prints it",
+   "wants": "the NAME argument of `hmz nous rm`: the nous, as `hmz nous list` prints it",
    "where": "argument description, lower case start, no full stop; may run to 40 words; keep every fact and every backticked example",
    "text": "the nous, as `hmz nous list` prints it"
   },
   {
-   "wants": "what the example line `hmz nous clear careful` does: remove the virtual nous `careful`",
+   "wants": "what the example line `hmz nous rm careful` does: remove the virtual nous `careful`",
    "where": "what an example line does, lower case start, no full stop",
    "text": "remove the virtual nous `careful`"
   },
@@ -1021,12 +1036,12 @@
    "text": "no backup target named {name}"
   },
   {
-   "wants": "what `hmz accounts` says when a command line cannot be read: `--set` takes an answer as NAME=VALUE",
+   "wants": "what `hmz account` says when a command line cannot be read: `--set` takes an answer as NAME=VALUE",
    "where": "usage error after `hmz <command>: `, lower case start, no full stop; keep `{names}` and backticks",
    "text": "`--set` takes an answer as NAME=VALUE"
   },
   {
-   "wants": "what `hmz accounts` says when a command line cannot be read: the answer given for {name} is empty",
+   "wants": "what `hmz account` says when a command line cannot be read: the answer given for {name} is empty",
    "where": "usage error after `hmz <command>: `, lower case start, no full stop; keep `{names}` and backticks",
    "text": "the answer given for {name} is empty"
   },
@@ -1050,6 +1065,5 @@
    "where": "paragraph of --help, one or two sentences",
    "text": "Writes every STUN and TURN server, replacing the ones written. They are only used where this daemon is reached over a `p2p` route, beside built-in STUN servers. A TURN server's credential is read from JSON on standard input, never from the command line; `\"credential\": true` keeps the one written."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

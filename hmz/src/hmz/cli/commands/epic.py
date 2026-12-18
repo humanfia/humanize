@@ -2,7 +2,9 @@
 
 Each command attaches to the host of a workspace and slot (`epic.attach`), asks its one thing
 of the subscription that opens, and lets go again; `attach`, `claim` and `start --follow` stay
-attached and write what the host tells them. `status` alone attaches to nothing.
+attached and write what the host tells them. `status` alone attaches to nothing. The commands
+on the epics the daemon keeps, from `list` to `usage`, are declared in `epic_kept` and listed
+here after these.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from hmz.cli.tree import (
     workspace,
 )
 from hmz.words import t
+
+from .epic_kept import KEPT
 
 if TYPE_CHECKING:
     import queue
@@ -73,6 +77,7 @@ _STATUS: Final = (
     "clients",
     "budget",
     "usage",
+    "cost_complete",
     "flows",
     "calls",
 )
@@ -507,8 +512,12 @@ def _afk(call: Call) -> None:
 def _status(call: Call) -> None:
     status = call.client.hosts.status(workspace(call), call.slot)
     pending: list[dict[str, Any]] = status.get("pending") or []
+    said = {key: status.get(key) for key in _STATUS}
+    if said["usage"] is not None and "cost_complete" not in status:
+        # A host of an earlier Humanize, which says nothing of it: true, as the SDK reads it.
+        said["cost_complete"] = True
     call.answers(
-        {key: status.get(key) for key in _STATUS},
+        said,
         [
             *table(
                 [
@@ -532,7 +541,7 @@ _HOST: Final = (
     WORKSPACE,
     Arg(
         ("--slot",),
-        "the slot of the host that holds the epic, as `hmz hosts list` prints it, or "
+        "the slot of the host that holds the epic, as `hmz host list` prints it, or "
         "the workspace's own host",
         metavar="SLOT",
         default="",
@@ -548,18 +557,18 @@ _FOLLOWED: Final = (Exit(INTERRUPTED, "interrupted while following; the epic goe
 COMMANDS = (
     Command(
         "epic",
-        "start, follow and steer an epic held by this daemon",
+        "start, follow and steer epics, and list, read back, export and import them",
         says="An epic is one run of a flow, held by the daemon on a host of its "
-        "workspace. These commands start one, follow it, say lines to its agents, "
-        "answer its questions and stop it. Each names the epic by `--workspace` and "
-        "`--slot`; without them, the epic of the current directory's own host.",
+        "workspace. `start` to `status` act on one host, which `-w` and `--slot` name, "
+        "the current directory's own without them; `list` to `usage` act on the epics "
+        "the daemon wrote down.",
         commands=(
             Command(
                 "start",
                 "start an epic on the daemon and return at once",
                 says="Starts a flow as a new epic held by the daemon, and returns as "
                 "soon as it has started; the epic runs on without this command. Roles, "
-                "environments, params and the budget are written as `hmz exec` takes "
+                "environments, params and the budget are written as `hmz run` takes "
                 "them. Questions the epic asks wait for `hmz epic answer`, unless "
                 "`--away` is given. `--slot exec:` gives it a host of its own, beside "
                 "any other epic of the workspace. `--follow` stays and writes the epic "
@@ -595,11 +604,12 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--resume",),
-                        "pick up the newest epic of this flow in the workspace",
+                        "pick up the epic `hmz run --resume` would: the newest of its line "
+                        "in the workspace",
                     ),
                     Arg(
                         ("--resume-from",),
-                        "pick up this epic, named as `hmz runs list` prints it",
+                        "pick up this epic, named as `hmz epic list` prints it",
                         metavar="EPIC",
                     ),
                     Arg(
@@ -647,8 +657,9 @@ COMMANDS = (
                         "ask, and write its messages as JSON lines until it ends",
                     ),
                     Example(
-                        "hmz epic start goal --resume -p budget.duration=1h",
-                        "pick up the newest epic of `goal` here with an hour more",
+                        "hmz epic start stateful_ralph --resume -p budget.duration=1h",
+                        "resume `stateful_ralph` here as `hmz run --resume` would, with "
+                        "an hour more",
                     ),
                 ),
                 prints="One line naming the epic's number, workspace and slot. With "
@@ -668,7 +679,7 @@ COMMANDS = (
                 ),
                 exits=_FOLLOWED,
                 methods=("epic.attach", "epic.afk", "epic.start", "epic.detach"),
-                see=("epic attach", "epic answer", "epic stop", "hosts list"),
+                see=("epic attach", "epic answer", "epic stop", "host list"),
                 run=_start,
             ),
             Command(
@@ -689,7 +700,7 @@ COMMANDS = (
                     ),
                 ),
                 prints="What each agent does on standard error and each answer on "
-                "standard output, as `hmz exec` prints them, with the questions asked "
+                "standard output, as `hmz run` prints them, with the questions asked "
                 "and how the epic ended.",
                 output=(
                     Field(
@@ -875,7 +886,7 @@ COMMANDS = (
                     "epic.force",
                     "epic.detach",
                 ),
-                see=("epic status", "epic quit", "hosts stop"),
+                see=("epic status", "epic quit", "host stop"),
                 run=_stop,
             ),
             Command(
@@ -885,7 +896,7 @@ COMMANDS = (
                 "host withdraws every waiting question, drops every line waiting to "
                 "be said, stops every epic it runs, lets every frontend go and closes "
                 "every side question; its process exits within 15 seconds. The epic's "
-                "record is kept. `hmz hosts stop` does the same without attaching; "
+                "record is kept. `hmz host stop` does the same without attaching; "
                 "`hmz epic stop` stops the epic and keeps the host.",
                 args=_HOST,
                 examples=(
@@ -903,7 +914,7 @@ COMMANDS = (
                     Field("slot", "string", "the slot of the host closed"),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.quit", "epic.detach"),
-                see=("epic stop", "hosts stop"),
+                see=("epic stop", "host stop"),
                 run=_quit,
             ),
             Command(
@@ -1123,6 +1134,11 @@ COMMANDS = (
                         "object|null",
                         "what the epic going has spent, or null",
                     ),
+                    Field(
+                        "cost_complete",
+                        "boolean|null",
+                        "whether `usage.cost` is all it has spent, or null with `usage`",
+                    ),
                     Field("flows", "list", "the refs of the flow calls in progress"),
                     Field(
                         "calls",
@@ -1131,9 +1147,10 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.status",),
-                see=("epic attach", "hosts list"),
+                see=("epic attach", "host list"),
                 run=_status,
             ),
+            *KEPT,
         ),
     ),
 )

@@ -22,7 +22,6 @@ import hmz.sdk.client
 import hmz.sdk.families
 from hmz import cli
 from hmz.cli import tree
-from hmz.cli.commands.secrets import SECRETS
 from hmz.sdk.families import Family
 
 if TYPE_CHECKING:
@@ -40,28 +39,37 @@ INTERNAL = {"runners.hello"}
 
 #: The methods no declared command calls, and why none does.
 UNTYPED = {
+    "flows.parse": (
+        "reads one `-a` or `-e` as a run reads it, for a frontend's role forms and the SDK's "
+        "`Hmz.read`; from a shell, `hmz run` reads its own line and is refused in the same words"
+    ),
     "flows.params": (
         "checks a flow's params on the terminal interface's sheet before it is set; from a "
-        "shell, `hmz exec -p` and `hmz flows check` are refused in the same words"
+        "shell, `hmz run -p` and `hmz flow check` are refused in the same words"
     ),
     "epic.aside": (
         "which side conversation a frontend has open is state of a frontend that stays; a "
-        "command that ends holds none, and `hmz btw` asks a side question through `btw.ask`"
+        "command that ends holds none, and `hmz aside` asks a side question through `btw.ask`"
     ),
     "epic.unaside": (
         "closes a side conversation of the frontend that opened it, which a command that "
         "ends never has open"
     ),
     "hosts.env.read": (
-        "`hmz env cat` reads the same file through `env.read`, which also reads it whole "
+        "`hmz env read` reads the same file through `env.read`, which also reads it whole "
         "against the etag it was first read with"
     ),
     "hosts.env.write": (
         "`hmz env write` writes the same file through `env.write`, against what was read"
     ),
+    "accounts.preview": (
+        "says where an account not made yet could be copied, for a frontend's form as it is "
+        "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
+        "list --json` says where it can be copied"
+    ),
     "accounts.login": (
         "hands back the command a harness's own sign-in runs, for a frontend holding a "
-        "terminal to run: `/settings` in hmz runs it, and `hmz accounts add` makes an "
+        "terminal to run: `/settings` in hmz runs it, and `hmz account add` makes an "
         "account out of answers alone"
     ),
     "nous.check": (
@@ -74,7 +82,11 @@ UNTYPED = {
     "runs.traced": (
         "a Chrome trace is a file a program gathers and opens in Perfetto, which "
         "`Epics.traced` of the SDK does; a person reads what each session did with "
-        "`hmz runs trace` and `hmz runs timeline`"
+        "`hmz epic trace` and `hmz epic timeline`"
+    ),
+    "runs.attempt": (
+        "finds a start by the name its starter gave it, which only that program holds: "
+        "`Epics.attempt` of the SDK asks it; a person finds an epic with `hmz epic list`"
     ),
 }
 
@@ -110,9 +122,7 @@ def _leaves(path: tuple[str, ...], command: Command) -> Iterator[tuple[str, Comm
 def _typed() -> dict[str, list[str]]:
     """Each method some declared command calls, with the commands that call it."""
     calls: dict[str, list[str]] = {}
-    # `hmz daemon secrets` is declared under `hmz daemon`, which is not.
-    declared = {**tree.commands(), "daemon secrets": SECRETS}
-    for name, command in declared.items():
+    for name, command in tree.commands().items():
         for line, leaf in _leaves((name,), command):
             for method in leaf.methods:
                 calls.setdefault(method, []).append(line)

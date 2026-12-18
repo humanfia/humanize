@@ -5,7 +5,7 @@ description: Read the Chrome trace and the Exomyth timeline document that Humani
 
 # Trace formats
 
-Humanize builds two trace documents from an epic: a Chrome trace file on disk and an in-memory Exomyth timeline served on demand. Both read the same sessions from each coding agent's logs. To view them, see [Trace a run with Exomyth](/user/tracing).
+Humanize builds two trace documents from an epic: a Chrome trace file on disk and an in-memory Exomyth timeline served on demand. Both read the same sessions from each coding agent's logs. To view them, see [Trace a run with Exomyth](../user/tracing.md).
 
 ## The two documents
 
@@ -28,7 +28,7 @@ timeline = epics.timeline(epic)
 
 `epics.all()` lists the names of the epics in the current workspace, oldest first. `traced` has the daemon write a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
 
-See the [SDK reference](/reference/sdk) for signatures.
+See the [SDK reference](sdk.md) for signatures.
 
 ## Sessions and actions
 
@@ -239,7 +239,7 @@ An unknown ID raises `KeyError`.
 
 ## Profile files
 
-Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz exec` flag. See [Files on disk](/reference/files) for the rest of the directory.
+Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz run` flag. See [Files on disk](files.md) for the rest of the directory.
 
 | File | Switch | One line is | Fields |
 | --- | --- | --- | --- |
@@ -250,9 +250,9 @@ Times are epoch seconds. Each entry in `threads` contains the thread ID, start t
 
 ## Readers per harness {#readers}
 
-Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. To change home paths, see [Environment variables](/reference/environment).
+Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. To change home paths, see [Environment variables](environment.md).
 
-Each reader is its harness driver's `CanReadTraces` capability, in the driver's package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`). A [harness driver](/builder/harness-drivers) of your own reads its harness's logs the same way, by implementing `collect`.
+Each reader is its harness driver's `CanReadTraces` capability, in the driver's package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`). A [harness driver](../builder/harness-drivers.md) of your own reads its harness's logs the same way, by implementing `collect`.
 
 | Harness | Default home | Reads | Session key | Sub-agents |
 | --- | --- | --- | --- | --- |
@@ -273,4 +273,4 @@ Each reader is its harness driver's `CanReadTraces` capability, in the driver's 
 
 `cursor-agent`, CLIs added over ACP, and a harness driver without `CanReadTraces` have no reader; their sessions do not appear in traces, timelines, or transcripts.
 
-For harness capabilities, see [Agents and harnesses](/reference/agents).
+For harness capabilities, see [Agents and harnesses](agents.md).

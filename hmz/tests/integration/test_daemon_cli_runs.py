@@ -1,4 +1,4 @@
-"""`hmz runs` and `hmz backup`, asked of a real daemon over its socket, and the SDK the same.
+"""`hmz epic` and `hmz backup`, asked of a real daemon over its socket, and the SDK the same.
 
 An epic written down in the test's own workspace is listed, read back, laid out, exported to
 a file and imported from it, backed up to a bare git repository in the test's own directory,
@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import cli, config
+from hmz import cli
+from hmz.places import config
 from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
@@ -75,7 +76,7 @@ def _refused(capsys: pytest.CaptureFixture[str], *line: str) -> str:
 def test_an_epic_is_listed_filtered_and_read_back(
     workspace: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    listed = _json(capsys, "runs", "list")
+    listed = _json(capsys, "epic", "list")
     (row,) = listed["runs"]
     name = row["name"]
     assert (row["flow"], row["task"], row["how"]) == ("ralph", "fix the parser", "done")
@@ -86,68 +87,68 @@ def test_an_epic_is_listed_filtered_and_read_back(
     )
 
     began = row["began"]
-    assert _text(capsys, "runs", "list", "--workspace", ".", "-q", "PARSER") == (
+    assert _text(capsys, "epic", "list", "--workspace", ".", "-q", "PARSER") == (
         f"{name}  done  ralph  {began}  fix the parser\n"
     )
-    assert _text(capsys, "runs", "list", "--status", "failed") == ""
-    assert _json(capsys, "runs", "list", "--flow", "another")["total"] == 0
+    assert _text(capsys, "epic", "list", "--status", "failed") == ""
+    assert _json(capsys, "epic", "list", "--flow", "another")["total"] == 0
     elsewhere = str(workspace.parent)
-    assert _json(capsys, "runs", "list", "--workspace", elsewhere)["runs"] == []
+    assert _json(capsys, "epic", "list", "--workspace", elsewhere)["runs"] == []
 
-    one = _json(capsys, "runs", "show", name)
+    one = _json(capsys, "epic", "show", name)
     assert (one["name"], one["task"], one["calls"]) == (
         name,
         "fix the parser\nand its tests",
         [],
     )
-    shown = _text(capsys, "runs", "show", name)
+    shown = _text(capsys, "epic", "show", name)
     assert f"name                 {name}\n" in shown
     assert shown.endswith("task\n  fix the parser\n  and its tests\n")
 
-    assert _refused(capsys, "runs", "show", "nothing") == (
-        "hmz runs show: There is no epic nothing.\n"
+    assert _refused(capsys, "epic", "show", "nothing") == (
+        "hmz epic show: There is no epic nothing.\n"
     )
 
 
 def test_an_epic_is_traced_laid_out_and_a_span_of_it_read(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    name = _json(capsys, "runs", "list")["runs"][0]["name"]
+    name = _json(capsys, "epic", "list")["runs"][0]["name"]
 
-    assert _json(capsys, "runs", "trace", name) == {"sessions": []}
-    assert _text(capsys, "runs", "trace", name) == ""
+    assert _json(capsys, "epic", "trace", name) == {"sessions": []}
+    assert _text(capsys, "epic", "trace", name) == ""
 
-    laid = _json(capsys, "runs", "timeline", name)
+    laid = _json(capsys, "epic", "timeline", name)
     assert (laid["epic"], laid["live"], laid["summary"]["spans"]) == (name, False, 1)
-    drawn = _text(capsys, "runs", "timeline", name, "--spans").splitlines()
+    drawn = _text(capsys, "epic", "timeline", name, "--spans").splitlines()
     # A process, its one track, and that track's one span: how long each took is the run's.
     process, track, only = (line.split() for line in drawn)
     assert process[:5] == ["0", "flow", "ralph", "done", "0.000"]
     assert (drawn[1], track) == ("  flows  1 span", ["flows", "1", "span"])
     assert (only[:2], only[3:]) == (["0", "0.000"], ["flow", "ralph"])
-    assert _text(capsys, "runs", "timeline", name).splitlines() == drawn[:2]
+    assert _text(capsys, "epic", "timeline", name).splitlines() == drawn[:2]
 
-    span = _json(capsys, "runs", "span", name, "0", "--layout", laid["layout"])
+    span = _json(capsys, "epic", "span", name, "0", "--layout", laid["layout"])
     assert (span["id"], span["cat"], span["name"]) == (0, "flow", "ralph")
-    assert _json(capsys, "runs", "span", name, "0") == span
-    assert _text(capsys, "runs", "span", name, "0").startswith("id       0\n")
-    assert _refused(capsys, "runs", "span", name, "7") == (
-        f"hmz runs span: Epic {name} has no span 7.\n"
+    assert _json(capsys, "epic", "span", name, "0") == span
+    assert _text(capsys, "epic", "span", name, "0").startswith("id       0\n")
+    assert _refused(capsys, "epic", "span", name, "7") == (
+        f"hmz epic span: Epic {name} has no span 7.\n"
     )
-    assert _refused(capsys, "runs", "span", name, "0", "--layout", "stale") == (
-        f"hmz runs span: Epic {name} has been laid out again; read it again.\n"
+    assert _refused(capsys, "epic", "span", name, "0", "--layout", "stale") == (
+        f"hmz epic span: Epic {name} has been laid out again; read it again.\n"
     )
 
 
 def test_what_epics_spent_is_totalled_by_flow_and_by_day(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    said = _json(capsys, "runs", "usage", "--days", "2", "--workspace", ".")
+    said = _json(capsys, "epic", "usage", "--days", "2", "--workspace", ".")
 
     assert (said["days_back"], len(said["days"]), said["ended"]) == (2, 2, {"done": 1})
     assert [(one["flow"], one["runs"]) for one in said["flows"]] == [("ralph", 1)]
     assert said["whole"]["runs"] == 1
-    lines = _text(capsys, "runs", "usage").splitlines()
+    lines = _text(capsys, "epic", "usage").splitlines()
     assert lines[0].split() == [
         "Flow",
         "Epics",
@@ -165,12 +166,12 @@ def test_an_epic_is_exported_to_a_file_and_imported_from_it(
     tmp_path: Path, workspace: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     one = _json(
-        capsys, "runs", "show", _json(capsys, "runs", "list")["runs"][0]["name"]
+        capsys, "epic", "show", _json(capsys, "epic", "list")["runs"][0]["name"]
     )
     name = one["name"]
 
-    assert _text(capsys, "runs", "export", name) == f"{workspace / name}.hmzepic\n"
-    out = _json(capsys, "runs", "export", name, "-o", str(tmp_path))
+    assert _text(capsys, "epic", "export", name) == f"{workspace / name}.hmzepic\n"
+    out = _json(capsys, "epic", "export", name, "-o", str(tmp_path))
     archive = tmp_path / f"{name}.hmzepic"
     assert out == {
         "path": str(archive),
@@ -179,32 +180,32 @@ def test_an_epic_is_exported_to_a_file_and_imported_from_it(
     }
     assert archive.read_bytes()[:2] == b"\x1f\x8b"
 
-    assert "is already here" in _refused(capsys, "runs", "import", str(archive))
+    assert "is already here" in _refused(capsys, "epic", "import", str(archive))
     shutil.rmtree(one["at"])
-    assert _json(capsys, "runs", "list")["total"] == 0
+    assert _json(capsys, "epic", "list")["total"] == 0
 
-    assert _json(capsys, "runs", "import", str(archive)) == {
+    assert _json(capsys, "epic", "import", str(archive)) == {
         "name": name,
         "workspace": str(workspace.resolve()),
         "resumable": False,
         "why": "",
     }
-    assert _json(capsys, "runs", "show", name)["task"] == one["task"]
+    assert _json(capsys, "epic", "show", name)["task"] == one["task"]
 
     shutil.rmtree(one["at"])
     assert (
-        _text(capsys, "runs", "import", str(archive), "--there") == f"Imported {name}\n"
+        _text(capsys, "epic", "import", str(archive), "--there") == f"Imported {name}\n"
     )
-    assert _refused(capsys, "runs", "import", "relative.hmzepic", "--there") == (
-        "hmz runs import: Say path as a whole path on this machine.\n"
+    assert _refused(capsys, "epic", "import", "relative.hmzepic", "--there") == (
+        "hmz epic import: Say path as a whole path on this machine.\n"
     )
-    assert "No such file" in _refused(capsys, "runs", "import", "gone.hmzepic")
+    assert "No such file" in _refused(capsys, "epic", "import", "gone.hmzepic")
 
 
 def test_an_epic_is_backed_up_found_in_its_target_and_pulled_back_down(
     bare: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    name = _json(capsys, "runs", "list")["runs"][0]["name"]
+    name = _json(capsys, "epic", "list")["runs"][0]["name"]
 
     assert _json(capsys, "backup", "list") == {
         "targets": [
@@ -224,7 +225,7 @@ def test_an_epic_is_backed_up_found_in_its_target_and_pulled_back_down(
     went = _json(capsys, "backup", "run", name)
     assert went["queued"] == ["t"]
     assert (went["backed"]["t"]["ok"], went["backed"]["t"]["error"]) == (True, "")
-    assert _json(capsys, "runs", "show", name)["backed"] == went["backed"]
+    assert _json(capsys, "epic", "show", name)["backed"] == went["backed"]
     assert _text(capsys, "backup", "run", name, "--to", "t").startswith(
         "t: uploaded 20"
     )
@@ -248,16 +249,16 @@ def test_an_epic_is_backed_up_found_in_its_target_and_pulled_back_down(
         "hmz backup pull: t holds no epic or chat nothing.\n"
     )
 
-    shutil.rmtree(_json(capsys, "runs", "show", name)["at"])
+    shutil.rmtree(_json(capsys, "epic", "show", name)["at"])
     assert _json(capsys, "backup", "list", "--target", "t")["epics"][0]["here"] is False
     assert _text(capsys, "backup", "pull", name, "--target", "t") == f"{name}\n"
-    assert _json(capsys, "runs", "list")["runs"][0]["name"] == name
+    assert _json(capsys, "epic", "list")["runs"][0]["name"] == name
 
 
 def test_a_backup_with_no_target_to_go_to_is_refused(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    name = _json(capsys, "runs", "list")["runs"][0]["name"]
+    name = _json(capsys, "epic", "list")["runs"][0]["name"]
 
     assert _refused(capsys, "backup", "run", name) == (
         "hmz backup run: There is no backup target: add one in Settings.\n"

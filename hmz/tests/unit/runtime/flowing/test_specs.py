@@ -20,7 +20,6 @@ from hmz.runtime.flowing.specs import (
     parse_agents,
     parse_envs,
     spelled,
-    where,
 )
 
 
@@ -251,19 +250,6 @@ def test_parse_envs_refuses_an_empty_item(saved: Saved) -> None:
         parse_envs([""])
 
 
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        (("local", "", "/x"), "local/x"),
-        (("ssh", "[h]", "~/r"), "ssh@[h]/~/r"),
-        (("docker", "box", ""), "docker@box"),
-        (("docker", "", ""), "docker"),
-    ],
-)
-def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
-    assert where(*args) == expected
-
-
 def test_spelled_is_where_as_the_store_respells_it(saved: Saved) -> None:
     del saved
     assert spelled("docker", "local", "/x") == "<docker@local/x>"
@@ -327,9 +313,9 @@ def test_parse_agents_keeps_a_comma_inside_brackets(read: list[str]) -> None:
     specs = parse_agents(
         ["a=cursor-agent/g[context=1m,reasoning_effort=high],b=codex/gpt"]
     )
-    assert [spec.model for spec in specs] == [
-        "g[context=1m,reasoning_effort=high]",
-        "gpt",
+    assert [(spec.role, spec.model) for spec in specs] == [
+        ("a", "g[context=1m,reasoning_effort=high]"),
+        ("b", "gpt"),
     ]
     assert read == ["a=cursor-agent/g[context=1m,reasoning_effort=high]", "b=codex/gpt"]
 
@@ -349,7 +335,7 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
     named = {"smart"}
     monkeypatch.setattr(nous, "virtual", virtual)
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         if name != "smart":
             raise ValueError(f"{name!r} is no nous written down")
         return "codex@work/gpt:high"
@@ -375,26 +361,15 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
         (["=claude/opus"], "expected <role>="),
         (["a=claude"], "no model"),
         (["a=claude/x", "a=codex/y"], "given twice"),
+        # An `=` after a `[` is the model's own, not a role's.
+        (["cursor-agent/g[context=1m]"], "expected <role>="),
+        (
+            ["cursor-agent/g[context=1m]", "cursor-agent/h[context=2m]"],
+            "expected <role>=",
+        ),
     ],
 )
 def test_parse_agents_refuses(read: list[str], values: list[str], says: str) -> None:
     del read
     with pytest.raises(AgentSpecError, match=says):
         parse_agents(values)
-
-
-@pytest.mark.parametrize(
-    ("spec", "written"),
-    [
-        (
-            AgentSpec("a", HarnessKind.CLAUDE, "", "opus", "high", "claude"),
-            "a=claude/opus:high",
-        ),
-        (
-            AgentSpec("a", HarnessKind.CODEX, "w", "gpt", "", "codex"),
-            "a=codex@w/gpt:auto",
-        ),
-    ],
-)
-def test_an_agent_spec_is_written_back(spec: AgentSpec, written: str) -> None:
-    assert str(spec) == written

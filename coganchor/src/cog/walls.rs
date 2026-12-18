@@ -12,15 +12,16 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fence::Fence;
 use crate::fence::landlock::Ruleset;
 use crate::fence::proxy::Proxy;
-use crate::fence::wrap::expanded;
+use crate::fence::wrap::{Expansion, expanded};
+use crate::fence::{Fence, Outside};
 
 /// The variables every common HTTP client reads its proxy from (`wrap.PROXIES`).
 pub const PROXIES: [&str; 6] = [
@@ -50,8 +51,15 @@ pub struct Walls {
     pub sockets: bool,
     /// The fence as held here: granted the mirror, with its scratch.
     pub fence: Fence,
+    /// What the supervisor may do outside the fence for the agent, judged by it.
+    pub(crate) outside: Outside,
     /// The scratch the agent is given as its temporary directory.
     pub tmp: PathBuf,
+    /// Where staged copies of the agent's credentials are kept: the directory the fence names
+    /// for them (`stage`), which no other agent's fence reaches, or else the scratch.
+    pub(crate) stage: PathBuf,
+    /// The same, held open as the walls were made.
+    pub(crate) staged: OwnedFd,
     /// What the target is told of the fence with every command (`abroad.told`).
     pub told: Value,
     /// Whether the wall lets the agent change the mirror, and so the workspace: what the
@@ -74,26 +82,33 @@ impl Walls {
     /// Opens what `fence` lets be written and starts its proxy.
     ///
     /// # Errors
-    /// `PermissionDenied` where this machine cannot put the wall up; `InvalidInput` where the
+    /// `PermissionDenied` where Landlock here cannot put the wall up; `InvalidInput` where the
     /// fence was drawn path by path; what [`expanded`] (a carve-out that cannot be held),
     /// [`Fence::ready`] and [`Proxy::start`] fail with.
     pub fn ready(fence: &Fence) -> io::Result<Walls> {
-        let able = crate::fence::able();
+        let able = crate::fence::landlock::able();
         let landlocked = if fence.online { able.fs } else { able.net };
         if !landlocked {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!(
-                    "this machine cannot fence the agent: it needs Landlock{}",
+                    "this machine cannot fence the agent: it needs Landlock {}",
                     if fence.online {
-                        ""
+                        "ABI 3 and seccomp"
                     } else {
-                        " ABI 4 and seccomp"
+                        "ABI 4 and seccomp"
                     }
                 ),
             ));
         }
-        let (tmp, scratch) = if fence.tmp.is_empty() {
+        let fence = fence.protected(crate::fence::Backend::Landlock)?;
+        Self::from_grants(&fence, expanded(&fence)?)
+    }
+
+    /// A plain supervised turn already computed these grants when it
+    /// selected Landlock. Only the writable descriptors remain to be opened.
+    pub(super) fn from_grants(fence: &Fence, (read, written): Expansion) -> io::Result<Walls> {
+        let (tmp, made) = if fence.tmp.is_empty() {
             let made = scratch()?;
             (made.clone(), Some(Scratch(made)))
         } else {
@@ -110,11 +125,21 @@ impl Walls {
             Some(Proxy::start(&fence.hosts)?)
         };
         let port = proxy.as_ref().map(|proxy| proxy.port);
-        // Taken apart around what is carved out of it, which Landlock cannot say; and what is
-        // written, made and opened here, before the agent is forked, and granted as the very
-        // directories opened: never a link an earlier turn put at one of their names.
-        let (read, written) = expanded(fence)?;
+        // Grant the directories as opened before fork, never a link an
+        // earlier turn put at one of their names.
         let write = held.ready(Some(&written))?;
+        // Reached through no link: the directory the fence names for staged copies is one no
+        // fenced program can write the way to.
+        let (stage, staged) = if held.stage.is_empty() {
+            match held.reach(&held.tmp, false)? {
+                (Some(fd), _) => (tmp.clone(), fd),
+                (None, at) => return Err(io::Error::new(io::ErrorKind::NotFound, at)),
+            }
+        } else {
+            let stage = PathBuf::from(&held.stage);
+            let staged = crate::beneath::unlinked(&stage, &|_, _| false)?;
+            (stage, staged)
+        };
         let ruleset = Ruleset {
             read: read.iter().map(PathBuf::from).collect(),
             write,
@@ -134,10 +159,13 @@ impl Walls {
             sockets: proxy.is_some(),
             proxy,
             writes: held.allows("/", true),
+            outside: Outside::of(&held)?,
             fence: held,
             tmp,
+            stage,
+            staged,
             told,
-            _scratch: scratch,
+            _scratch: made,
         })
     }
 
@@ -318,7 +346,15 @@ mod tests {
                 online: true,
                 ..Fence::default()
             },
+            // An open fence names no store, so nothing of this machine's is looked at.
+            outside: Outside::of(&Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            })
+            .unwrap(),
             tmp: PathBuf::from("/s"),
+            stage: PathBuf::from("/s"),
+            staged: std::fs::File::open("/").unwrap().into(),
             told: Value::Null,
             writes: true,
             _scratch: None,

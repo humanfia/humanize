@@ -87,6 +87,7 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "runs.backup",
         "runs.import",
         "runs.usage",
+        "runs.attempt",
     )
     assert Backups.METHODS == ("backups.epics", "backups.pull")
     assert Files.METHODS == (
@@ -106,12 +107,13 @@ def test_epics_are_listed_by_what_was_said_and_nothing_else() -> None:
             "limit": 1,
             "counts": {"done": 3},
             "flows": ["ralph"],
+            "unreadable": ["e0"],
         }
     )
 
     found = Runs(_client(daemon)).list(query="parser", status="done", offset=2, limit=1)
 
-    assert found == Listing([{"name": "e1"}], 3, 2, 1, {"done": 3}, ["ralph"])
+    assert found == Listing([{"name": "e1"}], 3, 2, 1, {"done": 3}, ["ralph"], ["e0"])
     assert daemon.asked("runs.list") == [
         {"q": "parser", "status": "done", "offset": 2, "limit": 1}
     ]

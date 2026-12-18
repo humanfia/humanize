@@ -19,17 +19,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
 from hmz.daemon.reach import Conversations
 from hmz.model.epics import Ran
+from hmz.places import config
 from hmz.reach import local
 from hmz.runtime.epic import chats, epics, read
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.chats import Resumes
-from hmz.tui.envs import Envs
-from hmz.tui.flows import Flows
-from hmz.tui.monitoring import Monitoring
+from hmz.tui.envs.pages import Envs
+from hmz.tui.flows.menu import Flows
+from hmz.tui.monitoring.screen import Monitoring
 from tests.homes import QUIET
 from tests.integration.doubles_tui import (
     MODEL,

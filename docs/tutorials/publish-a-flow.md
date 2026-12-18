@@ -13,7 +13,7 @@ A flowverse is a directory with an `hmz.toml` at its root, here a git repository
 
 ## What you need
 
-- Humanize with one coding agent signed in. See [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- Humanize with one coding agent signed in. See [Finish your first task in the terminal](first-task-terminal.md).
 - `git` and a GitHub account with two empty repositories: `review-flow` and `flowverse`.
 - Replace the example GitHub user `alex` with your own username.
 
@@ -74,7 +74,7 @@ description = "Review the current diff and write the findings to REVIEW.md."
 function = "review:review"
 ```
 
-Humanize installs only the `review` directory, so you can keep tests and a README alongside it. To write your own flow, see [Write your first flow](/tutorials/first-flow).
+Humanize installs only the `review` directory, so you can keep tests and a README alongside it. To write your own flow, see [Write your first flow](first-flow.md).
 
 ## 2. Tag a version
 
@@ -95,10 +95,10 @@ A tag `v<semver>` is a version in order: the newest one is what an install picks
 Run the version directly by URL from any project without installing it:
 
 ```sh
-hmz exec -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f 'git+https://github.com/alex/review-flow@v0.1.0#review' -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
-![hmz exec runs the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
+![hmz run running the release by its URL: the reviewer runs git diff and writes REVIEW.md](/shots/tutorials-publish-a-flow-exec.svg)
 
 ## 3. Point a flowverse at the flow
 
@@ -140,7 +140,7 @@ git remote add origin git@github.com:alex/flowverse.git
 git push -u origin main
 ```
 
-Your flow is now published. See [Publish and version a flow](/builder/publishing) for flows a flowverse holds itself, tags of a repository of several flows, and the official flowverse.
+Your flow is now published. See [Publish and version a flow](../builder/publishing.md) for flows a flowverse holds itself, tags of a repository of several flows, and the official flowverse.
 
 ## 4. Add the flowverse and install the flow
 
@@ -167,7 +167,7 @@ Open the **Installed** tab to see `@team/review`. Click the card to view its dec
 Run the installed flow by name from the command line:
 
 ```sh
-hmz exec -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
+hmz run -f @team/review -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 'the checkout module'
 ```
 
 ## 5. Publish an update
@@ -201,8 +201,8 @@ To install, update, or switch versions, press <kbd>enter</kbd> on the flowverse,
 Or from the command line:
 
 ```sh
-hmz flowverses add git+https://github.com/alex/flowverse --name team
-hmz flowverses install @team/review --version v0.1.0
+hmz flowverse add git+https://github.com/alex/flowverse --name team
+hmz flow install @team/review --version v0.1.0
 ```
 
 ![In the terminal: /flow lists @team/review at v0.1.0 with v0.2.0 available; Browse Flowverses opens the flowverses, then team, then the releases of review, and enter on v0.2.0 installs it](/shots/tutorials-publish-a-flow-terminal.svg)
@@ -217,7 +217,7 @@ hmz flowverses install @team/review --version v0.1.0
 
 ## Next
 
-- [Publish and version a flow](/builder/publishing): every key of a flowverse's `hmz.toml`, how tags are versions, and the official flowverse.
-- [Find and install flows](/user/flows): full reference for the Flows page and `/flow`.
-- [Test a flow](/builder/testing): verify a flow before tagging a release.
+- [Publish and version a flow](../builder/publishing.md): every key of a flowverse's `hmz.toml`, how tags are versions, and the official flowverse.
+- [Find and install flows](../user/flows.md): full reference for the Flows page and `/flow`.
+- [Test a flow](../builder/testing.md): verify a flow before tagging a release.
 - [The catalogue of official flows](https://humanfia.ai/flows/).

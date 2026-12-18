@@ -49,7 +49,7 @@ dependencies = [
     "pyinstrument>=5.1.3",
     # The terminal emulator a terminal of an environment is drawn by in a pane beside the
     # log, where what it prints has to be a screen of cells rather than a stream; the tests
-    # read what `hmz exec` redrew with it too.
+    # read what `hmz run` redrew with it too.
     "pyte>=0.8.2",
     "pyyaml>=6.0.3",
     # Named because the interface imports it directly. It arrives with textual either
@@ -145,5 +145,5 @@ Issues = "https://github.com/humanfia/humanize/issues"
 hmz = "hmz.cli:main"
 
 [build-system]
-requires = ["uv_build>=0.12.20,<0.13.0"]
+requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"

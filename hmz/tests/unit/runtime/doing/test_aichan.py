@@ -12,8 +12,8 @@ from unittest import mock
 import pydantic
 import pytest
 
-import hmz
 from hmz.flows import Access, HarnessSandboxed
+from hmz.reach import unix
 from hmz.runtime.doing import aichan
 
 if TYPE_CHECKING:
@@ -27,12 +27,21 @@ class Refused(Exception):  # noqa: N818 -- the client's refusal, as it is named
     """The daemon refusing a call."""
 
 
+def held_by(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    """A Linux whose settings choose the fence `backend`."""
+    fence = mock.Mock(BWRAP="bwrap", LANDLOCK="landlock")
+    fence.chosen.return_value = backend
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setitem(sys.modules, "hmz.coganchor", mock.Mock(fence=fence))
+    monkeypatch.setitem(sys.modules, "hmz.coganchor.fence", fence)
+
+
 @pytest.fixture(autouse=True)
 def here(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(hmz, "machine", lambda: MACHINE)
+    # Bubblewrap: what holds her.
+    held_by(monkeypatch, "bwrap")
     monkeypatch.setattr(aichan, "machine", lambda: MACHINE)
-    monkeypatch.setenv(aichan.LINK, "/tmp/humanize-1/ai-1.sock")
+    monkeypatch.setenv(unix.LINK, "/tmp/humanize-1/ai-1.sock")
 
 
 @pytest.fixture
@@ -136,11 +145,7 @@ def test_a_daemon_scope_names_no_workspace_where_she_names_none(
 def test_on_linux_landlock_alone_cannot_hold_her(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fence = mock.Mock(BWRAP="bwrap", LANDLOCK="landlock")
-    fence.chosen.return_value = "landlock"
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setitem(sys.modules, "hmz.coganchor", mock.Mock(fence=fence))
-    monkeypatch.setitem(sys.modules, "hmz.coganchor.fence", fence)
+    held_by(monkeypatch, "landlock")
 
     with pytest.raises(HarnessSandboxed, match="bwrap"):
         aichan.role(aichan.Reach(), tmp_path)
@@ -149,11 +154,9 @@ def test_on_linux_landlock_alone_cannot_hold_her(
 def test_with_no_link_named_she_neither_starts_nor_reaches_the_daemon(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.delenv(aichan.LINK, raising=False)
+    monkeypatch.delenv(unix.LINK, raising=False)
     with pytest.raises(OSError, match="HUMANIZE_AICHAN_LINK is unset"):
         aichan.role(aichan.Reach(), tmp_path)
-    with pytest.raises(OSError, match="HUMANIZE_AICHAN_LINK is unset"):
-        aichan.linked()
 
 
 # ---------------------------------------------------------------------------- her tools

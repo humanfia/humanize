@@ -19,9 +19,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz import config
+from hmz import settings as kept
 from hmz.coganchor import backends, nous
-from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
 from hmz.daemon.api import settings as written
 from hmz.model import machines
@@ -29,6 +28,7 @@ from hmz.model.look import APPEARANCES
 from hmz.model.notices import KINDS
 from hmz.model.nous import POLICIES as WAITS
 from hmz.model.nous import Graph, Node, Nous, chain
+from hmz.places import config
 from hmz.reach.daemons import Daemons
 from hmz.runtime import Hmz
 from hmz.runtime.kept import Runs
@@ -52,11 +52,12 @@ UNWRITTEN = {
     "fallbacks": "hmz.coganchor.nous",
     "releases": "hmz.coganchor.releases",
     "prices": "hmz.coganchor.prices",
+    "strict_cost_caps": "hmz.runtime.runner",
     "scan_harnesses": "hmz.daemon.api.nous",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
     "name": "hmz.reach.link",
-    "ssh_reuse": "hmz.coganchor.transport",
+    "ssh_reuse": "hmz.reach.ssh",
     "coganchor": "hmz.coganchor.binary",
 }
 
@@ -162,12 +163,22 @@ def _written(workspace: Path) -> dict[str, Any]:
             "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
         },
     )
-    # What a frontend keeps of its own, through the daemon: its notices and its look.
+    # What a frontend keeps of its own, through the daemon: its notices and its look; and
+    # how a flow given by its path is set up, which only the daemon writes for it.
     written.write(
         Hmz(workspace),
         {
             "notifications": {"kinds": {"done": False}, "system": True},
             "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
+            "flow": "./flows/review.py:main",
+            "remembered": {
+                "agents": {"coder": "claude@work/opus:high"},
+                "envs": {"box": "local/srv"},
+                "params": {"rounds": 2},
+                "budget": {"duration": "PT30M", "cost": "Infinity"},
+                "profile_environment": True,
+                "backup": [],
+            },
         },
     )
     kept.changes(

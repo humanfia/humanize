@@ -23,12 +23,13 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.codex_driver import (
     ASKING_FEATURE,
     UNTRUSTED,
     CodexDriver,
 )
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from hmz.harnessdrivers.builtin.codex.profile import PROFILE
 from hmz.model.accounts import Model
 
@@ -107,40 +108,92 @@ def test_ask_codex_that_says_something_else(said: str, error: type[Exception]) -
 # ------------------------------------------------------------------------ what it spends
 
 
-def _counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
+def _usage(cached: int, inputs: int, out: int, written: int = 0) -> dict[str, int]:
     return {
+        "total_tokens": inputs + out,
+        "input_tokens": inputs,
+        "cached_input_tokens": cached,
+        "cache_write_input_tokens": written,
+        "output_tokens": out,
+    }
+
+
+def _record(response: str, usage: dict[str, int]) -> dict[str, Any]:
+    """One `token_usage_record` row of a rollout, as codex-cli 0.177.4 writes it.
+
+    Its turn's and its thread's running totals beside the response's own usage, each larger:
+    what the response cost is its own usage alone.
+    """
+    return {
+        "type": "token_usage_record",
         "payload": {
-            "info": {
-                "last_token_usage": {
-                    "total_tokens": inputs + out,
-                    "input_tokens": inputs,
-                    "cached_input_tokens": cached,
-                    "output_tokens": out,
-                },
-                "total_token_usage": {"total_tokens": total},
-            }
-        }
+            "response_id": response,
+            "turn_id": "t1",
+            "model": "gpt-x",
+            "usage": usage,
+            "turn_token_usage": {kind: 2 * n for kind, n in usage.items()},
+            "thread_token_usage": {kind: 3 * n for kind, n in usage.items()},
+        },
     }
 
 
 def test_reported_says_the_kinds_its_log_holds() -> None:
     kinds = {kind for kind, _ in DRIVER.tallying().kinds}
-    assert kinds == {"input", "output", "cache_read"}
+    assert kinds == {"input", "output", "cache_read", "cache_write"}
 
 
-def test_codex_takes_cached_reads_out_of_its_input() -> None:
+def test_codex_takes_cached_reads_and_writes_out_of_its_input() -> None:
     spent = DRIVER.tallying().spent
-    first = spent(_counted(110, 60, 100, 10))
-    again = spent(_counted(110, 60, 100, 10))  # the same request, said again
-    cached = spent(_counted(150, 30, 30, 10))  # wholly cached: no plain input left
-    assert first == again
-    assert first[:3] == (None, 110, {"input": 40.0, "cache_read": 60.0, "output": 10.0})
-    assert cached[:3] == (None, 40, {"cache_read": 30.0, "output": 10.0})
-    assert first[3] != cached[3]
+    first = spent(_record("r1", _usage(60, 100, 10)))
+    cached = spent(_record("r2", _usage(30, 30, 10)))  # wholly cached: no plain input
+    written = spent(_record("r3", _usage(40, 100, 10, written=60)))  # none left
+    assert first == (
+        "gpt-x",
+        110,
+        {"input": 40.0, "cache_read": 60.0, "output": 10.0},
+        "r1",
+    )
+    assert cached[:3] == ("gpt-x", 40, {"cache_read": 30.0, "output": 10.0})
+    assert written[:3] == (
+        "gpt-x",
+        110,
+        {"cache_read": 40.0, "cache_write": 60.0, "output": 10.0},
+    )
+
+
+def test_codex_spends_what_its_records_and_reviews_say_and_nothing_else() -> None:
+    tallying = DRIVER.tallying()
+    review = {
+        "type": "event_msg",
+        "payload": {
+            "type": "raw_response_completed",
+            "response_id": "g1",
+            "guardian": {"model": "codex-auto-review", "parent_turn_id": "t1"},
+            "token_usage": _usage(0, 50, 5),
+        },
+    }
+    running = {
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {"last_token_usage": _usage(0, 9, 1)},
+        },
+    }
+
+    # A review at the reviewer's own model, priced as that or not at all: never the thread's.
+    assert tallying.spent(review) == (
+        "codex-auto-review",
+        55,
+        {"input": 50.0, "output": 5.0},
+        "g1",
+    )
+    # A running total is no source at all; a response is named alike in every rollout.
+    assert tallying.spent(running) == (None, 0, {}, None)
+    assert tallying.everywhere
 
 
 def test_a_total_the_kinds_do_not_account_for_is_spent_under_no_kind() -> None:
-    row = {"payload": {"info": {"last_token_usage": {"total_tokens": 50}}}}
+    row = {"type": "token_usage_record", "payload": {"usage": {"total_tokens": 50}}}
     assert DRIVER.tallying().spent(row) == (None, 50, {}, None)
 
 

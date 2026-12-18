@@ -25,6 +25,7 @@ from hmz.flows import (
     EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
     FlowContext,
     FlowParams,
     GPUEnvMixin,
@@ -77,7 +78,10 @@ class Sink:
     def __init__(self) -> None:
         self.added: list[tuple[float, int, float]] = []
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self, *, cost: float, output_tokens: int, duration: float, complete: bool = True
+    ) -> None:
+        del complete
         self.added.append((cost, output_tokens, duration))
 
 
@@ -799,6 +803,25 @@ async def test_a_subdirectory_shares_the_machine_and_stays_under_the_workdir() -
     for outside in ("/abs", "../up"):
         with pytest.raises(ValueError, match="not under"):
             await env.derive_subdir(outside)
+
+
+async def test_a_relative_path_stays_in_the_workspace_as_a_real_drivers_does() -> None:
+    env = FakeEnvDriver({"seed": "s"}, workdir="/work/tmp/../repo")
+    sub = await env.derive_subdir("sub")
+
+    assert env.files == {"seed": b"s"}
+    assert await sub.read("../seed") == b"s"
+    with pytest.raises(EnvPermissionDenied):
+        await sub.read("../../seed")
+    with pytest.raises(EnvPermissionDenied):
+        await sub.write("../../seed", b"x")
+    # A path under `~` is under the one home of the machine, whichever environment names it.
+    await sub.write("~/note", b"n")
+    assert await env.read("~/note") == b"n"
+    assert env.machine == {"/work/repo/seed": b"s", "/home/note": b"n"}
+    homed = FakeEnvDriver({"a": "x"}, workdir="~/x")
+    assert await homed.read("a") == b"x"
+    assert await homed.read("~/x/a") == b"x"
 
 
 async def test_a_worktree_is_a_copy_at_a_known_ref_in_a_free_place() -> None:

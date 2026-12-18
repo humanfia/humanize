@@ -11,7 +11,7 @@ from __future__ import annotations
 from hmz.harnessdrivers import Bundled, Hooked, Launcher, Profile
 from hmz.model.accounts import Asked, Way
 
-__all__ = ["PROFILE"]
+__all__ = ["CLAUDE_HOOK_HANDLER", "PROFILE"]
 
 #: What Claude Code documents on its own command line, for every model it runs, and above them
 #: the one it does not document but takes: `ultracode` is `xhigh` with the turn opted into
@@ -20,14 +20,16 @@ __all__ = ["PROFILE"]
 #: one at the top.
 _CLAUDE = ("ultracode", "max", "xhigh", "high", "medium", "low")
 
-#: What a project's own Claude Code settings start, in either of its two files: its hooks'
-#: commands, the lines drawn under the prompt, the files it suggests, the helpers it asks for
-#: a key, a cloud's credentials or telemetry's headers, and the plugins it installs and loads
-#: (each of which may bring hooks and MCP servers of its own). Read off the settings
-#: reference; `env` is not among them, since what it sets reaches programs that run on the
-#: work's machine or are named here already.
+#: Any handler of a hook event counts. HTTP hooks send requests from the CLI's machine,
+#: and MCP tool, prompt and agent hooks run there too. Grok also reads HTTP hooks from
+#: Claude settings, and Devin reads prompt hooks.
+CLAUDE_HOOK_HANDLER = "hooks.*.*.hooks.*"
+
+#: Both project settings files can supply hooks, status lines, file suggestions, helpers
+#: for credentials and telemetry headers, and plugins with hooks and MCP servers of their
+#: own. Claude Code also applies the whole of a project's `env` to its own process.
 _CLAUDE_KEYS = (
-    "hooks.*.*.hooks.*.command",
+    CLAUDE_HOOK_HANDLER,
     "statusLine",
     "subagentStatusLine",
     "fileSuggestion",
@@ -38,6 +40,7 @@ _CLAUDE_KEYS = (
     "otelHeadersHelper",
     "enabledPlugins.*",
     "extraKnownMarketplaces",
+    "env",
 )
 
 #: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, and the command one
@@ -47,7 +50,7 @@ _MCP_JSON = Launcher(
     ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
 )
 
-#: Every file of a project's Claude Code reads that starts a program.
+#: Project files that can act on Claude Code's machine.
 _CLAUDE_LAUNCHERS = (
     Launcher(".claude/settings.json", _CLAUDE_KEYS),
     Launcher(".claude/settings.local.json", _CLAUDE_KEYS),
@@ -156,12 +159,20 @@ PROFILE = Profile(
     # what a gateway in front of that cloud is told to sign nothing with. Foundry's bearer
     # token, which outranks its key. And an Anthropic profile -- `ANTHROPIC_PROFILE`, or
     # the federation variables the `wif` way does not ask for -- which the binary trades
-    # for a token of its own, and which outranks a subscription signed in to.
+    # for a token of its own, and which outranks a subscription signed in to. And every other
+    # choice of model beside `ANTHROPIC_MODEL` -- the default, the families, the small
+    # requests' model, the subagents' and a workflow's -- since a shell's own would otherwise
+    # move an account's turn or its subagents onto models of the shell's choosing.
     ambient=(
         "ANTHROPIC_AWS_BASE_URL",
         "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
         "ANTHROPIC_CONFIG_DIR",
         "ANTHROPIC_CUSTOM_HEADERS",
+        "ANTHROPIC_DEFAULT_FABLE_MODEL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
         "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
         "ANTHROPIC_FOUNDRY_BASE_URL",
         "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
@@ -169,6 +180,7 @@ PROFILE = Profile(
         "ANTHROPIC_MODEL",
         "ANTHROPIC_PROFILE",
         "ANTHROPIC_SCOPE",
+        "ANTHROPIC_SMALL_FAST_MODEL",
         "ANTHROPIC_VERTEX_BASE_URL",
         "ANTHROPIC_WORKSPACE_ID",
         "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
@@ -180,6 +192,8 @@ PROFILE = Profile(
         "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
         "CLAUDE_CODE_SKIP_MANTLE_AUTH",
         "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_SUBAGENT_MODEL",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE",
         "CLAUDE_CODE_USE_ANTHROPIC_AWS",
         "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
         "CLAUDE_CODE_USE_BEDROCK",
@@ -187,6 +201,7 @@ PROFILE = Profile(
         "CLAUDE_CODE_USE_GATEWAY",
         "CLAUDE_CODE_USE_MANTLE",
         "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL",
     ),
     # Where a turn actually goes when it is not going to Anthropic: the
     # `anthropic-gateway` way sets it, and Claude Code sends every request of that turn

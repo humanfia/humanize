@@ -362,6 +362,46 @@ fn read_link(path: &str) -> io::Result<String> {
     Ok(from_os(fs::read_link(path)?.as_os_str()))
 }
 
+const SELF_STATUS: &str = "/proc/self/status";
+const MOUNT_PROCFS: &str = "Mount procfs at /proc for this PID namespace or run outside the \
+                            container or sandbox that created it.";
+
+/// Checks that numeric paths in /proc use this process's PID namespace.
+pub(crate) fn verify_pid_namespace() -> io::Result<()> {
+    let status = fs::read(SELF_STATUS).map_err(|why| {
+        io::Error::new(
+            why.kind(),
+            format!("{why} reading {SELF_STATUS}. {MOUNT_PROCFS}"),
+        )
+    })?;
+    verify_nspid(&status)
+}
+
+fn verify_nspid(status: &[u8]) -> io::Result<()> {
+    // NSpid lists one PID per namespace from the procfs mount down to the task.
+    // Even when an ancestor assigned the same number, its PID is a separate field.
+    let Some(pids) = status
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.strip_prefix(b"NSpid:"))
+    else {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "{SELF_STATUS} has no NSpid field. Use Linux 4.1 or later with CONFIG_PID_NS enabled."
+            ),
+        ));
+    };
+    if pids.trim_ascii() != std::process::id().to_string().as_bytes() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "expected only this process's PID in the NSpid field of {SELF_STATUS}. {MOUNT_PROCFS}"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// The tracee's working directory.
 pub fn cwd(pid: Pid) -> io::Result<String> {
     read_link(&format!("/proc/{pid}/cwd"))
@@ -488,4 +528,28 @@ pub fn exe_name(pid: Pid) -> io::Result<String> {
     let exe = fs::read_link(format!("/proc/{pid}/exe"))?;
     let name = exe.file_name().map(|n| n.as_bytes()).unwrap_or_default();
     Ok(crate::proto::json::from_bytes(name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn procfs_must_report_the_local_pid_in_just_one_namespace() {
+        verify_pid_namespace().unwrap();
+
+        let pid = std::process::id();
+        for pids in [format!("{pid}\t{pid}"), (pid + 1).to_string()] {
+            let status = format!("Pid:\t{pid}\nNSpid:\t{pids}\n");
+            assert_eq!(
+                verify_nspid(status.as_bytes()).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
+        let without_nspid = format!("Pid:\t{pid}\n");
+        assert_eq!(
+            verify_nspid(without_nspid.as_bytes()).unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+    }
 }

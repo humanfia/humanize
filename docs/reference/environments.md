@@ -5,11 +5,11 @@ description: Look up how to spell an environment for -e, every field of a saved 
 
 # Environments and runtimes
 
-An environment is a working directory on a machine. Use this page to look up environment specs, saved runtime fields, target spellings, and flow mixins. For guides, see [Environments](/user/environments), [Runtimes](/user/runtimes), and [Environment roles](/builder/environments).
+An environment is a working directory on a machine. Use this page to look up environment specs, saved runtime fields, target spellings, and flow mixins. For guides, see [Environments](../user/environments.md), [Runtimes](../user/runtimes.md), and [Environment roles](../builder/environments.md).
 
 ## Environment spec
 
-Pass one spec per environment role to `hmz exec -e`. Repeat the flag or separate specs with commas.
+Pass one spec per environment role to `hmz run -e`. Repeat the flag or separate specs with commas.
 
 ```text
 ROLE=DRIVER[@PROVIDER][/WORKDIR]
@@ -27,9 +27,9 @@ ROLE=DRIVER[@PROVIDER][/WORKDIR]
 Pass the same spec without `ROLE=` to `hmz chat start -e` and `hmz chat move`, to `env` in `chat.start` and `chat.move`, and to each value of the `envs` map when an epic starts.
 
 ```sh
-hmz exec -f FLOW -e repo=ssh@build-box/home/alex/shop "add a discount code to checkout"
-hmz exec -f FLOW -e repo=ssh@build-box -e scratch=local/tmp/scratch "add a discount code to checkout"
-hmz exec -f FLOW -e repo=docker/srv/shop,far=ssh@[alex@far.host:2222]/srv/shop "add a discount code to checkout"
+hmz run -f FLOW -e repo=ssh@build-box/home/alex/shop "add a discount code to checkout"
+hmz run -f FLOW -e repo=ssh@build-box -e scratch=local/tmp/scratch "add a discount code to checkout"
+hmz run -f FLOW -e repo=docker/srv/shop,far=ssh@[alex@far.host:2222]/srv/shop "add a discount code to checkout"
 hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 ```
 
@@ -50,9 +50,9 @@ hmz chat start -e ssh@build-box/~/shop "what does checkout do?"
 | `slurm/lustre/alex/shop` | A job on the cluster this machine submits to, with the cluster's defaults. |
 | `slurm@hpc/lustre/alex/shop` | A job asked for as the runtime saved as `hpc` says. |
 
-The driver is any there is: the six above, and any other one installed as a package (see `hmz env-drivers`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
+The driver is any there is: the six above, and any other one installed as a package (see `hmz driver env`), named by its `id`. One there is none of is refused, listing those there are. Without `@<runtime>`, a driver means this machine only where its package says `here-default = true` (`local`, `docker`, `swarm`, `apple-container` and `slurm` do); any other one needs a runtime saved for it. `local` takes no runtime at all.
 
-Invalid specs stop `hmz exec` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
+Invalid specs stop `hmz run` with exit status 2 and a message that says what is wrong. Deprecated spellings fail the same way, with the current spelling in the message: `local@/x`, `docker@local/x`, and an unsaved ssh host written without brackets.
 
 A `LocalEnv` role uses the directory where the run started and takes no `-e`. A role declared `X | None = None` (or `NotRequired`) may be left without one.
 
@@ -96,9 +96,9 @@ A flow naming a driver nobody installed, or two drivers at once, or a mixin or p
 | `apple-container` | A container of Apple's `container` tool on this Mac: a small Linux virtual machine. No GPUs. | When the run opens its environments | When the run closes it |
 | `slurm` | A job of one task on one node, submitted with `sbatch`. The workdir must be on a filesystem shared by this machine and every node. | When the run opens its environments | Cancelled with `scancel` when the run closes it |
 
-Any other driver installed (`hmz env-drivers list`) is listed by its id, and creates and removes
+Any other driver installed (`hmz driver env list`) is listed by its id, and creates and removes
 what its package says. One shipped as a package replaces Humanize's own of the same id. See
-[Env drivers](/builder/env-drivers).
+[Env drivers](../builder/env-drivers.md).
 
 Machines reached over `ssh` require Linux or macOS on x86-64 or aarch64, `/bin/sh`, and passwordless login. Containers and Slurm nodes require Linux and `/bin/sh`. You do not need to install anything else on the target.
 
@@ -169,7 +169,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 
 If you set `container`, do not set `image`, `runtime`, `run_args`, `name_prefix`, `cpus`, `memory`, `gpus`, `gpu_memory`, or `max_containers`.
 
-These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz env-drivers list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
+These fields are the `Config` of the `docker` env driver package Humanize ships, which `hmz driver env list` shows as `builtin`. Its runtimes are read from `runtimes.docker.<name>` as before.
 
 Run `docker inspect` to view the resource labels on a container Humanize starts. Each is set only when the environment was given that resource. Humanize reads these labels to total the resources a runtime has allocated:
 
@@ -197,7 +197,7 @@ Run `docker inspect` to view the resource labels on a container Humanize starts.
 
 ### `apple-container`
 
-Read by hmz's own `apple-container` env driver package, as its `ContainerConfig` (see [Env drivers](/builder/env-drivers#read-hmz-s-own)).
+Read by hmz's own `apple-container` env driver package, as its `ContainerConfig` (see [Env drivers](../builder/env-drivers.md#read-hmz-s-own)).
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -223,7 +223,7 @@ Read by hmz's own `apple-container` env driver package, as its `ContainerConfig`
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
 
-The `slurm` driver is the package shipped with hmz in `envdrivers/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtimes check` asks `sinfo` which nodes of the partition may take a job.
+The `slurm` driver is the package shipped with hmz in `envdrivers/builtin/slurm/`. While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz runtime check` asks `sinfo` which nodes of the partition may take a job.
 | `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
 
 ### Docker endpoints
@@ -241,7 +241,7 @@ Set `endpoint` on a `docker` or `swarm` runtime to one of these values:
 
 ## Target spellings
 
-A target identifies a destination machine for `coganchor cog --target` and `--harness`. See [CLI](/reference/cli).
+A target identifies a destination machine for `coganchor cog --target` and `--harness`. See [CLI](cli.md).
 
 | Spelling | Machine |
 | --- | --- |
@@ -251,10 +251,10 @@ A target identifies a destination machine for `coganchor cog --target` and `--ha
 | `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD][@ENDPOINT]` | Running container. `ENDPOINT` is `local`, `unix:///PATH`, `tcp://HOST:PORT[?tls=DIR]`, `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`, or `context:NAME`. |
 | `apple-container://CONTAINER` | Running Apple container on this Mac. |
 | `slurm://JOBID[?python=PATH]` | Node of a running Slurm job. `python` is accepted and ignored. |
-| `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]` | Machine reached by running the `argv` words on this machine ahead of each command. `NAME` identifies the machine. `quote=1` passes the command as one shell-quoted `exec` string, for a prefix that hands it to a shell. `cache` and `mirrors` are absolute directories on that machine; they default to `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `hmz-mirrors`. They may not contain `$`, a backquote, `"` or `\`. `owned=1` checks they belong to the far user alone. With no `argv`, each command runs on this machine as it is. Values are URL-quoted. |
+| `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]` | Machine reached by running the `argv` words on this machine ahead of each command. `NAME` identifies the machine. `quote=1` passes the command as one shell-quoted `exec` string, for a prefix that hands it to a shell. `cache` and `mirrors` are absolute directories on that machine; they default to `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `hmz-mirrors`. They may not contain `$`, a backquote, `"` or `\`. `owned=1` checks they belong to the far user alone. Use a `cache` directory that only Humanize uses. Fences on the target exclude a separate `cache` from broader grants only if the far user owns it, nobody else can write it and it is neither `/` nor that user's home. With no `argv`, each command runs on this machine as it is. Values are URL-quoted. |
 | `tcp://HOST:PORT` | Running anchor listening at this address. |
 
-Every target is reached through `coganchor controller`, a program Humanize starts on this machine and talks to over a Unix-domain socket only. The controller copies `coganchor` to a `local`, `ssh`, `docker`, `apple-container`, `slurm` or `exec` target and reaches the anchor there on that road's own standard input and output: one anchor per machine and user, shared by every session and controller that reaches it and ending once none has for ten minutes (a `slurm` job gets one per session, since a job step's processes end with it). A `tcp` target must already be running.
+Every target is reached through `coganchor controller`, a program Humanize starts on this machine and talks to over a Unix-domain socket only. The controller copies `coganchor` to a `local`, `ssh`, `docker`, `apple-container`, `slurm` or `exec` target and reaches the anchor there on that road's own standard input and output: one anchor per machine and user, shared by every session and controller that reaches it and ending once none has for ten minutes (a `slurm` job gets one per session, since a job step's processes end with it). A `tcp` target must already be running. Update its `coganchor` whenever you update Humanize: Humanize refuses an anchor that speaks an older node protocol, saying `the target speaks protocol ..., this Humanize speaks ...`.
 
 Two parts of `coganchor` on different machines (the cog beside an agent and the anchor where its work lands, or two anchors) talk HTTP/2 to each other: gRPC for file metadata, commands and tunnels, S3 for file content. The controller links them by the first way that works: a direct TCP connection under TLS 1.3 with a pre-shared key the controller handed both ends; a WebRTC data channel, its offer and answer relayed by the controller, with ICE over the built-in public STUN servers and those of the `ice_servers` setting; or a third part of `coganchor` splicing the two, the TLS still end to end. A `tcp://` target is a `coganchor anchor --control tcp:PORT` already listening there, reached under TLS 1.3 with a pre-shared key derived from its secret (the target's `token`); no certificate is made or checked, and the secret itself is never sent.
 
@@ -264,7 +264,7 @@ An `env` option on a `docker://` target appears in command lines and logs. Do no
 
 ## Environment mixins
 
-Type each role in a flow as `Env` combined with mixins from `hmz.flows`. Calling a method from an undeclared mixin raises `CapabilityNotGranted`. See [Flow API](/reference/flows) for full signatures.
+Type each role in a flow as `Env` combined with mixins from `hmz.flows`. Calling a method from an undeclared mixin raises `CapabilityNotGranted`. See [Flow API](flows.md) for full signatures.
 
 Base `Env` members:
 
@@ -281,7 +281,7 @@ Base `Env` members:
 | `ShellEnvMixin` | `await env.exec(argv, timeout=0, check=False)` returns an `ExecResult` (`returncode`, `stdout`, `stderr`; it unpacks as a tuple). Runs directly without a shell. `timeout=0` disables the timeout; `check=True` raises `EnvCommandFailed` on a non-zero status. | — |
 | `BashEnvMixin` | `await env.shell(script)`, and `exec` also accepts a string, to run via `bash -c`. | `bash` |
 | `SubdirEnvMixin` | `env.derive_subdir(subdir=...)`: an environment in a subdirectory, created if needed. | — |
-| `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. | — |
+| `FilesEnvMixin` | `await env.read(path)` returns bytes. `await env.write(path, data)` writes a full file. A relative path stays inside the environment's workspace: a `..` or symbolic link leading out raises `EnvPermissionDenied`. | — |
 | `GitWorktreeEnvMixin` | `env.derive_worktree(ref=None, dir=None)`: an environment in a new detached worktree. Includes `GitEnvMixin` and `SubdirEnvMixin`. | `git` |
 | `GitEnvMixin` | `await env.snapshot(name=None)`, `await env.rewind(ref)`, `await env.snapshots()`. | `git` |
 | `RewindableEnvMixin` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` instead. | — |

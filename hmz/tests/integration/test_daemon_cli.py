@@ -49,14 +49,13 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     at = project(tmp_path, monkeypatch)
     Stands.opened.clear()
     Stands.status.clear()
-    monkeypatch.setattr("hmz.tui.Humanize", Stands)
     with hosting():
         yield at
 
 
 @pytest.mark.usefixtures("workspace")
 def test_a_host_is_started_and_read_as_one_more_frontend() -> None:
-    assert cli.opens() == 0
+    assert cli.opens(Stands) == 0
 
     (said,) = Stands.opened
     assert isinstance(said["link"], Link)
@@ -69,7 +68,7 @@ def test_a_host_is_started_and_read_as_one_more_frontend() -> None:
 def test_a_host_already_holding_the_runs_here_is_the_one_read() -> None:
     held = local.host()
     with held.link(name="keeping"):
-        assert cli.opens() == 0
+        assert cli.opens(Stands) == 0
 
         assert Stands.status["pid"] == held.pid
         assert sorted(one["kind"] for one in Stands.status["clients"]) == ["sdk", "tui"]
@@ -80,7 +79,7 @@ def test_runs_held_by_an_older_humanize_are_said_to_be_and_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with standing(where.at(), {}):
-        assert cli.opens() == 1
+        assert cli.opens(Stands) == 1
 
     assert "older Humanize" in capsys.readouterr().err
     assert Stands.opened == []

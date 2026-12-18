@@ -26,22 +26,22 @@
    "text": "required"
   },
   {
-   "wants": "summary of `hmz flows`: list the flows on offer, show what one declares, check and set up an epic of one",
+   "wants": "summary of `hmz flow`: list flows, show what one declares, check and set up an epic, and install flows",
    "where": "command summary in a --help listing",
-   "text": "list flows, show what one declares, check and set up an epic"
+   "text": "list flows, show what one declares, check and set up an epic, and install flows"
   },
   {
-   "wants": "paragraph for `hmz flows`: a flow is what an epic runs; these commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, and copy a flow into a workspace to change it; flows are installed with `hmz flowverses` (keep the backticks)",
+   "wants": "paragraph for `hmz flow`: A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running. Keep the backticks.",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, and copy a flow into a workspace to change it. Flows are installed with `hmz flowverses`."
+   "text": "A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running."
   },
   {
-   "wants": "summary of `hmz flows list`: list the flows on offer in a workspace",
+   "wants": "summary of `hmz flow list`: list the flows on offer in a workspace",
    "where": "command summary in a --help listing",
    "text": "list the flows on offer in a workspace"
   },
   {
-   "wants": "what `hmz flows list` prints as text: one line per flow: its name, where it came from, what it does",
+   "wants": "what `hmz flow list` prints as text: one line per flow: its name, where it came from, what it does",
    "where": "sentence in the Output section of --help",
    "text": "One line per flow: its name, where it came from, and what it does."
   },
@@ -111,24 +111,24 @@
    "text": "the task it was given"
   },
   {
-   "wants": "summary of `hmz flows show NAME`: show what one flow declares: its roles, params and last set-up",
+   "wants": "summary of `hmz flow show NAME`: show what one flow declares: its roles, params and last set-up",
    "where": "command summary in a --help listing",
    "text": "show what one flow declares: its roles, params and last set-up"
   },
   {
-   "wants": "paragraph for `hmz flows show`: prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flows backends` lists the harnesses and models. Keep everything in backticks exactly",
+   "wants": "paragraph for `hmz flow show`: prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models. Keep everything in backticks exactly",
    "where": "paragraph of --help, 4 sentences at most; may exceed 30 words",
-   "text": "Prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flows backends` lists the harnesses and models."
+   "text": "Prints what is needed to start an epic of the flow. Each agent role takes `-a ROLE=HARNESS/MODEL`, each environment role `-e ROLE=ENV`, each param `-p KEY=VALUE`, and the budget at least one of `-p budget.cost=USD`, `-p budget.duration=TIME` and `-p budget.output_tokens=N`. `hmz flow backends` lists the harnesses and models."
   },
   {
-   "wants": "the NAME argument of `hmz flows show`: the name of the flow, as `hmz flows list` prints it; keep the backticks",
+   "wants": "the NAME argument of `hmz flow show`: the name of the flow, as `hmz flow list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the name of the flow, as `hmz flows list` prints it"
+   "text": "the name of the flow, as `hmz flow list` prints it"
   },
   {
-   "wants": "what `hmz flows show` prints as text: the flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz exec` line to fill in (keep the backticks)",
+   "wants": "what `hmz flow show` prints as text: the flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in (keep the backticks)",
    "where": "sentence in the Output section of --help",
-   "text": "The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz exec` line to fill in."
+   "text": "The flow's name and description, its ref, whether it is resumable, each agent role with the harnesses installed that can fill it and what it may touch, each environment role, each param with its type, default and description, the options this folder last set it up with, and an `hmz run` line to fill in."
   },
   {
    "wants": "example: show what the flow `ralph_loop` declares",
@@ -164,6 +164,11 @@
    "wants": "JSON field resumes: whether the workspace has an epic of the flow to resume now",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "whether the workspace has an epic of the flow to resume now"
+  },
+  {
+   "wants": "JSON field resumed: the epic `--resume` resumes, by name, or an empty string for none; keep the backticks",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the epic `--resume` resumes, by name, or an empty string for none"
   },
   {
    "wants": "JSON field agents: the agent roles the flow declares",
@@ -301,17 +306,17 @@
    "text": "what the workspace last set the flow up with: `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`"
   },
   {
-   "wants": "summary of `hmz flows backends`: list the installed harnesses with their accounts and models",
+   "wants": "summary of `hmz flow backends`: list the installed harnesses with their accounts and models",
    "where": "command summary in a --help listing",
    "text": "list the installed harnesses with their accounts and models"
   },
   {
-   "wants": "paragraph for `hmz flows backends`: lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on. Keep everything in backticks exactly",
+   "wants": "paragraph for `hmz flow backends`: lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on. Keep everything in backticks exactly",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
    "text": "Lists what can fill an agent role on the daemon's machine, each written as `-a ROLE=` takes it: `HARNESS/MODEL` for this machine's own sign-in, `HARNESS@ACCOUNT/MODEL` for an account; an effort goes after the model as `:EFFORT`. Also lists the harnesses not installed and the env drivers an environment can be put on."
   },
   {
-   "wants": "what `hmz flows backends` prints as text: under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes (keep the backticks; Installed, Not installed and environments are the headings printed)",
+   "wants": "what `hmz flow backends` prints as text: under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes (keep the backticks; Installed, Not installed and environments are the headings printed)",
    "where": "sentence in the Output section of --help",
    "text": "Under Installed, one line per harness, account and model, written as `-a` takes it, then the efforts the model takes; under Not installed, the same for harnesses that can be installed; under environments, the env drivers `-e` takes."
   },
@@ -371,19 +376,24 @@
    "text": "the env drivers an environment can be put on, as `-e` writes each"
   },
   {
-   "wants": "summary of `hmz flows check FLOW`: check that an epic of a flow would start, without starting it",
+   "wants": "JSON field swarms: the harnesses, installed or not, whose turns can run wide, as a fleet",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the harnesses, installed or not, whose turns can run wide, as a fleet"
+  },
+  {
+   "wants": "summary of `hmz flow check FLOW`: check that an epic of a flow would start, without starting it",
    "where": "command summary in a --help listing",
    "text": "check that an epic of a flow would start, without starting it"
   },
   {
-   "wants": "paragraph for `hmz flows check`: takes the options `hmz exec` takes and checks everything `hmz exec` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached. Keep `hmz exec` in backticks",
+   "wants": "paragraph for `hmz flow check`: takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached. Keep `hmz run` in backticks",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "Takes the options `hmz exec` takes and checks everything `hmz exec` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached."
+   "text": "Takes the options `hmz run` takes and checks everything `hmz run` checks before an epic starts: the flow, each role and what fills it, the params, the budget, the epic to resume and the backup targets. Starts no agent and no environment, and does not check whether an environment can be reached."
   },
   {
-   "wants": "the FLOW argument of `hmz flows check`: the flow: a name `hmz flows list` prints, or a path or ref as `hmz exec -f` takes one; keep the backticks",
+   "wants": "the FLOW argument of `hmz flow check`: the flow: a name `hmz flow list` prints, or a path or ref as `hmz run -f` takes one; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the flow: a name `hmz flows list` prints, or a path or ref as `hmz exec -f` takes one"
+   "text": "the flow: a name `hmz flow list` prints, or a path or ref as `hmz run -f` takes one"
   },
   {
    "wants": "the -a/--agents ROLE=AGENT option: the agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous; keep the backticks",
@@ -391,9 +401,9 @@
    "text": "the agent for one agent role, as `HARNESS[@ACCOUNT]/MODEL[:EFFORT]` or the name of a nous"
   },
   {
-   "wants": "the -e/--envs ROLE=ENV option: the environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`; keep the backticks",
+   "wants": "the -e/--envs ROLE=ENV option: the environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "the environment for one environment role, as `hmz exec -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`"
+   "text": "the environment for one environment role, as `hmz run -e` writes one, for example `local` or `ssh@NAME/DIRECTORY`"
   },
   {
    "wants": "the -p/--params KEY=VALUE option: one param of the flow, or one limit of the budget as `budget.cost=5`, `budget.duration=1h` or `budget.output_tokens=200k`; keep the backticks",
@@ -411,9 +421,9 @@
    "text": "profile the programs the epic's agents start"
   },
   {
-   "wants": "the --resume switch of `hmz flows check`: check resuming the newest epic of this flow in the workspace instead of starting a new one",
+   "wants": "the --resume switch of `hmz flow check`: check resuming the epic `hmz run --resume` would pick up instead of starting a new one; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "check resuming the newest epic of this flow in the workspace instead of starting a new one"
+   "text": "check resuming the epic `hmz run --resume` would pick up instead of starting a new one"
   },
   {
    "wants": "the --backup NAME option: a backup target the epic is backed up to; `none` for no backup; the default targets when not given; keep the backticks",
@@ -421,7 +431,7 @@
    "text": "a backup target the epic is backed up to; `none` for no backup; the default targets when not given"
   },
   {
-   "wants": "what `hmz flows check` prints as text: a line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced",
+   "wants": "what `hmz flow check` prints as text: a line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced",
    "where": "sentence in the Output section of --help",
    "text": "A line saying the epic can start, then the flow's ref, the agent filling each role, the budget and the backup targets, and any limit of the budget that cannot be enforced."
   },
@@ -431,12 +441,12 @@
    "text": "check an epic of `ralph_loop` with one agent and a cost limit of five dollars"
   },
   {
-   "wants": "example: check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON",
+   "wants": "example: check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "check resuming the newest epic of `ralph_loop` and print the agent filling each role as JSON"
+   "text": "check resuming `stateful_ralph` as `hmz run --resume` would, and print the agent filling each role as JSON"
   },
   {
-   "wants": "said by `hmz flows check` when nothing was refused: an epic set up like this can start",
+   "wants": "said by `hmz flow check` when nothing was refused: an epic set up like this can start",
    "where": "one line printed first, sentence with full stop",
    "text": "An epic set up like this can start."
   },
@@ -451,9 +461,9 @@
    "text": "where the flow is loaded from"
   },
   {
-   "wants": "JSON field declared: what the flow declares, with the fields `hmz flows show --json` prints (keep the backticks)",
+   "wants": "JSON field declared: what the flow declares, with the fields `hmz flow show --json` prints (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "what the flow declares, with the fields `hmz flows show --json` prints"
+   "text": "what the flow declares, with the fields `hmz flow show --json` prints"
   },
   {
    "wants": "JSON field names: the name of the agent filling each agent role, by role",
@@ -476,22 +486,37 @@
    "text": "every limit of the budget that nothing the epic runs can enforce, in words, or empty"
   },
   {
-   "wants": "summary of `hmz flows setup FLOW`: save what a workspace starts a flow with",
+   "wants": "JSON field strict_cost_caps: whether strict cost caps hold the epic, and which layer of the settings decided it",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether strict cost caps hold the epic, and which layer of the settings decided it"
+  },
+  {
+   "wants": "JSON field strict_cost_caps.on: whether a cost limit the epic cannot hold refuses it, rather than being warned of",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "whether a cost limit the epic cannot hold refuses it, rather than being warned of"
+  },
+  {
+   "wants": "JSON field strict_cost_caps.by: the layer that decided it: `settings`, `default`, or one a distribution of hmz names (keep the backticks)",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "the layer that decided it: `settings`, `default`, or one a distribution of hmz names"
+  },
+  {
+   "wants": "summary of `hmz flow setup FLOW`: save what a workspace starts a flow with",
    "where": "command summary in a --help listing",
    "text": "save what a workspace starts a flow with"
   },
   {
-   "wants": "paragraph for `hmz flows setup`: saves the agents, environments, params, budget, profiling and backup targets a workspace runs a flow with. A new epic of that flow in the workspace opens with them filled in, on the web page and in the terminal interface. Every required agent role needs an agent and the budget needs at least one limit",
+   "wants": "paragraph for `hmz flow setup`: saves the agents, environments, params, budget, profiling and backup targets a workspace runs a flow with. A new epic of that flow in the workspace opens with them filled in, on the web page and in the terminal interface. Every required agent role needs an agent and the budget needs at least one limit",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
    "text": "Saves the agents, environments, params, budget, profiling and backup targets a workspace runs a flow with. A new epic of that flow in the workspace opens with them filled in, on the web page and in the terminal interface. Every required agent role needs an agent and the budget needs at least one limit."
   },
   {
-   "wants": "the FLOW argument of `hmz flows setup`: the name of the flow, as `hmz flows list` prints it; keep the backticks",
+   "wants": "the FLOW argument of `hmz flow setup`: the name of the flow, as `hmz flow list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the name of the flow, as `hmz flows list` prints it"
+   "text": "the name of the flow, as `hmz flow list` prints it"
   },
   {
-   "wants": "what `hmz flows setup` prints as text: one line saying the set-up was saved",
+   "wants": "what `hmz flow setup` prints as text: one line saying the set-up was saved",
    "where": "sentence in the Output section of --help",
    "text": "One line saying the set-up was saved."
   },
@@ -506,27 +531,27 @@
    "text": "save the set-up of `ralph_loop` for the folder ~/code/app, with a time limit and no backup"
   },
   {
-   "wants": "said after `hmz flows setup` saved it: the set-up of the flow {flow} was saved for the folder {folder} (keep {flow} and {folder})",
+   "wants": "said after `hmz flow setup` saved it: the set-up of the flow {flow} was saved for the folder {folder} (keep {flow} and {folder})",
    "where": "one line printed, sentence with full stop",
    "text": "The set-up of the flow {flow} was saved for the folder {folder}."
   },
   {
-   "wants": "summary of `hmz flows fork FLOW`: copy a flow into a workspace to change it there",
+   "wants": "summary of `hmz flow fork FLOW`: copy a flow into a workspace to change it there",
    "where": "command summary in a --help listing",
    "text": "copy a flow into a workspace to change it there"
   },
   {
-   "wants": "paragraph for `hmz flows fork`: copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name (keep the backticks)",
+   "wants": "paragraph for `hmz flow fork`: copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy (keep the backticks)",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Copies a flow into the workspace's own flows, where it can be edited. The copy is offered in that workspace as a `local` flow under the same name."
+   "text": "Copies a flow into the workspace's own flows, where it can be edited. Use `@local/ID` to run the copy."
   },
   {
-   "wants": "the FLOW argument of `hmz flows fork`: the name of the flow to copy, as `hmz flows list` prints it; keep the backticks",
+   "wants": "the FLOW argument of `hmz flow fork`: the name of the flow to copy, as `hmz flow list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the name of the flow to copy, as `hmz flows list` prints it"
+   "text": "the name of the flow to copy, as `hmz flow list` prints it"
   },
   {
-   "wants": "what `hmz flows fork` prints as text: what was copied and where to",
+   "wants": "what `hmz flow fork` prints as text: what was copied and where to",
    "where": "sentence in the Output section of --help",
    "text": "What was copied and where to."
   },
@@ -551,9 +576,9 @@
    "text": "the path of the copy"
   },
   {
-   "wants": "summary of `hmz flowverses`: add flowverses and install, update and uninstall their flows",
+   "wants": "summary of `hmz flowverse`: list, add, fetch and remove the flowverses flows are installed from",
    "where": "command summary in a --help listing",
-   "text": "add flowverses and install, update and uninstall their flows"
+   "text": "list, add, fetch and remove the flowverses flows are installed from"
   },
   {
    "wants": "example: list the flowverses and the installed flows",
@@ -596,9 +621,9 @@
    "text": "the installed flows"
   },
   {
-   "wants": "JSON field installed[].flow: the name the flow is started by, and the name `hmz flowverses install` and `uninstall` take (keep the backticks)",
+   "wants": "JSON field installed[].flow: the name the flow is started by, and the name `hmz flow install` and `rm` take (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name the flow is started by, and the name `hmz flowverses install` and `uninstall` take"
+   "text": "the name the flow is started by, and the name `hmz flow install` and `rm` take"
   },
   {
    "wants": "JSON field installed[].verse: the flowverse it was installed from",
@@ -616,9 +641,9 @@
    "text": "the newest release"
   },
   {
-   "wants": "the NAME argument: the name of the flowverse, as `hmz flowverses list` prints it; keep the backticks",
+   "wants": "the NAME argument: the name of the flowverse, as `hmz flowverse list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the name of the flowverse, as `hmz flowverses list` prints it"
+   "text": "the name of the flowverse, as `hmz flowverse list` prints it"
   },
   {
    "wants": "example: print the flows of `official` that are not installed, with jq",
@@ -641,9 +666,9 @@
    "text": "whether it is built in and cannot be removed"
   },
   {
-   "wants": "JSON field flows[].flow: the name `hmz flowverses install` takes for it (keep the backticks)",
+   "wants": "JSON field flows[].flow: the name `hmz flow install` takes for it (keep the backticks)",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "the name `hmz flowverses install` takes for it"
+   "text": "the name `hmz flow install` takes for it"
   },
   {
    "wants": "what a command that changes the flowverses prints as text: what was done, in one line",
@@ -656,7 +681,7 @@
    "text": "add the flowverse kept in the GitHub repository `acme/flows`"
   },
   {
-   "wants": "summary of `hmz flowverses remove NAME`: remove a flowverse and every flow installed from it",
+   "wants": "summary of `hmz flowverse rm NAME`: remove a flowverse and every flow installed from it",
    "where": "command summary in a --help listing",
    "text": "remove a flowverse and every flow installed from it"
   },
@@ -671,24 +696,24 @@
    "text": "remove the flowverse `team` without asking"
   },
   {
-   "wants": "the FLOW argument of `hmz flowverses install`: the flow, as `hmz flowverses show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another; keep the backticks",
+   "wants": "the FLOW argument of `hmz flow install`: the flow, as `hmz flowverse show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the flow, as `hmz flowverses show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another"
+   "text": "the flow, as `hmz flowverse show` prints it: bare for the official flowverse, `@FLOWVERSE/FLOW` for another"
   },
   {
-   "wants": "summary of `hmz flowverses uninstall FLOW`: uninstall a flow",
+   "wants": "summary of `hmz flow rm FLOW`: uninstall a flow",
    "where": "command summary in a --help listing",
    "text": "uninstall a flow"
   },
   {
-   "wants": "paragraph for `hmz flowverses uninstall`: uninstalls a flow installed from a flowverse. Asks first unless `-y` is given; any answer but yes changes nothing and exits with status 1. Refused while an epic is running. Keep `-y` in backticks",
+   "wants": "paragraph for `hmz flow rm`: uninstalls a flow installed from a flowverse. Asks first unless `-y` is given; any answer but yes changes nothing and exits with status 1. Refused while an epic is running. Keep `-y` in backticks",
    "where": "paragraph of --help, 4 sentences at most; may exceed 30 words",
    "text": "Uninstalls a flow installed from a flowverse. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
   },
   {
-   "wants": "the FLOW argument of `hmz flowverses uninstall`: the installed flow, as `hmz flowverses list` prints it; keep the backticks",
+   "wants": "the FLOW argument of `hmz flow rm`: the installed flow, as `hmz flowverse list` prints it; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the installed flow, as `hmz flowverses list` prints it"
+   "text": "the installed flow, as `hmz flowverse list` prints it"
   },
   {
    "wants": "example: uninstall the flow `ralph_loop` after confirming",
@@ -701,22 +726,22 @@
    "text": "uninstall the flow `review` of the flowverse `team` without asking"
   },
   {
-   "wants": "summary of `hmz workspaces`: list, add and forget workspaces, and browse the daemon's folders",
+   "wants": "summary of `hmz workspace`: list, add and forget workspaces, and browse the daemon's folders",
    "where": "command summary in a --help listing",
    "text": "list, add and forget workspaces, and browse the daemon's folders"
   },
   {
-   "wants": "paragraph for `hmz workspaces`: a workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one",
+   "wants": "paragraph for `hmz workspace`: a workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
    "text": "A workspace is a folder on the daemon's machine that epics run in and chats belong to. These commands list the workspaces, add a folder as one, forget one, and browse or complete folder paths on the daemon's machine to choose one."
   },
   {
-   "wants": "summary of `hmz workspaces list`: list the workspaces",
+   "wants": "summary of `hmz workspace list`: list the workspaces",
    "where": "command summary in a --help listing",
    "text": "list the workspaces"
   },
   {
-   "wants": "what `hmz workspaces list` prints as text: one line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing. The current directory comes first, then the running ones, then the most recent",
+   "wants": "what `hmz workspace list` prints as text: one line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing. The current directory comes first, then the running ones, then the most recent",
    "where": "sentence in the Output section of --help",
    "text": "One line per workspace: its path, how many epics and how many chats it has, when the latest began, and whether it is running or its folder is missing; the current directory comes first, then the running ones, then the most recent."
   },
@@ -781,17 +806,17 @@
    "text": "whether the folder still exists"
   },
   {
-   "wants": "summary of `hmz workspaces add PATH`: add a folder on the daemon's machine as a workspace",
+   "wants": "summary of `hmz workspace add PATH`: add a folder on the daemon's machine as a workspace",
    "where": "command summary in a --help listing",
    "text": "add a folder on the daemon's machine as a workspace"
   },
   {
-   "wants": "the PATH argument of `hmz workspaces add`: the folder, which must exist on the daemon's machine; a relative path is taken from the current directory",
+   "wants": "the PATH argument of `hmz workspace add`: the folder, which must exist on the daemon's machine; a relative path is taken from the current directory",
    "where": "argument description, lower case start, no full stop",
    "text": "the folder, which must exist on the daemon's machine; a relative path is taken from the current directory"
   },
   {
-   "wants": "what `hmz workspaces add` prints as text: the absolute path of the workspace added",
+   "wants": "what `hmz workspace add` prints as text: the absolute path of the workspace added",
    "where": "sentence in the Output section of --help",
    "text": "The absolute path of the workspace added."
   },
@@ -811,22 +836,22 @@
    "text": "the absolute path of the workspace added"
   },
   {
-   "wants": "summary of `hmz workspaces forget PATH`: forget what a workspace was set up with",
+   "wants": "summary of `hmz workspace forget PATH`: forget what a workspace was set up with",
    "where": "command summary in a --help listing",
    "text": "forget what a workspace was set up with"
   },
   {
-   "wants": "paragraph for `hmz workspaces forget`: forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched",
+   "wants": "paragraph for `hmz workspace forget`: forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
    "text": "Forgets the settings kept for a workspace, the set-up of each flow included. A workspace nothing ran in leaves the list; its folder, epics and chats are not touched."
   },
   {
-   "wants": "the PATH argument of `hmz workspaces forget`: the workspace, as `hmz workspaces list` prints it; the folder need not exist any more; keep the backticks",
+   "wants": "the PATH argument of `hmz workspace forget`: the workspace, as `hmz workspace list` prints it; the folder need not exist any more; keep the backticks",
    "where": "argument description, lower case start, no full stop",
-   "text": "the workspace, as `hmz workspaces list` prints it; the folder need not exist any more"
+   "text": "the workspace, as `hmz workspace list` prints it; the folder need not exist any more"
   },
   {
-   "wants": "what `hmz workspaces forget` prints as text: one word saying it was forgotten",
+   "wants": "what `hmz workspace forget` prints as text: one word saying it was forgotten",
    "where": "sentence in the Output section of --help",
    "text": "One word saying it was forgotten."
   },
@@ -841,37 +866,37 @@
    "text": "forget the current directory's set-up and print the workspaces left as JSON"
   },
   {
-   "wants": "summary of `hmz workspaces browse [PATH]`: list the folders in a directory of the daemon's machine",
+   "wants": "summary of `hmz workspace browse [PATH]`: list the folders in a directory of the daemon's machine",
    "where": "command summary in a --help listing",
    "text": "list the folders in a directory of the daemon's machine"
   },
   {
-   "wants": "paragraph for `hmz workspaces browse`: lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspaces add` or `-w`. With `--env`, lists a directory of the machine a runtime is on. Keep everything in backticks",
+   "wants": "paragraph for `hmz workspace browse`: lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspace add` or `-w`. With `--env`, lists a directory of the machine a runtime is on. Keep everything in backticks",
    "where": "paragraph of --help, 2 sentences at most; may exceed 30 words",
-   "text": "Lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspaces add` or `-w`. With `--env`, lists a directory of the machine a runtime is on."
+   "text": "Lists one directory of the machine the daemon runs on, to find the folder to give `hmz workspace add` or `-w`. With `--env`, lists a directory of the machine a runtime is on."
   },
   {
-   "wants": "the optional PATH argument of `hmz workspaces browse`: the directory to list, `~` being the home directory there; the home directory when not given; keep the backticks",
+   "wants": "the optional PATH argument of `hmz workspace browse`: the directory to list, `~` being the home directory there; the home directory when not given; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the directory to list, `~` being the home directory there; the home directory when not given"
   },
   {
-   "wants": "the --files switch of `hmz workspaces browse`: list files as well as folders",
+   "wants": "the --files switch of `hmz workspace browse`: list files as well as folders",
    "where": "option description, lower case start, no full stop",
    "text": "list files as well as folders"
   },
   {
-   "wants": "the --hidden switch of `hmz workspaces browse`: list names that start with a dot as well",
+   "wants": "the --hidden switch of `hmz workspace browse`: list names that start with a dot as well",
    "where": "option description, lower case start, no full stop",
    "text": "list names that start with a dot as well"
   },
   {
-   "wants": "the --env ENV option of `hmz workspaces browse`: list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`; keep the backticks",
+   "wants": "the --env ENV option of `hmz workspace browse`: list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`; keep the backticks",
    "where": "option description, lower case start, no full stop",
    "text": "list the directory on the machine of a runtime, written as `-e` writes one with no directory, for example `ssh@NAME`"
   },
   {
-   "wants": "what `hmz workspaces browse` prints as text: one absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error (keep the backticks)",
+   "wants": "what `hmz workspace browse` prints as text: one absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error (keep the backticks)",
    "where": "sentence in the Output section of --help",
    "text": "One absolute path per line, folders first and ending in `/`; at most 500, and how many were left out on standard error."
   },
@@ -926,17 +951,17 @@
    "text": "how many entries were left out"
   },
   {
-   "wants": "summary of `hmz workspaces complete TYPED`: complete a partly typed folder path on the daemon's machine",
+   "wants": "summary of `hmz workspace complete TYPED`: complete a partly typed folder path on the daemon's machine",
    "where": "command summary in a --help listing",
    "text": "complete a partly typed folder path on the daemon's machine"
   },
   {
-   "wants": "the TYPED argument of `hmz workspaces complete`: the start of a path, as far as it has been typed, for example `~/co`; keep the backticks",
+   "wants": "the TYPED argument of `hmz workspace complete`: the start of a path, as far as it has been typed, for example `~/co`; keep the backticks",
    "where": "argument description, lower case start, no full stop",
    "text": "the start of a path, as far as it has been typed, such as `~/co`"
   },
   {
-   "wants": "what `hmz workspaces complete` prints as text: one folder per line that the typed text could become, written as it was typed and ending in `/`; at most 50 (keep the backticks)",
+   "wants": "what `hmz workspace complete` prints as text: one folder per line that the typed text could become, written as it was typed and ending in `/`; at most 50 (keep the backticks)",
    "where": "sentence in the Output section of --help",
    "text": "Prints one folder per line that the typed text could become, written as it was typed and ending in `/`, at most 50."
   },
@@ -946,9 +971,9 @@
    "text": "list the folders whose path starts with `~/co`"
   },
   {
-   "wants": "example: print the completions of `/srv/` as a JSON list",
+   "wants": "example: print the completions of `/srv/` as one JSON document",
    "where": "what an example command does, lower case start, no full stop",
-   "text": "print the completions of `/srv/` as a JSON list"
+   "text": "print the completions of `/srv/` as one JSON document"
   },
   {
    "wants": "JSON field paths: the folders the typed text could become, sorted, at most 50",
@@ -957,17 +982,17 @@
   },
   {
    "wants": "usage error: `--backup none` means no backup, so it cannot be given beside another target; keep the backticks",
-   "where": "usage error printed after `hmz flows check: `, lower case start, no full stop",
+   "where": "usage error printed after `hmz flow check: `, lower case start, no full stop",
    "text": "`--backup none` cannot be given with another backup target"
   },
   {
    "wants": "usage error for an item of -a or -e that is not written ROLE=VALUE; the text must be exactly of the shape: {flag} {item}: expected `ROLE=VALUE` (keep {flag}, {item} and the backticks)",
-   "where": "usage error printed after `hmz flows check: `, lower case start, no full stop",
+   "where": "usage error printed after `hmz flow check: `, lower case start, no full stop",
    "text": "{flag} {item}: expected `ROLE=VALUE`"
   },
   {
    "wants": "usage error for a role given twice to -a or -e; the text must be of the shape: {flag}: the role {role} is given twice (keep {flag} and {role})",
-   "where": "usage error printed after `hmz flows check: `, lower case start, no full stop",
+   "where": "usage error printed after `hmz flow check: `, lower case start, no full stop",
    "text": "{flag}: the role {role} is given twice"
   },
   {
@@ -1001,260 +1026,259 @@
    "text": "every flow the install came to, as `installed` lists each, the one asked for last"
   },
   {
-   "wants": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
-   "text": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, add, fetch and remove a flowverse, and install, update, switch and uninstall a flow. Flows cannot be installed, uninstalled or removed while an epic is running."
+   "wants": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, and add, fetch and remove a flowverse; `hmz flow install` installs a flow out of one. A flowverse cannot be removed while an epic is running.",
+   "where": "paragraph of `hmz flowverse --help`, sentences with full stops",
+   "text": "A flowverse is a directory or archive, often a git repository, whose hmz.toml lists flows it holds and flows it points at. These commands list the flowverses and the flows installed from them, show the flows and versions one lists, and add, fetch and remove a flowverse; `hmz flow install` installs a flow out of one. A flowverse cannot be removed while an epic is running."
   },
   {
-   "wants": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverses list` shows the newer versions. Fetching resets anything written into a clone. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
-   "text": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverses list` shows the newer versions. Fetching resets anything written into a clone."
+   "wants": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverse list` shows the newer versions. Fetching resets anything written into a clone. (keep the backticks)",
+   "where": "paragraph of `hmz flowverse --help`, sentences with full stops",
+   "text": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverse list` shows the newer versions. Fetching resets anything written into a clone."
   },
   {
    "wants": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "where": "paragraph of `hmz flow --help`, sentences with full stops",
    "text": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running."
   },
   {
-   "wants": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
-   "text": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flowverses install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why."
+   "wants": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flow install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why. (keep the backticks)",
+   "where": "paragraph of `hmz flowverse --help`, sentences with full stops",
+   "text": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flow install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why."
   },
   {
    "wants": "Removes the ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "where": "paragraph of `hmz flowverse --help`, sentences with full stops",
    "text": "Removes the ref naming the flowverse and what was fetched of it, and uninstalls every flow installed from it. Asks first unless `-y` is given; any answer other than yes changes nothing and exits with status 1. Refused while an epic is running."
   },
   {
    "wants": "Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the refs to flowverses passed over and why. (keep the backticks)",
-   "where": "paragraph of `hmz flowverses --help`, sentences with full stops",
+   "where": "paragraph of `hmz flowverse --help`, sentences with full stops",
    "text": "Under Flowverses, one line per flowverse: its name, who named it, its URL, how many flows are installed from it; under Installed, one line per installed flow: its name, its version, its flowverse, and the newer version where there is one; then the refs to flowverses passed over and why."
   },
   {
    "wants": "`flow` for one the flowverse holds, `ref` for one it points at (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "`flow` for one the flowverse holds, `ref` for one it points at"
   },
   {
    "wants": "add a flowverse by where it is (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "add a flowverse by where it is"
   },
   {
    "wants": "add a flowverse from an archive on this machine and keep it under the name `team` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "add a flowverse from an archive on this machine and keep it under the name `team`"
   },
   {
    "wants": "do it without asking first (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "do it without asking first"
   },
   {
    "wants": "every version, the `v<semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "every version, the `v<semver>` ones newest first and the rest after, each `version`, `semver`, `prerelease`, `ref` and `commit`"
   },
   {
    "wants": "fetch `official` and print the flows that now have a newer version, with jq (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "fetch `official` and print the flows that now have a newer version, with jq"
   },
   {
    "wants": "fetch a flowverse again to see its new flows and versions (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "fetch a flowverse again to see its new flows and versions"
   },
   {
    "wants": "fetch the flowverse `official` again (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "fetch the flowverse `official` again"
   },
   {
    "wants": "install a flow, or update or switch its version (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flow --help`, no full stop",
    "text": "install a flow, or update or switch its version"
   },
   {
    "wants": "install the newest version of `ralph_loop`, or update it to that version (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flow --help`, no full stop",
    "text": "install the newest version of `ralph_loop`, or update it to that version"
   },
   {
    "wants": "install version v1.2.0 of the flow `review` from the flowverse `team` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flow --help`, no full stop",
    "text": "install version v1.2.0 of the flow `review` from the flowverse `team`"
   },
   {
    "wants": "list the flowverses, the installed flows and their newer versions (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "list the flowverses, the installed flows and their newer versions"
   },
   {
    "wants": "one line about it (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "one line about it"
   },
   {
    "wants": "print each installed flow that has a newer version and that version, with jq (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "print each installed flow that has a newer version and that version, with jq"
   },
   {
    "wants": "show the flows and versions the flowverse `official` lists (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "show the flows and versions the flowverse `official` lists"
   },
   {
    "wants": "show the flows one flowverse lists and every version of each (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "show the flows one flowverse lists and every version of each"
   },
   {
    "wants": "the commit it was installed at, or empty where it came from no repository (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the commit it was installed at, or empty where it came from no repository"
   },
   {
    "wants": "the daemon refused it, or you did not answer yes (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the daemon refused it, or you did not answer yes"
   },
   {
    "wants": "the flow installed, as `installed` lists it (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flow --help`, no full stop",
    "text": "the flow installed, as `installed` lists it"
   },
   {
    "wants": "the flows it lists (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the flows it lists"
   },
   {
    "wants": "the folder of the flowverse it is in; empty for a ref to a flow (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the folder of the flowverse it is in; empty for a ref to a flow"
   },
   {
    "wants": "the folder of the repository or flowverse it was copied out of (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the folder of the repository or flowverse it was copied out of"
   },
   {
    "wants": "the id of the flow (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the id of the flow"
   },
   {
    "wants": "the installed flows that have a newer `v<semver>` version (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the installed flows that have a newer `v<semver>` version"
   },
   {
    "wants": "the name it is shown as (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the name it is shown as"
   },
   {
    "wants": "the name to keep the flowverse under; the name its URL ends in when not given (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the name to keep the flowverse under; the name its URL ends in when not given"
   },
   {
    "wants": "the newest version (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the newest version"
   },
   {
    "wants": "the version installed (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the version installed"
   },
   {
    "wants": "the version installed when none is named, or empty where one must be (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the version installed when none is named, or empty where one must be"
   },
   {
    "wants": "the version installed, or empty (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the version installed, or empty"
   },
   {
    "wants": "the version installed: a tag, a ref, or `current` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the version installed: a tag, a ref, or `current`"
   },
   {
    "wants": "the version to install; the newest `v<semver>` when not given (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flow --help`, no full stop",
    "text": "the version to install; the newest `v<semver>` when not given"
   },
   {
    "wants": "what it could not list, each `at` and `why` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "what it could not list, each `at` and `why`"
   },
   {
    "wants": "where it came from, without credentials (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "where it came from, without credentials"
   },
   {
    "wants": "where it is, without credentials: the ref's URL, or the flowverse's (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "where it is, without credentials: the ref's URL, or the flowverse's"
   },
   {
    "wants": "where it is, without credentials; empty for one nothing names any more (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "where it is, without credentials; empty for one nothing names any more"
   },
   {
    "wants": "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// URL of an archive, or a directory or archive on this machine"
   },
   {
    "wants": "whether it has been fetched (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "whether it has been fetched"
   },
   {
    "wants": "whether something is written into its clone, which fetching resets (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "whether something is written into its clone, which fetching resets"
   },
   {
    "wants": "why it lists no flow: no or no valid hmz.toml at its root; empty for none (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "why it lists no flow: no or no valid hmz.toml at its root; empty for none"
   },
   {
    "wants": "where it comes from: `git`, `archive` or `local`; empty for one nothing names any more (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "where it comes from: `git`, `archive` or `local`; empty for one nothing names any more"
   },
   {
    "wants": "who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "who named it: `builtin` for official, `workspace` for the workspace's refs to flowverses, `user` for any other"
   },
   {
    "wants": "the refs to flowverses passed over because their name is taken, each `at` and `why` (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "the refs to flowverses passed over because their name is taken, each `at` and `why`"
   },
   {
    "wants": "its entry points, each `key`, `name` and `description`; empty for a ref to a flow whose default version is not fetched yet (keep the backticks)",
-   "where": "lower-case phrase in `hmz flowverses --help`, no full stop",
+   "where": "lower-case phrase in `hmz flowverse --help`, no full stop",
    "text": "its entry points, each `key`, `name` and `description`; empty for a ref to a flow whose default version is not fetched yet"
   },
   {
    "wants": "Entry points (keep the backticks)",
-   "where": "heading line in `hmz flowverses show`, no full stop",
+   "where": "heading line in `hmz flowverse show`, no full stop",
    "text": "Entry points"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

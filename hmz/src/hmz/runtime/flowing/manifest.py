@@ -79,6 +79,9 @@ from pydantic import (
     model_validator,
 )
 
+from hmz.model.verses import git_parts, inside
+from hmz.places import MANIFEST as FILE
+
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
 
@@ -117,9 +120,6 @@ __all__ = [
 #: What a flow may be called: what a ref names it by after the colon, so nothing a ref
 #: spells anything else with -- no `:`, `#`, `/`, `@` or whitespace.
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
-
-#: The file a flow or a flowverse is described by, at its root.
-FILE = "hmz.toml"
 
 #: The one format of it there is, as a string: `format = "0"`.
 FORMAT = "0"
@@ -169,9 +169,6 @@ ORDERLESS = 1000
 #: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
 
-#: The schemes a git URL may be fetched over.
-_GIT = frozenset({"https", "http", "ssh", "git", "file"})
-
 #: The schemes an archive may be fetched over.
 _WEB = frozenset({"https"})
 
@@ -195,10 +192,6 @@ _UNREADABLE = (
 #: What an archive may hold beside its one top-level directory without that counting: the
 #: hidden files an archiver leaves, and the resource forks macOS adds to a `.zip`.
 _LITTER = "__MACOSX"
-
-
-#: The `@` that ends a repository's path and starts its ref: one that does not start a part.
-_AT = re.compile(r"(?<!/)@")
 
 
 class ManifestError(ValueError):
@@ -254,7 +247,7 @@ def source(said: str, *, local: bool = False) -> Source:
     if not url:
         raise ValueError("a url is empty")
     if url.startswith("git+"):
-        return _git(url)
+        return Source("git", *git_parts(url))
     scheme = urlsplit(url).scheme
     if scheme in _WEB:
         return _archive(url)
@@ -264,31 +257,6 @@ def source(said: str, *, local: bool = False) -> Source:
         ", or a path" if local else ""
     )
     raise ValueError(f"{said!r} is not {shown}")
-
-
-def _git(said: str) -> Source:
-    """Reads `git+<scheme>://<repository>[@<ref>][#<directory>]`."""
-    url, _, fragment = said.removeprefix("git+").partition("#")
-    split = urlsplit(url)
-    if split.scheme not in _GIT or not (split.netloc or split.scheme == "file"):
-        raise ValueError(f"{said!r}: {url!r} is not a URL git can fetch")
-    # The first `@` inside a part of the path ends the repository, so a ref after it may hold
-    # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
-    # path's.
-    found = _AT.search(split.path)
-    at = found is not None
-    path, ref = (
-        (split.path[: found.start()], split.path[found.end() :])
-        if found
-        else (split.path, "")
-    )
-    if not path.strip("/"):
-        raise ValueError(f"{said!r} names no repository")
-    if at and not ref:
-        raise ValueError(f"{said!r} has an @ with no ref after it")
-    where = _inside(fragment.strip("/"), said)
-    fetched = split._replace(path=path, fragment="").geturl()
-    return Source("git", fetched, ref or None, "" if where == "." else where)
 
 
 def _archive(said: str) -> Source:
@@ -301,20 +269,6 @@ def _archive(said: str) -> Source:
     if not archived(Path(unquote(split.path))):
         raise ValueError(f"{said!r} is not an archive: {', '.join(ARCHIVES)}")
     return Source("archive", said, None, "")
-
-
-def _inside(said: str, whole: str) -> str:
-    """A relative directory, normalised, once it is known not to climb out of where it starts.
-
-    Raises:
-      ValueError: For an absolute one, or one with a `..` in it.
-    """
-    if "\\" in said:
-        raise ValueError(f"{whole!r}: {said!r} is written with /, not \\")
-    written = PurePosixPath(said)
-    if written.is_absolute() or ".." in written.parts:
-        raise ValueError(f"{whole!r}: {said!r} is not a directory inside the root")
-    return posixpath.normpath(said) if said else "."
 
 
 # ------------------------------------------------------------------------ the models
@@ -471,7 +425,7 @@ class Flowverse(_Located):
     @field_validator("flows")
     @classmethod
     def _flows(cls, value: str) -> str:
-        return _inside(value.strip(), value)
+        return inside(value.strip(), value)
 
     def under(self, root: Path) -> Path:
         """The directory its flows are searched in, for a flowverse whose root is `root`."""
@@ -556,9 +510,13 @@ class _Packaged(_Located):
         held: list[str] = []
         for one in value:
             try:
-                Requirement(one)
+                requirement = Requirement(one)
             except InvalidRequirement as why:
                 raise ValueError(f"{one!r} is no PEP 508 requirement: {why}") from None
+            if requirement.url:
+                url = urlsplit(requirement.url)
+                if not url.scheme or not url.netloc or url.scheme.endswith("file"):
+                    raise ValueError(f"{one!r} refers to a local dependency")
             held.append(one.strip())
         return tuple(held)
 
@@ -910,7 +868,7 @@ def opened(path: Path) -> Path:
         raise ManifestError(
             f"{path} is neither a directory nor an archive: {', '.join(ARCHIVES)}"
         )
-    from hmz import cache
+    from hmz.places import cache
 
     kept = cache() / "archives"
     try:

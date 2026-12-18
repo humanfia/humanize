@@ -1,27 +1,27 @@
 ---
 title: Plug in your own coding agent CLI
-description: Write a small harness driver for a coding agent CLI of your own, put it in a project, and run a flow's turns through it.
+description: Write a small harness driver for a coding agent CLI of your own, install it, and run a flow's turns through it.
 ---
 
 # Plug in your own coding agent CLI
 
 You write a harness driver: a small Python package that teaches Humanize to drive a coding
 agent CLI it does not know. You give it a pretend CLI called `parrot`, put the driver in your
-project, check that Humanize finds it, and run a flow whose agent role only `parrot` can fill.
+project, install it, and run a flow whose agent role only `parrot` can fill.
 The same steps work for a real CLI: only the command the driver builds changes.
 
 A CLI that speaks the Agent Client Protocol needs no driver at all: add it as in
-[Add a CLI that speaks ACP](/user/gateways#add-a-cli-that-speaks-acp) and Humanize drives it
+[Add a CLI that speaks ACP](../user/gateways.md#add-a-cli-that-speaks-acp) and Humanize drives it
 over the protocol. Write a driver when the CLI speaks something else.
 
 ## What you need
 
 - `hmz` installed. If you need to set it up, do
-  [Finish your first task in the terminal](/tutorials/first-task-terminal) first.
+  [Finish your first task in the terminal](first-task-terminal.md) first.
 - A project folder, such as `~/shop`. An empty folder works.
 - Python 3, to run the pretend CLI.
 - Enough Python to read a class with a few methods. Writing a flow is covered in
-  [Write your first flow](/tutorials/first-flow); this tutorial gives you the whole flow it
+  [Write your first flow](first-flow.md); this tutorial gives you the whole flow it
   uses.
 
 ## 1. Make a CLI to drive
@@ -63,8 +63,8 @@ The id is random, so yours differs.
 
 ## 2. Describe the driver
 
-A harness driver is a directory with an `hmz.toml` at its root. Humanize looks for drivers in
-`.hmz/harnessdrivers/` of the project before anywhere else, so create one there:
+A harness driver is a directory with an `hmz.toml` at its root. Keep its source under
+`.hmz/harnessdrivers/`. You will install a copy after writing the driver.
 
 ```sh
 cd ~/shop
@@ -107,7 +107,7 @@ ends it. For a CLI run once per turn, you subclass `CommandSessionBase` and writ
 `_turn`, which builds the command for one turn, and `_read_session_id`, which finds the
 session's id in what the first turn printed. A CLI held open over a stream instead subclasses
 `StreamSessionBase`; see
-[Harness drivers](/builder/harness-drivers#the-agent-and-its-sessions).
+[Harness drivers](../builder/harness-drivers.md#the-agent-and-its-sessions).
 
 Create `.hmz/harnessdrivers/parrot/parrot_driver.py`:
 
@@ -166,12 +166,14 @@ class ParrotDriver:
 | `ParrotAgent.new(cwd)` | Opens a new session. |
 | `Profile(...)` | The facts about the CLI: its id and every name `-a` may call it by, the variable and directory of its home, its log files and its effort levels. `parrot` keeps no logs and takes no effort. |
 
-## 4. Check that Humanize finds it
+## 4. Install and check the driver
 
-List the harness drivers:
+Review the code before installing it. Humanize can import it when returning the install
+result. The following output shows the active drivers.
 
 ```sh
-hmz harness-drivers list
+hmz driver harness install ./.hmz/harnessdrivers/parrot
+hmz driver harness list
 ```
 
 ```text
@@ -190,28 +192,29 @@ Harness drivers
   mimo          MiMo Code              builtin
   omp           Oh My Pi               builtin
   opencode      OpenCode               builtin
-  parrot        Parrot                 local
+  parrot        Parrot                 user     current
   pi            Pi                     builtin
   qwen          Qwen Code              builtin
 ```
 
-`parrot` is there, from `local`: the project's `.hmz/harnessdrivers/`. A driver that does not
-load says why on its line. Show it:
+The installed `parrot` has origin `user`. The project source appears separately under
+skipped entries. Show the active driver with this command.
 
 ```sh
-hmz harness-drivers show parrot
+hmz driver harness show parrot
 ```
 
 ```text
-parrot  Parrot  local
+parrot  Parrot  user
 A pretend coding agent that repeats what it is told.
-Folder            /Users/alex/shop/.hmz/harnessdrivers/parrot
+Folder            /Users/alex/.local/share/hmz/harnessdrivers/parrot
 Object            parrot_driver:ParrotDriver
 Aliases           -
 Agent mixins      -
 Reflective tools  cli, mcp
 Environment       Yes
 Dependencies      -
+Installed         current /Users/alex/shop/.hmz/harnessdrivers/parrot
 ```
 
 ## 5. Run a flow through it
@@ -273,7 +276,7 @@ Run it, filling `coder` with `parrot`. `parrot` has no real models, so any name 
 works:
 
 ```sh
-hmz exec -f ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
+hmz run -f @local/ask-parrot -a coder=parrot/parrot-small -p budget.duration=5m \
     "Add a discount code to checkout"
 ```
 
@@ -302,17 +305,17 @@ and passed it back with `--resume`.
 The role is bound to `parrot`, so naming another harness is refused before anything starts:
 
 ```sh
-hmz exec -f ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
+hmz run -f @local/ask-parrot -a coder=codex/gpt-5 -p budget.duration=5m "hi"
 ```
 
 ```text
-hmz exec: error: ask-parrot: 'coder' requires parrot, but got codex
+hmz run: error: ask-parrot: 'coder' requires parrot, but got codex
 ```
 
 A role typed plain `Agent` takes any harness, `parrot` included.
 
-Each `hmz exec` loads the driver as it is saved, so edit `parrot_driver.py` and run again to
-try a change.
+After editing `parrot_driver.py`, run `hmz driver harness install ./.hmz/harnessdrivers/parrot`
+again. Restart the daemon to pick up the new code if it already loaded the old copy.
 
 ## What you did
 
@@ -320,15 +323,15 @@ try a change.
 - Described a harness driver for it in `.hmz/harnessdrivers/parrot/hmz.toml`.
 - Wrote the driver: a profile, an agent, a config, and a session that builds one command per
   turn and reads the session's id back.
-- Checked with `hmz harness-drivers list` and `show` that Humanize finds it.
+- Checked with `hmz driver harness list` and `show` that Humanize finds it.
 - Ran a flow whose role only `parrot` can fill, two turns in one session.
 
 ## Next
 
-- [Harness drivers](/builder/harness-drivers): every key of the package, the bases for a CLI
+- [Harness drivers](../builder/harness-drivers.md): every key of the package, the bases for a CLI
   that answers in JSON or stays open, and optional capabilities such as listing models,
   reading logs into a trace and counting what a run spent.
-- [Add a CLI that speaks ACP](/user/gateways#add-a-cli-that-speaks-acp): drive a CLI with no
+- [Add a CLI that speaks ACP](../user/gateways.md#add-a-cli-that-speaks-acp): drive a CLI with no
   driver at all.
-- [`hmz.toml`](/reference/hmz-toml#harness-driver): every key of a driver's `hmz.toml`.
-- [Write your first flow](/tutorials/first-flow): more on the flow this tutorial uses.
+- [`hmz.toml`](../reference/hmz-toml.md#harness-driver): every key of a driver's `hmz.toml`.
+- [Write your first flow](first-flow.md): more on the flow this tutorial uses.

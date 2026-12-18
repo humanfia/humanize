@@ -6,9 +6,8 @@ workspace's -- the accounts agents run as, where flows come from -- are still re
 here, because there is one of each and one place to ask for it.
 
 The front door of :mod:`hmz.runtime` and reached by its name: a daemon's host holds a workspace
-as :class:`Holding`, which runs its epics in that process, and :mod:`hmz.sdk` hands whoever is
-calling Humanize from outside the same workspace with its epics run through a daemon instead.
-One list of what Humanize can do rather than one per way in.
+as :class:`Holding`, which runs its epics in that process. A program outside Humanize holds a
+workspace of the SDK's own instead, :class:`hmz.sdk.Hmz`, a client of this machine's daemon.
 
 Each of them is fetched when it is asked for and not before. A command line that only lists the
 places flows come from must not load the tracer, the sandbox and every coding agent driver
@@ -39,7 +38,7 @@ if TYPE_CHECKING:
     from hmz.runtime.doing.runtimes import Runtimes
     from hmz.runtime.flowing import AgentDriver, AgentRole, EnvDriver, OutworlderDriver
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
-    from hmz.runtime.runner import Line, Runner
+    from hmz.runtime.runner import Runner
     from hmz.runtime.settings import Settings
 
 __all__ = ["Hmz", "Holding"]
@@ -230,27 +229,9 @@ class Hmz:
           on: a run with nobody at a terminal is a run with nobody to ask, and silence is not
           an answer.
         """
-        from hmz.runtime import telemetry
+        from hmz import telemetry
 
         return telemetry.start()
-
-    def read(self, argv: list[str]) -> Line:
-        """Reads an `hmz exec` line: the flow, what each role is given, the params and budget.
-
-        Args:
-          argv: The line, as `hmz exec` takes it.
-
-        Returns:
-          The line, read. Nothing is loaded: whether the flow takes what it names is asked
-          of it once it is run.
-
-        Raises:
-          SystemExit: If the line is not one argparse accepts, or an `-a`, `-e` or `-p`
-            on it cannot be read.
-        """
-        from hmz.runtime.runner import read_line
-
-        return read_line(argv)
 
 
 class Holding(Hmz):
@@ -273,6 +254,7 @@ class Holding(Hmz):
         profile_environment: bool = False,
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
+        attempt: str = "",
     ) -> Runner:
         """Loads a flow and opens a driver for every role it is given, checking all of it.
 
@@ -288,6 +270,8 @@ class Holding(Hmz):
             trace them.
           resume: Whether to pick up the newest run of it here, or the epic to pick up.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
+          attempt: What this start of the run is called by whoever started it, or "" for a
+            name of its own.
 
         Returns:
           The flow, loaded, with its drivers in hand and nothing started.
@@ -309,6 +293,7 @@ class Holding(Hmz):
             resume=resume,
             workspace=self._workspace,
             backup=backup,
+            attempt=attempt,
         )
 
     def run(
@@ -325,6 +310,8 @@ class Holding(Hmz):
         resume: bool | str | os.PathLike[str] = False,
         outworlder: OutworlderDriver | None = None,
         backup: Iterable[str] | None = None,
+        ai: bool = False,
+        attempt: str = "",
     ) -> Run:
         """A run of one flow in this process, loaded and ready to be started.
 
@@ -341,6 +328,8 @@ class Holding(Hmz):
           resume: Whether to pick up the newest run of it here, or the epic to pick up.
           outworlder: Whoever is outside the run, or None for nobody.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
+          ai: Whether this run is an Ai-chan conversation.
+          attempt: What this start of the run is called; see :meth:`runner`.
 
         Returns:
           The run. Nothing has started: `run()` runs it here, `start()` on a thread.
@@ -362,9 +351,11 @@ class Holding(Hmz):
                 profile_environment=profile_environment,
                 resume=resume,
                 backup=backup,
+                attempt=attempt,
             ),
             task,
             outworlder=outworlder,
+            ai=ai,
         )
 
     def chat(

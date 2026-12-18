@@ -106,7 +106,7 @@ def test_a_stop_hook_keeps_the_turn_going(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/tested",
             "-a",

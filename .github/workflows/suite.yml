@@ -1,22 +1,22 @@
 # Every check of the repository, in one place, called by the workflows that decide how much of
 # it a commit gets:
 #
-# - pr.yml, on a pull request and in the merge queue: on Linux alone, and only what the change
-#   could alter, so a pull request merges in minutes;
-# - check.yml, on a push to `main` or a `release/**` branch: all of it, on every system, the
-#   newest commit of a branch at a time;
+# - pr-check.yml, on a pull request: on Linux alone, and only what the change could alter, so a
+#   pull request merges in minutes;
+# - full-check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of
+#   it, on every system;
 # - publish.yml, on a tag: all of it again, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
 # filters below it: a package's unit tests when the package or its tests changed, a topic when
 # a package it runs or its tests changed, everything when what all the tests share changed, and
 # a job when its own definition in this file changed -- not wherever this file changed. The
-# tests run in three shards a system, each about as long as the others on Linux, a package or
-# a topic at a time inside one, so none leans on another's; the organisation runs at most 20
-# jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
-# real browsers, and is never run here. docs/maintainer/ci.md has the rest.
+# tests run in four shards on Linux and two on macOS, which .github/test-shards.yml balances by
+# the time of each suite, a package or a topic at a time inside one, so none leans on another's;
+# the organisation runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents,
+# and the web page in real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
-# Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
+# Caches: a run on `main` writes them, and every pull request and tag reads them,
 # as GitHub scopes a cache to the branch that wrote it and the default branch. Each is keyed by
 # what it is built from, so a run that hits one writes nothing.
 
@@ -46,6 +46,7 @@ jobs:
       pull-requests: read
     outputs:
       tests: ${{ steps.run.outputs.tests }}
+      coganchor_debug: ${{ steps.run.outputs.coganchor_debug }}
       packages: ${{ steps.run.outputs.packages }}
       systems: ${{ steps.run.outputs.systems }}
       jobs: ${{ steps.run.outputs.jobs }}
@@ -58,7 +59,6 @@ jobs:
         id: filter
         if: ${{ !inputs.full }}
         with:
-          # A pull request against its base, the merge queue against `main`.
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
@@ -92,6 +92,8 @@ jobs:
               - *shared
               - hmz/tests/unit/conftest.py
               - hmz/tests/standing.py
+              # The search for what still holds a marker, which several packages' tests import.
+              - hmz/tests/held.py
             unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
@@ -114,6 +116,7 @@ jobs:
             unit-trust: [*unit, hmz/src/hmz/trust/**, hmz/tests/unit/trust/**]
             unit-reach: [*unit, hmz/src/hmz/reach/**, hmz/tests/unit/reach/**]
             unit-p2p: [*unit, hmz/src/hmz/p2p/**, hmz/tests/unit/p2p/**]
+            unit-connector: [*unit, hmz/src/hmz/connector/**, hmz/tests/unit/connector/**]
             integration-agents:
               - *shared
               - *kernel
@@ -125,11 +128,15 @@ jobs:
               - hmz/tests/unit/coganchor/doubles_controller.py
               - hmz/tests/unit/coganchor/agents/doubles_*.py
               - hmz/src/hmz/envdrivers/**
+              - hmz/src/hmz/reach/**
               - hmz/src/hmz/rpc/**
+              # The SDK's reader of an `hmz run` line, which the agents' tests read `-a` through.
+              - hmz/src/hmz/sdk/**
             integration-daemon:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              # hmz.connector, which `hmz daemon serve` runs beside the daemon.
+              - hmz/src/hmz/{cli,connector,daemon,migration,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
@@ -139,7 +146,7 @@ jobs:
             integration-tui:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              - hmz/src/hmz/{cli,daemon,migration,reach,rpc,trust,tui}/**
               # test_tui_themes.py holds the terminal's presets to the page's.
               - web/static/presets.js
               # hmz.rpc serves rpc.discover and checks every call against it.
@@ -159,6 +166,7 @@ jobs:
               # page of prot/cli/.
               - prot/cli/**
               - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
+              - prot/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
               # test_core_protocol_openrpc.py holds hmz.rpc's document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
@@ -174,11 +182,27 @@ jobs:
               - coganchor/src/**
               - desktop/src-tauri/src/**
               - tools/cli_reference.py
+              # test_core_protocol_versions.py holds every copy of a protocol's version to what
+              # the script writes from its owner (hmz/src/hmz/** and coganchor/src/** above).
+              - tools/protocol_versions.py
+              - prot/daemon/asyncapi.yaml
+              - prot/web/openapi.yaml
+              - prot/coganchor/openrpc.json
+              - prot/coganchor/control.openrpc.json
+              - docs/reference/daemon.md
+              - docs/tutorials/custom-client.md
               # test_core_words.py holds the page's catalogs to its calls by this script.
               - tools/words_gui.py
               - docs/reference/cli.md
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
+              - .github/test-shards.yml
+              # test_core_release_gate.py runs publish.yml's gate against made-up runs,
+              # test_core_release_line.py the check of what a release line takes, and
+              # test_core_alert.py alert.yml's step.
+              - .github/scripts/release-gate.sh
+              - .github/scripts/release-line.sh
+              - .github/scripts/alert.sh
             integration-anchor:
               - *shared
               - hmz/src/hmz/**
@@ -205,7 +229,7 @@ jobs:
               - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             # A daemon reached over each carrier: ssh through its double, tcp under TLS-PSK, and
-            # p2p over a fake signalling medium. reach dials ssh through coganchor.
+            # p2p over a fake signalling medium.
             integration-reach:
               - *shared
               - *kernel
@@ -246,49 +270,81 @@ jobs:
               - pnpm-lock.yaml
               - Cargo.toml
               - Cargo.lock
+            # The documentation site: checked here, deployed from main by docs.yml.
+            docs:
+              - docs/**
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
+              # The package's metadata, which the site's words are checked against.
+              - hmz/pyproject.toml
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
+            # A step of `coganchor-debug` and `tests` kept apart: it runs every shard, as a change to the job does.
+            tests:
+              - .github/actions/coganchor-debug/**
 
       # A change to this file runs a job only where it changed what that job runs: the job's own
       # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
       # filters, a job's `if` and the job that only decides what runs change no job's result. A
-      # base this cannot read runs everything.
+      # base this cannot read runs everything. A pull request of 3,000 files or more reaches
+      # the most the API the filter reads lists, so it may be cut short: it runs every fast-path
+      # Linux job, and not what only `full` runs.
       #
-      # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
-      # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
-      # the other jobs that run.
+      # It first fails on a suite with no filter, or a filter with no suite: a topic
+      # `hmz/tests/integration/test_<topic>_*.py` has the filter `integration-<topic>`, and a
+      # package `hmz/tests/unit/<package>/` the filter `unit-<package>`. Without one, a new suite
+      # would never be selected.
+      #
+      # Out of it: `tests`, the shards to run, a system and the suites in one by one;
+      # `coganchor_debug`, the systems whose non-unit shards need a debug coganchor prebuilt;
+      # `packages`, the unit packages its `unit` suite runs; `systems`, where `coganchor` runs;
+      # and `jobs`, the other jobs that run.
       - name: What runs
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           set -euo pipefail
           here=.github/workflows/suite.yml
+          shards_file=.github/test-shards.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
+          found=$( { find hmz/tests/integration -maxdepth 1 -type f -name 'test_*_*.py' | sed -E 's|.*/test_([^_]*)_.*|integration-\1|'
+                     find hmz/tests/unit -mindepth 2 -type f -name 'test_*.py' | sed -E 's|^hmz/tests/unit/([^/]*)/.*|unit-\1|'; } \
+                   | sort -u | jq -R . | jq -s .)
+          jq -n --argjson filters "$filters" --argjson found "$found" \
+            '[$filters[] | select(startswith("unit-") or startswith("integration-"))] as $declared
+             | [(($found - $declared) | select(. != []) | "suites with no filter: \(join(", "))"),
+                (($declared - $found) | select(. != []) | "filters with no suite: \(join(", "))")] as $errors
+             | if $errors != [] then error($errors | join("; ")) else empty end'
           changed=()
-          if [[ $FULL == true ]]; then
+          if [[ $FULL == true ]] || (( ${PR_FILES:-0} >= 3000 )); then
             changed+=('*')
           elif [[ $WORKFLOW == true ]]; then
-            if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
+            if [[ -n $BASE ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
               same '.env' && same '.permissions' && same '.on' || changed+=('*')
-              for job in tests js vendor coganchor; do
+              for job in tests js vendor coganchor docs; do
                 same ".jobs.\"$job\" | del(.if)" || changed+=("$job")
               done
+              same '.jobs."coganchor-debug" | del(.if)' || changed+=(tests)
             else
               changed+=('*')
             fi
           fi
-          # Three shards of about four minutes each on Linux; every topic is in one.
+          # Every suite is in one shard of each system's layout, which the file balances.
+          shards=$(yq -o=json '[.shards[] | keys]' "$shards_file")
+          macos=$(yq -o=json '.macos' "$shards_file")
           jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
-            '[["anchor"], ["tui", "core", "web", "reach"], ["unit", "agents", "daemon"]] as $shards
-             | $ARGS.positional as $changed
+            --argjson shards "$shards" --argjson macos "$macos" \
+            '$ARGS.positional as $changed
              | def hit($job): ($changed | index("*")) or ($changed | index($job)) or ($matched | index($job));
                def picked($kind): [$filters[] | select(startswith($kind + "-"))
                  | select(hit("tests") or hit(.)) | ltrimstr($kind + "-")];
@@ -296,13 +352,18 @@ jobs:
              | picked("integration") as $topics
              | ((if $packages == [] then [] else ["unit"] end) + $topics) as $suites
              | ($suites - ($shards | flatten)) as $lost
-             | if $lost != [] then error("in no shard: \($lost | join(", "))") else . end
+             | if $lost != [] then error("in no shard of `shards`: \($lost | join(", "))") else . end
+             | ($suites - ($macos | flatten)) as $lost
+             | if $lost != [] then error("in no shard of `macos`: \($lost | join(", "))") else . end
              | (if $full then ["ubuntu-latest", "macos-latest"] else ["ubuntu-latest"] end) as $systems
-             | "tests=\([$systems[] as $os | $shards[] | map(select(. as $s | $suites | index($s)))
-                 | select(. != []) | {os: $os, suites: join(" ")}] | tojson)",
+             | ([$systems[] as $os | (if $os == "macos-latest" then $macos else $shards end)[]
+                 | map(select(. as $s | $suites | index($s))) | select(. != [])
+                 | {os: $os, suites: join(" ")}]) as $tests
+             | "tests=\($tests | tojson)",
+               "coganchor_debug=\([$tests[] | select(.suites != "unit") | .os] | unique | tojson)",
                "packages=\($packages | join(" "))",
                "systems=\($systems | tojson)",
-               "jobs=\(["static"] + [("js", "vendor", "coganchor") | select(hit(.))]
+               "jobs=\(["static"] + [("js", "vendor", "coganchor", "docs") | select(hit(.))]
                  + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end) | tojson)"' \
             --args ${changed[@]+"${changed[@]}"} | tee -a "$GITHUB_OUTPUT"
 
@@ -320,7 +381,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
 
@@ -384,18 +445,37 @@ jobs:
 
       - name: The wheel carries the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: unzip -Z1 dist/*.whl | grep -qx "hmz/rpc/openrpc.json"
+        run: grep -qx "hmz/rpc/openrpc.json" < <(unzip -Z1 dist/*.whl)
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}
         run: uvx twine@7.0.0 check --strict dist/*
 
+  # The debug coganchor the integration tests run: built once per system before the test shards
+  # start, so a cache miss compiles it once rather than in every shard.
+  coganchor-debug:
+    name: coganchor-debug (${{ matrix.os }})
+    needs: plan
+    if: ${{ needs.plan.outputs.coganchor_debug != '[]' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.coganchor_debug) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/coganchor-debug
+
   # A shard: its suites one by one, `unit` a package at a time, each as it would run in a job
   # of its own; the log folds each into a group.
   tests:
     name: tests (${{ matrix.os }}, ${{ matrix.suites }})
-    needs: plan
-    if: ${{ needs.plan.outputs.tests != '[]' }}
+    needs: [plan, coganchor-debug]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && (needs.coganchor-debug.result == 'success' || needs.coganchor-debug.result == 'skipped') && needs.plan.outputs.tests != '[]' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -411,7 +491,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
 
@@ -419,26 +499,11 @@ jobs:
         run: uv sync --frozen --all-extras
 
       # The anchor runs only as `coganchor`, which the integration tests find in the Cargo
-      # workspace's target/; a unit test starts no program, so the unit shard builds none.
+      # workspace's target/; a unit test starts no program, so a shard of unit packages alone builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
       # compiles nothing.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: coganchor
+      - uses: ./.github/actions/coganchor-debug
         if: ${{ matrix.suites != 'unit' }}
-        with:
-          path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        with:
-          # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
-          shared-key: coganchor
-          save-if: false
-
-      - name: cargo build -p coganchor
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p coganchor
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
@@ -449,14 +514,15 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      # Two workers a vCPU for a topic: its tests wait on subprocesses, sockets and
-      # pseudoterminals far more than they compute, and `-n auto` alone counts physical cores.
+      # Two workers a vCPU, for a package as for a topic: `-n auto` alone counts physical cores,
+      # two on a runner of four vCPUs, and a topic's tests wait on subprocesses, sockets and
+      # pseudoterminals far more than they compute.
       - name: pytest, a package or a topic at a time
         env:
           SUITES: ${{ matrix.suites }}
           PACKAGES: ${{ needs.plan.outputs.packages }}
         run: |
-          workers=$((2 * $(getconf _NPROCESSORS_ONLN)))
+          export PYTEST_XDIST_AUTO_NUM_WORKERS=$((2 * $(getconf _NPROCESSORS_ONLN)))
           status=0
           for suite in $SUITES; do
             if [[ $suite == unit ]]; then
@@ -474,7 +540,7 @@ jobs:
               continue
             fi
             echo "::group::integration $suite"
-            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
+            uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
               --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
               || { status=1; echo "::error::integration $suite failed"; }
             echo "::endgroup::"
@@ -494,7 +560,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
 
@@ -519,7 +585,7 @@ jobs:
       # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -536,6 +602,61 @@ jobs:
           git add --intent-to-add static/vendor
           git diff --exit-code --stat static/vendor \
             || { echo "::error::web/static/vendor is not what web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in web/, and commit what it wrote."; exit 1; }
+
+  # The documentation site: checked here (pictures, words, VitePress build, anchors, and phone
+  # layout), and deployed from `main` by docs.yml.
+  docs:
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'docs') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `lastUpdated` reads each page's last commit, and a shallow clone has none.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The version is the one package.json's `packageManager` names.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # The site's packages alone, out of the workspace's lockfile.
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter humanize-docs
+
+      - name: Every picture is an SVG, light and dark, and nothing plays
+        run: pnpm check:pictures
+
+      - name: The home page's banner is the repository's description, and its words keep to their rules
+        run: pnpm check:words
+
+      - name: Build
+        run: pnpm build
+
+      - name: Every #fragment resolves
+        run: pnpm check:anchors
+
+      # The browser, kept by the lockfile that pins Playwright; its system libraries are
+      # installed every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: No page scrolls sideways on a phone
+        run: pnpm check:phone
 
   # The anchor's own program in coganchor/: held to rustfmt and clippy, and tested, on
   # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the
@@ -557,7 +678,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Keyed apart from the Landlock jobs' cache: a cache is immutable once saved, so two jobs
+      # under one key leave the one that finishes first to keep it. The test shards restore this
+      # one, so the job makes the build they make.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coganchor-native
+
+      - name: cargo build, as the test shards build
+        run: cargo build --locked -p coganchor
 
       - name: cargo fmt --check
         run: cargo fmt --check -p coganchor
@@ -574,7 +703,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
           cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
-          file target/x86_64-unknown-linux-musl/release/coganchor | grep -Eq 'static(ally|-pie) linked'
+          grep -Eq 'static(ally|-pie) linked' < <(file target/x86_64-unknown-linux-musl/release/coganchor)
 
   # The kernel's Landlock ABI, not the runner image's, decides what a fence can hold. QEMU
   # runs software emulation: these jobs check syscalls and security policy, never speed.
@@ -603,7 +732,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: coganchor
+          shared-key: coganchor-musl
 
       # The kernel, built from its release and a configuration that change only by hand: kept,
       # so a run builds none.
@@ -618,7 +747,7 @@ jobs:
           BUILD: ${{ steps.kernel.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get update -qq
-          packages=(busybox-static cpio file musl-tools qemu-system-x86)
+          packages=(busybox-static cpio file jq musl-tools qemu-system-x86)
           if [[ $BUILD == true ]]; then
             packages+=(bc bison build-essential curl flex libelf-dev libssl-dev make xz-utils)
           fi
@@ -646,7 +775,7 @@ jobs:
       # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -701,7 +830,7 @@ jobs:
       # The version is the one package.json's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm

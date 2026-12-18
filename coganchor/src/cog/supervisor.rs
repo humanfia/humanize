@@ -45,10 +45,14 @@ use crate::cog::router::{Place, Router};
 use crate::cog::shadow::ShadowTree;
 use crate::cog::standin::{self, restart, wait_raw};
 use crate::cog::walls::Walls;
+use crate::fence::Outside;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
 use crate::sys::{procfs, syscalls};
+
+/// `hmz.coganchor.backends.SIGNS` classifies this prefix as `sandboxed`.
+const PID_NAMESPACE_REFUSAL: &str = "cannot start the supervisor in this PID namespace";
 
 /// The agent to start.
 #[derive(Clone, Debug)]
@@ -57,6 +61,9 @@ pub struct Launch {
     pub argv: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
     pub cwd: PathBuf,
+    /// The directory `cwd` names, held open, where the agent is to start in it by its
+    /// descriptor rather than by its name: what was made there is where it starts.
+    pub entered: Option<Arc<OwnedFd>>,
     /// The agent's standard input, output and error, where they are not this process's own.
     pub stdio: Option<[RawFd; 3]>,
     /// Whether those are a terminal, which the agent then takes as its controlling one.
@@ -78,6 +85,9 @@ pub struct Options {
     pub writes: bool,
     /// The fence's walls, put up in the child.
     pub walls: Option<Walls>,
+    /// Where staged copies are kept where there are no walls: the directory a caller names
+    /// (`cog --plain --stage`), or `None` for `staged` of this machine's directory.
+    pub stage: Option<PathBuf>,
     /// The fence's `EXEC` rules, sent with every remote command.
     pub fence: Option<serde_json::Value>,
 }
@@ -127,11 +137,13 @@ impl Supervisor {
 
     /// Runs the agent to its end, returning its status (exit code, or 128 plus its signal).
     pub fn run(self) -> io::Result<i32> {
+        procfs::verify_pid_namespace()
+            .map_err(|why| io::Error::new(why.kind(), format!("{PID_NAMESPACE_REFUSAL}: {why}")))?;
         let mut running = Running::new(self)?;
         let ran = running.run();
-        running.flush_final();
+        let flushed = running.flush_final();
         running.teardown();
-        ran.map(|()| running.status)
+        ran.and(flushed).map(|()| running.status)
     }
 }
 
@@ -536,11 +548,20 @@ impl Running {
             router: sup.router,
             shadow: sup.shadow,
             net: sup.net,
-            // A staged copy is read where the walls let the agent read: in its scratch.
-            dispatcher: match &sup.options.walls {
-                Some(walls) => Dispatcher::staging_under(walls.tmp.clone()),
-                None => Dispatcher::new(),
-            },
+            // A staged copy is read where the walls let the agent read: where the fence keeps
+            // its copies, or in its scratch, as the walls hold it. Walled in by nothing, it is
+            // kept where no fence reaches: where the caller says, or this machine's directory.
+            dispatcher: Dispatcher::staging_under(match &sup.options.walls {
+                Some(walls) => {
+                    crate::beneath::Root::held(walls.staged.try_clone()?, &walls.stage).ok()
+                }
+                None => match &sup.options.stage {
+                    Some(stage) => crate::beneath::unlinked(stage, &|_, _| false)
+                        .and_then(|held| crate::beneath::Root::held(held, stage))
+                        .ok(),
+                    None => crate::cog::staging::machine(),
+                },
+            }),
             options: sup.options,
             tracees: HashMap::new(),
             done,
@@ -637,8 +658,13 @@ impl Running {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!(
-                        "the target cannot fence the commands it runs: it needs Landlock{}",
-                        if net { " ABI 4 and seccomp" } else { "" }
+                        "the target cannot fence the commands it runs: it needs Landlock {}",
+                        if net {
+                            "ABI 4 and seccomp, or a bwrap that starts there with a network \
+                             namespace of its own"
+                        } else {
+                            "ABI 3 and seccomp, or a bwrap that starts there"
+                        }
                     ),
                 ));
             }
@@ -653,16 +679,15 @@ impl Running {
     }
 
     /// Pushes anything written after the last remote command.
-    fn flush_final(&self) {
-        let Some(shadow) = &self.shadow else {
-            return;
-        };
-        if self.root == 0 {
-            return;
+    fn flush_final(&self) -> io::Result<()> {
+        if self.root != 0
+            && let Some(shadow) = &self.shadow
+        {
+            shadow.flush().map_err(|why| {
+                io::Error::other(format!("could not push final changes to the target: {why}"))
+            })?;
         }
-        if let Err(error) = shadow.flush() {
-            tracing::error!("could not push final changes to the target: {error}");
-        }
+        Ok(())
     }
 
     fn teardown(&mut self) {
@@ -754,8 +779,10 @@ impl Running {
         }
         if pid == 0 {
             let theirs = pair.map(|(_, theirs)| theirs);
+            let entered = launch.entered.as_ref().map(|held| held.as_raw_fd());
             let error = child(
-                &cwd, stdio, terminal, walls, theirs, &trapped, &program, &argv_ptrs, &envp_ptrs,
+                &cwd, entered, stdio, terminal, walls, theirs, &trapped, &program, &argv_ptrs,
+                &envp_ptrs,
             );
             let message = format!("{failure}{error}\n");
             // SAFETY: writing a buffer and leaving without running the parent's code again.
@@ -930,6 +957,10 @@ impl Running {
                 client: self.client.as_deref(),
                 net: self.net.as_ref(),
                 writes: self.options.writes,
+                outside: match &self.options.walls {
+                    Some(walls) => &walls.outside,
+                    None => Outside::unwalled(),
+                },
             };
             self.dispatcher.dispatch(&memory, &session, &mut call)
         };
@@ -1104,7 +1135,8 @@ impl Running {
             }
         };
         if let Err(error) = shadow.flush() {
-            tracing::warn!("could not push local changes before exec: {error}");
+            tracing::warn!("refusing remote command {program}: mirror write-back failed: {error}");
+            return Verdict::fails(error.errno);
         }
         let stdio = (|| -> io::Result<_> {
             let (stdin, borrowed) = self.steal(target, 0)?;
@@ -1119,7 +1151,17 @@ impl Running {
             Err(error) => return Verdict::fails(error.raw_os_error().unwrap_or(libc::EIO)),
         };
         let cwd = procfs::cwd(target).unwrap_or_else(|_| from_os(self.launch.cwd.as_os_str()));
-        let cwd = self.virtual_of(&cwd);
+        let cwd = if self.router.is_remote_path(&cwd) {
+            match shadow.ensure_inside(&local(&cwd), false) {
+                Ok(reached) => match self.router.to_virtual(&reached) {
+                    Some(cwd) => cwd,
+                    None => return Verdict::fails(libc::EXDEV),
+                },
+                Err(error) => return Verdict::fails(error.errno),
+            }
+        } else {
+            cwd
+        };
         let rewrite = |text: &OsStr| to_os(&self.router.rewrite(&from_os(text)));
         let mut argv: Vec<OsString> = argv.iter().map(|a| rewrite(a)).collect();
         if argv.is_empty() {
@@ -1129,7 +1171,11 @@ impl Running {
             .into_iter()
             .map(|(name, value)| (name, rewrite(&value)))
             .collect();
-        let remote_program = to_os(&self.router.rewrite(&self.virtual_of(program)));
+        // The target resolves the executable name.
+        let remote_program = match self.router.to_virtual(program) {
+            Some(path) => to_os(&path),
+            None => rewrite(&to_os(program)),
+        };
         tracing::debug!(
             "pid {pid}: running {:?} on the target (cwd {cwd})",
             argv.first()
@@ -1170,14 +1216,6 @@ impl Running {
             self.on_status(pid, status);
         }
         Verdict::Stall
-    }
-
-    /// The path the target knows `path` by, or `path` where it is this machine's.
-    fn virtual_of(&self, path: &str) -> String {
-        match self.router.place(path) {
-            Place::Mirror { virtual_path, .. } => virtual_path,
-            Place::Local => path.to_owned(),
-        }
     }
 
     fn drain_completions(&mut self) {
@@ -1231,6 +1269,7 @@ impl Running {
 #[allow(clippy::too_many_arguments)]
 fn child(
     cwd: &CString,
+    entered: Option<RawFd>,
     stdio: Option<[RawFd; 3]>,
     terminal: bool,
     walls: Option<&Walls>,
@@ -1261,7 +1300,11 @@ fn child(
                     return Err(io::Error::last_os_error());
                 }
             }
-            if libc::chdir(cwd.as_ptr()) != 0 {
+            let changed = match entered {
+                Some(held) => libc::fchdir(held),
+                None => libc::chdir(cwd.as_ptr()),
+            };
+            if changed != 0 {
                 return Err(io::Error::last_os_error());
             }
             if libc::ptrace(
@@ -1383,10 +1426,27 @@ struct LiveSession<'a> {
     client: Option<&'a RemoteClient>,
     net: Option<&'a NetProxy>,
     writes: bool,
+    /// What judges where the cog may act for the agent: its walls' judge, or, where it puts
+    /// none up, [`Outside::unwalled`].
+    outside: &'a Outside,
 }
 
 fn local(path: &str) -> PathBuf {
     PathBuf::from(to_os(path))
+}
+
+impl LiveSession<'_> {
+    fn mirror_operand(&self, path: &str) -> Option<(&ShadowTree, PathBuf)> {
+        let shadow = self.shadow?;
+        let path = self
+            .router
+            .canonical(&crate::cog::statepaths::abspath(path));
+        self.router
+            .layouts()
+            .iter()
+            .any(|layout| layout.contains(&path, self.router.insensitive()))
+            .then(|| (shadow, local(&path)))
+    }
 }
 
 impl Session for LiveSession<'_> {
@@ -1412,8 +1472,17 @@ impl Session for LiveSession<'_> {
             Place::Local => None,
         }
     }
+    fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool {
+        self.mirror_operand(at).is_none() && self.outside.allows(at, held, write)
+    }
     fn make_parents(&self, path: &str) -> bool {
-        match policy::parents(path) {
+        let made = match self.mirror_operand(path) {
+            Some((shadow, at)) => at
+                .parent()
+                .map_or(Ok(()), |parent| shadow.make_directory(parent).map(drop)),
+            None => policy::parents(path, &|at, held, write| self.may_copy(at, held, write)),
+        };
+        match made {
             Ok(()) => true,
             Err(error) => {
                 tracing::debug!("could not make the directory {path} is answered in: {error}");
@@ -1424,9 +1493,11 @@ impl Session for LiveSession<'_> {
     fn writes(&self) -> bool {
         self.writes
     }
-    fn ensure_path(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow
-            .map_or(Ok(()), |shadow| shadow.ensure_path(&local(path)))
+    fn ensure_path(&self, path: &str) -> Result<String, RemoteError> {
+        self.shadow.map_or_else(
+            || Ok(path.to_owned()),
+            |shadow| shadow.ensure_path(&local(path)),
+        )
     }
     fn ensure_directory(&self, path: &str) -> Result<(), RemoteError> {
         self.shadow
@@ -1436,14 +1507,19 @@ impl Session for LiveSession<'_> {
         self.shadow
             .map_or(Ok(()), |shadow| shadow.ensure_content(&local(path)))
     }
+    fn ensure_inside(&self, path: &str, missing_leaf: bool) -> Result<String, RemoteError> {
+        self.shadow.map_or_else(
+            || Ok(path.to_owned()),
+            |shadow| shadow.ensure_inside(&local(path), missing_leaf),
+        )
+    }
+    fn is_link(&self, path: &str) -> Result<bool, RemoteError> {
+        self.shadow
+            .map_or(Ok(false), |shadow| shadow.is_link(&local(path)))
+    }
     fn note_write(&self, path: &str) {
         if let Some(shadow) = self.shadow {
             shadow.note_write(&local(path));
-        }
-    }
-    fn note_removed(&self, path: &str) {
-        if let Some(shadow) = self.shadow {
-            shadow.note_removed(&local(path));
         }
     }
     fn note_renamed(&self, from: &str, to: &str) {
@@ -1451,14 +1527,12 @@ impl Session for LiveSession<'_> {
             shadow.note_renamed(&local(from), &local(to));
         }
     }
-    fn flush(&self) -> Result<(), RemoteError> {
-        self.shadow.map_or(Ok(()), ShadowTree::flush)
-    }
-    fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-        match self.client {
-            Some(client) => client.call(op, request),
-            // Never asked: no path is the mirror's without one.
-            None => Err(RemoteError::errno(libc::EIO)),
+    fn replay_mutation(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
+        match (self.shadow, self.client) {
+            (Some(shadow), Some(client)) => {
+                shadow.replay_mutation(op, request, |request| client.call(op, request))
+            }
+            _ => Err(RemoteError::errno(libc::EIO)),
         }
     }
     fn redirect(

@@ -195,6 +195,8 @@ class Tallying:
         one already counted is that request again anywhere.
       hour: How many of a row's cache writes went to a one-hour cache, or None for a log that
         never says.
+      tier: The service tier a row's request was served at, as its provider names it (`fast`),
+        "" for the standard one, or None for a log that never says.
     """
 
     kinds: tuple[tuple[str, str], ...]
@@ -204,6 +206,7 @@ class Tallying:
     written: Callable[[dict[str, Any]], float | None]
     everywhere: bool = False
     hour: Callable[[dict[str, Any]], int] | None = None
+    tier: Callable[[dict[str, Any]], str] | None = None
 
 
 @runtime_checkable
@@ -367,7 +370,7 @@ class Described:
         `agent-mixins` gives them.
       reflective: The modes of a reflective tool it takes: `cli`, `mcp`.
       environment: Whether its turns work in an environment.
-      origin: The place it was found in: `local`, `user`, `flowverse` or `builtin`.
+      origin: The place it was found in: `user`, `flowverse` or `builtin`.
       at: Its directory, or the archive holding it.
       order: Where it is offered among the harnesses, lower first; those of one order by id.
     """
@@ -394,6 +397,10 @@ class Registry(Protocol):
 
     def described(self) -> Mapping[str, Described]:
         """Every harness driver found, by id, the nearest of each id: read, not imported."""
+        ...
+
+    def uninstalled(self, name: str) -> str | None:
+        """How to install a project source answering this name, if present."""
         ...
 
     def driven(self, id_: str, *, prepare: bool = False) -> HarnessDriver:

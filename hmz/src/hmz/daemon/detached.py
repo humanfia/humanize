@@ -10,7 +10,6 @@ session and is nobody's child. Never imported: it is a process's first frame.
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import signal
@@ -21,15 +20,6 @@ import time
 #: How long a host process that is done is given to finish backing its epics up before it
 #: goes: within what a stop waits for it, so that a stop is never taken for one that failed.
 BACKING = 15.0
-
-
-class _Terminated(BaseException):
-    """A detached process told to end, on its way out."""
-
-
-def _terminated(_signal: int, _frame: object) -> None:
-    """Ends a detached process by unwinding it."""
-    raise _Terminated
 
 
 def _hosts_in(workspace: str, slot: str) -> None:
@@ -63,10 +53,23 @@ def _hosts_in(workspace: str, slot: str) -> None:
     os.close(writing)
     sys.stdout = sys.stderr = Printed(held)
 
-    def closes(_signal: int, _frame: object) -> None:
-        # Off the signal's frame: closing waits on threads the frame may be holding up.
-        threading.Thread(target=held.close, daemon=True).start()
+    # Closed off the signal's frame -- closing waits on threads that frame may be holding up --
+    # by a thread started here: one started from the frame could fail into what it interrupted.
+    told = threading.Event()
+    terminated: list[bool] = []
 
+    def closes(_signal: int, _frame: object) -> None:
+        # Written down before the event is set: a terminate handled while it is being set,
+        # inside its lock and on this thread, finds it said rather than setting it again.
+        if not terminated:
+            terminated.append(True)
+            told.set()
+
+    def closing() -> None:
+        told.wait()
+        held.close()
+
+    threading.Thread(target=closing, daemon=True, name="humanize-closing").start()
     with contextlib.suppress(OSError, ValueError):
         signal.signal(signal.SIGTERM, closes)
     serves(held, workspace, slot=slot)
@@ -86,14 +89,24 @@ def _reaches_coganchor_as(kind: str) -> None:
     controller.acting_as("worker" if kind == "runner" else "daemon")
 
 
-def _records(record: str, said: dict[str, object]) -> None:
-    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says."""
+def _records(record: str, said: dict[str, object], *, must: bool = False) -> None:
+    """Writes a runner's record whole, as `prot/daemon/schemas/runner-record.schema.json` says.
+
+    Args:
+      record: Where.
+      said: What.
+      must: Whether one that cannot be written raises: as a runner starts, which takes no
+        work its record cannot say it holds.
+    """
     from pathlib import Path
 
     from hmz.atomic import writes
 
-    with contextlib.suppress(OSError):
+    try:
         writes(Path(record), json.dumps(said) + "\n", mode=0o600)
+    except OSError:
+        if must:
+            raise
 
 
 def _runs(workspace: str, slot: str, telling: int) -> None:
@@ -115,23 +128,23 @@ def _runs(workspace: str, slot: str, telling: int) -> None:
         where.hosts(where.at())
         record = str(where.hosted(where.at(), workspace, slot))
         # Never handed down: a CLI it starts that outlived it must not hold its record.
-        lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if where.holding(where.hosted(where.at(), workspace, slot)) is None:
             pid = where.recorded(where.hosted(where.at(), workspace, slot)).get("pid")
             os.write(telling, f"{record} is held by pid {pid or '?'}\n".encode())
             record = ""
             return
+        from hmz.places import data
+
         said = {
             "pid": os.getpid(),
             "started": time.time(),
             "workspace": workspace,
             "slot": slot,
+            "data": str(data()),
             "state": "running",
             "status": None,
         }
-        _records(record, said)
+        _records(record, said, must=True)
         os.write(telling, f"running {os.getpid()}\n".encode())
         os.close(telling)
         telling = -1
@@ -170,15 +183,22 @@ def _main(argv: list[str]) -> None:
     # The daemon's log, kept to put back where a host's failure is written down.
     log = os.dup(2)
     status = 0
+    terminated: list[int] = []
+
+    def terminates(signum: int, _frame: object) -> None:
+        # Written down, for the daemon to stop at its next tick and let go of what it holds;
+        # never raised, which would land wherever this thread stood.
+        if not terminated:
+            terminated.append(signum)
+
     try:
         # A hangup cannot reach a process with no controlling terminal, and this one has
         # none; refusing it as well costs nothing and says what is meant.
         with contextlib.suppress(OSError, ValueError):
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
             # A terminate is this process's own to take, whatever the one that started it
-            # made of one -- ignored, or its own way out: unwound, so that what it holds is
-            # let go.
-            signal.signal(signal.SIGTERM, _terminated)
+            # made of one -- ignored, or its own way out.
+            signal.signal(signal.SIGTERM, terminates)
         from hmz.daemon import routing
 
         _reaches_coganchor_as("daemon")
@@ -189,9 +209,8 @@ def _main(argv: list[str]) -> None:
             with contextlib.suppress(OSError):
                 os.chdir(there)
                 break
-        routing.serves(telling)
-    except _Terminated:
-        pass
+        if not terminated:
+            routing.serves(telling, stopped=terminated)
     except BaseException as why:  # noqa: BLE001 -- the last frame of a process nobody reads
         status = 1
         # Said back down the pipe as well as written down: whoever asked is still waiting,
@@ -213,4 +232,7 @@ def _main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     _main(sys.argv[1:])

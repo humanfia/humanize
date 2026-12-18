@@ -11,7 +11,7 @@ A flow gets one working directory per environment role. From that directory, you
 
 ## Choose a directory type
 
-Declare the mixin for each capability on the role's type. See [Environment roles](/builder/environments) for how roles and mixins work.
+Declare the mixin for each capability on the role's type. See [Environment roles](environments.md) for how roles and mixins work.
 
 | You want | Declare | Call | Removed |
 | --- | --- | --- | --- |
@@ -41,7 +41,7 @@ The examples below use `workspace = envs["workspace"]` and `coder = agents["code
 tree = await workspace.derive_worktree()
 ```
 
-This adds a git worktree to the repository and returns an environment at the new path. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](/tutorials/parallel-worktrees) for a full example.
+This adds a git worktree to the repository and returns an environment at the new path. Git's hooks and file system monitor are turned off while the worktree is added. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](../tutorials/parallel-worktrees.md) for a full example.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
@@ -154,10 +154,10 @@ function = "__init__:guarded"
 Run the flow on a task where the agent's edit breaks a test:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
-![hmz exec runs the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
+![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
 
 The rewind removes both the edit and the new file:
 
@@ -167,7 +167,7 @@ Rewinding restores the checked-out commit, the index, and every file, returning 
 
 `snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` also refuses a ref that is empty or starts with `-`.
 
-You can also rewind to these snapshots manually while the flow runs. See [Snapshots and rewind](/user/snapshots).
+You can also rewind to these snapshots manually while the flow runs. See [Snapshots and rewind](../user/snapshots.md).
 
 ## Storage and cleanup
 
@@ -190,18 +190,18 @@ When the flow ends, only the worktree remains:
 
 Clones and scratch directories stay until the flow call that created them and all child flows finish, or until you stop the epic. The flow waits up to 30 seconds for this cleanup; a slower one finishes in the background.
 
-A [resumable flow](/builder/resumable) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, so destroy unneeded directories yourself.
+A [resumable flow](resumable.md) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, so destroy unneeded directories yourself.
 
 ## Test without git
 
-Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directories, and snapshots in memory without a git repository. See [Test a flow](/builder/testing).
+Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directories, and snapshots in memory without a git repository. See [Test a flow](testing.md).
 
 ## Good to know
 
 - `GitWorktreeEnvMixin` and `GitEnvMixin` require `git` on the machine's PATH and an existing git repository in the workdir. Humanize does not initialize repositories, and refuses the flow with `CapabilityMissing` before running if `git` is missing.
 - A temporary clone requires only `sh` and `cp`, unless the workdir is a linked git worktree, which also requires `git`.
-- Deriving a worktree does not move existing agent sessions into it. Take the next turn inside `with` the worktree, and see [Machines and moving sessions](/builder/machines) for which agents can move conversations across directories.
+- Deriving a worktree does not move existing agent sessions into it. Take the next turn inside `with` the worktree, and see [Machines and moving sessions](machines.md) for which agents can move conversations across directories.
 - Worktrees are not cleaned up automatically, so deriving one per round leaves one per round on disk. Pass a fixed `dir` and remove it yourself, or use a temporary clone.
 - In a container that Humanize starts for the environment, derived directories live inside the container and are removed with it.
 - Type code that only snapshots and rewinds against `RewindableEnvMixin`, the interface `GitEnvMixin` implements, while still declaring `GitEnvMixin` on the role.
-- To use a plain subdirectory under the workdir without a mixin, call `derive_subdir` as shown in [Environment roles](/builder/environments).
+- To use a plain subdirectory under the workdir without a mixin, call `derive_subdir` as shown in [Environment roles](environments.md).

@@ -13,7 +13,7 @@ Keep Humanize on your machine and run the agent's work on an SSH server or in a 
 
 ## What you need
 
-- Humanize on your machine with one coding agent signed in. See [Finish your first task in Humanize Desktop](/tutorials/first-task-desktop).
+- Humanize on your machine with one coding agent signed in. See [Finish your first task in Humanize Desktop](first-task-desktop.md).
 - A Linux or macOS server that `ssh` reaches without asking for a password. This tutorial uses `gpu-box`, a `Host` in `~/.ssh/config`. Test it: `ssh -o BatchMode=yes gpu-box true` must print nothing and exit 0.
 - Your project on the server at `~/shop`.
 - The same coding agent CLI installed and signed in on the server. Step 4 covers the alternative.
@@ -72,7 +72,7 @@ In the terminal interface, type `/env` in the chat to open the same **Files**, *
 
 The harness is the coding agent's CLI. When the CLI is installed on the server, the chat runs it there, next to the project.
 
-Otherwise, Humanize runs its own CLI on your machine with your sign-in, and the files and commands stay on the server. Your machine must run Linux for this. A flow can choose either place for each of its sessions: see [Where the harness runs](/builder/turns#where-the-harness-runs).
+Otherwise, Humanize runs its own CLI on your machine with your sign-in, and the files and commands stay on the server. Your machine must run Linux for this. A flow can choose either place for each of its sessions: see [Where the harness runs](../builder/turns.md#where-the-harness-runs).
 
 ![Two arrangements. With the CLI installed on gpu-box, the harness runs there beside your project. Otherwise, Humanize's own harness runs beside Humanize, and your project stays on gpu-box](/diagrams/tutorials-work-on-a-server-1.svg)
 
@@ -136,7 +136,7 @@ async def on_box(
         await builder.run(task, session=session)
 ```
 
-Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Its `id` is the name you run it by:
+Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/on_box`.
 
 ```toml
 format = "0"
@@ -157,10 +157,10 @@ function = "__init__:on_box"
 From the command line, pass `-e` to fill the `box` row:
 
 ```sh
-hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
-![hmz exec runs the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)
+![hmz run running the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)
 
 To run in the container instead, pass `-e 'box=docker@sandbox/~/shop'`.
 
@@ -174,7 +174,7 @@ To run in the container instead, pass `-e 'box=docker@sandbox/~/shop'`.
 
 ## Next
 
-- [Runtimes: servers, containers and clusters](/user/runtimes): every runtime type and field.
-- [Environments](/user/environments): pick, change and move where a chat or epic works.
-- [Files, changes and terminal](/user/environment-panels): everything the three panes do.
-- [Environment roles](/builder/environments): declare environments in your own flows.
+- [Runtimes: servers, containers and clusters](../user/runtimes.md): every runtime type and field.
+- [Environments](../user/environments.md): pick, change and move where a chat or epic works.
+- [Files, changes and terminal](../user/environment-panels.md): everything the three panes do.
+- [Environment roles](../builder/environments.md): declare environments in your own flows.

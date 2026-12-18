@@ -2,7 +2,7 @@
 
 What the page shows: the Effort level of a new chat's chip in Humanize Desktop's window, the
 `effort` row of the terminal's agent sheet with its rungs dropped under it, the `swarm` row
-that sheet grows for a model that runs a turn as a fleet, and `hmz exec` taking one effort
+that sheet grows for a model that runs a turn as a fleet, and `hmz run` taking one effort
 and refusing a word its coding agent has no rung for. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_efforts.py`.
 
@@ -23,7 +23,7 @@ from e2e.docs import shots
 from e2e.docs.conftest import MODEL
 from e2e.web.doubles_browser import go
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.pick import Agent, Catalogue, Clis
+from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from tests.integration.doubles_tui import on, onto, opens, shows, typed
 
 if TYPE_CHECKING:
@@ -189,7 +189,7 @@ def test_an_effort_is_written_on_a_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",
@@ -206,7 +206,7 @@ def test_a_word_off_the_ladder_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",
@@ -223,7 +223,7 @@ def test_a_swarm_is_refused_where_there_is_none(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

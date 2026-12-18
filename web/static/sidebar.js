@@ -886,7 +886,7 @@ function awaiting() {
  */
 export function epicMenu(run, { rename = null } = {}) {
   const base = hash(pathOf(run))
-  // Going, whether a host holds it or another process does -- `hmz exec`, say.
+  // Going, whether a host holds it or another process does -- `hmz run`, say.
   const going = run.held || run.how === 'running'
   // A chat is its conversation alone: no log of every session, no timeline, no archive to
   // export, and never stopped from here; it is carried on by saying something in it, not resumed

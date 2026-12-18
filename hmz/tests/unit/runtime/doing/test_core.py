@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz import telemetry
 from hmz.coganchor import backends
 from hmz.runtime import (
     Accounts,
@@ -20,7 +21,6 @@ from hmz.runtime import (
     Run,
     Runtimes,
     runner,
-    telemetry,
 )
 from hmz.runtime.settings import Settings
 from tests.unit.runtime import doubles_u12 as doubles
@@ -107,12 +107,6 @@ def test_reporting_starts_where_it_was_answered_yes(
     assert Hmz().reports() is answer
 
 
-def test_a_line_is_read_without_loading_anything() -> None:
-    line = Hmz().read(["-f", "chat", "hello"])
-
-    assert (line.flow, line.task) == ("chat", "hello")
-
-
 @dataclass
 class Made:
     """A runner stood in for: what it was made with."""
@@ -161,6 +155,7 @@ def test_a_runner_is_made_in_this_workspace(making: Making, tmp_path: Path) -> N
         "resume": True,
         "workspace": tmp_path,
         "backup": None,
+        "attempt": "",
     }
 
 
@@ -179,6 +174,7 @@ def test_a_runner_of_no_workspace_named_runs_wherever_humanize_is(
         "resume": False,
         "workspace": None,
         "backup": None,
+        "attempt": "",
     }
 
 

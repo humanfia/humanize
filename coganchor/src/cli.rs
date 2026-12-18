@@ -113,6 +113,9 @@ pub struct CogMode {
     /// (--plain) Answer absolute path FROM with TO, never from a copy; repeatable.
     #[arg(long = "redirect", value_name = "FROM=TO", requires = "plain")]
     pub redirects: Vec<String>,
+    /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
+    #[arg(long, value_name = "DIR", requires = "plain")]
+    pub stage: Option<String>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -205,6 +208,9 @@ pub struct CogArgs {
     /// --map and --redirect.
     #[arg(long)]
     pub plain: bool,
+    /// Where a plain turn walled in by nothing keeps the copies --map answers reads with.
+    #[arg(long, requires = "plain", value_name = "DIR")]
+    pub stage: Option<String>,
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
@@ -311,12 +317,23 @@ pub struct FenceArgs {
     /// The fence, as JSON, or @PATH for a file holding it.
     #[arg(long, value_name = "JSON")]
     pub policy: Option<String>,
-    /// Inside a network namespace bubblewrap made: carry loopback through DIR.
-    #[arg(long, value_name = "DIR")]
-    pub relay: Option<String>,
+    /// Run as bubblewrap's PID 1, carrying the fence's proxy out through DIR if given.
+    #[arg(long, value_name = "DIR", num_args = 0..=1, requires = "report")]
+    pub relay: Option<Option<String>>,
+    /// (--relay) The descriptor to say on why the program is not started.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub report: Option<i32>,
+    /// (--relay) The socket each connection taken at a port the program listens on is handed
+    /// over, with the port it was taken at.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub inward: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
+    /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
+    /// program connect to.
+    #[arg(long, value_name = "SOCKET")]
+    pub callback: Option<String>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

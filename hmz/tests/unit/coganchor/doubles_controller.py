@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from hmz.coganchor import controller
 from hmz.rpc.errors import Code, RpcError
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ class FakePeer:
             raise ConnectionResetError("closed")
         said = dict(params or {})
         if method == "session.hello":
-            return {"version": "coganchor 0", "protocol": "2.0.0", "pid": 7}
+            return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 7}
         self.far.calls.append((method, said))
         failure = self.far.failing.get(method)
         if failure is not None:
@@ -420,8 +421,6 @@ def controlled(monkeypatch: pytest.MonkeyPatch, far: Far | None = None) -> Far:
     Returns:
       The target, made fresh where none was given.
     """
-    from hmz.coganchor import controller
-
     held = Far() if far is None else far
 
     def dial(serve: Callable[[Any], None]) -> FakePeer:

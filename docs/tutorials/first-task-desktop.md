@@ -25,7 +25,7 @@ Humanize Desktop is a window onto the Humanize CLI, `hmz`, which runs a coding a
 On a Mac, install `hmz` in a terminal:
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
 On Windows, skip this step. The app installs `hmz` in WSL. If you do not have WSL yet, run `wsl --install` in PowerShell first.
@@ -39,7 +39,7 @@ npm i -g @anthropic-ai/claude-code
 claude auth login
 ```
 
-Skip this step if a coding agent CLI is already signed in. See [Coding agents](/user/agents) for other harnesses.
+Skip this step if a coding agent CLI is already signed in. See [Coding agents](../user/agents.md) for other harnesses.
 
 ## 3. Install the app
 
@@ -153,7 +153,7 @@ The agent's changes are now in your project folder.
 
 ## Next
 
-- [Humanize Desktop](/user/desktop): learn what else the app does and how to troubleshoot startup issues.
-- [Find and install flows](/user/flows): browse, update, and add your own flows.
-- [Budgets](/user/budgets): see all limit types and what happens when a run reaches one.
-- [Leave a long task running overnight](/tutorials/overnight-run): close the window and return to a finished run.
+- [Humanize Desktop](../user/desktop.md): learn what else the app does and how to troubleshoot startup issues.
+- [Find and install flows](../user/flows.md): browse, update, and add your own flows.
+- [Budgets](../user/budgets.md): see all limit types and what happens when a run reaches one.
+- [Leave a long task running overnight](overnight-run.md): close the window and return to a finished run.

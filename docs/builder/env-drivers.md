@@ -57,7 +57,7 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 
 What a role does on the machine -- a shell, files, git, temporary copies, scratch directories --
 needs no mixin listed: every driver meets those through coganchor. The whole format is
-[`hmz.toml`](/reference/hmz-toml#env-driver).
+[`hmz.toml`](../reference/hmz-toml.md#env-driver).
 
 ## The interface
 
@@ -90,8 +90,8 @@ runtime may leave it out. A key the model does not declare is refused, so a miss
 said rather than ignored. `Config.name` is the runtime's name, filled in by hmz.
 
 The model's JSON Schema is the form the terminal interface and the web page draw for a runtime:
-the daemon's `runtimes.drivers` (and `hmz runtimes drivers`) hands it out for every driver.
-`hmz runtimes add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
+the daemon's `runtimes.drivers` (and `hmz runtime drivers`) hands it out for every driver.
+`hmz runtime add <id> <runtime> FIELD=VALUE...` and `runtimes.set` write a runtime once the
 `Config` has read it, refusing it in the `Config`'s own words otherwise.
 `hints(...)`, as a field's `json_schema_extra`, says how to draw it:
 
@@ -168,7 +168,7 @@ terminals there go over an anchor coganchor ships through that target: the machi
 | `exec://<name>?argv=<word>&argv=<word>…` | Any machine a command line enters: the `argv` words, URL-quoted, are put in front of every command run there. See [A machine a command line enters](#a-machine-a-command-line-enters). |
 | `exec` | For a `CanExec` driver: hmz spells it as an `exec://` target whose prefix is its bridge. See [A machine only an SDK reaches](#a-machine-only-an-sdk-reaches). |
 
-The full spelling of each is in [Target spellings](/reference/environments#target-spellings).
+The full spelling of each is in [Target spellings](../reference/environments.md#target-spellings).
 
 A field of `resources` the driver leaves unset is read off the machine once it is reached.
 Set what you limited and leave the rest: a container given `--memory` and no `--cpus` says
@@ -222,8 +222,8 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
   somewhere else is refused. hmz's own drivers, modules of hmz named whole, put nothing on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
-  on the daemon's `PATH`. `hmz env-drivers install` installs them; a driver found in a
-  workspace has them installed the first time it is loaded.
+  on the daemon's `PATH`. `hmz driver env install` prepares them. If missing, they are
+  installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
   driver makes in one call is the same loop's in the next. It may remember what it brought
@@ -231,8 +231,9 @@ report how opening goes with `req.progress`, and anything else with `logging`, n
 - A driver that loaded is kept for as long as the process runs. Edit it, or install it again,
   and the daemon says once in its log that it is called as it was until hmz is restarted.
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
-  for every command there, which loads the driver again and calls `exec`. The bridge is handed
-  the package, the runtime's name and the handle -- not the runtime's settings.
+  for every command there, which loads the driver again and calls `exec`. The host passes
+  the selected package and its dependency site, the runtime name and the handle. Python
+  starts with `-P` so it does not prepend the working directory to the module search path.
 
 ## Sharing a runtime between runs
 
@@ -848,9 +849,9 @@ Install it, then name it on `-e`. A path to a directory or archive starts with `
 `/`:
 
 ```sh
-hmz env-drivers install ./drivers/dexec
-hmz env-drivers install ./drivers/skybox
-hmz env-drivers list
+hmz driver env install ./drivers/dexec
+hmz driver env install ./drivers/skybox
+hmz driver env list
 ```
 
 ```text
@@ -905,8 +906,8 @@ api_key = "sky-test-key"
 ```
 
 ```sh
-hmz exec -f probe -e box=dexec/work -p budget.duration=10m "probe"
-hmz exec -f probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=dexec/work -p budget.duration=10m "probe"
+hmz run -f @local/probe -e box=skybox@lab/~/work -p budget.duration=10m "probe"
 ```
 
 ```text
@@ -942,31 +943,36 @@ declare only the mixins the driver's `env-mixins` lists, and a pool only the cap
 allows: `compute` takes `ComputeEnvPoolMixin` and below, not `GPUEnvPoolMixin`. A flow naming a
 driver nobody has installed, or a mixin its driver does not serve, is refused with
 `FlowDefinitionError` when it is read. See
-[Driver-typed roles](/reference/environments#driver-typed-roles).
+[Driver-typed roles](../reference/environments.md#driver-typed-roles).
 
 ## Publish and install
 
-A driver is found in four places. Of two drivers of one id, the nearer wins:
+A project can keep sources in `.hmz/envdrivers/`. Listing reads their manifests and
+shows them as skipped. Review the code before running
+`hmz driver env install ./.hmz/envdrivers/ID`. This installs an independent copy
+for all projects. It must contain no symbolic links or local dependency references.
+Reinstall after edits and restart any process that loaded the previous copy.
+
+Active drivers are found in three places. Of two drivers of one id, the nearer wins:
 
 | Place | Where | How it gets there |
 | --- | --- | --- |
-| `local` | `.hmz/envdrivers/` of the workspace | Put it there: it is used as it is. |
-| `user` | `~/.local/share/hmz/envdrivers/` | `hmz env-drivers install` of a path or URL. |
-| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz env-drivers install @<verse>/<id>`. |
+| `user` | `~/.local/share/hmz/envdrivers/` | `hmz driver env install` of a path or URL. |
+| `flowverse` | `~/.local/share/hmz/flowverses/<verse>/envdrivers/` | `hmz driver env install @<verse>/<id>`. |
 | `builtin` | Inside hmz | Shipped with it. |
 
-`hmz env-drivers install` takes:
+`hmz driver env install` takes:
 
 | Source | Example |
 | --- | --- |
-| A directory | `hmz env-drivers install ./sandbox-driver` |
-| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz env-drivers install ./sandbox-driver.tar.gz` |
-| A git repository | `hmz env-drivers install git+https://github.com/alex/sandbox-driver@v1.0.0` |
-| An archive's URL | `hmz env-drivers install https://example.com/sandbox-driver.tar.gz` |
-| A flowverse's entry | `hmz env-drivers install @team/sandbox --version v1.0.0` |
+| A directory | `hmz driver env install ./sandbox-driver` |
+| An archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) | `hmz driver env install ./sandbox-driver.tar.gz` |
+| A git repository | `hmz driver env install git+https://github.com/alex/sandbox-driver@v1.0.0` |
+| An archive's URL | `hmz driver env install https://example.com/sandbox-driver.tar.gz` |
+| A flowverse's entry | `hmz driver env install @team/sandbox --version v1.0.0` |
 
 Installing copies the driver in place of one installed under the same id, with
-its dependencies; `hmz env-drivers remove <id>` takes it away. Neither runs while an epic is going.
+its dependencies; `hmz driver env rm <id>` takes it away. Neither runs while an epic is going.
 
 To publish one in a flowverse, put the driver's directory, or a ref to it naming its
 repository, in the flowverse's `flows` directory beside its flows:
@@ -981,7 +987,7 @@ url = "git+https://github.com/alex/sandbox-driver"
 ```
 
 A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has them. See
-[Publish and version a flow](/builder/publishing).
+[Publish and version a flow](publishing.md).
 
 ## Read hmz's own
 
@@ -999,7 +1005,7 @@ hmz's own drivers are short reads, in
 
 ## Next
 
-- [Environment roles](/builder/environments): declare the environments a flow works in.
-- [Pools](/builder/pools): acquire environments as the flow goes.
-- [`hmz.toml`](/reference/hmz-toml#env-driver): every key of a driver's `hmz.toml`.
-- [Environments and runtimes](/reference/environments): the `-e` grammar and target spellings.
+- [Environment roles](environments.md): declare the environments a flow works in.
+- [Pools](pools.md): acquire environments as the flow goes.
+- [`hmz.toml`](../reference/hmz-toml.md#env-driver): every key of a driver's `hmz.toml`.
+- [Environments and runtimes](../reference/environments.md): the `-e` grammar and target spellings.

@@ -698,8 +698,8 @@ class DevinAgent(AgentBase):
         {"input", "output", "cache_read", "cache_write"}
     )
 
-    def __init__(self, config: DevinAgentConfig) -> None:
-        super().__init__(config)
+    def __init__(self, config: DevinAgentConfig, *, name: str | None = None) -> None:
+        super().__init__(config, name=name)
         self._isolated_dir: Path | None = None
         self._isolated_file: Path | None = None
         self._cleanup: weakref.finalize[Any, Any] | None = None
@@ -724,7 +724,8 @@ class DevinAgent(AgentBase):
         if not use_isolated:
             return ""
         if self._isolated_file is None or not self._isolated_file.is_file():
-            directory = Path(tempfile.mkdtemp(prefix="hmz.devin."))
+            # Among what is given its CLI to load, which only this agent's processes read.
+            directory = Path(tempfile.mkdtemp(prefix="hmz.devin.", dir=self.given()))
             cfg_file = directory / "config.json"
             cfg_file.write_text(json.dumps(_ISOLATED_CONFIG), encoding="utf-8")
             self._isolated_dir = directory

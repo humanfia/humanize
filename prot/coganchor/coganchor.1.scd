@@ -8,7 +8,7 @@ coganchor - run agents beside their work and serve that work from the machine it
 
 *coganchor* [*--no-ssh-reuse*] *cog* *--listen* unix:_path_ *--record* _path_ [*--idle* _seconds_] [*--log-level* _level_]
 
-*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--log-level* _level_] [*--*] _program_ [_arg_...]
+*coganchor* [*--no-ssh-reuse*] *cog* *--plain* [*--fence* _json_] [*--sandbox* _backend_] [*--map* _from_*=*_to_]... [*--redirect* _from_*=*_to_]... [*--stage* _dir_] [*--log-level* _level_] [*--*] _program_ [_arg_...]
 
 *coganchor* [*--no-ssh-reuse*] *anchor* *--control* stdio|tcp:[_host_:]_port_ [*--export* _virtual_[:_real_]]... [*--log-level* _level_]
 
@@ -28,6 +28,11 @@ coganchor - run agents beside their work and serve that work from the machine it
 and *internal*. No mode, or an unknown one, is a usage error. The help lists
 *cog*, *anchor*, *controller* and *attach*. *internal* is reserved for *coganchor*
 starting itself and is not an interface.
+
+Every mode first sets the process's core size limit (*RLIMIT_CORE*), soft and
+hard, to one byte, or to zero where its hard limit is zero; every program
+*coganchor* starts inherits it. Where the limit cannot be set, the mode logs
+why and goes on.
 
 *controller*
 	The one process other programs of the user speak to. It serves the
@@ -51,8 +56,13 @@ starting itself and is not an interface.
 	A node serving the files, commands and TCP connections of the machine it
 	runs on, under its exports. Every path a request names is resolved
 	through the exports, longest virtual path first; a path outside every
-	export is refused with EACCES. An export bounds only the paths a request
-	names: an anchor runs any command it is asked to. Under *--control
+	export is refused with EACCES. Each export's real directory is held open
+	from when the exports are given, and every file operation resolves its
+	paths beneath it one component at a time: a path a symbolic link would
+	lead out of its export is refused with EXDEV before anything is done, an
+	absolute link target counting as inside only where it names a path below
+	the export's real path as given. An export bounds only the paths a
+	request names: an anchor runs any command it is asked to. Under *--control
 	stdio* it serves one control channel on standard input and output and
 	exits 0 when that ends. Under *--control tcp:*... it first reads one line
 	{"secret": _text_} from standard input, then closes it, serves each
@@ -84,7 +94,8 @@ starting itself and is not an interface.
 	Run on a machine, by the controller down that machine's road: makes
 	standard input and output a control channel to the user's shared anchor
 	of the machine, the one listening on _anchor.sock_ in the machine
-	directory (see FILES). Where the anchor listening there runs a build
+	directory (see FILES). It first verifies the listener's user id and exits
+	1 if verification fails. Where the anchor listening there runs a build
 	whose *digest* (in its record) is not this program's, it sends that
 	anchor SIGUSR1 and starts one of its own build in its place; where none
 	listens, it starts one, as *coganchor anchor --listen*
@@ -115,20 +126,10 @@ starting itself and is not an interface.
 	idling, draining on SIGUSR1 and stopping on SIGTERM or SIGINT exactly as
 	*anchor --listen* does; it also collects every process its turns leave
 	behind whose parent has gone. Each connection to _path_ from a process of
-	the same user begins with a line saying what it is: a control channel's
-	is its *node.hello* call; a callback connection's is
-	{"jsonrpc":"2.0","method":"callback.hello","params":{"token":_token_,"kind":_kind_}},
-	_kind_ one of *tools*, *cli*, *hook* and *said*; a connection whose first
-	line is anything else, or that sends none within 30 seconds, is closed.
-	A callback connection whose _token_ is not that of a turn still running
-	(see *--callbacks*) is closed without a byte written to it. Otherwise
-	every further line it sends, up to 33554432 bytes, is handed in order,
-	without its line feed, to the controller of the turn's channel as
-	*turn.callback* (_control.openrpc.json_), the next only once the one
-	before has been answered; a line it is answered with is written back with
-	a line feed, and a refusal closes the connection. The connection is closed
-	once it has ended its writing half and its last line has been answered,
-	and as its turn ends. Each control channel has its own edges, state and turns,
+	the same user is a control channel and begins with its *node.hello*
+	call; a connection whose first line is anything else, a callback
+	connection's among them (see *--callbacks*), or that sends none within 30
+	seconds, is closed. Each control channel has its own edges, state and turns,
 	which end with it and with no other channel; a turn ends with its
 	*turn.stop* and with no other turn, and many turns ride one edge, each in
 	a scope of its own. A turn is started by
@@ -157,11 +158,30 @@ starting itself and is not an interface.
 	errno; a modified file reaches the target before any command runs there
 	and when the turn ends; a change made on the target by anything else is
 	visible no later than the end of the next command the turn runs there.
+	The cog performs mirror I/O beneath the mirror's open root and checks
+	the operands of filesystem requests before sending them. The target
+	resolves program names when it starts a remote command. If a mirror
+	filesystem lookup would leave the mirror, the cog returns EXDEV and
+	sends no request through that link. It can
+	still inspect, unlink, or rename the link entry. A no-follow change to
+	the times or mode of a symbolic link runs locally. A hard link whose
+	source is itself a symbolic link fails with EOPNOTSUPP unless the call
+	asks to follow it. These operations on regular files are replayed.
+	While write-back fails, replayed mutations, uncached directory listings
+	and remote commands fail. A removal skips write-back of its own entry
+	and flushes other dirty files. A refused removal keeps the pending
+	write. A final write-back failure fails the turn.
+	The kernel resolves the agent's native syscalls with the agent's
+	permissions and any configured fence, including attribute reads and
+	watches. Do not change the local copy from outside the session while a
+	turn runs.
 	Losing the target fails only the work that needs the target. Ownership,
 	devices, extended attributes and directory times MAY be left uncarried.
 	A mirrored session needs a harness machine running Linux on x86-64 or
-	aarch64, and fails before the agent runs with *a mirrored session needs
-	Linux on x86-64 or aarch64* otherwise.
+	aarch64 with */proc* mounted for the cog's PID namespace, and fails before
+	the agent runs with *a mirrored session needs Linux on x86-64 or aarch64*
+	on an unsupported platform or *cannot start the supervisor in this PID
+	namespace:* _why_ if the cog cannot verify the mount.
 
 	A plain turn (the turn option *plain*) runs its program on this machine
 	as it is, no target and no mirror, held as *--plain* holds it below, in
@@ -177,13 +197,24 @@ starting itself and is not an interface.
 	(Landlock, or bubblewrap, on Linux; Seatbelt on macOS), its scratch as
 	*TMPDIR*, *TMP* and *TEMP* and, where the fence cuts the network, a
 	loopback proxy passing only the fence's hosts as every client's proxy.
+	An open fence (_openrpc.json_ *Fence*) holds nothing, and is as none given.
+	On macOS a non-open fence keeps the program out of Humanize's shared ssh
+	control directories of the user's, as a non-open fence under bubblewrap
+	hides them, and holds them at their names. Its profile also denies
+	outbound Unix stream connections beneath them and beneath each machine
+	directory of the user's that the fence excludes (_openrpc.json_ *Fence*),
+	except to the callback socket allocated to this turn (see *--callbacks*).
+	Seatbelt holds that denial where this release's checks on macOS have
+	shown that it does. A fence whose callback allocation cannot be
+	established is refused.
 	Given *--map* or *--redirect*, every path the program and everything it
 	starts name that one of them answers is replaced by its answer before the
-	call runs, and a call whose path cannot be replaced fails with EIO; this
-	needs Linux on x86-64 or aarch64 and a kernel that lets the cog trace the
-	program, and fails before the program runs with *coganchor cog: nothing
-	could supervise it:* _why_ and status 1 otherwise. Whatever the program
-	started that still runs when the program ends is killed then.
+	call runs, and a call whose path cannot be replaced fails with EIO.
+	The turn fails before the program runs with *coganchor cog: nothing
+	could supervise it:* _why_ and status 1 unless the cog runs on x86-64 or
+	aarch64 Linux, can trace the program, and can verify that */proc* belongs
+	to its PID namespace. Whatever the program started that still runs when
+	the program ends is killed then.
 
 Every failure that ends a mode with status 1 writes *hmz:* _reason_ and a line
 feed to standard error. Log lines go to standard error as _YYYY-MM-DD
@@ -210,7 +241,9 @@ channel.
 *--socket* _path_
 	The Unix-domain stream socket to serve, created with mode 0600 in place of
 	whatever is there. Its directory MUST be owned by the user and writable by
-	no other user. A connection from another user id is closed.
+	no other user. Both ends require a kernel-reported matching peer user id.
+	On failure each closes the connection before exchanging application
+	bytes. A client neither waits for nor starts a replacement controller.
 
 *--record* _path_
 	The record file; see FILES. While another process holds _path_*.lock*,
@@ -244,7 +277,8 @@ channel.
 	Repeatable; split at the first *:*, _real_ defaulting to _virtual_. An
 	anchor given exports serves those alone, in every scope, and refuses
 	exports from its control channel; one given none serves in each scope
-	what *scope.open* gives it.
+	what *scope.open* gives it. Each _real_ is a directory held open while
+	it is served; one that cannot be opened is a usage error.
 
 ## attach anchor, attach cog
 
@@ -267,8 +301,8 @@ channel.
 
 *--plain*
 	Run _program_ here as it is (see *cog* above); takes only *--fence*,
-	*--sandbox*, *--map*, *--redirect* and *--log-level*, each as the turn
-	option of its name.
+	*--sandbox*, *--map*, *--redirect*, *--stage* and *--log-level*, each as
+	the turn option of its name.
 
 ## turn options
 
@@ -290,6 +324,9 @@ against the turn's *cwd* where it has one.
 	mirrors in *mirrors*, both refused unless the far user's alone under
 	*owned=1*; with no *argv*, each command runs here as it is. Values are
 	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
+	Choose a *cache* directory only Humanize uses. Fences on the target
+	exclude a separate *cache* from broader grants only if the far user owns
+	it, nobody else can write it and it is neither */* nor that user's home.
 	An ssh target passes command arguments intact through a sh-family or
 	csh-family account shell, including quotes, exclamation marks, leading
 	equals signs and newlines.
@@ -311,7 +348,9 @@ against the turn's *cwd* where it has one.
 	_path_*:* _why_ where it is not a directory or cannot be made.
 
 *--local-path* _path_
-	Repeatable. A path answered by the harness machine.
+	Repeatable. A path answered by the harness machine and preserved by
+	mirror listings. A directory retained for a local path yields EBUSY
+	to mirror operations if the target lists a file or link in its place.
 
 *--local-exec* _path_
 	Repeatable. A program run on the harness machine.
@@ -328,11 +367,20 @@ against the turn's *cwd* where it has one.
 	it no more than 1 second older than _to_, and a call that could change
 	it reaches _to_ itself; what such a call writes is read back from then
 	on. Directories, links, files over 1 MiB and names ending in *.lock* are
-	never copied.
+	never copied. A mapped file inside the mirror is read in place. A rename
+	or hard link involving a mirror operand uses the native filesystem
+	operation. The copies are kept in _stage_ of the fence (_openrpc.json_
+	*Fence*) where it names one, else in its *tmp*; walled in by nothing, in
+	*--stage* where given, else in *staged* of this machine's directory.
+
+*--stage* _dir_
+	Absolute. Under *--plain*: where a program walled in by nothing keeps the
+	copies *--map* answers reads with. A plain cog that bubblewrap runs inside a
+	wall is given the fence's _stage_, or else the wall's *tmp*.
 
 *--plain*
 	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,
-	*--map* and *--redirect*. Any other turn option is refused.
+	*--map*, *--redirect* and *--stage*. Any other turn option is refused.
 
 *--sandbox* auto|landlock|bwrap
 	Under *--plain*, on Linux: what puts the fence up, as *fence.able*
@@ -376,11 +424,27 @@ against the turn's *cwd* where it has one.
 
 *--project* _name_*=*_dir_
 	Repeatable, under *--native*; _dir_ absolute. A project directory kept for
-	the program.
+	the program. Each regular file beneath _dir_ is carried to the target,
+	read from _dir_ one component at a time through no symbolic link; a
+	symbolic link beneath it is not carried. The turn fails on a file larger
+	than 1 MiB, one that is no longer a regular file when it is read, or one
+	that is a store of Humanize's own. A file holding a refresh token is
+	written back from the target's copy as the turn ends, in the directory it
+	was read from and through no symbolic link, where that copy is no larger
+	than 1 MiB and the file still holds what was carried.
 
 *--bring* _name_*/*_path_*=*_dir_
 	Repeatable, under *--native*. A file brought back from the target;
-	_path_ relative without *..*, _dir_ absolute.
+	_path_ relative without *..*, _dir_ absolute. What is brought back is
+	unpacked beneath _dir_ (made, with any missing directory above it, where
+	missing), each member reached from _dir_ one component at a time through
+	no symbolic link: a member whose way passes through a symbolic link is
+	refused, which stops the unpacking there. A directory is made in place.
+	A file, a symbolic link or a hard link is made under a name of its own,
+	*.hmz.*_hex_*.new*, in the directory it lands in, and renamed over what
+	is there, which stays as it was where the member cannot be made; a file
+	or a hard link is given its mode and times first, and a symbolic link
+	neither.
 
 *--tell* _dir_
 	Under *--native*; absolute. Where the target's program is told its state
@@ -391,7 +455,13 @@ against the turn's *cwd* where it has one.
 	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, the
 	string-list keys *rewrites*, *private*, *made*, *kept*, the pair-list keys
 	*outside*, *skills*, *merges* and the triple-list key *records*; the
-	first seven are required.
+	first seven are required. For a supervised turn it is built in a
+	directory of its own in _machine_*/homes* (see FILES), outside any fence,
+	so a supervised turn takes *--home* or *--fence*, never both. Under
+	*--native* it is built in the turn's directory on the target, and the
+	files of each *skills* directory are carried there as those of a
+	*--project* directory are, whatever their size; a relative *skills* path
+	is taken from the turn's directory.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the
@@ -421,30 +491,67 @@ against the turn's *cwd* where it has one.
 	Give the turn a callback token of its own: at least 128 random bits as
 	lowercase hex, which no other turn has and which ends with the turn. The
 	turn's program is given *HMZ_CALLBACK* (see ENVIRONMENT), and a directory
-	of the turn's own, mode 0700, removed as the turn ends, put first on its
-	*PATH* ahead of every *--path*, and, for a turn with a target, among its
-	*--local-path* and *--local-exec* paths; a fence the turn is held to lets
-	the program read it and this program. The directory holds *coganchor*,
+	of the turn's own in *tmp* of the machine directory (see FILES), mode
+	0700, held locked while the turn runs and removed as it ends, put first
+	on its *PATH* ahead of every
+	*--path*, and, for a turn with a target, among its *--local-path* and
+	*--local-exec* paths; a fence the turn is held to lets the program read
+	its directory and this program, and connect to its own allocated
+	callback socket. A file grant alone authorizes no socket exception. Its
+	socket (see below) is bound however long its path: one longer than an
+	address holds is bound through the directory, and the callback programs
+	reach it from inside its directory; the preload cannot. The directory
+	holds *coganchor*,
 	this program, which run as *coganchor internal tools*, *coganchor internal
 	hook* or *coganchor internal cli --name* _name_ [*--* _word_...] from
 	anything under the turn makes a callback connection of the kind its name
 	says to the socket *HMZ_CALLBACK* names, found in its own environment or,
 	where that has none, in that of the nearest process above it that has
-	one: *tools* carries its standard input to the connection and the
-	connection to its standard output, as they come, until either ends;
+	one. Before searching its ancestors on Linux, the callback program verifies
+	that */proc* belongs to its PID namespace; if verification fails, it
+	writes the reason to standard error and cannot connect. *tools* carries its
+	standard input to the connection and the connection to its standard
+	output, as they come, until either ends;
 	*hook* sends its standard input as one line and writes the line it is
 	answered with to standard output; *cli* sends
 	{"name": _name_, "argv": [_word_, ...]} and exits with the *code* of the {"code", "out", "err"} it
 	is answered with, having written *out* to standard output and *err* to
-	standard error. Each exits 1 where it cannot connect or is answered
-	nothing. Under *--native* the directory is made on the target, by
-	*coganchor internal relay* run there beside the program as a command of
-	the turn's own with the program the target's anchor serves from
-	(*node.proto*, *HelloReply.exe*): it binds a socket in the directory,
-	which *HMZ_CALLBACK* names there with the turn's token, and carries every
-	connection made to it to the cog's socket, the cog reading its first
-	line as that of any other; the directory and the socket are removed as
-	the turn ends.
+	standard error. Each exits 1 where it cannot connect or what listens
+	there is another user's, and *hook* and *cli* where the connection
+	fails. Where it closes without a line, *hook* writes nothing and exits 0,
+	and *cli*, as for a line that is not {"code", "out", "err"}, exits 1. For
+	a call whose *hook_event_name* is *PreToolUse*, *hook* exits 0 in every
+	case, and where it cannot connect or what listens there is another
+	user's, the connection fails or closes without a line, or the line is
+	not *{}* or an object holding only *hookSpecificOutput* (*hookEventName*
+	*PreToolUse* with *permissionDecision* *deny* and a string
+	*permissionDecisionReason*, a string *additionalContext*, or both), it
+	writes instead {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+	"permissionDecision": "deny", "permissionDecisionReason": _reason_}} and a
+	line feed.
+
+	The directory also holds *s*, the turn's socket, on which the cog serves
+	the turn's callback connections while it runs, and nothing else. Each
+	begins with the line
+	{"jsonrpc":"2.0","method":"callback.hello","params":{"token":_token_,"kind":_kind_}},
+	_kind_ one of *tools*, *cli*, *hook* and *said*; a connection whose first
+	line is anything else, whose _token_ is not the turn's, or that sends
+	none within 30 seconds, is closed without a byte written to it.
+	Otherwise every further line it sends, up to 33554432 bytes, is handed
+	in order, without its line feed, to the controller of the turn's channel
+	as *turn.callback* (_control.openrpc.json_), the next only once the one
+	before has been answered; a line it is answered with is written back
+	with a line feed, and a refusal closes the connection. The connection is
+	closed once it has ended its writing half and its last line has been
+	answered, and as its turn ends. Under *--native* the directory is made in
+	*tmp* of the target's machine directory, by *coganchor internal relay*
+	run there beside the program as a command of the turn's own with the
+	program the target's anchor serves from (*node.proto*,
+	*HelloReply.exe*): it binds the socket *s* in the directory, which
+	*HMZ_CALLBACK* names there with the turn's token, and carries every
+	connection made to it to the cog, which serves it as one made to the
+	turn's socket; the directory and the socket are removed as the turn
+	ends.
 
 *--cli* _name_
 	Repeatable, with *--callbacks*; one file name, not beginning with *.*.
@@ -479,7 +586,9 @@ against the turn's *cwd* where it has one.
 *126*
 	*cog --plain*, or the *exit_code* of a plain turn: the fence could not be
 	put up; *coganchor cog:* _why_ is written to its standard error and the
-	program never ran.
+	program never ran. Under *--native*, a turn's status where the target
+	could not put its program's fence up: *hmz internal fence:* _why_ is
+	written to the program's standard error, and the program never ran.
 
 *127*
 	*cog --plain*, or the *exit_code* of a plain turn: the program could not
@@ -494,8 +603,9 @@ No option and no secret is read from an environment variable. The variables
 
 *HMZ_CALLBACK*
 	Set on the program of a turn with *--callbacks* to _token_*:*_socket_:
-	the turn's callback token and the absolute path of the cog's socket,
-	or, under *--native*, of its relay's on the target.
+	the turn's callback token and the absolute path of the turn's socket,
+	*s* in its directory (see *--callbacks*), or, under *--native*, of its
+	relay's on the target.
 
 # FILES
 
@@ -535,12 +645,25 @@ _machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_
 	The socket, record, lock and log of the user's shared cog of the
 	machine, as *attach cog* starts it.
 
-_tmp_*/hmz.*_XXXXXX_*/*
-	The directory of a turn with *--callbacks*, in the cog's temporary
-	directory, or, under *--native*, the target's (in _/tmp_ where a socket
-	in the temporary directory's would not fit): *coganchor*, a symbolic link
-	to this program; one program per *--cli*; *said.cjs* under *--preload*;
-	and, under *--native*, *s*, the relay's socket.
+_machine_*/homes/hmz.*_XXXXXXXX_*/*
+	The directory a supervised turn's *--home* is built in, mode 0700, held
+	with an exclusive flock(2) while the turn runs and removed with it. One
+	left unlocked by a turn that was killed is removed as a later one is made.
+
+_machine_*/staged/hmz.*_pid_*-*_XXXXXXXXXXXXXXXX_*-*_XXXXXXXX_*/*
+	The copies *--map* answers reads with for a program walled in by nothing
+	and given no *--stage*, each _X_ a hexadecimal digit: mode 0700, removed as
+	it ends, or as a later run finds the process _pid_ gone.
+
+_machine_*/tmp/*_XXXXXX_*/*
+	The directory of a turn with *--callbacks*, six random characters in
+	*tmp* of the cog's machine directory or, under *--native*, of the
+	target's, which is made mode 0700 where it is missing and refused where
+	it is not a directory of the user's alone: *coganchor*, a symbolic link to
+	this program; one program per *--cli*; *said.cjs* under *--preload*; and
+	*s*, the turn's socket: the cog's, or, under *--native*, the relay's. One
+	that whatever made it left behind, no process holding it locked, is
+	removed once older than 60 seconds, when the next is made there.
 
 The socket, the record and the lock have their modification time renewed at
 least every 3600 seconds while the mode runs. The socket is removed on exit,

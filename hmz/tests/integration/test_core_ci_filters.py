@@ -14,7 +14,6 @@ of its topic, or of the page's node tests lists that document.
 from __future__ import annotations
 
 import ast
-import json
 import re
 from functools import cache
 from pathlib import Path
@@ -29,8 +28,10 @@ ROOT = Path(__file__).resolve().parents[3]
 #: The tests of every topic, and the doubles they share.
 HERE = Path(__file__).parent
 
-#: The workflow that holds the filters, and the shards the `tests` job runs them in.
+#: The workflow that holds the filters, and the file that holds the shards the `tests` job runs
+#: them in.
 SUITE = ROOT / ".github/workflows/suite.yml"
+SHARDS = ROOT / ".github/test-shards.yml"
 
 #: The topics, as `hmz/tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -201,22 +202,17 @@ def test_the_page_runs_when_the_prot_its_tests_read_changed() -> None:
     assert not skipped, f"a change to {skipped} would not run the page's node tests"
 
 
-def test_every_topic_has_a_filter_and_every_filter_a_topic() -> None:
-    filtered = {
-        name.removeprefix("integration-")
-        for name in _filters()
-        if name.startswith("integration-")
-    }
-
-    assert filtered == set(TOPICS)
-
-
 def test_every_suite_runs_in_one_shard() -> None:
-    written = re.search(
-        r"""'(\[\[".*?\]\]) as \$shards""", SUITE.read_text(), re.DOTALL
+    layouts = yaml.safe_load(SHARDS.read_text())
+    # `plan` reads a Linux shard's suites as the keys of a map of their times, and a macOS
+    # shard's as a list of their names.
+    assert all(isinstance(shard, dict) for shard in layouts["shards"]), (
+        "a shard is not a map"
     )
-    assert written, "suite.yml names no shards"
-    shards = cast("list[list[str]]", json.loads(written.group(1)))
-    placed = [suite for shard in shards for suite in shard]
+    assert all(isinstance(shard, list) for shard in layouts["macos"]), (
+        "a shard is not a list"
+    )
 
-    assert sorted(placed) == sorted({"unit", *TOPICS})
+    for shards in (layouts["shards"], layouts["macos"]):
+        placed = [suite for shard in shards for suite in shard]
+        assert sorted(placed) == sorted({"unit", *TOPICS})

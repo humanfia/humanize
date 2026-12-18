@@ -17,6 +17,7 @@ import uuid
 import weakref
 from abc import ABC, abstractmethod
 from collections import Counter, deque
+from collections.abc import Generator
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -29,12 +30,12 @@ from hmz.model.accounts import AUTO
 
 from .event import Event, Failed, Stopped, Unrecoverable, Usage, say
 from .hooks import Moment, Occasion, Verdict
+from .metering import Attempt, statement
 
 if TYPE_CHECKING:
     import asyncio
     from collections.abc import (
         Callable,
-        Generator,
         Iterable,
         Iterator,
         Mapping,
@@ -45,13 +46,14 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.faking import ReflectiveTool
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
-    from hmz.coganchor.nous import Answer
+    from hmz.coganchor.nous import Answer, Run
+    from hmz.model.reflective import ReflectiveTool
 
     from .base import AgentBase
     from .config import Budget
+    from .metering import Bill
     from .native import NativeCommand
     from .skills import Loaded
     from .watchdog import Watchdog
@@ -337,16 +339,18 @@ class Meter:
           turn: Whether this is a turn of the model rather than a correction to the ones
             already counted. A backend that states a turn's whole cost after having said what
             each request in it came to is settling up, not taking another turn -- and counting
-            it as one would put a turn in the average that never happened.
+            it as one would put a turn in the average that never happened. One that only says
+            which cache its writes went to, or which tier its requests were at, is no turn
+            either, and is kept all the same.
         """
-        if not usage.total:
+        if not (usage.total or usage.hour or usage.tiered):
             return
         moment = time.monotonic() if now is None else now
         with self._lock:
             self._total.update(usage)
             self._hour += usage.hour
             self._tiered.update(usage.tiered)
-            self._recent.append((moment, usage, turn))
+            self._recent.append((moment, usage, turn and bool(usage.total)))
             # Cut down as it is written rather than only when somebody reads a rate: an
             # agent driving ten thousand sessions is told what every request of every one of
             # them cost, and a run nobody is watching would otherwise keep all of it for as
@@ -576,6 +580,12 @@ class SessionBase(ABC):
         #: each request came to rather than once the turn is over: a turn is minutes long,
         #: and a rate that stood still for all of them would be a rate of nothing.
         self._meter = Meter()
+        #: Who is told what each attempt here is charged (:meth:`bills`), or None for nobody.
+        self._bill: Bill | None = None
+        #: The attempt opened here last, which what the backend reports is charged to -- a
+        #: report arriving after it ended, too, until the next attempt here opens. None before
+        #: any has been.
+        self._charging: Attempt | None = None
         #: A conversation is a sequence: one turn at a time, whoever asked for them. Held
         #: for the whole of a turn -- the moments it fires and the events it says as well as
         #: what the backend is told -- so that two threads on one session are two turns one
@@ -585,6 +595,7 @@ class SessionBase(ABC):
         #: Whether a turn has been started in this session, and whether it has been closed:
         #: the two moments that bracket a conversation are each said once.
         self._started = False
+        self._checked_fence = False
         self._ended = False
         #: Every word put into a turn that the agent has not yet said it has, under whatever
         #: the backend will name it by when it does. Written by whoever is talking to the
@@ -619,13 +630,28 @@ class SessionBase(ABC):
         #: reaches and so is called from another thread while a turn is under way: it does not
         #: wait for the turn's logs to be copied.
         self._working = False
+        #: Whether a goal of this session is being pursued now: the conversation is the goal's
+        #: until it is done, as it is a turn's (:meth:`_one_at_a_time`).
+        self._pursuing = False
         #: Which turn of this session is running or ran last, counted as each opens, and what
         #: a cut-off raised from another thread is bound to: a watchdog or a budget clock may
         #: be held up -- in a watcher, say -- until its turn is over and the next one is
         #: running, and what it was raised for is not the next turn's to suffer. Read and
         #: written under :attr:`_turn_guard`, with what a turn opens and closes on.
         self._nth_turn = 0
+        self._wait_until: float | None = None
         self._turn_guard = threading.RLock()
+        #: How many asks have been tried here, each with as many tries as it is given: what a
+        #: backend keeps from one try for the next is kept for the tries of one ask, and an
+        #: ask taken here again -- a retry graph coming back to this place -- is another.
+        self._nth_ask = 0
+        #: What the last try of the ask now being tried failed of, as
+        #: `hmz.coganchor.backends.FAULTS` names it: "" before any has, and for a failure
+        #: nobody has a name for.
+        self._faulted = ""
+        #: Held while a cut puts this conversation's transport down (:meth:`cut`): a turn or a
+        #: goal starting waits for it, rather than starting on a transport about to go.
+        self._shutting = threading.Lock()
         #: What each turn of this conversation may spend, where it has been told something
         #: other than what its agent was configured with, and None where it has not.
         self._budget: Budget | None = None
@@ -887,26 +913,96 @@ class SessionBase(ABC):
         """
         return self._meter.juice(over)
 
-    def _spends(self, usage: Usage, *, turn: bool = True) -> None:
-        """Notes what one request of the turn now running cost, as its backend says.
+    def bills(self, to: Bill | None) -> None:
+        """Has what every attempt of this conversation is charged go where `to` says.
+
+        Every attempt: each try of a turn here and each try again, each goal, and each try a
+        turn of this conversation falls back to, taken in a stand-in's conversation
+        (:meth:`_instead`) and charged here, at the model that served it. `to` is asked as
+        each attempt opens, told the agent it is taken at -- this conversation's own, or a
+        stand-in's -- and answers where that attempt's charges go for as long as its backend
+        reports any: what owns this conversation binds them to what it was counting then.
+        Told directly rather than as something a watcher hears: a watcher's failure is
+        the watcher's own, and is swallowed (:meth:`AgentBase._heard`), where what a turn
+        spends is what a cap is held to.
+
+        Args:
+          to: What answers -- what owns this conversation -- or None for nobody.
+        """
+        self._bill = to
+
+    def _attempts(self) -> Attempt:
+        """Opens the attempt the try about to be made here is, before anything of it is sent.
+
+        Charged where whoever this conversation's attempts are billed to says, which for one
+        taking a turn standing in for another is that other's (:meth:`bills`).
+
+        Returns:
+          The attempt, which what the backend reports is charged to from now on.
+        """
+        bill = (self._standing_for or self)._bill
+        self._charging = Attempt(
+            self._agent.config.model, bill(self._agent) if bill is not None else None
+        )
+        return self._charging
+
+    def _attempting(self) -> Attempt:
+        """The attempt what the backend reports now is charged to: the last one opened here."""
+        return self._charging or self._attempts()
+
+    def _spends(
+        self,
+        usage: Usage,
+        *,
+        turn: bool = True,
+        model: str = "",
+        checks: bool = True,
+        to: Attempt | None = None,
+    ) -> None:
+        """Notes what one request of this conversation cost, as its backend says.
 
         Told as the turn goes rather than once it is over: a turn is minutes long, and what a
         flow steering by a rate needs is the rate while the turn is still running. Both meters
-        are told, so that an agent whose sessions a loop drops one a turn still has the run.
+        are told, so that an agent whose sessions a loop drops one a turn still has the run,
+        and so is the attempt it belongs to (:meth:`bills`).
 
         Args:
           usage: What that request cost, by kind.
           turn: Whether it is a turn of the model rather than a settling up of the ones
             already counted, as for :meth:`Meter.spend`.
+          model: The model that served it, as the backend names it, or "" where the backend
+            does not say -- which counts it at the agent's own model.
+          checks: Whether the turn's budget is read against it here. False for a report made
+            off the turn's own thread, by one reader serving every conversation of an agent:
+            cutting a turn off from there would be doing it on that reader.
+          to: The attempt it is of, as :meth:`_attempting` answered while that attempt's turn
+            ran, for a report arriving after the next attempt here opened; None for the last
+            attempt opened here.
+        """
+        (to or self._attempting()).spends(usage, model)
+        self._metered(usage, turn=turn, checks=checks)
+
+    def _metered(self, usage: Usage, *, turn: bool = True, checks: bool = True) -> None:
+        """Notes what crossed the wire on both meters, and reads the turn's budget against it.
+
+        What :meth:`_spends` does besides charging the attempt; on its own, for what a backend
+        settles up beyond what it reported, which the turn's end states to the attempt itself
+        (:attr:`Event.models`).
+
+        Args:
+          usage: What crossed the wire, by kind.
+          turn: Whether it is a turn of the model, as for :meth:`Meter.spend`.
+          checks: Whether the turn's budget is read against it here, as for :meth:`_spends`.
         """
         self._meter.spend(usage, turn=turn)
         self._agent._meter.spend(usage, turn=turn)
-        # Read where it is written, which is why a budget is worth having at all: the meter
-        # moves as each request to the model comes back, so a turn that has written its
-        # thousand tokens is stopped in the middle of the turn rather than after it. A
-        # settling up is not a response landing, and a budget waiting for one is not paid
-        # out by the accounting.
-        self._checks(landed=turn)
+        if checks:
+            # Read where it is written, which is why a budget is worth having at all: the
+            # meter moves as each request to the model comes back, so a turn that has written
+            # its thousand tokens is stopped in the middle of the turn rather than after it. A
+            # settling up is not a response landing, and a budget waiting for one is not paid
+            # out by the accounting.
+            self._checks(landed=turn)
 
     @property
     def budget(self) -> Budget | None:
@@ -969,7 +1065,9 @@ class SessionBase(ABC):
 
         Checked, and then acted on outside the guard: ending what holds a turn can wait on the
         backend -- a write to its input, an abort it is given time to answer -- and nothing
-        that waits is done under the guard a turn opens and closes under.
+        that waits is done under the guard a turn opens and closes under. Acted on while no
+        turn may start (:attr:`_shutting`), and only once the turn is checked again there, so
+        that what it ends is the turn's and no other's.
 
         Args:
           why: What to say it was cut off for.
@@ -989,16 +1087,19 @@ class SessionBase(ABC):
             cut = self._cut = why or "interrupted"
         if not again:
             self._heard(Event(kind="notice", text=f"cutting the turn off: {cut}"))
-        with self._turn_guard:
-            if not self._working or turn != self._nth_turn:
-                return  # over while whoever was told was being told
-            self._waking.set()
-        self._cuts()
-        for moved in list(self._moved.values()):
-            # And the conversations this one moved to, since the turn being cut off may be
-            # being taken there: this conversation carried on somewhere else is still this
-            # conversation, and cutting off only the half that is waiting cuts off nothing.
-            moved.interrupt(why=why)
+        with self._shutting:
+            with self._turn_guard:
+                if not self._working or turn != self._nth_turn:
+                    return  # over while whoever was told was being told
+                self._waking.set()
+                # And the conversations this one moved to, since the turn being cut off may be
+                # being taken there: this conversation carried on somewhere else is still this
+                # conversation, and cutting off only the half that is waiting cuts off nothing.
+                # Each at the turn it is taking for this one now, and at no later one.
+                moved = [(one, one._nth_turn) for one in self._moved.values()]
+            self._cuts()
+        for one, taking in moved:
+            one._interrupts(why, turn=taking)
 
     def _cuts(self) -> None:
         """Ends whatever is holding the turn now running, as roughly as it takes.
@@ -1114,13 +1215,28 @@ class SessionBase(ABC):
         clock, self._clock = self._clock, None
         if clock is not None:
             clock.cancel()
-        # A daemon, because it is the turn's rather than the run's: an interpreter on its way
-        # out must not wait on the clock of a turn nobody is reading any more.
-        self._clock = threading.Timer(
-            after, self._checks, kwargs={"landed": landed, "turn": self._nth_turn}
+        self._clock = self._timer(
+            after, functools.partial(self._checks, landed=landed, turn=self._nth_turn)
         )
-        self._clock.daemon = True
         self._clock.start()
+
+    def _timer(
+        self, after: float, callback: Callable[[], None], *, across_rounds: bool = False
+    ) -> threading.Timer:
+        """A cancellable timer, optionally sharing one deadline across Stop hook rounds.
+
+        The deadline is the session's the flow is talking to, so that a turn taken standing
+        in for it there (:meth:`_instead`) keeps it too.
+        """
+        if across_rounds:
+            owner, now = self._standing_for or self, time.monotonic()
+            if owner._wait_until is None:
+                owner._wait_until = now + after
+            after = max(0.0, owner._wait_until - now)
+        timer = threading.Timer(after, callback)
+        # An interpreter on its way out must not wait on a turn nobody is reading.
+        timer.daemon = True
+        return timer
 
     def _budgeted(self) -> None:
         """Closes it, whichever way the turn went, so no clock outlives the turn it was for.
@@ -1374,6 +1490,7 @@ class SessionBase(ABC):
         *,
         schema: type[BaseModel] | None = None,
         native: bool = False,
+        onward: bool = False,
     ) -> Iterator[Event]:
         """Sends one turn, saying what the agent says as it says it.
 
@@ -1399,23 +1516,64 @@ class SessionBase(ABC):
           native: Whether the prompt is a line a person typed in a chat, to be read as the
             harness's own prompt would read it (:mod:`hmz.coganchor.agents.native`) rather
             than as text. A driver reads it as :attr:`native_turn` while the turn is taken.
+          onward: Whether this goes on with the turn before it, as a flow's Stop hook or a
+            steer the agent did not take sends it on: one turn to the flow, which keeps that
+            turn's deadline for background work rather than starting one.
 
         Yields:
           What the agent said, in the order it said it.
 
         Raises:
           subprocess.CalledProcessError: If the turn fails, as for :meth:`__call__`.
+          RuntimeError: If a turn of this conversation is still being taken on this thread.
         """
         # The whole turn under the session's own lock, rather than only the part where the
         # backend is spoken to: the moments a turn fires and the events it says are the turn
         # as much as the process is, and two threads calling one session are two turns one
         # after the other. A conversation is a sequence, however many are driving it.
-        with self._lock, self._taking():
-            self._native_turn = native
-            try:
-                yield from self._turning(prompt, schema=schema)
-            finally:
-                self._native_turn = False
+        with self._lock:
+            self._one_at_a_time()
+            with self._taking(onward=onward):
+                self._native_turn = native
+                try:
+                    yield from self._turning(prompt, schema=schema)
+                finally:
+                    self._native_turn = False
+
+    def _one_at_a_time(self) -> None:
+        """Refuses a turn or goal of this conversation while another is taken; held locked.
+
+        The lock is a thread's own to take again, so another thread waits for the turn to end
+        and this one is refused: a turn or goal it began and has not finished -- one whose
+        events it is reading, or one a watcher of it reaches for, say -- holds the attempt
+        everything reported here is charged to. A goal whose backend takes it as a turn hands
+        the conversation to that turn (:meth:`_goal_turn`).
+
+        Raises:
+          RuntimeError: If a turn or goal of it is being taken.
+        """
+        if self._working or self._pursuing:
+            raise RuntimeError(
+                f"{self._agent.id}: a turn of this conversation is still being taken"
+            )
+
+    def _goal_turn(self, prompt: str) -> str:
+        """Takes a goal as one turn of this conversation, for a backend whose goal is a prompt.
+
+        The conversation is the goal's already (:meth:`pursue`); the turn takes it over for as
+        long as it runs, and gives it back.
+
+        Args:
+          prompt: The prompt the goal is.
+
+        Returns:
+          What the turn answered, as :meth:`__call__` answers it.
+        """
+        self._pursuing = False
+        try:
+            return self(prompt)
+        finally:
+            self._pursuing = True
 
     @property
     def native_turn(self) -> bool:
@@ -1435,7 +1593,7 @@ class SessionBase(ABC):
         return []
 
     @contextlib.contextmanager
-    def _taking(self) -> Generator[None]:
+    def _taking(self, *, onward: bool = False) -> Generator[None]:
         """This session's turn, open to being cut off for as long as it is being taken.
 
         Opened by :meth:`stream` for a turn of its own, and by :meth:`_instead` for one it
@@ -1445,11 +1603,18 @@ class SessionBase(ABC):
         turn fires before the backend is spoken to can each take seconds, and a reason set in
         that window and cleared afterwards is a cut-off that quietly never happened.
 
+        Args:
+          onward: Whether it goes on with the turn before it (:meth:`stream`).
+
         Yields:
           Nothing, for as long as the turn is being taken.
         """
+        with self._shutting:
+            pass  # not while a cut is putting the transport down
         with self._turn_guard:
             self._nth_turn += 1
+            if not onward:
+                self._wait_until = None
             self._over = self._cut = ""
             self._waking.clear()
             self._wedged = False
@@ -1611,6 +1776,13 @@ class SessionBase(ABC):
                 stopping = self._fire(
                     Moment.STOP, said=answered.text, prompt=prompt, again=again
                 )
+                if why := self._cutting():
+                    # Cut off while the hook was deciding -- the session closed under it, say:
+                    # the turn ends on the answer it already has, and whatever the hook would
+                    # have sent the agent on with is not sent.
+                    self._short(why, answered.text)
+                    yield answered
+                    return
                 if not (stopping.refused and stopping.because):
                     yield answered
                     return
@@ -1641,7 +1813,10 @@ class SessionBase(ABC):
         by node, each failure following the edge its fault names. Each concrete nous after
         the first takes the turn in a session of a stand-in of its own, since no harness takes
         another's session id; this session's own nous takes it here. Every step is narrated,
-        because a recovery nobody can see is indistinguishable from a hang.
+        because a recovery nobody can see is indistinguishable from a hang. The walk and the
+        tries of every concrete nous it comes to read one reading of the nous book: the one
+        the agent's run read as it began (`AgentBase.nous_rules`), or the book as it stands as
+        this turn begins for an agent of no run.
 
         Args:
           prompt: The input prompt for this turn, as the backend is to be given it.
@@ -1660,7 +1835,12 @@ class SessionBase(ABC):
         # Taken here until it moves (:meth:`_instead`): each round of a turn starts where the
         # nous starts, and is what a cut of it lands in (:meth:`_landed`).
         self._took = None
-        walk = nous.walk(self._agent.nous, memo=self._picked)
+        walk = nous.walk(
+            self._agent.nous,
+            memo=self._picked,
+            rules=self._agent.nous_rules,
+            prices=self._agent.prices,
+        )
         last: subprocess.CalledProcessError | None = None
         skipped = self._agent.nous
         failed_at: SessionBase = self
@@ -1699,17 +1879,9 @@ class SessionBase(ABC):
             started, tokens, fault = time.monotonic(), 0, None
             try:
                 taking = (
-                    self._tries(
-                        prompt, schema=schema, at=step.nous, deadline=step.deadline
-                    )
+                    self._tries(prompt, step, schema=schema)
                     if stood_in is self._agent
-                    else self._instead(
-                        stood_in,
-                        prompt,
-                        schema=schema,
-                        at=step.nous,
-                        deadline=step.deadline,
-                    )
+                    else self._instead(stood_in, prompt, step, schema=schema)
                 )
                 for event in taking:
                     if event.kind == "result":
@@ -1745,10 +1917,9 @@ class SessionBase(ABC):
     def _tries(
         self,
         prompt: str,
+        step: Run,
         *,
         schema: type[BaseModel] | None = None,
-        at: str = "",
-        deadline: float | None = None,
     ) -> Iterator[Event]:
         """One turn taken here, tried again as the concrete nous it is taken at says.
 
@@ -1759,9 +1930,10 @@ class SessionBase(ABC):
 
         Args:
           prompt: The input prompt for this turn, as the backend is to be given it.
+          step: The step of the walk it is: the concrete nous it is taken at, what is written
+            down about that nous as the walk read it, whose tries these are, and the
+            `time.monotonic()` past which no try is begun, or None for none.
           schema: The shape to answer in, or None.
-          at: The concrete nous it is taken at, whose tries are these, or "" for this agent's.
-          deadline: The `time.monotonic()` past which no try is begun, or None for none.
 
         Yields:
           What the agent said, in the order it said it.
@@ -1771,7 +1943,20 @@ class SessionBase(ABC):
         """
         from hmz.coganchor import nous
 
-        again_ = nous.rule(at or self._agent.spec)
+        session = self._standing_for or self
+        if not session._checked_fence and self._agent.config.fence is not None:
+            if withdrawn := self._agent._readonly():
+                paths = ", ".join(
+                    f"{root} (to protect {store})" for root, store in withdrawn.items()
+                )
+                session._narrates(
+                    f"Landlock made these paths read-only: {paths}. "
+                    "Start in a project directory, narrow the write rules or use bubblewrap."
+                )
+            session._checked_fence = True
+        again_, deadline = step.rule, step.deadline
+        self._nth_ask += 1
+        self._faulted = ""
         last: subprocess.CalledProcessError | None = None
         # What the last failure was and what it is owed. A turn that has not failed yet is
         # owed what a turn has always been owed: the goes the place asked for, the place's
@@ -1812,8 +1997,21 @@ class SessionBase(ABC):
                 # An attempt at a conversation not yet opened opens one of its own, and goes
                 # by no name until its backend gives it one.
                 self._named_as = None
+            # Opened before anything of it is sent, so that what this try spends is charged to
+            # it and to nothing else, whichever way it ends.
+            trying = self._attempts()
+            streaming: Iterator[Event] | None = None
             try:
-                yield from self._stream(self._shaped_ask(prompt, schema), schema=schema)
+                streaming = self._stream(
+                    self._shaped_ask(prompt, schema), schema=schema
+                )
+                for event in streaming:
+                    if event.kind == "result" and not trying.stated:
+                        # What the backend says the whole try came to, which goes beyond what
+                        # it reported as the try went only where it reported some of it here
+                        # alone; told already by a backend whose answers are told as they come.
+                        trying.states(*statement(event))
+                    yield event
             except Unrecoverable:
                 # A turn that would fail the same way however often it is taken, and
                 # wherever it is taken: a prompt longer than the model's context window is
@@ -1835,6 +2033,18 @@ class SessionBase(ABC):
                 answer = self._trouble(failed, within=time.time() - started)
             else:
                 return
+            finally:
+                # Let go of at once however this try is left -- a turn whose reader stopped
+                # reading included -- as `yield from` would: what holds a turn open is let go
+                # of where the try is, not whenever the collector gets to it.
+                if isinstance(streaming, Generator):
+                    streaming.close()
+                if trying.unsettled:
+                    # Left -- failed, cut off, or its reader gone -- with some of what it
+                    # reported settled by no end, whatever an earlier answer's end settled:
+                    # what its last requests spent, nothing will say.
+                    trying.inexact()
+            self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure
             # floors that where another go is the whole answer, and a failure the same
@@ -2114,10 +2324,9 @@ class SessionBase(ABC):
         self,
         stood_in: AgentBase,
         prompt: str,
+        step: Run,
         *,
         schema: type[BaseModel] | None = None,
-        at: str = "",
-        deadline: float | None = None,
     ) -> Iterator[Event]:
         """This turn, taken in a session of the agent this one falls back to.
 
@@ -2141,9 +2350,8 @@ class SessionBase(ABC):
           prompt: What the flow is asking, in its own words: shaped again for the backend that
             is about to be asked, since one that can be held to a shape is told separately and
             one that cannot is asked in the prompt.
+          step: The step of the walk it is, as :meth:`_tries` takes one.
           schema: The shape to answer in, or None.
-          at: The concrete nous it is taken at.
-          deadline: The `time.monotonic()` past which no try is begun, or None for none.
 
         Yields:
           What the stand-in said, in the order it said it.
@@ -2172,7 +2380,7 @@ class SessionBase(ABC):
                 # this turn's, and nothing of it goes there.
                 raise Failed(1, [stood_in.backend], "", f"turn cut off: {self._cut}")
             self._took = session
-            yield from session._tries(prompt, schema=schema, at=at, deadline=deadline)
+            yield from session._tries(prompt, step, schema=schema)
 
     def _shaped_ask(self, prompt: str, schema: type[BaseModel] | None) -> str:
         """The prompt as the backend is to be given it, shape and all.
@@ -2361,6 +2569,16 @@ class SessionBase(ABC):
         backend that has to end its process between turns reaches for instead -- ending the
         process is not ending the conversation.
         """
+        with self._turn_guard:
+            if self._working and not self._cut and not self._agent._stopped:
+                # A turn under way ends with the conversation: cut off, so that it answers
+                # with what the agent had said rather than failing and being taken again in a
+                # new process that nothing will close. Not where the agent is stopping, which
+                # ends every turn as stopped already, nor where the turn is being cut off for
+                # a reason of its own. A pause before another try is cut short too, so that
+                # the try is not taken.
+                self._cut = "the session was closed"
+                self._waking.set()
         if self._started and not self._ended:
             self._ended = True
             self._fire(Moment.SESSION_END)
@@ -2958,7 +3176,7 @@ class SessionBase(ABC):
         """
         del cwd
 
-    def cut(self, *, why: str) -> None:
+    def cut(self, *, why: str, unless: threading.Event | None = None) -> None:
         """Cuts the turn under way off, whatever is holding it, for a caller holding it alone.
 
         :meth:`interrupt`, and then -- on a backend whose turns are held somewhere every
@@ -2968,18 +3186,33 @@ class SessionBase(ABC):
         conversation is not ended by it: the next turn starts the transport again and resumes
         this conversation by its id, as it does after a watchdog.
 
+        The transport is put down whole before another turn or goal of it may start: one
+        starting meanwhile waits for it, rather than starting on a transport about to go. Told
+        to whoever watches first, with nothing held, so that a watcher may do what it likes.
+
         For a caller that holds the agent for this one conversation. On one holding several,
         putting the transport down ends the turns of all of them.
 
         Args:
           why: What to say it was cut off for.
+          unless: What says the call it is meant for is over, which leaves nothing to cut --
+            the turn now running, if any, being another's -- or None to cut whatever runs.
         """
-        self.interrupt(why=why)
-        if type(self).cuts_transport:
-            self._lets_go()
-        for moved in list(self._moved.values()):
-            if moved._working:
-                moved.cut(why=why)
+        with self._turn_guard:
+            if unless is not None and unless.is_set():
+                return
+            # The turn running now, while the call is not over: the call's own, which the
+            # next turn starts only after it is.
+            turn = self._nth_turn
+        self._interrupts(why, turn=turn)
+        with self._shutting:
+            if unless is not None and unless.is_set():
+                return
+            if type(self).cuts_transport:
+                self._lets_go()
+            for moved in list(self._moved.values()):
+                if moved._working:
+                    moved.cut(why=why)
 
     def _at_the_boundary(self) -> None:
         """Refuses a fork whose conversation has moved on since it was asked for.
@@ -3034,29 +3267,46 @@ class SessionBase(ABC):
           NotImplementedError: If this backend has no goal feature to reach for, whether or
             not `suppress` is set: a flow asking for one it has not got is a flow to correct.
           RuntimeError: If goals were disabled for this agent, whether or not `suppress` is
-            set: a flow that disabled them retains control of every continuation.
+            set: a flow that disabled them retains control of every continuation; or if a turn
+            of this conversation is still being taken on this thread, a conversation being one
+            turn at a time.
           subprocess.CalledProcessError: If the turn fails and `suppress` is not set.
         """
         if not self._agent.goals_enabled:
             raise RuntimeError(f"{self._agent.id}: goals are disabled")
-        # A goal is turns of this conversation like any other, however many of them the
-        # backend takes: it opens a session that has none and moves one that has.
-        if self._id is None:
-            self._at_the_boundary()
-            # And names one of its own, as an attempt at a turn does.
-            self._named_as = None
-        self._turns += 1
-        try:
-            return self._pursue(objective)
-        except Unrecoverable:
-            raise  # not covered by `suppress`, for the reason it is not in a turn
-        except subprocess.CalledProcessError:
-            if not suppress:
-                raise
-            return ""
+        # Under the conversation's own lock, as a turn is, so that a goal waiting on a turn
+        # still running opens its attempt only once that turn has let go: its attempt is
+        # where what is reported here goes from then on.
+        with self._lock:
+            self._one_at_a_time()
+            # A goal is turns of this conversation like any other, however many of them the
+            # backend takes: it opens a session that has none and moves one that has.
+            if self._id is None:
+                self._at_the_boundary()
+                # And names one of its own, as an attempt at a turn does.
+                self._named_as = None
+            self._turns += 1
+            # An attempt of its own, as each try of a turn is: a backend whose goal is turns it
+            # takes outside this session's own (:meth:`_tries`) reports them here.
+            with self._shutting:
+                pass  # not while a cut is putting the transport down
+            self._attempts()
+            self._pursuing = True
+            try:
+                return self._pursue(objective)
+            except Unrecoverable:
+                raise  # not covered by `suppress`, for the reason it is not in a turn
+            except subprocess.CalledProcessError:
+                if not suppress:
+                    raise
+                return ""
+            finally:
+                self._pursuing = False
 
     def _pursue(self, objective: str) -> str:
         """Runs the session under a goal, which each backend reaches for its own way.
+
+        A backend whose goal is a prompt of its own takes it as a turn (:meth:`_goal_turn`).
 
         Args:
           objective: What the agent is to have achieved before it stops.

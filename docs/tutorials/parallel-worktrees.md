@@ -11,8 +11,8 @@ Write a flow that sends one task to three agent sessions at once. Each session w
 
 ## What you need
 
-- Humanize installed and one coding agent signed in ([Finish your first task in the terminal](/tutorials/first-task-terminal)).
-- Experience writing a flow ([Write your first flow](/tutorials/first-flow)).
+- Humanize installed and one coding agent signed in ([Finish your first task in the terminal](first-task-terminal.md)).
+- Experience writing a flow ([Write your first flow](first-flow.md)).
 - A git repository with at least one commit and a test command. This tutorial uses `~/shop` and `python3 -m pytest -q`.
 - `git` on your PATH.
 
@@ -180,7 +180,7 @@ def test_the_smallest_passing_attempt_is_kept() -> None:
 
     kept = asyncio.run(
         fakes.run_fake(
-            "best_of", "add a discount code", agents={"coder": coder}, local=project
+            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
         )
     )
 
@@ -203,12 +203,12 @@ python3 -m pytest -q tests/test_best_of.py
 Commit your work, then run the flow. `budget.duration` limits the whole run, while `minutes` limits each turn:
 
 ```sh
-hmz exec -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/best_of -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
 Three turns start at once. When they finish, the flow prints the result of each attempt and which one it kept.
 
-![hmz exec starts three turns at once, then prints each attempt's check and the attempt it kept](/shots/tutorials-parallel-worktrees-exec.svg)
+![hmz run starts three turns at once, then prints each attempt's check and the attempt it kept](/shots/tutorials-parallel-worktrees-exec.svg)
 
 Inspect the kept change in your uncommitted working tree:
 
@@ -234,7 +234,7 @@ Open Humanize Desktop while the flow runs and select the epic under your project
 
 ![The epic in Humanize Desktop: one agent with three sessions working, and a worktree listed for each](/shots/tutorials-parallel-worktrees-app.svg)
 
-To run and watch the flow in the terminal interface instead, open `hmz` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](/tutorials/first-task-terminal)). Then start the task:
+To run and watch the flow in the terminal interface instead, open `hmz` and run `/flow @local/best_of` once to pick an agent for `coder` and set a budget (see [Finish your first task in the terminal](first-task-terminal.md)). Then start the task:
 
 ```text
 /flow @local/best_of Add a discount code to checkout
@@ -254,7 +254,7 @@ Press <kbd>←</kbd> on the empty prompt to open the monitor, press <kbd>space</
 
 ## Next
 
-- [Worktrees, clones and scratch](/builder/worktrees): other isolated environments a flow can create.
-- [Concurrent turns](/builder/async): more patterns for running turns in parallel.
-- [Budgets in a flow](/builder/budgets): limits for a run, a call, and a turn.
-- [Test a flow](/builder/testing): full reference for testing with fakes.
+- [Worktrees, clones and scratch](../builder/worktrees.md): other isolated environments a flow can create.
+- [Concurrent turns](../builder/async.md): more patterns for running turns in parallel.
+- [Budgets in a flow](../builder/budgets.md): limits for a run, a call, and a turn.
+- [Test a flow](../builder/testing.md): full reference for testing with fakes.

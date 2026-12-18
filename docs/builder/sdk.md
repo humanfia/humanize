@@ -5,7 +5,7 @@ description: Run flows from a Python program, follow and stop their epics, answe
 
 # The Python SDK
 
-Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](/tutorials/drive-from-python).
+Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
 ![With every role given as text, the machine's daemon holds the epic and keeps it; with a role given as an object, a private daemon inside your process holds it and removes it at the end](/diagrams/builder-sdk-1.svg)
 
@@ -37,18 +37,18 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `envs` | Mapping of environment roles to `-e` values (after `<role>=`) or driver objects. |
 | `params` | Flow parameters as a mapping or model. Defaults to the flow's defaults. |
 | `budget` | Spending limit as a mapping or `Budget`. Required for every flow. |
-| `resume` | `True` to resume the newest resumable epic of this flow here, or an epic's directory to resume that one. |
+| `resume` | `True` to resume the newest epic of this flow here that no epic resumed yet, or an epic's name or directory to resume that one. An epic is resumed once. |
 | `outworlder` | Object that answers the flow's questions. Defaults to nobody answering. |
 | `backup` | Names of backup targets for the epic. Defaults to the default targets. |
 | `profile_flow` | `True` to sample the flow's Python code while it runs. |
 | `profile_environment` | `True` to profile the programs the agents start. |
 
-If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz exec` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
+If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz run` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
 
 You can also check or run flows in three other ways:
 
 - `hmz.runner(flow, ...)` takes the same arguments except `task` and `outworlder`. It checks the epic and stores the daemon's response in `checked`.
-- `hmz.exec(argv)` runs an `hmz exec` argument list and returns the flow's result.
+- `hmz.exec(argv)` runs an `hmz run` argument list and returns the flow's result.
 - `hmz.read(argv)` parses the argument list without running it.
 
 ```python
@@ -110,6 +110,17 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
+| `strict_cost_caps` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+
+A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
+
+```python
+run = Hmz().run("ralph_loop", task, agents={"coder": "claude/claude-opus-5"}, budget={"cost": 5})
+caps = run.strict_cost_caps
+if caps is None or not caps.on:
+    raise SystemExit("this machine does not hold cost limits strictly")
+run.run()
+```
 
 `run.run()` responds to how the epic ended:
 
@@ -117,9 +128,10 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | --- | --- |
 | finished | returns the flow's return value |
 | was stopped | raises `asyncio.CancelledError` |
-| ran out of budget | raises `hmz.flows.BudgetExceeded` |
-| was refused at the start | raises `Refused` with code 409 |
-| failed, or its daemon went away | raises `RuntimeError` |
+| ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
+| was refused, at the start or as it ran | raises `Refused` with code 409; under strict cost caps, its `__cause__` is `CostUnknown` where a turn spent what could not be counted |
+| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 
@@ -171,7 +183,7 @@ Here `@local/sign_off` is a project flow that asks for a `verdict`. `away_for(ro
 - Define `show(context, session, role)` to receive context the flow displays without asking a question.
 - If you omit `outworlder`, all `Outworlder` roles are away.
 
-See [The person as an agent](/builder/outworlder) for how flows ask questions.
+See [The person as an agent](outworlder.md) for how flows ask questions.
 
 ## Look up flows, accounts and nous
 
@@ -205,7 +217,7 @@ print([one.name for one in hmz.nous.all()])
 | `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those missing an extra, `hmz.adding(backend)` returns the install command, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
 
-See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts), and [Nous](/user/nous) for details.
+See [Publish and version a flow](publishing.md), [Accounts](../user/accounts.md), and [Nous](../user/nous.md) for details.
 
 ## Read epics back
 
@@ -235,9 +247,9 @@ Use `hmz.epics` to inspect epics by name. This machine's daemon answers every ca
 | --- | --- |
 | `all()`, `every()` | Names of the epics in this workspace or across the machine, oldest first. |
 | `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, spend, and backups. |
-| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic is still running. |
+| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic may still be running. |
 | `tree(epic)`, `sessions(epic)`, `opened(epic)` | Called flows, sessions, and agent session IDs. |
-| `resumed(flow)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | Newest resumable epic for a flow, whether an epic can resume, why an imported epic cannot, and the state its flow saved. |
+| `resumed(flow)`, `standing(epic)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | The epic `resume=True` picks up for a flow; from one reading, whether an epic can be resumed now and why not, the epics of its line and whether its run is going (`picks_up` alone is its first part); why an imported epic cannot be resumed here; and the state its flow saved. |
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
 | `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |
@@ -253,11 +265,11 @@ Use `hmz.backups` to manage git backup repositories. The daemon pushes and fetch
 | `state(epic)` | Returns the status of the last backup per target. |
 | `listed(name)`, `pulled(name, key)` | Lists epics in a target repository, and downloads one to this machine. |
 
-See [Trace a run](/user/tracing), [Export and import](/user/export), and [Backups](/user/backups).
+See [Trace a run](../user/tracing.md), [Export and import](../user/export.md), and [Backups](../user/backups.md).
 
 ## Remote daemons
 
-`hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](/user/daemons).
+`hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](../user/daemons.md).
 
 ## Run on objects of your own
 
@@ -268,18 +280,18 @@ from hmz.sdk import Hmz, fakes
 
 worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
 )
 print(run.run())
 print(worker.sessions[0].prompts)
 ```
 
-Here `tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
+Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](testing.md) for `hmz.sdk.fakes` and `run_fake`.
 
 ## Good to know
 
-- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted and nothing outlives your process.
+- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted, and nothing outlives your process but what you keep under `hmz.state(lasting=True)`: your own state directory, where `hmz.state()` answers the temporary home's while a private daemon is up.
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.
-- See [SDK](/reference/sdk) for all public names and signatures.
+- See [SDK](../reference/sdk.md) for all public names and signatures.

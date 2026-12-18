@@ -10,7 +10,9 @@ use tokio::sync::oneshot;
 #[test]
 fn a_cog_serves_its_state_directories_by_s3() {
     let root = std::env::temp_dir().join(format!("hmz.cogstate.{}", std::process::id()));
-    let (project, tell) = (root.join("project"), root.join("tell"));
+    // `tell` is the longer path, so the cog's lookup tries it first: its bucket is still the
+    // one of its place among the options.
+    let (project, tell) = (root.join("p"), root.join("tell"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&tell).unwrap();
     let (project, tell) = (
@@ -68,5 +70,14 @@ fn a_cog_serves_its_state_directories_by_s3() {
         .unwrap();
     assert_eq!(told, b"from tell");
     client.close();
+    // Pulled into directories given in the same order, each file lands in its own.
+    let into = [root.join("into-p"), root.join("into-tell")];
+    let pulled = runtime.block_on(coganchor::client::pull_state(&edge.scoped("s1"), &into));
+    assert_eq!(pulled.unwrap(), 2);
+    assert_eq!(
+        std::fs::read(into[0].join("kept")).unwrap(),
+        b"from the project"
+    );
+    assert_eq!(std::fs::read(into[1].join("told")).unwrap(), b"from tell");
     let _ = std::fs::remove_dir_all(&root);
 }

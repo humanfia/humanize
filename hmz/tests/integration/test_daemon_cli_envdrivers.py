@@ -1,7 +1,7 @@
-"""`hmz env-drivers`, asked of a real daemon over its socket, and the SDK's `EnvDrivers`.
+"""`hmz driver env`, asked of a real daemon over its socket, and the SDK's `EnvDrivers`.
 
 A driver package the test writes, depending on one package that a `uv` of the test's own
-installs: installed from its directory and from an archive of it, hidden by a copy in the
+installs: installed from its directory and from an archive of it, alongside a copy in the
 project's `.hmz/envdrivers`, an invalid one skipped with why, and removed.
 """
 
@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, data
+from hmz import cli
+from hmz.places import data
 from hmz.sdk import EnvDrivers
 from tests.integration.doubles_daemon import hosting, project
 
@@ -69,12 +70,12 @@ def _json(capsys: pytest.CaptureFixture[str], *line: str, status: int = 0) -> An
     return json.loads(said.out)
 
 
-def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
+def test_a_project_source_cannot_hide_an_installed_driver(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, workspace: Path
 ) -> None:
     source = _package(tmp_path / "toy")
 
-    installed = _json(capsys, "env-drivers", "install", str(source))
+    installed = _json(capsys, "driver", "env", "install", str(source))
 
     touched = installed["touched"]
     assert installed["said"] == "installed toy current"
@@ -89,29 +90,36 @@ def test_a_driver_is_installed_hidden_by_the_projects_and_removed(
     _package(mine / "toy", dependencies="")
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "env-driver"\n')
-    listed = _json(capsys, "env-drivers", "list")
+    listed = _json(capsys, "driver", "env", "list")
     # Humanize's own, found as `builtin`, are listed beside it.
     assert [
         (one["id"], one["origin"])
         for one in listed["env_drivers"]
         if one["origin"] != "builtin"
-    ] == [("toy", "local")]
-    assert [one["origin"] for one in listed["shadowed"]] == ["user"]
-    (skipped,) = listed["skipped"]
+    ] == [("toy", "user")]
+    assert listed["shadowed"] == []
+    skipped, source = listed["skipped"]
+    assert source["at"] == str(mine / "toy")
+    assert "driver env install" in source["why"]
     assert skipped["at"] == str(mine / "bad")
     assert "id: Field required" in skipped["why"]
 
-    shown = _json(capsys, "env-drivers", "show", "toy")
-    assert (shown["origin"], shown["site"]) == ("local", "")
-    assert [one["origin"] for one in shown["shadowed"]] == ["user"]
+    shown = _json(capsys, "driver", "env", "show", "toy")
+    assert (shown["origin"], shown["site"]) == ("user", touched["site"])
+    assert shown["shadowed"] == []
     assert (
-        _json(capsys, "env-drivers", "show", "nope", status=1)["error"]["code"] == 404
+        _json(capsys, "driver", "env", "show", "nope", status=1)["error"]["code"] == 404
     )
 
-    refused = _json(capsys, "env-drivers", "remove", "toy", "-y")
+    refused = _json(capsys, "driver", "env", "rm", "toy", "-y")
     assert (refused["said"], refused["removed"]) == ("removed toy", True)
-    again = _json(capsys, "env-drivers", "remove", "toy", "-y", status=1)
-    assert "this project's" in again["error"]["message"]
+    again = _json(capsys, "driver", "env", "rm", "toy", "-y", status=1)
+    assert again["error"]["code"] == 400
+    assert "driver env install" not in again["error"]["message"]
+    assert (mine / "toy" / "hmz.toml").is_file()
+    missing = _json(capsys, "driver", "env", "show", "toy", status=1)
+    assert missing["error"]["code"] == 404
+    assert "driver env install" in missing["error"]["message"]
 
 
 def test_an_archive_is_installed_and_the_sdk_sees_it(
@@ -123,7 +131,7 @@ def test_an_archive_is_installed_and_the_sdk_sees_it(
         writing.add(packed, arcname="boxed")
 
     assert (
-        _json(capsys, "env-drivers", "install", str(archive))["touched"]["id"]
+        _json(capsys, "driver", "env", "install", str(archive))["touched"]["id"]
         == "boxed"
     )
 

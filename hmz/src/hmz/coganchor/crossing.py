@@ -1,17 +1,11 @@
-"""A project's own configuration that would start programs on a machine that is not its own.
+"""A project's own configuration that would act on a machine that is not its own.
 
-A CLI reads settings out of the project it works in, and some of them are programs: a hook, an
-MCP server it spawns, a helper it asks for a key, a plugin it loads. The CLI starts each of
-them where the CLI itself runs. Run on the work's own machine -- here for work here, on the
-target for a native turn, or under a harness put on the target itself -- that is the machine
-the project is on, and starting what the project names is what that project already asked of
-its own machine. Run anywhere else -- here, in a mirror of work on another machine, or under a
-harness put on a third -- it is a program a project on one machine starts on another, which
-nobody on that other machine agreed to.
+A project's settings can make a CLI run hooks, spawn MCP servers, ask a helper for a key,
+load plugins or set its own environment. Even a hook that only sends a request does so from
+the CLI's machine, which may be here or a third machine when the work is elsewhere.
 
-So a session whose CLI runs apart from its work is refused where the work's project holds
-any such thing, before a turn has started it. What counts is written down per CLI, as
-:attr:`~hmz.coganchor.backends.Profile.launchers`, and read here off the work's own machine.
+Before starting a CLI apart from its work, check the project's files on the work's machine.
+Each CLI's :attr:`~hmz.coganchor.backends.Profile.launchers` says which settings to refuse.
 """
 
 from __future__ import annotations
@@ -59,18 +53,18 @@ def apart(config: AnchorConfig) -> bool:
 def held(
     launchers: Sequence[Launcher], read: Callable[[str], bytes | None]
 ) -> list[str]:
-    """What of a project's own configuration would start a program, read off its files.
+    """Which project settings could act on the CLI's machine, read from the project's files.
 
     Args:
-      launchers: What the CLI reads that could, as its profile says.
+      launchers: Project files and keys from the CLI's profile.
       read: The content of one of those files by its path relative to the project, or None
         where there is no such file -- or, for a path ending in `/`, anything but None where
         that directory holds something. ValueError for one that is there and cannot be
         read.
 
     Returns:
-      Each file and key that would, in words, in the order they are written down -- a file
-      that cannot be read as its kind among them, since whether it would cannot be told.
+      Matching files and keys in profile order, including files whose settings cannot be
+      checked because they cannot be read or parsed.
     """
     said: list[str] = []
     for launcher in launchers:
@@ -98,14 +92,14 @@ def held(
 def found(
     config: AnchorConfig, launchers: Sequence[Launcher], cwd: str | None
 ) -> list[str]:
-    """What of the work's project would start a program, read off the work's own machine.
+    """Which project settings could act on the CLI's machine, read from the work's machine.
 
     Looked for in the directory a session works in and in every one above it up to the
     workspace, which is where the CLIs that walk up for their project's settings stop.
 
     Args:
       config: Where the work lands.
-      launchers: What the CLI reads that could.
+      launchers: Project files and keys from the CLI's profile.
       cwd: The directory the session works in, as the target names it, or None for the
         workspace.
 
@@ -154,17 +148,16 @@ def found(
 def refuse(
     config: AnchorConfig, launchers: Sequence[Launcher], cwd: str | None, cli: str
 ) -> None:
-    """Refuses a session whose CLI runs apart from its work, where the work would start one.
+    """Refuses project settings that could act on the CLI's machine apart from the work.
 
     Args:
       config: Where the session's turns land, and where their harness runs.
-      launchers: What the CLI reads that could start a program.
+      launchers: Which project files and settings to check for this CLI.
       cwd: The directory it works in, as the target names it, or None for the workspace.
       cli: What the CLI is called, for the refusal.
 
     Raises:
-      NotImplementedError: If the CLI runs apart from the work, and the work's project
-        configuration would start a program: what this CLI cannot do there.
+      NotImplementedError: If the CLI runs apart from the work and such settings are found.
       ValueError: If the target cannot be read.
       OSError: If it cannot be reached.
     """
@@ -173,23 +166,24 @@ def refuse(
     said = found(config, launchers, cwd)
     if said:
         raise NotImplementedError(
-            f"{cli} runs on another machine than its work on {config.target}, and the "
-            f"project's own configuration there would have it start programs on {cli}'s "
-            f"machine rather than the work's: {'; '.join(said)}. Run it natively on "
-            f"{config.target}, or take those out of the project"
+            f"{cli} runs on a different machine from its work on {config.target}. "
+            f"These project settings could act on {cli}'s machine ({'; '.join(said)}). "
+            f"Run {cli} natively on {config.target} or remove those settings"
         )
 
 
 def _upward(where: str, workspace: str) -> list[str]:
     """`where` and every directory above it up to `workspace`; none outside it."""
-    if where != workspace and not where.startswith(workspace + os.sep):
+    # By whole components, which holds every directory under a workspace of `/` and reads a
+    # leading `//` as `/`, as the target does; spelled from the workspace, as it was exported.
+    below = os.path.relpath(where, workspace)
+    if below == os.pardir or below.startswith(os.pardir + os.sep):
         return []
-    found_: list[str] = []
-    while True:
-        found_.append(where)
-        if where == workspace:
-            return found_
-        where = os.path.dirname(where)  # noqa: PTH120
+    parts = [] if below == os.curdir else below.split(os.sep)  # noqa: PTH206
+    return [
+        os.path.join(workspace, *parts[:depth])  # noqa: PTH118
+        for depth in range(len(parts), -1, -1)
+    ]
 
 
 def _parsed(path: str, content: bytes) -> Any:

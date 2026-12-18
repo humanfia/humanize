@@ -23,7 +23,7 @@ from e2e.docs import shots
 from e2e.docs.conftest import MODEL
 from e2e.web.doubles_browser import go
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.pick import Accounts, Agent, Clis
+from hmz.tui.pick.agents import Accounts, Agent, Clis
 from tests.integration.doubles_tui import on, onto, opens, picks, shows, typed
 
 if TYPE_CHECKING:

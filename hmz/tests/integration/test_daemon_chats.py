@@ -24,16 +24,27 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config, data, state, where
+from hmz import where
 from hmz.model import Refused
-from hmz.model.epics import Drove
+from hmz.model.epics import Drove, Liveness
+from hmz.places import config, data, state
 from hmz.reach import local
 from hmz.reach.link import Link, dialed, reached
 from hmz.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
-from hmz.runtime.epic import CHATTED, JOURNAL, SESSIONS, Epic, every, going, under
+from hmz.runtime.epic import (
+    CHATTED,
+    JOURNAL,
+    SESSIONS,
+    Epic,
+    every,
+    going,
+    liveness,
+    under,
+)
 from hmz.runtime.epic import chats as written_chats
+from hmz.runtime.epic.lines import HELD
 from tests.homes import QUIET, setting
 from tests.integration.doubles_core import AGENT, MODEL, install, started
 from tests.integration.doubles_daemon import (
@@ -366,9 +377,13 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
         assert going(chat.path)
         with (
             local.attach("sdk", workspace=at, slot=where.chat()) as link,
-            pytest.raises(Refused, match=f"{chat.path.name} is going on already"),
+            pytest.raises(
+                Refused, match=f"{chat.path.name} goes on in another process already"
+            ) as refused,
         ):
             link.chat(AGENT, "second voice", resume=chat.path.name)
+        # Refused in the state it is in, rather than as a value the call got wrong.
+        assert refused.value.code == 409
         # Held by this process, which is no host: it is going, and so never deleted.
         peer, _ = dialed(where.at())
         try:
@@ -380,6 +395,28 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
         finally:
             peer.close()
         assert chat.path.is_dir()
+
+
+def test_a_chat_nothing_can_tell_goes_is_carried_on_by_the_process_that_takes_its_lock(
+    project: Path, user: Peer
+) -> None:
+    link, _, _, name = _chat(project, "the word is fig")
+    _ended(link, user, name)
+    at = _directory(name)
+    # As a chat opened before chats held a lock leaves it: no lock, and no end.
+    (at / HELD).unlink()
+    lines = (at / CHATTED).read_text().splitlines(keepends=True)
+    (at / CHATTED).write_text(
+        "".join(one for one in lines if json.loads(one)["event"] != "ended")
+    )
+    assert liveness(at) is Liveness.UNKNOWN
+
+    again, _, _, carried = _chat(project, "what was the word?", agent="", resume=name)
+    try:
+        assert carried == name
+        assert liveness(at) is Liveness.RUNNING
+    finally:
+        again.close()
 
 
 # ------------------------------------------------------------- a chat's own record
@@ -1353,7 +1390,7 @@ def _dialed() -> Peer:
 def test_daemon_leaves_legacy_chats_in_place_until_migration(
     legacy: Path,
 ) -> None:
-    from hmz.runtime.migration import migrate
+    from hmz.migration import migrate
 
     old = old_chat(legacy, "old words")
     before = (old / JOURNAL).read_bytes()

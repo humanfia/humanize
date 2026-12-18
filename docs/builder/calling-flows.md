@@ -11,7 +11,7 @@ Use `load(ref)` to find another flow, then await it to run it as a step inside y
 
 ## Load a flow and call it
 
-Save this flow as `.hmz/flows/shipped/__init__.py`. It calls `goal` from the official flowverse (see [Find and install flows](/user/flows)) and `review`, another entry point of the same flow:
+Save this flow as `.hmz/flows/shipped/__init__.py`. It calls `goal` from the official flowverse (see [Find and install flows](../user/flows.md)) and `review`, another entry point of the same flow:
 
 ```python
 from hmz.flows import (
@@ -100,10 +100,10 @@ function = "__init__:review"
 Run it from the command line:
 
 ```sh
-hmz exec -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f @local/shipped:shipped -a coder=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![The output of hmz exec for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
+![The output of hmz run for the shipped flow: one turn taken inside goal, then a second conversation taken inside review](/shots/builder-calling-flows-exec.svg)
 
 *The first turn runs inside `goal`, the second inside `review`.*
 
@@ -125,7 +125,7 @@ If a flow is defined in the same file, it is already a flow object. You can awai
 
 ## Name the flow
 
-Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review`.
+Pass a flow ref to `load`. `hmz run -f` accepts the same forms, except `:review`.
 
 | Ref | What it names |
 | --- | --- |
@@ -136,7 +136,7 @@ Pass a flow ref to `load`. `hmz exec -f` accepts the same forms, except `:review
 | `./flows/mine`, `/abs/path`, `~/flows/mine.tar.gz` | A path to a flow directory, or to a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. A relative path starts from the workspace directory. |
 | `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr` | A repository, at the revision after `@`, in the directory (or archive) after `#`. `:<key>` picks an entry point there, with or without `#<subdir>`. |
 
-Humanize resolves a flow name in the calling flow's own place first: `@local`, `@user`, or the flowverse it was installed from. Next, it checks `@local`, `@user`, official, and other flowverses alphabetically.
+For a bare name, `load` first checks the calling flow's own location. A project flow can find its siblings there. If that fails, `load` checks user flows, then flows installed from `official`, then flows installed from other flowverses. An installed flow must use `@local/<id>` or a path to load a project flow.
 
 A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
 
@@ -170,11 +170,11 @@ All of these exceptions inherit from `RequirementError`. Passing an object that 
 
 Your agent can only pass on capabilities that your own role declares. Because `goal` requires `GoalCommandAgentMixin`, `Coder` must declare it too. If `coder` is a plain `Agent`, Humanize refuses the call:
 
-![The output of hmz exec when the coder role is a plain Agent: CapabilityMissing, goal's worker needs GoalCommandAgentMixin](/shots/builder-calling-flows-refused.svg)
+![The output of hmz run when the coder role is a plain Agent: CapabilityMissing, goal's worker needs GoalCommandAgentMixin](/shots/builder-calling-flows-refused.svg)
 
 The called flow receives only what its own role declares: its mixins, permission, skills, tools, and command lines. It never receives extra capabilities held by your flow.
 
-Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](/builder/environments#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](/builder/outworlder).
+Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](environments.md#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](outworlder.md).
 
 ## Pass params
 
@@ -184,13 +184,13 @@ Call `expected_params` on the loaded flow to build its params instance:
 params=review.expected_params(focus="security")
 ```
 
-Calling `review.expected_params()` with no arguments uses the defaults. You can also pass a plain mapping like `{"focus": "security"}`, which Humanize validates against the params class. Invalid values raise `ParamsError` before the called flow starts. See [Params](/builder/params).
+Calling `review.expected_params()` with no arguments uses the defaults. You can also pass a plain mapping like `{"focus": "security"}`, which Humanize validates against the params class. Invalid values raise `ParamsError` before the called flow starts. See [Params](params.md).
 
 ## Give the call a budget
 
 Pass `budget=Budget(...)` to cap what a single call can spend. Without `budget=`, the called flow uses your remaining budget. With `budget=`, both limits apply, and everything the called flow spends counts against your flow and the epic.
 
-If the call exhausts its own budget, it raises `BudgetExceeded`, which you can catch to continue your flow. The `budget` argument must be a `Budget` or `None`, or the call raises `TypeError`. See [Budgets in a flow](/builder/budgets).
+If the call exhausts its own budget, it raises `BudgetExceeded`, which you can catch to continue your flow. The `budget` argument must be a `Budget` or `None`, or the call raises `TypeError`. See [Budgets in a flow](budgets.md).
 
 ## In the app
 
@@ -200,9 +200,9 @@ Open the epic and look under **Called flows** in the **Epic** panel to see each 
 
 ## Good to know
 
-- Run several flow calls at once with `asyncio.gather` (see [Concurrent turns](/builder/async)).
+- Run several flow calls at once with `asyncio.gather` (see [Concurrent turns](async.md)).
 - A flow can call itself. Calls nest at most 64 flows deep, counting the flow the epic started with; one level deeper raises `FlowDepthExceeded`, which is a subclass of `RecursionError`.
 - Awaiting a flow outside an epic raises `FlowRuntimeError`. Calling a flow after your own call or the epic has finished raises `FlowCancelled`.
 - Within one epic, loading the same ref from the same module returns the same flow object, and a `git+` URL at a given revision is fetched at most once.
-- When you resume an epic, a called flow resumes if called with the same task, agents, environments, and params (see [Resumable flows](/builder/resumable)).
-- In tests, called flows run against the same fakes as the caller (see [Test a flow](/builder/testing)).
+- When you resume an epic, a called flow resumes if called with the same task, agents, environments, and params (see [Resumable flows](resumable.md)).
+- In tests, called flows run against the same fakes as the caller (see [Test a flow](testing.md)).

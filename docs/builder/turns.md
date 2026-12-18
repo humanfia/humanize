@@ -67,13 +67,13 @@ function = "__init__:finish"
 | `session=` | The session the turn is taken in. Required. |
 | `env=` | Where this turn alone works, instead of the default environment. Still accepted; prefer `with`. |
 | `harness_runtime=` | Where the agent's CLI runs when the turn works on another machine: an `Env`, a `Machine`, or `None` to let Humanize choose. See [Where the harness runs](#where-the-harness-runs). |
-| `output_schema=` | A pydantic model to get back instead of text. See [Typed answers](/builder/shapes). |
+| `output_schema=` | A pydantic model to get back instead of text. See [Typed answers](shapes.md). |
 | `budget=` | A `Budget` for this turn alone. |
 
 Run the flow from the CLI:
 
 ```sh
-hmz exec -f @local/finish -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/finish -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```
 
@@ -98,7 +98,7 @@ with package:
 await coder.run("Say what you changed.", session=session)  # back in the workspace
 ```
 
-`current_env()` returns the default environment. A flow you call starts in yours; see [Environment roles](/builder/environments#the-default-environment).
+`current_env()` returns the default environment. A flow you call starts in yours; see [Environment roles](environments.md#the-default-environment).
 
 ## Where the harness runs
 
@@ -107,12 +107,12 @@ The harness is the agent's CLI process. When a turn works in an environment on t
 | `harness_runtime=` | The harness | Limits |
 | --- | --- | --- |
 | `None`, the default | The CLI installed in the turn's environment, where it is installed and the turn can be held there; otherwise Humanize's own, on this machine. | A missing CLI does not fail the turn. Humanize's own harness on this machine works in a mirror, which needs Linux here: on a Mac, such a turn fails. |
-| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](/builder/resumable). |
+| An `Env` on the turn's machine | The CLI installed in that environment, running there, with no mirror. | Needs the CLI installed and signed in there. Raises `HarnessNotInstalled` where it is not installed, `HarnessSandboxed` where that machine cannot fence the role's permission, `HarnessUnrecoverable` where the machine cannot be asked or does not answer within five minutes, and `UnsupportedOperation` with an `on_pre_tool_use` or `on_permission_request` hook attached, or for a session carried on from a [resumable epic](resumable.md). |
 | A `Machine`, such as `envs["box"].machine` | Humanize carries its own harness to that machine and runs it there. It works in a mirror of the environment when the environment is on another machine. | On a machine other than this one: that machine's own sign-in, and no fence, so `HarnessSandboxed` if the role's permission fences anything. |
 
-A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](/builder/tools).
+A turn can be held in its environment when that machine can fence the role's permission, no `on_pre_tool_use` or `on_permission_request` hook is attached, and the session is not carried on from a resumable epic. Reflective tools of both modes work wherever the harness runs; see [Tools the agent can call](tools.md).
 
-`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions.
+`env.machine` is the machine an environment is on, without its directory. `envs["workspace"].machine` is this machine, where the harness gets every feature: the fence, hooks and resumable sessions. One hook is the exception: on `claude` and `qwen`, `on_pre_tool_use` needs an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn with that hook attached fails wherever its harness runs: `UnsupportedOperation` for the CLI installed there, and `HarnessUnrecoverable` before the CLI starts for Humanize's own.
 
 ::: code-group
 
@@ -167,6 +167,7 @@ function = "__init__:review"
 - What fails, such as `HarnessNotInstalled` or `HarnessSandboxed`, fails at the turn, not before the epic starts. Catch it like any other [turn error](#handle-turn-errors).
 - A mirror needs Linux on the harness's machine.
 - A `litellm` agent takes no `harness_runtime`: leave it `None`; any other value raises `UnsupportedOperation`. The person (`Outworlder`) has none, and raises `UnsupportedOperation` for one too.
+- Qwen Code, MiniMax Code, Oh My Pi, Grok Build and MiMo Code keep their own memory out of a turn only when the harness runs on this machine, so with `None` they run here, and an `Env` or a `Machine` elsewhere raises `UnsupportedOperation`. See [Memory across sessions](../user/security.md#memory-across-sessions).
 - Chats always use the default.
 
 ## Read the turn's answer
@@ -184,16 +185,16 @@ Read `session.agent` and `session.usage` to inspect a session.
 | `session.agent` | The agent whose conversation this is. |
 | `session.usage` | A `Usage`: what the session's turns have spent so far. |
 
-`Usage` has three live fields: `duration` (a `timedelta` of time spent in turns), `cost` (USD), and `output_tokens`. Read `ctx.usage` for the whole flow call's spend; see [Budgets in a flow](/builder/budgets).
+`Usage` has four live fields: `duration` (a `timedelta` of time spent in turns), `cost` (USD), `output_tokens`, and `cost_complete` (whether `cost` is everything the turns cost). Read `ctx.usage` for the whole flow call's spend; see [Budgets in a flow](budgets.md).
 
 Sessions follow these rules:
 
 - Run one turn at a time per session. A second `run` on a busy session raises `SessionError`.
-- Run concurrent turns by opening two sessions on the same agent. See [Concurrent turns](/builder/async).
+- Run concurrent turns by opening two sessions on the same agent. See [Concurrent turns](async.md).
 - Hold the session in a variable while you have turns left. You never close a session yourself; it closes when the flow call ends or nothing references it.
 - Open a fresh session inline with `session=await coder.spawn()` when a turn needs no memory of earlier ones.
-- A session has no environment of its own; each turn works in the default environment of the moment it is taken. Moving a session to another directory on a later turn works only on some harnesses; see [Machines and moving sessions](/builder/machines).
-- Continue from one point in two directions by branching; see [Branch a conversation](/builder/branching).
+- A session has no environment of its own; each turn works in the default environment of the moment it is taken. Moving a session to another directory on a later turn works only on some harnesses; see [Machines and moving sessions](machines.md).
+- Continue from one point in two directions by branching; see [Branch a conversation](branching.md).
 
 ## Cap one turn
 
@@ -262,7 +263,7 @@ answer = await turn
 
 Use one of the harnesses that support steering: `claude`, `codex`, `kimi`, `pi`, or `omp`. Assigning any other harness to a role with `SteeringAgentMixin` fails before the flow starts with `CapabilityMissing`.
 
-Steer a running turn manually from the app or terminal; see [Talk to a running flow](/user/steering).
+Steer a running turn manually from the app or terminal; see [Talk to a running flow](../user/steering.md).
 
 ## Handle turn errors
 
@@ -271,7 +272,7 @@ Import turn exceptions from `hmz.flows`.
 | `run` raises | When |
 | --- | --- |
 | `SessionError` | The session is another agent's, is closed, or is already taking a turn. Also when the turn was interrupted, a hook blocked the prompt, or the `env`'s directory does not exist. |
-| `CapabilityNotGranted` | The prompt starts with `/goal` or `/loop` and the role lacks the mixin. See [Goals](/builder/goals). |
+| `CapabilityNotGranted` | The prompt starts with `/goal` or `/loop` and the role lacks the mixin. See [Goals](goals.md). |
 | `BudgetExceeded` | A budget over the turn is spent, before or during the turn. A flow's budget, once spent, stays spent. |
 | `FlowCancelled` | The epic, or the flow that called this one, has already ended. `spawn` and `steer` raise it too. |
 | `UnsupportedOperation` | The harness cannot do this, such as carry the session to another machine, or run where `harness_runtime` asks. |
@@ -294,11 +295,11 @@ except HarnessError as failed:
     answer = f"The coder could not answer: {failed}"
 ```
 
-Cancel the task awaiting `run` to interrupt the agent and raise `asyncio.CancelledError`. See [Context, errors and cleanup](/builder/context) for the full exception tree.
+Cancel the task awaiting `run` to interrupt the agent and raise `asyncio.CancelledError`. See [Context, errors and cleanup](context.md) for the full exception tree.
 
 ## Test a session
 
-Use a scripted agent to answer each turn from a list and record prompts and sessions. See [Test a flow](/builder/testing).
+Use a scripted agent to answer each turn from a list and record prompts and sessions. See [Test a flow](testing.md).
 
 ```python
 # tests/test_finish.py
@@ -310,7 +311,7 @@ async def test_both_turns_go_to_one_session() -> None:
         reply=["Added it.", "checkout: takes a coupon code."], output_tokens=40
     )
 
-    said = await fakes.run_fake("finish", "add a coupon", agents={"coder": coder})
+    said = await fakes.run_fake("@local/finish", "add a coupon", agents={"coder": coder})
 
     assert said == "checkout: takes a coupon code. (80 tokens written)"
     assert len(coder.sessions) == 1
@@ -321,9 +322,9 @@ Read `coder.sessions[0].steered` to inspect every steer sent to the session and 
 
 ## Good to know
 
-- Agents never pause for approval. Limit what a turn can do with role permissions and hooks; see [Skills and permissions](/builder/skills) and [Hooks](/builder/hooks).
+- Agents never pause for approval. Limit what a turn can do with role permissions and hooks; see [Skills and permissions](skills.md) and [Hooks](hooks.md).
 - Calling `steer` before the turn starts raises `SessionError`. Wait before steering, as shown in the example.
 - A `litellm` agent has no workspace: it ignores the default environment, and raises `UnsupportedOperation` if given one with `env=`.
 - Passing an `env` that the epic did not provide to the flow raises `TypeError`.
 - Humanize calculates cost from its price table. A model missing from the table reports a cost of 0, so cap it with `duration` or `output_tokens`.
-- Repeat turns until a condition holds with [Loops](/builder/loops).
+- Repeat turns until a condition holds with [Loops](loops.md).

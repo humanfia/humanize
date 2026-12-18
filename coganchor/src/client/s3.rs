@@ -1,6 +1,6 @@
 //! File content over S3 on the edge's own HTTP/2 connection: path-style, unsigned (the carrier
-//! is already authenticated), bucket `eN` for the Nth export the anchor's `Hello` lists, key
-//! the path below that export. Requests are built by `rusty-s3` and sent by [`H2`].
+//! is already authenticated), each export's bucket as the anchor's `Hello` names it, key the
+//! path below that export. Requests are built by `rusty-s3` and sent by [`H2`].
 
 use std::time::Duration;
 
@@ -63,26 +63,19 @@ impl Objects {
         })
     }
 
-    /// The bucket and key a virtual path is: the deepest export holding it, as the anchor
-    /// resolves it.
+    /// The bucket and key a virtual path is: the first export in `Hello`'s order holding it,
+    /// which is the one the anchor resolves it through.
     fn locate(&self, path: &str) -> Result<(&Bucket, String), RemoteError> {
         let normal = normalise(path).map_err(|why| RemoteError::new(libc::EINVAL, why))?;
-        let mut found: Option<(usize, &Bucket, String)> = None;
-        for (root, bucket) in &self.exports {
-            let Some(below) = path_within(&normal, root, self.fold_case) else {
-                continue;
-            };
-            let depth = root.chars().count();
-            if found.as_ref().is_none_or(|(deepest, ..)| depth > *deepest) {
-                found = Some((depth, bucket, below));
-            }
-        }
+        let found = self.exports.iter().find_map(|(root, bucket)| {
+            path_within(&normal, root, self.fold_case).map(|below| (bucket, below))
+        });
         match found {
             // An export's root is a directory, never an object.
-            Some((_, _, below)) if below.is_empty() => {
+            Some((_, below)) if below.is_empty() => {
                 Err(RemoteError::errno(libc::EISDIR).with_filename(path))
             }
-            Some((_, bucket, below)) => Ok((bucket, below)),
+            Some((bucket, below)) => Ok((bucket, below)),
             None => Err(
                 RemoteError::new(libc::EACCES, "path is outside every export").with_filename(path),
             ),

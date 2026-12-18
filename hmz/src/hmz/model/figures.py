@@ -90,18 +90,24 @@ def short(agent: str) -> str:
     return f"{backend.lower()}#{tail[:4]}"
 
 
-def money(dollars: float) -> str:
+def money(dollars: float, *, complete: bool = True) -> str:
     """Renders a bill short enough to sit beside a token count.
 
     Args:
       dollars: What it came to.
+      complete: Whether that is the whole bill, rather than what could be counted of one
+        some of which could not: not exact, neither a floor under it nor a ceiling over it.
 
     Returns:
       The money, cut to what can be read at a glance -- and to four places while it is under
       a cent, since a run that has cost a tenth of one has still cost something and `$0.00`
-      would say it had not. A figure that is not a finite number reads `$?`: it is a bill
-      nobody can read, and no amount would be the truth about it.
+      would say it had not. A figure that is not exact reads as the money with a `+` after
+      it. A figure that is not a finite number reads `$?`: it is a bill nobody can read, and
+      no amount would be the truth about it -- nor would any for one that is not exact and
+      priced nothing at all.
     """
+    if not complete:
+        return f"{money(dollars)}+" if math.isfinite(dollars) and dollars > 0 else "$?"
     if not math.isfinite(dollars):
         return "$?"
     if dollars >= 100:  # noqa: PLR2004 -- cents nobody reads on a bill this size

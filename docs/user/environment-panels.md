@@ -11,7 +11,7 @@ An environment is the folder and machine an agent works in. You can edit its fil
 
 *The three panes of a chat's environment.*
 
-An environment shows panels for the capabilities it has: files, a shell, and git. To choose where a chat or an epic works, see [Environments](/user/environments).
+An environment shows panels for the capabilities it has: files, a shell, and git. To choose where a chat or an epic works, see [Environments](environments.md).
 
 ## In the app
 
@@ -19,7 +19,7 @@ Humanize Desktop and the web page have the same panels.
 
 ### Open an environment
 
-**From a chat.** Click **Details**, **Terminal**, **Changes**, or **Files** on the right of the chat bar to open that pane beside the conversation. Click the same button to close it, or open it from **More options** > **Environment**. Opening a pane brings up the folder even on old chats. A button is disabled when the environment has no shell, git repository, or files. **Details** shows chat info; see [Chat](/user/chat). Click **Open in its own view** in the pane header to expand the environment to the full page.
+**From a chat.** Click **Details**, **Terminal**, **Changes**, or **Files** on the right of the chat bar to open that pane beside the conversation. Click the same button to close it, or open it from **More options** > **Environment**. Opening a pane brings up the folder even on old chats. A button is disabled when the environment has no shell, git repository, or files. **Details** shows chat info; see [Chat](chat.md). Click **Open in its own view** in the pane header to expand the environment to the full page.
 
 **From an epic.** While the epic runs, open the **Epic** panel, find **Environments**, and click **Open its environment** (or **Open its 3 environments** when it has three), or click an entry in the list. The Environments view lists every environment in the epic. Derived environments, such as git worktrees, sit nested under their parent.
 
@@ -95,7 +95,7 @@ The **Changes** panel manages the environment's git repository. The header shows
 
 If nothing is staged, the panel offers to stage all changes and commit. The panel blocks commits with `Write a commit message first.` or `There is nothing to commit.`. If files are under **Merge Changes**, the **Commit** button is disabled and the panel displays `Resolve the merge conflicts before committing.`.
 
-**Commits** lists the last 50 commits. For **Snapshots**, see [Snapshots and rewind](/user/snapshots).
+**Commits** lists the last 50 commits. For **Snapshots**, see [Snapshots and rewind](snapshots.md).
 
 ![Committing from the Changes panel: a file is staged, a message is typed, Commit is pressed, and the commit appears under Commits](/shots/user-environment-panels-commit.svg)
 
@@ -120,7 +120,7 @@ After you pick an earlier chat with `/resume`, `/env` works before you send a me
 
 ![The terminal interface: /env lists the environments, one is opened on its Files page, a file is opened in the editor, and the Changes page shows a diff](/shots/user-environment-panels-tui.svg)
 
-An environment has up to four pages: Files, Changes, Terminal, and Snapshots. Press <kbd>tab</kbd> and <kbd>shift+tab</kbd> to switch pages, and <kbd>esc</kbd> to go back. For Snapshots, see [Snapshots and rewind](/user/snapshots).
+An environment has up to four pages: Files, Changes, Terminal, and Snapshots. Press <kbd>tab</kbd> and <kbd>shift+tab</kbd> to switch pages, and <kbd>esc</kbd> to go back. For Snapshots, see [Snapshots and rewind](snapshots.md).
 
 ### Edit and search files
 
@@ -184,7 +184,7 @@ Each pane lists its keys at its foot.
 | To | Run |
 | --- | --- |
 | List the environments | `hmz env list` |
-| Browse and read files | `hmz env ls src`, `hmz env cat src/app.py` |
+| Browse and read files | `hmz env ls src`, `hmz env read src/app.py` |
 | Find a file or search for text | `hmz env find app`, `hmz env search TODO --glob '*.py'` |
 | Write a file | `hmz env write notes.txt --from notes.txt` |
 | Create, rename or delete | `hmz env mkdir docs`, `hmz env mv a.txt b.txt`, `hmz env rm build` |
@@ -197,13 +197,13 @@ Each pane lists its keys at its foot.
 To avoid overwriting a change made since you read a file, pass the file's etag back when you write it:
 
 ```sh
-ETAG=$(hmz env cat README.md --json | jq -r .etag)
+ETAG=$(hmz env read README.md --json | jq -r .etag)
 hmz env write README.md --from README.md --if-match "$ETAG"
 ```
 
 `hmz env rm` and `hmz env git discard` ask before they act; `--yes` skips the question. In `hmz env term open`, type `~.` at the start of a line to detach and leave the shell running, then `hmz env term list` and `hmz env term open --term ID` to come back to it.
 
-Add `--json` to any command for one JSON document, and `--help` for everything it takes and prints. See [`hmz env`](/reference/cli#hmz-env).
+Add `--json` to any command for one JSON document, and `--help` for everything it takes and prints. See [`hmz env`](../reference/cli.md#hmz-env).
 
 ## Good to know
 
@@ -212,4 +212,4 @@ Add `--json` to any command for one JSON document, and `--help` for everything i
 - The run history records under your name every file write, stage, discard, commit, and opened terminal, but not what you type in a terminal.
 - In the app, pictures open as images, files over 5 MiB or non-UTF-8 files open read-only, and files over 20 MiB do not open. In the terminal, the built-in editor refuses both; press <kbd>e</kbd> to open them in your external editor.
 - An unwatched terminal closes after 600 seconds. All terminals close when their environment closes.
-- Sessions over a secret (`tcp` or `p2p`) can open terminals only when the host machine sets `envs.paired_terminals: true`. See [Security](/user/security).
+- Sessions over a secret (`tcp` or `p2p`) can open terminals only when the host machine sets `envs.paired_terminals: true`. See [Security](security.md).

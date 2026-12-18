@@ -1835,19 +1835,21 @@ function budgetTile(usage) {
   const limits = []
   const spent = usage.usage
   const allowed = usage.budget
-  const meter = (label, have, may, said) => {
+  const meter = (label, have, may, said, saidHave = said) => {
     if (typeof have !== 'number' || typeof may !== 'number' || !Number.isFinite(may) || may <= 0) return
     const share = Math.min(1, have / may)
     limits.push(
       h(
         'div',
         {},
-        h('div', { class: 'sub' }, t('{label} {have} of {may}', { label, have: said(have), may: said(may) })),
+        h('div', { class: 'sub' }, t('{label} {have} of {may}', { label, have: saidHave(have), may: said(may) })),
         h('div', { class: ['meter', share >= 1 && 'over'], role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(may), 'aria-valuenow': String(have), 'aria-label': label }, h('span', { style: { width: `${share * 100}%` } })),
       ),
     )
   }
-  meter(t('cost'), spent.cost, allowed.cost, (dollars) => `$${dollars.toFixed(2)}`)
+  const dollars = (amount) => `$${amount.toFixed(2)}`
+  // What was spent is not known where not all of it could be counted: no amount says it.
+  meter(t('cost'), spent.cost, allowed.cost, dollars, usage.cost_complete === false ? () => '$?' : dollars)
   meter(t('output'), spent.output_tokens, allowed.output_tokens, (count) => String(Math.round(count)))
   meter(t('time'), secondsOf(spent.duration), secondsOf(allowed.duration), lasting)
   return h('div', { class: 'tile' }, h('div', { class: 'kicker' }, t('budget@@limit')), limits.length ? limits : h('div', { class: 'sub' }, t('No measurable limit')))

@@ -65,6 +65,8 @@ static TABLE: &[PathCall] = &[
     call("readlink", &[cwd(0)], LOOKS),
     call("chdir", &[cwd(0)], NONE),
     call("statfs", &[cwd(0)], LOOKS),
+    // Attribute reads and watches only materialize the holding directory. The kernel
+    // performs the final lookup with the agent's permissions and the syscall's flags.
     call("getxattr", &[cwd(0)], LOOKS),
     call("lgetxattr", &[cwd(0)], LOOKS),
     call("listxattr", &[cwd(0)], LOOKS),

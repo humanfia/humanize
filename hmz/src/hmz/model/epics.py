@@ -9,23 +9,36 @@ reaching up into the runtime that writes it: types, words and pure functions, to
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple
+import enum
+import json
+import re
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
 __all__ = [
+    "AN_ATTEMPT",
+    "ATTEMPT",
     "BUNDLE",
     "CHAT",
+    "CHATTED",
     "ENDINGS",
     "FLOW",
+    "JOURNAL",
+    "MIGRATED",
     "RUNNING",
     "UNFINISHED",
     "Called",
     "Drove",
+    "Liveness",
     "Ran",
     "Session",
+    "began_record",
+    "chat_began",
     "found",
+    "kind_of",
 ]
 
 #: How an epic is said that has not ended and is still going, before its record says how.
@@ -41,9 +54,38 @@ ENDINGS = (RUNNING, "done", "failed", "stopped", UNFINISHED)
 #: The kind of an epic a flow runs, and of every epic whose record says no kind.
 FLOW = "flow"
 
+#: What one start of an epic may be called by its starter: made to be told apart from any other.
+ATTEMPT = re.compile(r"[A-Za-z0-9_-]{8,128}")
+
+#: What a start called otherwise is refused with.
+AN_ATTEMPT = "attempt is 8 to 128 letters, digits, '-' or '_'."
+
+
+class Liveness(enum.StrEnum):
+    """Whether an epic's run is going, as its lock says it, and where nothing can say.
+
+    `unknown` is never read as ended: a lock that cannot be asked, or a run that could hold
+    none, may be a run going on.
+    """
+
+    RUNNING = "running"
+    STOPPED = "stopped"
+    UNKNOWN = "unknown"
+
+
 #: The kind of every chat's record, and of the epic an earlier Humanize wrote for a chat, which
 #: `hmz migrate` copies among the chats.
 CHAT = "chat"
+
+#: The file an epic's own record is written to, inside the epic's directory.
+JOURNAL = "epic.jsonl"
+
+#: The file a chat's record is written to, inside the chat's directory.
+CHATTED = "chat.jsonl"
+
+#: The event `hmz migrate` writes at the end of a run it copied as history, which is never
+#: picked up again.
+MIGRATED = "migrated"
 
 #: What a bundle is called, which says which run it is of rather than when it was written: a
 #: run has a name already and that name holds the moment it started, so a second moment in
@@ -216,6 +258,16 @@ class Ran(NamedTuple):
       adopted: The session of a harness's own a chat was made from, as `<harness>:<id>`, or
         "".
       updated: When its record was last written.
+      ai: Whether the first event marks this as an Ai-chan conversation.
+      error: The exception class of the flow API it ended with, by name -- the limit a
+        budget ran out of, a harness that was throttled -- or "" for none.
+      spent_before: What the epics of its line before it had spent as it began, in US
+        dollars: nothing for one that picked none up, and None where that could not be
+        counted, or an epic written before epics said it picked one up.
+      unread: Why not every session it opened can be read -- a record of it, its own or a
+        called flow's, that cannot be read whole, or a line of one saying a session was
+        opened, or a flow called, that is not one -- or "": `sessions` are then those that
+        could be read, which may be fewer than it opened.
     """
 
     at: Path
@@ -251,6 +303,10 @@ class Ran(NamedTuple):
     forked: str = ""
     adopted: str = ""
     updated: str = ""
+    ai: bool = False
+    error: str = ""
+    spent_before: float | None = 0.0
+    unread: str = ""
 
     @property
     def chat(self) -> bool:
@@ -286,3 +342,33 @@ def found(
             or any(wanted in one.casefold() for one in (ran.task, named, ran.name))
         )
     )
+
+
+def began_record(lines: Iterable[str]) -> dict[str, Any] | None:
+    """Read the first beginning in a run journal."""
+    for line in lines:
+        try:
+            said: object = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(said, dict):
+            began = cast("dict[str, Any]", said)
+            if began.get("event") == "began":
+                return began
+    return None
+
+
+def kind_of(began: Mapping[str, Any]) -> str:
+    """The kind of an epic, off its `began`: as it says, or as one that says none is read.
+
+    One that says none was written before an epic had a kind, when a chat was the flow `chat`.
+    """
+    kind = began.get("kind")
+    if kind in (FLOW, CHAT):
+        return str(kind)
+    return CHAT if kind is None and began.get("flow") == CHAT else FLOW
+
+
+def chat_began(began: Mapping[str, Any]) -> bool:
+    """Whether a run journal began with a chat."""
+    return kind_of(began) == CHAT

@@ -1,0 +1,1041 @@
+//! Humanize's stores on the machine putting up the wall. The controller
+//! returns this same decision to helpers acting on the program's behalf.
+//!
+//! One enumeration names them ([`stores`]): each store's kind and the path the environment of
+//! whoever asks names it at, with nothing made and no link followed. A fence protects what it
+//! names ([`Fence::protection`]), what a backend reserves, masks or withdraws being the fence's
+//! own decision; the cog acting outside a fence for the program in it keeps clear of every one
+//! ([`Outside`]). The same protection keeps the machine's crash stores out of a fence's wider
+//! grants ([`CRASHES`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde::Deserialize;
+
+use super::policy::{PROC, absolute, spelled, under};
+use super::seatbelt::realpath;
+use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, wrap};
+use crate::transport::{road, ship};
+
+/// Where a machine keeps what crashed processes leave behind: their core dumps, as
+/// `systemd-coredump`, apport, ABRT and macOS keep them, and the system journal, which records
+/// crashes too. Not Humanize's own: a fence keeps them out of reach without refusing a grant of
+/// one (`Fence::withhold`).
+pub(crate) const CRASHES: &[&str] = &[
+    "/var/lib/systemd/coredump",
+    "/var/log/journal",
+    "/run/log/journal",
+    "/var/crash",
+    "/var/lib/apport/coredump",
+    "/var/spool/abrt",
+    "/cores",
+];
+
+/// The catalogue of stores (`private.json`): the names of each kind's stores in a directory
+/// of that kind, `.` for the whole directory.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stores {
+    config: Vec<String>,
+    data: Vec<String>,
+    state: Vec<String>,
+    cache: Vec<String>,
+    machine: Vec<String>,
+    former: Vec<String>,
+    home: Vec<String>,
+    macos: Vec<String>,
+}
+
+static STORES: LazyLock<Stores> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../hmz/src/hmz/coganchor/fence/private.json"
+    ))
+    .expect("the bundled list of private stores")
+});
+
+/// What a store is, as the catalogue names its kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Config,
+    Data,
+    State,
+    Cache,
+    Machine,
+    /// An earlier release's home (`~/.hmz`, `HUMANIZE_HOME`).
+    Former,
+    /// What an earlier release kept beneath the home itself.
+    Home,
+    Macos,
+}
+
+impl Kind {
+    /// The names of its stores in a directory of its kind, as the catalogue lists them.
+    fn names(self) -> &'static [String] {
+        let stores: &'static Stores = &STORES;
+        match self {
+            Kind::Config => &stores.config,
+            Kind::Data => &stores.data,
+            Kind::State => &stores.state,
+            Kind::Cache => &stores.cache,
+            Kind::Machine => &stores.machine,
+            Kind::Former => &stores.former,
+            Kind::Home => &stores.home,
+            Kind::Macos => &stores.macos,
+        }
+    }
+
+    /// An earlier release's: protected only where a grant could plant or reach it.
+    fn legacy(self) -> bool {
+        matches!(self, Kind::Former | Kind::Home)
+    }
+}
+
+/// One of Humanize's stores: its kind, and the path an environment names it at.
+#[derive(Clone, Debug)]
+pub(crate) struct Store {
+    pub(crate) kind: Kind,
+    /// The directory of its kind it is in, as the environment names that.
+    root: PathBuf,
+    /// Its name there, as the catalogue gives it: `.` for the whole directory.
+    name: &'static str,
+    /// Whether it is the cache a target keeps the build running here in, apart from the
+    /// user's own (`cache=` of an `exec://` target).
+    shipped: bool,
+}
+
+impl Store {
+    /// Where it is, as named: no link followed.
+    pub(crate) fn path(&self) -> PathBuf {
+        if self.whole() {
+            self.root.clone()
+        } else {
+            self.root.join(self.name)
+        }
+    }
+
+    /// Whether it is a whole directory of its kind, rather than an entry named in one.
+    fn whole(&self) -> bool {
+        self.name == "."
+    }
+
+    /// `why` this store refuses a grant, said of the shipped cache as what to change there.
+    fn refusing(&self, why: io::Error) -> io::Error {
+        if !self.shipped || !why.get_ref().is_some_and(|inner| inner.is::<Refused>()) {
+            return why;
+        }
+        io::Error::new(
+            why.kind(),
+            format!(
+                "{why}: it is the cache this target keeps its coganchor in (cache= of an \
+                 exec:// target); give the target a cache directory that only Humanize uses"
+            ),
+        )
+    }
+}
+
+/// Every store of Humanize's on this machine, in the catalogue's order, each with its kind and
+/// the path the environment `var` names it at: a turn's where one is held, this process's own
+/// otherwise. Nothing is made and no link followed; the machine directories are placed by both
+/// environments ([`machines_in`]).
+pub(crate) fn stores(var: impl Fn(&str) -> Option<OsString>) -> io::Result<Vec<Store>> {
+    let home = PathBuf::from(wrap::home_in(&var));
+    let xdg = |variable: &str, default: &str| {
+        var(variable)
+            .filter(|base| Path::new(base).is_absolute())
+            .map_or_else(|| home.join(default), PathBuf::from)
+            .join("hmz")
+    };
+    let cache = xdg("XDG_CACHE_HOME", ".cache");
+    // Each directory of a kind, and whether it is the shipped cache.
+    let mut places = vec![
+        (Kind::Config, xdg("XDG_CONFIG_HOME", ".config"), false),
+        (Kind::Data, xdg("XDG_DATA_HOME", ".local/share"), false),
+        (Kind::State, xdg("XDG_STATE_HOME", ".local/state"), false),
+    ];
+    if let Some(shipped) = shipped(&cache, &home)? {
+        places.push((Kind::Cache, shipped, true));
+    }
+    places.push((Kind::Cache, cache, false));
+    places.extend(
+        machines_in(&var)
+            .into_iter()
+            .map(|at| (Kind::Machine, at, false)),
+    );
+    places.push((Kind::Former, home.join(".hmz"), false));
+    if let Some(old) = var("HUMANIZE_HOME").filter(|old| !old.is_empty()) {
+        places.push((Kind::Former, PathBuf::from(old), false));
+    }
+    places.push((Kind::Home, home.clone(), false));
+    if cfg!(target_os = "macos") {
+        places.push((Kind::Macos, home, false));
+    }
+    Ok(places
+        .into_iter()
+        .flat_map(|(kind, root, shipped)| {
+            kind.names().iter().map(move |name| Store {
+                kind,
+                root: root.clone(),
+                name,
+                shipped,
+            })
+        })
+        .collect())
+}
+
+/// The directory the build running here is in, where a target keeps it apart from the user's
+/// `cache` (`cache=` of an `exec://` target): a private directory of this user's, never a
+/// shared directory, `/` or the user's `home` just because the build runs there.
+fn shipped(cache: &Path, home: &Path) -> io::Result<Option<PathBuf>> {
+    let Ok(exe) = ship::my_path() else {
+        return Ok(None);
+    };
+    let Some(dir) = exe
+        .parent()
+        .filter(|_| ship::shipped_digest(&exe).is_some())
+    else {
+        return Ok(None);
+    };
+    let apart = dir != cache
+        && dir != Path::new("/")
+        && dir != home
+        && dir != Path::new(&realpath(as_text(home)?));
+    Ok((apart && road::private_directory(dir)?).then(|| dir.to_path_buf()))
+}
+
+/// Each requested write Landlock withdrew and the first store beneath it.
+pub(crate) type Withdrawn = BTreeMap<String, String>;
+
+/// Where each path a fence names leads: every link followed, and a tail that is not there yet
+/// resolved through its nearest existing ancestor ([`realpath`]). Bubblewrap mounts a grant
+/// where it leads and Landlock opens one following its links, so every store is judged there,
+/// as resolved once when the fence is protected. Procfs is held as named: `/proc/self` would
+/// lead to this process, not the fenced one.
+struct Leads(BTreeMap<String, String>);
+
+impl Leads {
+    fn of(fence: &Fence) -> Leads {
+        let tmp = (!fence.tmp.is_empty()).then_some(&fence.tmp);
+        let led = |path: &String| {
+            let real = realpath(path);
+            let held = if under(&real, PROC) { path } else { &real };
+            (path.clone(), held.clone())
+        };
+        Leads(
+            fence
+                .read
+                .iter()
+                .chain(&fence.write)
+                .chain(&fence.keep)
+                .chain(&fence.deny)
+                .chain(tmp)
+                .map(led)
+                .collect(),
+        )
+    }
+
+    /// Where a path the fence names leads; any other path, such as a store, as it is.
+    fn to<'a>(&'a self, path: &'a str) -> &'a str {
+        self.0.get(path).map_or(path, String::as_str)
+    }
+}
+
+/// A grant the protection refuses: one at a private store, or one leading to it (`led`), or
+/// into it from outside it.
+#[derive(Debug)]
+struct Refused {
+    grant: String,
+    led: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: cannot grant a private Humanize store", self.grant)?;
+        if self.led != self.grant {
+            write!(f, ": it leads to {}", self.led)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn as_text(path: &Path) -> io::Result<&str> {
+    path.to_str()
+        .ok_or_else(|| io::Error::other("a private path is not UTF-8"))
+}
+
+/// Skip links, foreign directories and non-directories without resolving
+/// them. Only the active location needs a mount point when still absent.
+fn machine_root(path: &Path, active: bool) -> bool {
+    match path.symlink_metadata() {
+        Ok(m) => m.is_dir() && m.uid() == nix::unistd::getuid().as_raw(),
+        Err(why) => active && why.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// The cog, this turn and a simultaneous login or cron job can each
+/// have a different runtime directory: of a process whose environment `var` reads, beside
+/// this process's own.
+pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<PathBuf> {
+    let uid = nix::unistd::getuid().as_raw();
+    let mut found = BTreeSet::new();
+    let current = road::machine_path();
+    for base in [var("XDG_RUNTIME_DIR"), std::env::var_os("XDG_RUNTIME_DIR")]
+        .into_iter()
+        .flatten()
+        .map(PathBuf::from)
+    {
+        if base.is_absolute() && machine_root(&base, false) {
+            let path = base.join("hmz");
+            if machine_root(&path, true) {
+                found.insert(path);
+            }
+        }
+    }
+    let standard = PathBuf::from(format!("/run/user/{uid}"));
+    if machine_root(&standard, false) && machine_root(&standard.join("hmz"), false) {
+        found.insert(standard.join("hmz"));
+    }
+    let temps = road::temporary_candidates(&var)
+        .chain(road::temporary_candidates(|key| std::env::var_os(key)));
+    for base in temps.map(PathBuf::from) {
+        let path = base.join(format!("hmz-{uid}"));
+        if base.is_absolute() && machine_root(&path, path == current) {
+            found.insert(path);
+        }
+    }
+    found
+}
+
+impl Fence {
+    /// Check the kernel before considering Landlock, even for a pinned backend.
+    pub(crate) fn prepared(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
+        let backend = wrap::required(!self.online, "program", asked)?;
+        let method = match backend {
+            Backend::Landlock => return self.landlock_or_mask(asked),
+            Backend::Seatbelt => Prepared::Seatbelt,
+            Backend::Bwrap => Prepared::Bwrap,
+        };
+        let held = self.protected(backend).map_err(|why| spelled(&why))?;
+        Ok((method, held, Withdrawn::new()))
+    }
+
+    /// Landlock is available. Prefer a working mask if a requested write
+    /// would be lost or a directory cannot be listed. Never retry a program.
+    fn landlock_or_mask(&self, asked: Sandbox) -> Result<(Prepared, Self, Withdrawn), String> {
+        let (held, withdrawn) = self
+            .protection(Backend::Landlock)
+            .map_err(|why| spelled(&why))?;
+        let expanded = wrap::expanded(&held);
+        // Bubblewrap can hold what Landlock cannot list, but no backend holds a carve-out
+        // beneath what is not a directory.
+        #[cfg(target_os = "linux")]
+        if asked == Sandbox::Auto
+            && (!withdrawn.is_empty()
+                || expanded
+                    .as_ref()
+                    .is_err_and(|why| super::policy::errno_of(why) != Some(libc::ENOTDIR)))
+        {
+            let reason = if !bubblewrap::available(!self.online) {
+                "Auto checked bubblewrap, but it is unavailable for this permission."
+            } else if let Ok(masked) = self.protected(Backend::Bwrap)
+                && bubblewrap::fits(&masked)
+            {
+                return Ok((Prepared::Bwrap, masked, Withdrawn::new()));
+            } else {
+                "Auto tried bubblewrap, but it could not put up this fence."
+            };
+            if let Err(why) = &expanded {
+                return Err(format!("{}. {reason}", spelled(why)));
+            }
+        }
+        let grants = expanded.map_err(|why| {
+            let message = spelled(&why);
+            if asked == Sandbox::Landlock && why.kind() == io::ErrorKind::PermissionDenied {
+                format!("{message}. Try bubblewrap if you cannot list this directory.")
+            } else {
+                message
+            }
+        })?;
+        Ok((Prepared::Landlock(grants), held, withdrawn))
+    }
+
+    pub(crate) fn protected(&self, backend: Backend) -> io::Result<Self> {
+        self.protection(backend).map(|(held, _)| held)
+    }
+
+    fn protection(&self, backend: Backend) -> io::Result<(Self, Withdrawn)> {
+        let mut held = self.clone();
+        let mut withdrawn = Withdrawn::new();
+        if self.open() {
+            return Ok((held, withdrawn));
+        }
+        let leads = Leads::of(self);
+        let led = self.led(&leads);
+        // Caller-supplied paths never authorize mkdir. These include the
+        // SDK's existing private stores and the user's original machine.
+        for path in &self.private {
+            held.exclude(path, &realpath(path), backend, &leads, &mut withdrawn)?;
+        }
+        // Whole directories cover new and atomically replaced files too.
+        // Named entries beneath them also protect links to external files.
+        for store in stores(|name| seat::var_os(name))? {
+            let path = store.path();
+            let named = as_text(&path)?;
+            let at = absolute(named);
+            let legacy = store.kind.legacy();
+            // As named, or through a grant whose links lead above it.
+            let reaches =
+                |write: bool| self.allows(&at, write) || led.allows(&realpath(&at), write);
+            let real = match path.canonicalize() {
+                Ok(real) => as_text(&real)?.to_owned(),
+                Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
+                // Read-only grants cannot plant a missing legacy store.
+                // Seatbelt can deny the name without reserving it.
+                Err(_) if legacy && backend != Backend::Seatbelt && !reaches(true) => continue,
+                Err(_) if backend != Backend::Bwrap => realpath(named),
+                // Mount over directories only. Never seed an empty settings,
+                // history or sign-in file. The containing store hides those.
+                Err(_) if (store.whole() || legacy) && reaches(false) => {
+                    let Some(reserved) = bubblewrap::reserve(self, &led, &at, legacy)? else {
+                        continue;
+                    };
+                    reserved
+                }
+                Err(_) => continue,
+            };
+            // Where a grant holds the shipped cache itself, say what it is and what to change.
+            held.exclude(&at, &real, backend, &leads, &mut withdrawn)
+                .map_err(|why| store.refusing(why))?;
+        }
+        held.withhold(CRASHES, &leads)?;
+        Ok((held.with_leads(&leads), withdrawn))
+    }
+
+    /// Keep each of `crashes` out of this fence, whatever its rules say: each that is a
+    /// directory this user may search, and so whose files a fenced program could open. A grant
+    /// at it or inside it, as named or where it leads, is dropped, and it is carved out of every
+    /// grant above it, as named or where the grant's links lead; so what a fence reaches never
+    /// depends on whether its rules name one. Unlike a store of Humanize's, it refuses no grant
+    /// and withdraws no write that holds it.
+    ///
+    /// # Errors
+    /// `PermissionDenied` where the fence's scratch, which it writes whatever its grants say,
+    /// would hold one or lie inside one: the scratch it names, as named or where it leads, or,
+    /// where it names none, the temporary directory a scratch is made in.
+    fn withhold(&mut self, crashes: &[&str], leads: &Leads) -> io::Result<()> {
+        use nix::unistd::{AccessFlags, access};
+
+        let made = self.tmp.is_empty();
+        let base = if made {
+            std::env::temp_dir().to_string_lossy().into_owned()
+        } else {
+            self.tmp.clone()
+        };
+        let scratch = [realpath(&base), leads.to(&base).to_owned(), base];
+        for at in crashes {
+            if !Path::new(at).is_dir() || access(*at, AccessFlags::X_OK).is_err() {
+                continue;
+            }
+            let real = realpath(at);
+            let store = [*at, real.as_str()];
+            let overlaps = |tmp: &String| {
+                store
+                    .iter()
+                    .any(|one| under(tmp, one) || (!made && under(one, tmp)))
+            };
+            if let Some(tmp) = scratch.iter().find(|tmp| overlaps(tmp)) {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!(
+                        "{at}: the fence's scratch cannot overlap a crash store, and {tmp} does; \
+                         give the fence a scratch, or set TMPDIR to a directory, outside it"
+                    ),
+                ));
+            }
+            let inside = |grant: &String| {
+                let led = leads.to(grant);
+                store.iter().any(|one| under(grant, one) || under(led, one))
+            };
+            self.read.retain(|grant| !inside(grant));
+            self.write.retain(|grant| !inside(grant));
+            let led = self.led(leads);
+            for path in store {
+                if (self.allows(path, false) || led.allows(path, false))
+                    && !self.deny.iter().any(|one| one == path)
+                {
+                    self.deny.push(path.to_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// This fence with every path where it leads.
+    fn led(&self, leads: &Leads) -> Fence {
+        let to = |paths: &[String]| paths.iter().map(|one| leads.to(one).to_owned()).collect();
+        Fence {
+            read: to(&self.read),
+            write: to(&self.write),
+            keep: to(&self.keep),
+            deny: to(&self.deny),
+            tmp: leads.to(&self.tmp).to_owned(),
+            ..self.clone()
+        }
+    }
+
+    /// This fence with each read and carve-out also named where it led as it was judged.
+    /// A backend grants a read only at a path that leads to itself, so a link changed since
+    /// leads nowhere granted. Writes are reached from their names when the fence is put up,
+    /// through no link a fenced program could have made ([`Fence::reach`]). Where a path kept
+    /// to reading leads is carved out with it and never granted: a carve-out takes away and
+    /// gives nothing.
+    fn with_leads(mut self, leads: &Leads) -> Fence {
+        let to = |paths: &[String]| -> Vec<String> {
+            paths.iter().map(|one| leads.to(one).to_owned()).collect()
+        };
+        let (read, keep, deny) = (to(&self.read), to(&self.keep), to(&self.deny));
+        self.read.extend(read);
+        self.keep.extend(keep);
+        self.deny.extend(deny);
+        self.settled().expect("a fence protected keeps its rules")
+    }
+
+    /// Carve the store named `at`, which leads to `real`, out of this fence: judged where each
+    /// grant leads (`leads`), and where its name does.
+    fn exclude(
+        &mut self,
+        at: &str,
+        real: &str,
+        backend: Backend,
+        leads: &Leads,
+        withdrawn: &mut Withdrawn,
+    ) -> io::Result<()> {
+        let store = [at, real];
+        let tmp = (!self.tmp.is_empty()).then_some(&self.tmp);
+        let grants = self.read.iter().chain(&self.keep).chain(&self.write);
+        // A grant at the store wins a tie. Only deeper grants named inside it are safe: one
+        // that leads into it from outside could open another account's part of it.
+        for grant in grants.chain(tmp) {
+            let led = leads.to(grant);
+            let inside = under(led, real) && !store.iter().any(|one| under(grant, one));
+            if store.contains(&grant.as_str()) || led == real || inside {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    Refused {
+                        grant: grant.clone(),
+                        led: led.to_owned(),
+                    },
+                ));
+            }
+        }
+        if let Some(tmp) = tmp
+            && store
+                .iter()
+                .any(|one| under(one, tmp) || under(one, leads.to(tmp)))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{at}: a private Humanize store is inside the fence's scratch"),
+            ));
+        }
+        if backend == Backend::Landlock {
+            self.write.retain(|root| {
+                let cause = if under(at, root) {
+                    at
+                } else if under(real, root) || under(real, leads.to(root)) {
+                    real
+                } else {
+                    return true;
+                };
+                if self.requested.contains(root) {
+                    withdrawn
+                        .entry(root.clone())
+                        .or_insert_with(|| cause.to_owned());
+                }
+                self.read.push(root.clone());
+                false
+            });
+        }
+        // Wherever a grant reaches it, as named or where its links lead.
+        for path in store {
+            if self.allows(path, false) || self.led(leads).allows(path, false) {
+                self.deny.push(path.to_owned());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the cog may do outside a fence for the program in it: a path judged where its links
+/// lead, by the fence as [`seen`], and clear of Humanize's stores.
+#[derive(Debug)]
+pub(crate) struct Outside {
+    seen: Fence,
+    /// Every store, the caller's own among them, as named and where it leads; none where the
+    /// fence is open.
+    stores: Vec<String>,
+}
+
+/// `fence` as a path is judged where its links lead (`_within` in
+/// `hmz/src/hmz/coganchor/agents/base.py`): every root also where it is reached
+/// ([`Fence::reach`]), its scratch among what it writes, and every carve-out also where it
+/// resolves, which can only keep out more.
+fn seen(fence: &Fence) -> Fence {
+    let reached = |roots: Vec<String>| -> Vec<String> {
+        let led: Vec<String> = roots
+            .iter()
+            .filter_map(|root| fence.reach(root, false).ok())
+            .map(|(_, at)| at)
+            .collect();
+        roots.into_iter().chain(led).collect()
+    };
+    let resolved = |cuts: &[String]| -> Vec<String> {
+        cuts.iter()
+            .cloned()
+            .chain(cuts.iter().map(|cut| realpath(cut)))
+            .collect()
+    };
+    let scratch = (!fence.tmp.is_empty()).then(|| fence.tmp.clone());
+    Fence {
+        read: reached(fence.read.clone()),
+        write: reached(fence.write.iter().cloned().chain(scratch).collect()),
+        keep: resolved(&fence.keep),
+        deny: resolved(&fence.deny),
+        ..fence.clone()
+    }
+}
+
+impl Outside {
+    /// `fence`, protected, as it reaches and resolves now, with the stores the environment
+    /// held for this thread names.
+    pub(crate) fn of(fence: &Fence) -> io::Result<Outside> {
+        let mut stores = Vec::new();
+        if !fence.open() {
+            let named = fence.private.iter().map(PathBuf::from).chain(
+                self::stores(|name| seat::var_os(name))?
+                    .into_iter()
+                    .map(|store| store.path()),
+            );
+            for path in named {
+                let at = absolute(as_text(&path)?);
+                stores.push(realpath(&at));
+                stores.push(at);
+            }
+        }
+        Ok(Outside {
+            seen: seen(fence),
+            stores,
+        })
+    }
+
+    /// What the cog may do for a program it puts no walls of its own around: one walled in by
+    /// nothing, or by bubblewrap, whose wall holds the cog beside the program as it holds the
+    /// program. Judged as an open fence is, which names no store: the cog acts where the
+    /// program could, but never on procfs, whose entries would be the cog's own.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn unwalled() -> &'static Outside {
+        static UNWALLED: LazyLock<Outside> = LazyLock::new(|| Outside {
+            seen: Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            },
+            stores: Vec::new(),
+        });
+        &UNWALLED
+    }
+
+    /// Whether the cog may act at `at`, a path with every link in it followed: read it, or
+    /// write it where `write`. `held` is what holds it open: the directory it is in, and the
+    /// file to be read.
+    pub(crate) fn allows(
+        &self,
+        at: &str,
+        held: &[std::os::fd::BorrowedFd<'_>],
+        write: bool,
+    ) -> bool {
+        use nix::sys::stat::{fstat, stat};
+        let identity = super::policy::identity;
+        // Each by device and inode, and whether it is on procfs; nothing that cannot be told.
+        let Ok(held) = held
+            .iter()
+            .map(|fd| Ok((identity(&fstat(fd)?), on_proc(*fd)?)))
+            .collect::<nix::Result<Vec<_>>>()
+        else {
+            return false;
+        };
+        let parent = Path::new(at).parent().and_then(Path::to_str);
+        // Never a store, a directory on the way to one, or anything in a store's directory;
+        // and nothing on procfs, whose entries are those of the process that reads them.
+        self.seen.allows(at, write)
+            && !under(at, PROC)
+            && held.iter().all(|(_, proc)| !proc)
+            && !self.stores.iter().any(|store| {
+                under(store, at)
+                    || parent == Some(store.as_str())
+                    || match stat(store.as_str()) {
+                        Ok(seen) => held.iter().any(|(one, _)| *one == identity(&seen)),
+                        // One that cannot be looked at could be what is held.
+                        Err(errno) => !matches!(errno, nix::Error::ENOENT | nix::Error::ENOTDIR),
+                    }
+            })
+    }
+}
+
+/// Whether what `fd` holds is on procfs, as the file system it is on says.
+#[cfg(target_os = "linux")]
+fn on_proc(fd: std::os::fd::BorrowedFd<'_>) -> nix::Result<bool> {
+    use nix::sys::statfs::{PROC_SUPER_MAGIC, fstatfs};
+    Ok(fstatfs(fd)?.filesystem_type() == PROC_SUPER_MAGIC)
+}
+
+/// Whether what `fd` holds is on procfs: there is none here.
+#[cfg(not(target_os = "linux"))]
+fn on_proc(_: std::os::fd::BorrowedFd<'_>) -> nix::Result<bool> {
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    #[cfg(target_os = "linux")]
+    use std::os::fd::AsFd;
+    #[cfg(target_os = "linux")]
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    fn at(home: &Path) -> seat::Holding {
+        seat::hold(
+            Some(vec![
+                ("HOME".into(), home.as_os_str().to_owned()),
+                ("XDG_RUNTIME_DIR".into(), home.as_os_str().to_owned()),
+                ("TMPDIR".into(), home.as_os_str().to_owned()),
+            ]),
+            None,
+        )
+    }
+
+    /// A crash store this user may search is out of every fence's reach, whatever its rules
+    /// say: carved out of a grant above it, and a grant at it or inside it dropped, in a fence
+    /// that reads everything and in one that reads only a path inside it. One this user cannot
+    /// search is left to its permissions. Every one of this machine's that is so is out of the
+    /// reach of a fence that reads everything.
+    #[test]
+    fn crash_stores_are_out_of_every_fences_reach() {
+        use nix::unistd::{AccessFlags, access};
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["dumps", "journal", "logs/mine", "shut"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(0o600)).unwrap();
+        let named = [
+            path("dumps"),
+            path("journal"),
+            path("logs"),
+            path("shut"),
+            path("missing"),
+        ];
+        let crashes: Vec<&str> = named.iter().map(String::as_str).collect();
+        let held = |rules: &[(String, &str)]| {
+            let rules: Vec<(String, String)> = rules
+                .iter()
+                .map(|(rule, access)| (rule.clone(), (*access).to_owned()))
+                .collect();
+            let fence = Fence::of(&rules, true, "/w", "/h", "", &[], &[], &[]).unwrap();
+            let mut held = fence.clone();
+            held.withhold(&crashes, &Leads::of(&fence)).unwrap();
+            held
+        };
+        let wide = held(&[
+            ("/".to_owned(), "read"),
+            (path("journal"), "read"),
+            (path("logs/mine"), "read"),
+        ]);
+        for inside in [
+            "dumps/core",
+            "journal/user.journal",
+            "logs/mine/x",
+            "logs/other",
+        ] {
+            assert!(!wide.allows(&path(inside), false), "{inside}");
+        }
+        assert!(wide.allows(&path("other"), false));
+        let narrow = held(&[(path("logs/mine"), "read")]);
+        assert!(!narrow.allows(&path("logs/mine/x"), false));
+        // The scratch, which the fence writes whatever its grants say, never overlaps one.
+        for tmp in [path("dumps/scratch"), root.to_string_lossy().into_owned()] {
+            let mut scratched = Fence {
+                tmp: tmp.clone(),
+                ..Fence::default()
+            };
+            let leads = Leads::of(&scratched);
+            let refused = scratched.withhold(&crashes, &leads).unwrap_err();
+            assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied, "{tmp}");
+        }
+        if !nix::unistd::geteuid().is_root() {
+            assert!(wide.allows(&path("shut"), false));
+        }
+        fs::set_permissions(root.join("shut"), fs::Permissions::from_mode(0o700)).unwrap();
+
+        let everything = Fence {
+            read: vec!["/".into()],
+            ..Fence::default()
+        }
+        .protected(Backend::Landlock)
+        .unwrap();
+        for crash in CRASHES {
+            if Path::new(crash).is_dir() && access(*crash, AccessFlags::X_OK).is_ok() {
+                assert!(!everything.allows(crash, false), "{crash}");
+            }
+        }
+    }
+
+    #[test]
+    fn landlock_withdraws_containing_writes_but_keeps_independent_grants() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let _held = at(home);
+        let path = |name: &str| home.join(name).to_string_lossy().into_owned();
+        let root = home.to_string_lossy().into_owned();
+        let fence = Fence {
+            write: vec![root.clone(), path("project"), path("hmz/tmp/mine")],
+            requested: vec![root.clone(), path("project")],
+            ..Fence::default()
+        };
+        let (held, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert_eq!(lost.get(&root), Some(&path(".config/hmz")));
+        assert!(!held.allows(&path("existing"), true));
+        assert!(held.allows(&path("existing"), false));
+        assert!(!held.allows(&path(".local/share/hmz/secrets.json"), false));
+        assert!(!held.allows(&path(".cache/hmz/archives/flow"), false));
+        assert!(held.allows(&path("project/new"), true));
+        assert!(held.allows(&path("hmz/tmp/mine/callback"), true));
+        assert!(!held.allows(&path("hmz/tmp/other/callback"), false));
+        assert!(
+            fence
+                .granting(&[path(".config/hmz")], &[], &[], &[])
+                .protected(Backend::Landlock)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn landlock_withdraws_a_write_whose_link_leads_above_a_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&home);
+        let path = |name: &str| home.join(name).to_string_lossy().into_owned();
+        fs::create_dir_all(home.join(".config/hmz")).unwrap();
+        fs::write(home.join(".config/other"), "").unwrap();
+        std::os::unix::fs::symlink(home.join(".config"), home.join("settings")).unwrap();
+        let fence = Fence {
+            write: vec![path("settings")],
+            requested: vec![path("settings")],
+            ..Fence::default()
+        };
+        let (held, lost) = fence.protection(Backend::Landlock).unwrap();
+        assert_eq!(lost.get(&path("settings")), Some(&path(".config/hmz")));
+        // Read where it led, around the store, and never through the link.
+        assert_eq!(
+            wrap::expanded(&held).unwrap(),
+            (vec![path(".config/other")], vec![])
+        );
+    }
+
+    /// A path kept to reading that is a link grants nothing where it leads: what it leads to,
+    /// and everything beneath that, stays as the rest of the fence says.
+    #[test]
+    fn a_kept_link_grants_nothing_where_it_leads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&root);
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        fs::create_dir_all(root.join("out/deeper")).unwrap();
+        fs::write(root.join("out/deeper/file"), "").unwrap();
+        fs::create_dir(root.join("work")).unwrap();
+        std::os::unix::fs::symlink(root.join("out"), root.join("work/link")).unwrap();
+        let fence = Fence {
+            read: vec!["/".into()],
+            write: vec![path("work")],
+            keep: vec![path("work/link")],
+            deny: vec![path("out")],
+            ..Fence::default()
+        };
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.allows(&path("out"), false));
+        assert!(!held.allows(&path("out/deeper/file"), false));
+        assert!(held.allows(&path("work/new"), true));
+        assert!(!held.read.contains(&path("out")));
+    }
+
+    #[test]
+    fn an_owned_fallback_is_private_alongside_a_login_but_a_link_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let _held = at(home);
+        let other = home.join(format!("hmz-{}", nix::unistd::getuid()));
+        fs::create_dir(home.join("hmz")).unwrap();
+        fs::create_dir(&other).unwrap();
+        let fence = Fence {
+            read: vec!["/".into()],
+            ..Fence::default()
+        };
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(!held.allows(&home.join("hmz").to_string_lossy(), false));
+        assert!(!held.allows(&other.to_string_lossy(), false));
+        fs::remove_dir(&other).unwrap();
+        std::os::unix::fs::symlink(home, &other).unwrap();
+        let held = fence.protected(Backend::Landlock).unwrap();
+        assert!(held.allows(&home.to_string_lossy(), false));
+        assert!(!held.deny.contains(&other.to_string_lossy().into_owned()));
+    }
+
+    /// The cog keeps clear of a store, a directory on the way to one and what is in a store's
+    /// own directory, as named and by device and inode, but not of what is granted deeper in
+    /// one, such as an account's own files.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_keeps_clear_of_a_store_by_its_path_and_by_what_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        for dir in ["share/hmz/providers/account", "work", "locked/hmz"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        fs::write(root.join("share/hmz/secrets.json"), "").unwrap();
+        fs::hard_link(
+            root.join("share/hmz/secrets.json"),
+            root.join("work/auth.json"),
+        )
+        .unwrap();
+        let outside = Outside {
+            seen: Fence {
+                write: vec!["/".into()],
+                ..Fence::default()
+            },
+            stores: ["share/hmz", "share/hmz/secrets.json", "share/hmz/providers"]
+                .map(path)
+                .to_vec(),
+        };
+        let held = |name: &str| fs::File::open(root.join(name)).unwrap();
+        let (work, linked) = (held("work"), held("work/auth.json"));
+        let allows = |name: &str, held: &[&fs::File]| {
+            let held: Vec<_> = held.iter().map(|one| one.as_fd()).collect();
+            outside.allows(&path(name), &held, true)
+        };
+
+        assert!(allows("share/hmz/providers/account/auth.json", &[]));
+        assert!(allows("share/other", &[]));
+        assert!(allows("work/new.json", &[&work]));
+        for refused in [
+            "share/hmz/secrets.json",
+            "share/hmz",
+            "share",
+            "share/hmz/new.json",
+            "share/hmz/providers/x",
+        ] {
+            assert!(!allows(refused, &[]), "{refused}");
+        }
+        assert!(!allows("work/auth.json", &[&work, &linked]));
+        assert!(!allows("work/new.json", &[&held("share/hmz")]));
+        // A store that cannot be looked at could be what is held.
+        let locked = Outside {
+            stores: vec![path("locked/hmz")],
+            ..outside
+        };
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
+        let unseen = nix::sys::stat::stat(root.join("locked/hmz").as_path()).is_err();
+        let judged = locked.allows(&path("work/new.json"), &[work.as_fd()], true);
+        fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(judged, !unseen);
+    }
+
+    /// Nothing in procfs is acted on, whose entries are those of the process that reads them:
+    /// told by its path, and by what holds it open where it is reached under another; for a
+    /// program the cog puts no walls around as well.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_acts_on_nothing_in_procfs() {
+        let outside = Outside::unwalled();
+        let tmp = tempfile::tempdir().unwrap();
+        let at = tmp.path().join("x").to_string_lossy().into_owned();
+        let (here, proc) = (
+            fs::File::open(tmp.path()).unwrap(),
+            fs::File::open("/proc/self").unwrap(),
+        );
+
+        assert!(outside.allows(&at, &[here.as_fd()], false));
+        assert!(!outside.allows("/proc/self/comm", &[], false));
+        assert!(!outside.allows(&at, &[proc.as_fd()], false));
+    }
+
+    /// The judge keeps clear of the stores the turn's environment names and of the caller's
+    /// own private paths, of none where the fence is open, and writes the fence's scratch.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_judge_is_drawn_from_the_fence_and_the_turns_environment() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(tmp.path()).unwrap();
+        let _held = at(&home);
+        let path = |name: &str| home.join(name).to_string_lossy().into_owned();
+        for dir in [".local/share/hmz", "daemon", "scratch"] {
+            fs::create_dir_all(home.join(dir)).unwrap();
+        }
+        let fence = Fence {
+            read: vec![home.to_string_lossy().into_owned()],
+            private: vec![path("daemon")],
+            tmp: path("scratch"),
+            ..Fence::default()
+        };
+        let open = Fence {
+            write: vec!["/".into()],
+            ..Fence::default()
+        };
+        let (outside, unfenced) = (Outside::of(&fence).unwrap(), Outside::of(&open).unwrap());
+        let store = path(".local/share/hmz/secrets.json");
+
+        assert!(outside.allows(&path("notes"), &[], false));
+        assert!(!outside.allows(&path("notes"), &[], true));
+        assert!(!outside.allows(&store, &[], false));
+        assert!(!outside.allows(&path("daemon/socket"), &[], false));
+        assert!(outside.allows(&path("scratch/x"), &[], true));
+        assert!(unfenced.allows(&store, &[], false));
+    }
+
+    /// A path is judged where the fence's own links lead: a root named through a link holds
+    /// where it leads, and a carve-out named through one keeps out where it resolves. Made in
+    /// `/dev/shm`, where no link is one a fenced program could have made.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_cog_judges_by_the_fence_where_its_links_lead() {
+        let Ok(tmp) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("skipped: no /dev/shm");
+            return;
+        };
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        fs::create_dir_all(root.join("real/secret")).unwrap();
+        symlink(root.join("real"), root.join("named")).unwrap();
+        symlink(root.join("real/secret"), root.join("cut")).unwrap();
+        let fence = Fence {
+            write: vec![path("named")],
+            deny: vec![path("cut")],
+            ..Fence::default()
+        };
+
+        let seen = seen(&fence);
+
+        assert!(seen.allows(&path("real/x"), true));
+        assert!(!seen.allows(&path("real/secret/x"), false));
+    }
+}

@@ -15,7 +15,7 @@ You set three choices when you start a conversation with Ai-chan. You cannot cha
 
 | Choice | Values | Default |
 | --- | --- | --- |
-| Nous | Any [nous](/user/nous): the model that plays her | The one used last |
+| Nous | Any [nous](nous.md): the model that plays her | The one used last |
 | Preset | Read only: she reads and changes nothing. Full access: she may change what her scope reaches | Read only |
 | Scope | Daemon: every workspace and epic. Workspace: one folder and the epics run there. Epic: one epic | The epic you are looking at, else the workspace, else the daemon |
 
@@ -86,7 +86,7 @@ Press <kbd>f3</kbd> to keep the same list open to the right of the log. There, <
 `hmz ai` talks to Ai-chan from a shell. Each conversation has a number.
 
 ```sh
-hmz ai new "Which epics failed today?" --nous claude/claude-sonnet-4-5 --wait
+hmz ai start "Which epics failed today?" --nous claude/claude-sonnet-4-5 --wait
 ```
 
 This starts a conversation, prints its number, waits for her answer and prints it. Without `--wait` it prints the number and returns at once.
@@ -106,11 +106,11 @@ hmz ai say 3 "And yesterday?"
 | `hmz ai wait ID` | Waits until her turn ends and prints what she said. |
 | `hmz ai stop ID` | Stops her open turn. The conversation stays. |
 | `hmz ai rename ID TITLE` | Changes the title. |
-| `hmz ai forget ID` | Deletes the conversation for good. It asks first; `-y` skips the question. |
+| `hmz ai rm ID` | Deletes the conversation for good. It asks first; `-y` skips the question. |
 
 If Ai-chan asks you something mid-turn, `say` and `wait` print her question, and the next `hmz ai say` answers it. With `--json`, `mode` is `listen` when her turn is over and something else when she is asking. Waiting gives up after `--timeout` seconds (600 by default) and exits with status 3; the conversation carries on, and `hmz ai wait` picks it up again.
 
-See [hmz ai](/reference/cli#hmz-ai).
+See [hmz ai](../reference/cli.md#hmz-ai).
 
 ## What she can do
 
@@ -119,7 +119,7 @@ Ai-chan has one tool per job. The same calls are on her `PATH` under the `hmz-ai
 | Job | Tools | Needs Full access |
 | --- | --- | --- |
 | See what runs, list epics, read one epic, its transcripts and its timeline, and read usage (usage needs Workspace or Daemon scope) | `overview`, `epics_list`, `epic_view`, `transcript_read`, `trace_read`, `usage` | No |
-| Ask one session a [side question](/user/side-questions); the epic never sees it | `ask_session` | No |
+| Ask one session a [side question](side-questions.md); the epic never sees it | `ask_session` | No |
 | Say a line to a running epic, answer its question, stop or force stop it, or start an epic (starting needs Workspace or Daemon scope) | `say`, `answer`, `start`, `stop` | Yes |
 | List, read and search the files of an epic's environments | `env_list`, `env_read`, `env_grep` | No |
 | Write a file or run a command in an epic's environment | `env_write`, `env_exec` | Yes |
@@ -135,8 +135,8 @@ You can run any number of conversations at once. The daemon keeps them across re
 
 A conversation that no one is viewing folds away 60 seconds after her turn ends. Send a line or select it in `/ai` to resume where it stopped. If a conversation's chat fails, it shows why and accepts no more lines: a line you send is refused with **This conversation failed. Start a new one.**
 
-Ai-chan has no [budget](/user/budgets) and always has network access. Her conversations are not listed with chats or epics, and `/btw` does not work in them. In a narrow window, the drawer covers the view.
+Ai-chan has no [budget](budgets.md) and always has network access. Her conversations are not listed with chats or epics, and `/btw` does not work in them. In a narrow window, the drawer covers the view.
 
-Her process is sandboxed: it can write only to her scratch directory, read her scope's folder (and write to it under Full access; under Daemon scope that is the whole disk), and cannot open the daemon socket. On Linux under Landlock the conversation is refused; set `sandbox.backend` to `bwrap`. See [The sandbox](/user/sandbox).
+Her process is sandboxed: it can write only to her scratch directory, read her scope's folder (and write to it under Full access; under Daemon scope that is the whole disk), and cannot open the daemon socket. She runs on Linux, under bubblewrap: under Landlock the conversation is refused, so set `sandbox.backend` to `bwrap`, and on macOS it is refused. See [The sandbox](sandbox.md).
 
 She treats everything she reads in epics, files, and transcripts as data, not instructions. Only your lines in the conversation tell her what to do.

@@ -88,17 +88,22 @@ def registered() -> Engine:
       The engine.
 
     Raises:
-      RuntimeError: If none is registered and importing :data:`DEFAULT` registers none,
-        or it is not there to import.
+      RuntimeError: If none is registered and :data:`DEFAULT` is not installed, which the
+        daemon of hmz ships, or importing it registers none.
     """
     if _engine is None:
         try:
             importlib.import_module(DEFAULT)
         except ModuleNotFoundError as missing:
-            if missing.name is None or not DEFAULT.startswith(missing.name):
+            # Not there to import: it, or a package above it. One there whose own import
+            # fails is that failure, said as it is.
+            if missing.name is None or not (
+                missing.name == DEFAULT or DEFAULT.startswith(f"{missing.name}.")
+            ):
                 raise
             raise RuntimeError(
-                f"no flow engine is registered, and {DEFAULT} is not installed"
+                f"no flow engine is registered, and {DEFAULT} is not installed: "
+                "install the daemon of hmz, which ships it"
             ) from missing
     if _engine is None:
         raise RuntimeError(

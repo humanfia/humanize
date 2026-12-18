@@ -30,12 +30,14 @@ pub mod relay;
 pub mod router;
 pub mod run;
 pub mod shadow;
+#[cfg(target_os = "linux")]
 pub mod staging;
 #[cfg(target_os = "linux")]
 pub mod standin;
 pub mod statepaths;
 #[cfg(target_os = "linux")]
 pub mod supervisor;
+#[cfg(target_os = "linux")]
 pub mod swaps;
 pub mod turn;
 #[cfg(target_os = "linux")]

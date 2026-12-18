@@ -2,8 +2,10 @@
 
 aiortc is asyncio from end to end, and what reads a carrier here blocks. So each connection has
 an event loop on a thread of its own (:class:`Loop`), which the connection is made on, its
-messages arrive on and its bytes leave from; :class:`Pipe` hands bytes over to it and back, and
-closing the pipe closes the connection, stops the loop and joins the thread.
+messages arrive on and its bytes leave from; :class:`Pipe` hands bytes over to it and back.
+Closing the pipe has the loop close the connection and then stop, and waits for neither; a
+process exiting waits for the connections still closing, five seconds at most, so that the other
+side hears of it at once.
 
 A description gathers every candidate before it is sent: ICE does not trickle. The data channel
 is the one the offer opens, `hmz`, ordered and reliable; a byte string larger than one message is
@@ -13,10 +15,13 @@ sent as several, and a text message closes it.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import concurrent.futures
 import importlib.util
+import logging
 import queue
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Self, cast
 
 if TYPE_CHECKING:
@@ -40,6 +45,8 @@ __all__ = [
     "offering",
 ]
 
+_log = logging.getLogger(__name__)
+
 #: What to say when the extra is not in this Python environment.
 EXTRA = (
     "p2p needs the [p2p] extra, which is not installed in this Python environment: "
@@ -60,12 +67,24 @@ LABEL = "hmz"
 #: The most bytes one message of the data channel carries.
 CHUNK = 16384
 
-#: How long closing a connection may take before its loop is stopped anyway.
+#: How long closing a connection may take before its loop is stopped anyway; also how long a
+#: process exiting waits, at most, for the connections still closing.
 _CLOSING = 5.0
+
+#: The threads of the loops stopping once their connection has closed.
+_stopping: set[threading.Thread] = set()
 
 #: The bytes that may wait to leave before a write waits for them, and how few let it on.
 _HIGH = 1024 * 1024
 _LOW = 256 * 1024
+
+
+@atexit.register
+def _settle() -> None:
+    """Waits, as the process exits, for the loops still stopping: :data:`_CLOSING` s at most."""
+    until = time.monotonic() + _CLOSING
+    for thread in list(_stopping):
+        thread.join(max(until - time.monotonic(), 0))
 
 
 def available() -> bool:
@@ -94,6 +113,11 @@ class Loop:
 
     def __init__(self) -> None:
         self.loop = asyncio.new_event_loop()
+        #: What was submitted and is not done, which a caller may wait on; whether it takes
+        #: nothing more, once it has stopped; and what keeps both in step with submitting.
+        self._submitted: set[concurrent.futures.Future[Any]] = set()
+        self._shut = False
+        self._submitting = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="hmz-p2p", daemon=True)
         self._thread.start()
 
@@ -101,14 +125,35 @@ class Loop:
         asyncio.set_event_loop(self.loop)
         try:
             self.loop.run_forever()
-            # What aiortc and the media leave behind once given up.
-            left = asyncio.all_tasks(self.loop)
-            for task in left:
-                task.cancel()
-            self.loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
-            self.loop.run_until_complete(self.loop.shutdown_asyncgens())
         finally:
-            self.loop.close()
+            with self._submitting:
+                self._shut = True
+                abandoned = list(self._submitted)
+            # A caller waiting on what the loop leaves is told it was given up, while the loop
+            # can still be told to give it up.
+            for future in abandoned:
+                future.cancel()
+            try:
+                self._drains()
+            finally:
+                self.loop.close()
+                _stopping.discard(self._thread)
+
+    def _drains(self) -> None:
+        """Gives up what aiortc and the media leave, :data:`_CLOSING` seconds in all.
+
+        What will not let go in time is left behind, not waited for.
+        """
+        until = time.monotonic() + _CLOSING
+        left = asyncio.all_tasks(self.loop)
+        for task in left:
+            task.cancel()
+        if left:
+            self.loop.run_until_complete(asyncio.wait(left, timeout=_CLOSING))
+        ending = self.loop.create_task(self.loop.shutdown_asyncgens())
+        self.loop.run_until_complete(
+            asyncio.wait({ending}, timeout=max(until - time.monotonic(), 0))
+        )
 
     def submit[T](self, work: Coroutine[Any, Any, T]) -> concurrent.futures.Future[T]:
         """Starts a coroutine on the loop.
@@ -116,11 +161,14 @@ class Loop:
         Raises:
           BrokenPipeError: If the loop is closed.
         """
-        try:
-            return asyncio.run_coroutine_threadsafe(work, self.loop)
-        except RuntimeError:  # the loop is closed
-            work.close()
-            raise BrokenPipeError from None
+        with self._submitting:
+            if self._shut:
+                work.close()
+                raise BrokenPipeError
+            future = asyncio.run_coroutine_threadsafe(work, self.loop)
+            self._submitted.add(future)
+        future.add_done_callback(self._submitted.discard)
+        return future
 
     def run[T](self, work: Coroutine[Any, Any, T], timeout: float | None = None) -> T:
         """Runs a coroutine on the loop, waiting for what it answers.
@@ -145,6 +193,31 @@ class Loop:
         self.loop.call_soon_threadsafe(self.loop.stop)
         self._thread.join()
 
+    def ends(self, last: Coroutine[Any, Any, None]) -> None:
+        """Runs a last coroutine on the loop, then stops it; waits for neither.
+
+        The coroutine has :data:`_CLOSING` seconds, and the loop stops whatever it raises.
+        """
+
+        async def ending() -> None:
+            closing = asyncio.ensure_future(last)
+            try:
+                # Waited on, not cancelled into: one that will not let go is left behind.
+                done, _ = await asyncio.wait({closing}, timeout=_CLOSING)
+                if not done:
+                    closing.cancel()
+                elif not closing.cancelled() and (why := closing.exception()):
+                    _log.error("A p2p connection did not close cleanly.", exc_info=why)
+            finally:
+                self.loop.stop()
+
+        _stopping.add(self._thread)
+        try:
+            self.submit(ending())
+        except BrokenPipeError:  # stopped already
+            last.close()
+            _stopping.discard(self._thread)
+
 
 class Peer:
     """One connection and its data channel, as the loop sees them; made on that loop."""
@@ -157,7 +230,9 @@ class Peer:
         # Read here as well, so that a connection that failed after nobody waited says nothing.
         self.opened.add_done_callback(lambda done: done.cancelled() or done.exception())
         self._low = asyncio.Event()
+        #: Whether nothing more is sent: set under `_sending`, which each message is sent under.
         self._over = False
+        self._sending = threading.Lock()
         self._tasks: set[asyncio.Future[None]] = set()
 
         @connection.on("connectionstatechange")
@@ -206,9 +281,18 @@ class Peer:
     def _ended(self, why: Exception) -> None:
         if not self.opened.done():
             self.opened.set_exception(why)
-        self._over = True
-        self.inbox.put(None)
+        self.end()
         self._low.set()
+
+    def end(self) -> None:
+        """Sends nothing more, and tells a read the channel has closed; from any thread.
+
+        Once it returns, nothing more is handed to the channel; :meth:`close` closes the
+        connection itself.
+        """
+        with self._sending:
+            self._over = True
+        self.inbox.put(None)
 
     async def send(self, data: bytes) -> None:
         """Sends bytes on the channel, waiting while too many wait to leave."""
@@ -219,14 +303,15 @@ class Peer:
             while not self._over and channel.bufferedAmount > _HIGH:
                 self._low.clear()
                 await self._low.wait()
-            if self._over or channel.readyState != "open":
-                raise BrokenPipeError
-            channel.send(data[start : start + CHUNK])
+            with self._sending:
+                if self._over or channel.readyState != "open":
+                    raise BrokenPipeError
+                channel.send(data[start : start + CHUNK])
 
     async def close(self) -> None:
-        """Closes the connection, and with it the channel."""
-        await self.connection.close()
+        """Closes the connection, and with it the channel, sending nothing more from its start."""
         self._ended(EOFError("The connection was closed."))
+        await self.connection.close()
 
 
 class Pipe:
@@ -273,23 +358,29 @@ class Pipe:
           BrokenPipeError: If the channel is closed.
         """
         with self._writing:
-            if self._closed:
-                raise BrokenPipeError
-            self._loop.run(self._peer.send(data))
+            # Handed to the loop under the lock closing takes: a write is refused here, or is
+            # on the loop ahead of the connection's closing, never left behind the loop's stop.
+            with self._closing:
+                if self._closed:
+                    raise BrokenPipeError
+                sending = self._loop.submit(self._peer.send(data))
+            try:
+                sending.result()
+            except concurrent.futures.CancelledError:
+                raise BrokenPipeError from None
 
     def close(self) -> None:
-        """Closes the channel and the connection, and stops the thread they live on."""
+        """Ends the channel here at once; the connection closes on its loop, which then stops.
+
+        Waits for neither: a read waiting is told at once that the channel has closed, and a
+        write waiting fails with nothing more of it sent.
+        """
         with self._closing:
             if self._closed:
                 return
             self._closed = True
-        try:
-            self._loop.run(self._peer.close(), _CLOSING)
-        except (TimeoutError, BrokenPipeError):
-            pass
-        finally:
-            self._loop.stop()
-            self._peer.inbox.put(None)
+            self._peer.end()
+            self._loop.ends(self._peer.close())
 
     def __enter__(self) -> Self:
         return self

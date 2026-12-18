@@ -5,7 +5,7 @@ description: Look up every public name of hmz.flows, with its signature and what
 
 # Flow API
 
-Import everything a flow needs from `hmz.flows`. This page lists every public name in the package. To learn how to use them, start at [Anatomy of a flow](/builder/flow).
+Import everything a flow needs from `hmz.flows`. This page lists every public name in the package. To learn how to use them, start at [Anatomy of a flow](../builder/flow.md).
 
 ```python
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowContext
@@ -39,7 +39,7 @@ Most names here are type-checker protocols. At run time, the runtime passes obje
 
 ## Define a flow
 
-Guides: [Anatomy of a flow](/builder/flow), [Params](/builder/params), [Call another flow](/builder/calling-flows), [Resumable flows](/builder/resumable).
+Guides: [Anatomy of a flow](../builder/flow.md), [Params](../builder/params.md), [Call another flow](../builder/calling-flows.md), [Resumable flows](../builder/resumable.md).
 
 ```python
 @overload
@@ -62,7 +62,7 @@ def load(ref: str) -> Flow
 
 | Name | Meaning |
 | --- | --- |
-| `flow` | Decorator that turns an async function into a flow, used bare or with keyword arguments. What the flow takes is read off the function's parameter annotations (see [Declare what the flow takes](/builder/flow#declare-what-the-flow-takes)) and the keyword arguments, which must agree where both are given. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
+| `flow` | Decorator that turns an async function into a flow, used bare or with keyword arguments. What the flow takes is read off the function's parameter annotations (see [Declare what the flow takes](../builder/flow.md#declare-what-the-flow-takes)) and the keyword arguments, which must agree where both are given. Raises `FlowDefinitionError` if the function or its declarations are invalid. |
 | `load` | Returns the flow named by a ref, ready to call. Raises `FlowRefError`, `FlowNotFound`, `FlowLoadConflict` or `FlowDefinitionError`. |
 | `FlowFn` | The shape of a flow function written with collections by name: `async def fn(task, *, agents, envs, params, ctx)`. |
 | `PooledFlowFn` | The same, taking `pools` too. |
@@ -89,12 +89,12 @@ Refs that `load` takes:
 | Ref | Names |
 | --- | --- |
 | `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
-| `<id>`, `<id>:<key>` | A flow by its `id`, looked up in the calling flow's own place first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form is allowed only for a flow that declares one entry point; otherwise `FlowNotFound` lists its keys. |
+| `<id>`, `<id>:<key>` | Search the caller's own location for a sibling, then user flows, then flows installed from `official`, then flows installed from other flowverses. Only project callers search `.hmz/flows/` for siblings. Omitting the key requires a single entry point. Otherwise `FlowNotFound` lists the keys. |
 | `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
 | `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
 | `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
 
-A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](/reference/hmz-toml)):
+A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](hmz-toml.md)):
 
 ```toml
 format = "0"
@@ -109,7 +109,7 @@ name = "Shipped"                 # optional: shown instead of the flow's own nam
 description = "..."              # optional: shown instead of its docstring
 ```
 
-`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. The directory is imported as a package, so its modules can import one another relatively; it is also on `sys.path`, and a module imported both ways is one module. A loaded flow's `ref` is `<id>:<key>`.
+`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. Humanize imports the directory as a package for relative imports and adds it to `sys.path` only during package import. After import, plain names remain available for sibling `.py` files and packages with `__init__.py` present at load time whose names are Python identifiers. Both forms refer to the same module. Namespace directories, extension modules and standalone `.pyc` files do not get these plain names. A loaded flow's `ref` is `<id>:<key>`.
 
 ### Flow
 
@@ -153,6 +153,7 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 | `budget` | `Budget` | Active budget for this call: the tighter of its own and its caller's. |
 | `flow` | `Flow` | The flow being called. |
 | `resumed` | `bool` | Whether this call resumes an earlier run. |
+| `attempt` | `str` | What the start of the epic this call is part of is called; a resume is a start of its own. |
 | `state` | `FlowState` or `None` | State kept across runs, or `None` if the flow is not resumable. |
 | `usage` | `Usage` | Total usage of this call and its child calls so far. |
 
@@ -167,7 +168,7 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 
 ## Agents
 
-Guides: [Agent roles](/builder/agents), [Sessions and turns](/builder/turns), [Branch a conversation](/builder/branching).
+Guides: [Agent roles](../builder/agents.md), [Sessions and turns](../builder/turns.md), [Branch a conversation](../builder/branching.md).
 
 | Name | Meaning |
 | --- | --- |
@@ -237,7 +238,7 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](/builder/turns#where-the-harness-runs). `budget` caps this turn within the flow's budget. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](../builder/turns.md#where-the-harness-runs). `budget` caps this turn within the flow's budget. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
@@ -310,7 +311,7 @@ When a `GrokBuildAgent` role declares `mcp`-mode `tools`, taking the first turn 
 
 ## Permissions
 
-Guide: [Skills and permissions](/builder/skills).
+Guide: [Skills and permissions](../builder/skills.md).
 
 ```python
 class Permission:
@@ -360,7 +361,7 @@ Rule paths must be `/abs`, `~`, `~/...`, `.` or `./...`, where `~` is the harnes
 
 ## Budgets and usage
 
-Guide: [Budgets in a flow](/builder/budgets).
+Guide: [Budgets in a flow](../builder/budgets.md).
 
 ```python
 class Budget(BaseModel):
@@ -380,6 +381,7 @@ class Usage(BaseModel):
     duration: timedelta = timedelta(0)
     cost: float = 0.0
     output_tokens: int = 0
+    cost_complete: bool = True
 ```
 
 | Name | Meaning |
@@ -391,14 +393,15 @@ class Usage(BaseModel):
 | Field | Meaning |
 | --- | --- |
 | `duration` | Wall-clock time limit in `Budget`; active agent turn time in `Usage`. |
-| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. |
+| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. In `Usage`, priced at the price list the epic read when it started. |
 | `output_tokens` | Output tokens allowed or spent. |
+| `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 
 ## Environments
 
-Guides: [Environment roles](/builder/environments), [Worktrees, clones and scratch](/builder/worktrees), [Machines and moving sessions](/builder/machines).
+Guides: [Environment roles](../builder/environments.md), [Worktrees, clones and scratch](../builder/worktrees.md), [Machines and moving sessions](../builder/machines.md).
 
 | Name | Meaning |
 | --- | --- |
@@ -406,7 +409,7 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
 | `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
-| `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](/reference/environments#driver-typed-roles). |
+| `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](environments.md#driver-typed-roles). |
 | `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
@@ -437,7 +440,7 @@ def current_env() -> Env
 | `release` | Lets go of an environment the flow made: returns an acquired one to its pool, removes a temporary copy or scratch directory, and leaves a subdirectory or worktree in place. Releasing twice does nothing. Raises `CapabilityNotGranted` on an environment the flow was handed. |
 | `__enter__`, `__exit__` | `with env:` makes this the default environment until the block is left, and returns it. Blocks nest; leaving one restores the default it found. The block holds in its `contextvars` context: tasks started inside see it, other tasks do not. |
 
-The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
+The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](../builder/environments.md#the-default-environment).
 
 `EnvDriverKind(id)` is any id an env driver package may have, whether or not one is installed, and raises `ValueError` for anything else; made of one of the ids below it is that constant itself. Iterating the class yields the six below.
 
@@ -507,8 +510,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `ShellEnvMixin` | `getenv`, `environ` | The value of one variable (`None` if unset), or every variable, that `exec` would give a program: the machine's own, with the environment's `setenv` values on top. Asks the machine with `env -0`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or `EnvError` if the machine cannot be asked. |
 | `ShellEnvMixin` | `setenv` | Gives a variable `value` in every later `exec` and `shell`, or unsets it there, the machine's own value included, if `value` is `None`. It overrides the machine's value, and a Docker runtime's `exec_env`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or a value that holds NUL. |
 | `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
-| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
-| `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
+| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory and those above it if needed; a symbolic link at `subdir` itself must lead to a directory that exists. It shares this environment's workspace (see below). Raises `ValueError` if `subdir` is absolute or escapes `workdir`, `EnvPermissionDenied` if a symbolic link on the way leads out of the workspace, or `EnvError` if creation fails. |
+| `FilesEnvMixin` | `read` | Reads file bytes at `path`: relative to `workdir`, absolute, or `~/...`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
 | `RewindableEnvMixin` | `snapshot`, `rewind`, `snapshots` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` on roles. |
@@ -519,6 +522,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `TemporaryClonedDirEnvMixin` | `destroy_temp_clone` | Deletes the temporary copy for `id` and frees the ID. |
 | `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. With `as_`, it is granted exactly that type's mixins, which must be ones this environment was granted and no git ones, else `CapabilityMissing`. Raises `ScratchError`. |
 | `ScratchDirEnvMixin` | `destroy_scratch` | Deletes the scratch directory for `id`. Raises `ScratchError`. |
+
+A relative `path` given to `read` or `write` stays inside the environment's workspace: its `workdir`, or for an environment from `derive_subdir`, the workspace of the environment it was derived from. Its `.` and `..` are taken as written, and a symbolic link on the way is followed only while it stays inside; a link with an absolute target counts as inside only where it names the workspace by its path as given. A path that would lead outside raises `EnvPermissionDenied`, and nothing outside is read or written. The workspace is the directory at its path at each call; on a runtime, the one found at the first such call, held open until the environment it is the workspace of (never one from `derive_subdir`, which shares it) is released or destroyed and the calls in flight through it have ended, or until that environment is closed or the connection is made again; the next such call finds it again. An absolute or `~/...` path is read or written as given, every link on the way followed.
 
 Temporary clones and scratch directories are deleted when the flow call that created them ends, unless the run's top flow is resumable. `GitEnvMixin` ignores git-ignored files and a top-level `.hmz/` directory. Declaring `BashEnvMixin`, `GitWorktreeEnvMixin`, or `GitEnvMixin` on a machine without the required binary raises `CapabilityMissing` before the flow starts.
 
@@ -536,7 +541,7 @@ Set these class attributes on a role. A machine with fewer CPUs, GPUs or less me
 
 ### Pools
 
-Guide: [Pools](/builder/pools).
+Guide: [Pools](../builder/pools.md).
 
 ```python
 class EnvPool[E: Env](Protocol):
@@ -563,9 +568,9 @@ A flow that declares pools is called with `pools`, a mapping from pool role to `
 
 ## Hooks
 
-Guide: [Hooks](/builder/hooks).
+Guide: [Hooks](../builder/hooks.md).
 
-A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit.
+A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit. If the harness stops waiting sooner, its own policy for an unanswered hook applies.
 
 | Name | Meaning |
 | --- | --- |
@@ -593,7 +598,7 @@ All params and result classes are frozen, keyword-only dataclasses. Every params
 
 ## The person
 
-Guides: [The person as an agent](/builder/outworlder), [Faces](/builder/faces).
+Guides: [The person as an agent](../builder/outworlder.md), [Faces](../builder/faces.md).
 
 ```python
 class Outworlder(Agent, Protocol):
@@ -620,7 +625,7 @@ The runtime fills `Outworlder` roles automatically (never via `-a`). In a top-le
 
 | Member | Meaning |
 | --- | --- |
-| `away` | `True` when no one can answer (`/afk` is active or running under `hmz exec`). |
+| `away` | `True` when no one can answer (`/afk` is active or running under `hmz run`). |
 | `new` | Creates a virtual outworlder answered by the flow via `on_outworlder_run`. Starts `away` until a hook is set. |
 | `spawn` | Opens a session. `face` sets a custom web UI page for questions (`None` renders a form from `output_schema`). |
 | `run` | Asks the person a question alongside `context` and returns the text or `output_schema` response. |
@@ -680,7 +685,7 @@ class Face:
 
 ## Tools
 
-Guide: [Tools the agent can call](/builder/tools).
+Guide: [Tools the agent can call](../builder/tools.md).
 
 ```python
 class ReflectiveTool:
@@ -723,7 +728,7 @@ In `mcp` mode, `call` returns strings as-is, `None` as `done`, and other values 
 
 ## Errors
 
-Guide: [Context, errors and cleanup](/builder/context).
+Guide: [Context, errors and cleanup](../builder/context.md).
 
 All flow exceptions inherit from `FlowException` and take a single message argument. Exceptions from child flows propagate unwrapped. Classes also inherit from matching Python builtins where applicable.
 
@@ -750,6 +755,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `DurationExceeded` | `BudgetExceeded`, `TimeoutError` | Budget `duration` elapsed. |
 | `CostExceeded` | `BudgetExceeded` | Budget `cost` was spent. |
 | `OutputTokensExceeded` | `BudgetExceeded` | Budget `output_tokens` were spent. |
+| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](../user/budgets.md#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
 | `FlowCancelled` | `FlowRuntimeError` | The run was cancelled externally. |
 | `StateNotSerializable` | `FlowRuntimeError`, `TypeError` | A value assigned to `FlowState` is not JSON-serializable. |
 | `OutworlderAway` | `FlowRuntimeError` | The outworlder is away and the prompt has no default answer. |
@@ -782,7 +788,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `EnvConnectionError` | `EnvError`, `ConnectionError` | Connection to a remote environment failed or dropped. |
 | `EnvCommandTimeout` | `EnvError`, `TimeoutError` | `exec` exceeded `timeout` and was killed. Partial output is on `stdout` and `stderr`. |
 | `EnvFileNotFound` | `EnvError`, `FileNotFoundError` | `read` target does not exist. |
-| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command. |
+| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command, or a relative path led out of the workspace. |
 | `WorktreeError` | `EnvError` | `derive_worktree` failed (not a git repo, bad ref, or target directory exists). |
 | `TempCloneBusy` | `EnvError` | `derive_temp_clone` was called with an `id` already in use. |
 | `ScratchError` | `EnvError` | Creating or removing a scratch directory failed. |

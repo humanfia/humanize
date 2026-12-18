@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -25,7 +26,7 @@ from playwright.sync_api import expect
 
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL
-from e2e.web.doubles_browser import go
+from e2e.web.doubles_browser import go, holds
 from tests.homes import own
 from tests.integration.doubles_tui import on, onto, picks, shows, typed
 
@@ -42,7 +43,7 @@ _PAGE = "user-daemons"
 _DEVBOX = "devbox"
 _LISTENS = 41820
 
-#: A secret as `hmz daemon secrets generate` prints it.
+#: A secret as `hmz secret create` prints it.
 _SECRET = re.compile(r"\b[a-z2-7]{4}(?:-[a-z2-7]{4}){7}\b")
 
 #: The hosts of the person's ssh config.
@@ -82,13 +83,15 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
     )
     home = base / _DEVBOX / "alex"
     home.mkdir(parents=True)
+    # Short, as a socket's path under it must be; and its daemon's own, waited for below.
+    short = tempfile.mkdtemp(prefix="d", dir=str(base))
     there = dict(
         os.environ,
         HOME=str(home),
         **own(home),
         PYTHONPATH=str(site),
-        # Short, as a socket's path under it must be.
-        TMPDIR=tempfile.mkdtemp(prefix="d", dir=str(base)),
+        TMPDIR=short,
+        XDG_RUNTIME_DIR=short,
     )
     serving = subprocess.Popen(
         [
@@ -105,9 +108,11 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
         text=True,
     )
     try:
+        # A secret is asked of it once it holds its directory, else the asking starts another.
+        holds(serving, Path(short) / "hmz")
         # Its tcp listener opens once it holds a secret: the one this machine is given.
         made = subprocess.run(
-            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "studio"],
+            [sys.executable, "-m", "hmz", "secret", "create", "studio"],
             env=there,
             capture_output=True,
             text=True,
@@ -277,7 +282,8 @@ def test_a_machine_is_added_over_ssh(world: World) -> None:
 
 @pytest.mark.usefixtures("_named")
 async def test_a_machine_is_added_in_the_terminal(world: World) -> None:
-    from hmz.tui.pick import Acts, Daemoning
+    from hmz.tui.pick.daemons import Daemoning
+    from hmz.tui.pick.sheet import Acts
     from hmz.tui.settings import Adjusts
 
     with _devbox(world, _LISTENS + 2) as devbox:

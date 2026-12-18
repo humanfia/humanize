@@ -6,7 +6,18 @@ front door costs no other layer.
 
 `ALLOWED` is the table `docs/maintainer/architecture.md` lists; change both at
 once. Under every layer is `BOTTOM`: the modules at the top of `hmz/src/hmz/`, which any layer may
-import and which import nothing of Humanize's but `hmz` itself.
+import and which import nothing of Humanize's but one another, as their rows say. Nothing imports
+`hmz` itself, which hands `hmz.places` through for flows.
+
+`SPLIT` is the distributions `hmz` is to be split into, each the layers it ships: a
+layer may import its own distribution and `core`, and no other, however it spells the import --
+by name too, which a layer is otherwise free to do where something registers itself with it --
+but by a hand-off `HANDOFFS` lists.
+`EDGES` names, each exactly, the modules a layer still imports outside its row of `ALLOWED`,
+those crossing the split among them: each is an edge still to be taken away, so the list only
+shrinks. `HANDOFFS` names, each exactly, the hand-offs to a distribution above that may not be
+installed: one module's `import_module` of another's name, written out, on first use. They are
+the design rather than edges, and excuse nothing else.
 """
 
 from __future__ import annotations
@@ -17,7 +28,7 @@ import subprocess
 import sys
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple, TypeGuard, cast
 
 import pytest
 
@@ -30,18 +41,42 @@ if TYPE_CHECKING:
 SRC = Path(__file__).resolve().parents[2] / "src"
 
 #: The modules at the top of `hmz/src/hmz/`, beside `hmz` itself: what every layer reads and none
-#: of them owns -- a file written whole, where this machine's daemon is, the types and pure
-#: functions every layer names, where the page's files are -- each under every layer, and
-#: naming no layer.
-BOTTOM = ("hmz.atomic", "hmz.model", "hmz.page", "hmz.where")
+#: of them owns -- a file written whole, where Humanize keeps its files, the one settings file,
+#: where this machine's daemon is, the types and pure functions every layer names, where the
+#: page's files are, what Humanize reports about itself, what its programs keep out of core
+#: files -- each under every layer, and naming no layer.
+BOTTOM = (
+    "hmz.atomic",
+    "hmz.memory",
+    "hmz.model",
+    "hmz.page",
+    "hmz.places",
+    "hmz.settings",
+    "hmz.telemetry",
+    "hmz.where",
+)
 
-#: What each layer may import besides its own subtree, `hmz` itself and `BOTTOM`. The longest
+#: What each layer may import besides its own subtree and `BOTTOM`. The longest
 #: layer a module is under is its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
     **{one: set() for one in BOTTOM},
-    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing; and
-    # what a harness is, which a harness driver says as Humanize's own harnesses do.
-    "hmz.coganchor": {"hmz.harnessdrivers.profile", "hmz.rpc", "hmz.runtime.telemetry"},
+    # The machine directory the daemon's is in, and the state directory beside it.
+    "hmz.where": {"hmz.places"},
+    # Written whole, in the config directory; read and written with its own fixes, an `-e`
+    # kept the old way respelled as the runtimes' model says.
+    "hmz.settings": {"hmz.atomic", "hmz.model.machines", "hmz.places"},
+    # Whether to report, as the settings file says.
+    "hmz.telemetry": {"hmz.settings"},
+    # The controller is a JSON-RPC peer over a socket, which `rpc` is and names nothing, at a
+    # path short enough to reach (`reach.unix`); an `ssh://` target is reached over the ssh line
+    # a route is (`reach.ssh`); and what a harness is, which a harness driver says as Humanize's
+    # own harnesses do.
+    "hmz.coganchor": {
+        "hmz.harnessdrivers.profile",
+        "hmz.reach.ssh",
+        "hmz.reach.unix",
+        "hmz.rpc",
+    },
     # What is true of one coding agent CLI: facts, under every layer that reads one.
     "hmz.harnessdrivers.profile": set(),
     # The harness driver interface, declared in coganchor and handed out here with the engine
@@ -61,21 +96,14 @@ ALLOWED: dict[str, set[str]] = {
     # errors a driver raises, raised again here.
     "hmz.runtime": {"hmz.envdrivers", "hmz.flows", "hmz.rpc"},
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
-    "hmz.runtime.settings": {
-        "hmz.runtime.kept",
-        "hmz.coganchor.machines.store",
-        "hmz.coganchor.settings",
-    },
-    "hmz.runtime.telemetry": {"hmz.runtime.settings"},
+    "hmz.runtime.settings": {"hmz.runtime.kept"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
-    "hmz.runtime.migration": {"hmz.coganchor.settings", "hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
     # A run read as it happens, which every frontend draws: the same figures in each of them.
     "hmz.runtime.watching": {"hmz.coganchor"},
     "hmz.runtime.exporting": {
         "hmz.coganchor",
         "hmz.runtime.epic",
-        "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
     },
     # An epic backed up to git repositories as a bundle lays it out, behind everything else.
@@ -92,7 +120,6 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.flowing",
         "hmz.runtime.kept",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
     },
     "hmz.runtime.flowing": {
         "hmz.coganchor",
@@ -103,8 +130,8 @@ ALLOWED: dict[str, set[str]] = {
         # and each imported into this process, which opens an `-e`'s environment.
         "hmz.runtime.envdriving",
         "hmz.runtime.epic",
-        "hmz.runtime.migration",
-        "hmz.runtime.telemetry",
+        # Whether a workspace's `.hmz` is an earlier release's home, where a flow is not copied.
+        "hmz.migration",
     },
     # A chat: one agent and one conversation, run on the same plumbing an epic is.
     "hmz.runtime.chatting": {
@@ -116,11 +143,12 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.kept",
         "hmz.runtime.runner",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
     },
-    # What a flow imports: nothing above it -- the engine registers itself with the flow API
-    # -- and the reflective tools it hands an agent, which are coganchor's own (see FAKING).
-    "hmz.flows": {"hmz.coganchor.faking"},
+    # What a flow imports: nothing above it -- the engine registers itself with the flow API.
+    "hmz.flows": set(),
+    # An earlier release's storage, moved where this one keeps it: the plan, the verified copies
+    # and the receipt, over the modules under every layer alone.
+    "hmz.migration": set(),
     # What an env driver imports: the interface, and the flow API's errors it raises as its own.
     "hmz.envdrivers": {"hmz.flows"},
     # Humanize's own env drivers, each a package found and run as any other is: the
@@ -129,6 +157,8 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.coganchor",
         "hmz.envdrivers",
         "hmz.flows",
+        # The hosts of an ssh config, which the ssh driver discovers as machines.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
     },
     "hmz.runtime.doing": {
@@ -137,8 +167,10 @@ ALLOWED: dict[str, set[str]] = {
         # host that driver runs in.
         "hmz.envdrivers",
         "hmz.runtime.envdriving",
-        # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold.
+        # The daemons a frontend may switch between, which `Hmz.daemons` and ai-chan hold; and
+        # ai-chan's scoped link, at a path short enough to reach.
         "hmz.reach.daemons",
+        "hmz.reach.unix",
         "hmz.rpc",
         "hmz.flows",
         "hmz.runtime.backing",
@@ -149,14 +181,14 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.runtime.kept",
         "hmz.runtime.runner",
         "hmz.runtime.settings",
-        "hmz.runtime.telemetry",
         "hmz.runtime.tracing",
     },
     # One endpoint per machine: NDJSON and JSON-RPC, the secrets it accepts, the carriers it
     # listens on, and the settings that name them; the runs themselves are the runtime's.
     "hmz.daemon": {
         "hmz.coganchor",
-        "hmz.p2p",
+        # The notice a daemon logs as it starts, of an earlier release's storage.
+        "hmz.migration",
         "hmz.reach",
         "hmz.rpc",
         "hmz.runtime",
@@ -175,21 +207,15 @@ ALLOWED: dict[str, set[str]] = {
         # The languages `settings.set` takes the terminal interface's to be said in.
         "hmz.words",
     },
-    # The carriers to a daemon: ssh as the anchor reaches it, the socket of this machine's
-    # daemon where `hmz.where` says it is, and the one pipe each of them is.
-    "hmz.reach": {"hmz.coganchor", "hmz.rpc.pipe"},
+    # The carriers to a daemon: the socket of this machine's daemon where `hmz.where` says it
+    # is, and the one pipe each of them is.
+    "hmz.reach": {"hmz.rpc.pipe"},
     # The daemons a frontend may switch between, each reached over the carriers above: TLS
-    # keyed by its secret, a p2p route, and `session.hello`.
-    "hmz.reach.daemons": {
-        "hmz.coganchor",
-        "hmz.p2p",
-        "hmz.reach",
-        "hmz.rpc",
-        "hmz.trust",
-    },
+    # keyed by its secret, and `session.hello`.
+    "hmz.reach.daemons": {"hmz.reach", "hmz.rpc", "hmz.trust"},
     # A frontend's end of a workspace's runs, through this machine's daemon over its socket or
     # another machine's over the session it is reached by: `session.hello`, `epic.attach`.
-    "hmz.reach.link": {"hmz.coganchor", "hmz.rpc"},
+    "hmz.reach.link": {"hmz.rpc"},
     # This machine's daemon as a client reaches it: started where none runs, and the hosts it
     # holds asked about and attached to, each through a link.
     "hmz.reach.local": {"hmz.reach.link", "hmz.rpc"},
@@ -198,20 +224,15 @@ ALLOWED: dict[str, set[str]] = {
     # The p2p carrier: a WebRTC data channel signalled over public media, in rooms a named
     # secret derives; the pipe it hands back is the one every carrier is.
     "hmz.p2p": {"hmz.rpc", "hmz.trust"},
+    # The network connector, `hmz daemon serve`'s child: it listens over `reach` and `p2p` and
+    # carries each client to the daemon's ingress socket as bytes, reading whether a secret is
+    # held and the rooms of p2p, never the daemon itself.
+    "hmz.connector": {"hmz.p2p", "hmz.reach", "hmz.rpc", "hmz.trust"},
     # Who is at the other end of a carrier: the named secrets a daemon accepts, and TLS 1.3
     # with a PSK one of them derives, over the one pipe a carrier is.
     "hmz.trust": {"hmz.rpc.pipe"},
     "hmz.tui": {
-        "hmz.coganchor",
         "hmz.flows",
-        "hmz.runtime.flowing",
-        # What a line typed in a chat is, read as its harness reads it.
-        "hmz.runtime.chatting",
-        "hmz.runtime.epic",
-        "hmz.runtime.exporting",
-        "hmz.runtime.telemetry",
-        "hmz.runtime.watching",
-        "hmz.daemon",
         # A client of every daemon alike: the routes a daemon is written down by, the session
         # this machine's is called over, this machine's started and attached to, and a link.
         "hmz.reach.link",
@@ -220,61 +241,122 @@ ALLOWED: dict[str, set[str]] = {
         # The daemons of other machines written down here, which this interface reaches, and
         # the calls a batch apply carries to them.
         "hmz.reach.daemons",
+        # The hosts of the ssh config, offered as daemons.
+        "hmz.reach.sshconfig",
         "hmz.rpc",
         # Every text it says, which is the page's.
         "hmz.words",
     },
-    # The command line: a client of the daemon, through the SDK, which opens the terminal
-    # interface and serves the page, and says what `hmz.words` says. The modules it names
-    # beyond those are `CLI_EDGES`, each named exactly.
-    "hmz.cli": {"hmz.runtime.migration", "hmz.sdk", "hmz.tui", "hmz.web", "hmz.words"},
+    # The command line: a client of the daemon, through the SDK, which says what `hmz.words`
+    # says; and `hmz migrate`, with the notice and the offer before a command, of an earlier
+    # release's storage.
+    "hmz.cli": {"hmz.migration", "hmz.sdk", "hmz.words"},
     # What the command line and the terminal interface say: texts, and nothing that runs.
     "hmz.words": set(),
-    # A client of a daemon: its socket and JSON-RPC, the flow API's budget, the settings.
-    "hmz.sdk": {"hmz.daemon", "hmz.flows", "hmz.reach", "hmz.rpc", "hmz.runtime"},
-    # The page's server: its files, and bridges to daemons over `daemon`'s socket and routes.
-    "hmz.web": {"hmz.daemon", "hmz.reach", "hmz.rpc"},
+    # A client of a daemon: its socket and JSON-RPC, and the flow API's budget and kinds.
+    "hmz.sdk": {"hmz.flows", "hmz.reach", "hmz.rpc"},
+    # The page's server: its files, and bridges to daemons over their routes.
+    "hmz.web": {"hmz.reach", "hmz.rpc"},
 }
 
-#: The modules of lower layers the command line names, each exactly and not its subtree, with
-#: what for: every line but the daemon's entry is an edge still to be taken away.
-CLI_EDGES: set[str] = {
-    # `hmz daemon serve`: the daemon process, assembled by the daemon itself.
-    "hmz.daemon.serving",
-    # Nothing any longer: what the command line reached it for is `hmz.reach.local`'s.
-    "hmz.daemon",
-    # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
-    # `hmz daemon connect --stdio` starting this machine's daemon: `start`.
-    "hmz.reach.local",
-    # `hmz`, `hmz daemon connect --stdio` and `hmz daemons`: `dial`, `Route`, `SYNC`,
-    # `splice`, `stdio`, the carriers to a daemon.
-    "hmz.reach",
-    # `hmz daemon connect --route` and `hmz daemons`: `secured`, `Daemons`, `secret`.
-    "hmz.reach.daemons",
-    # Nothing any longer: `hmz daemons` reads a secret through `hmz.reach.daemons.secret`.
-    "hmz.trust.secrets",
-    # Named by nothing any more: closing the interface waited on `Hmz().backups`, which the
-    # daemon fills and waits on, not the command line.
-    "hmz.runtime",
-    # `hmz epic` and `hmz flows`: `parse_budget`, `parse_params`, `SpecError`.
-    "hmz.runtime.flowing.specs",
-    # A flow's own command line: `BudgetExceeded`, what a run that spent its budget raises.
-    "hmz.flows",
-    # Named by nothing any more: `hmz skills` and `hmz update` read their version off the
-    # installed metadata, as `__version__` did.
-    "hmz.coganchor",
-    # No longer named: `hmz skills` asks the daemon's `harnesses.skills`.
-    "hmz.coganchor.backends",
-    # No longer named: a run's `result` events carry the daemon's `cost` and `money`.
-    "hmz.coganchor.prices",
-    # No longer named: `hmz update` reads `newer` off `session.hello`.
-    "hmz.coganchor.releases",
-}
-ALLOWED["hmz.cli"] |= CLI_EDGES
+#: The distribution every other one stands on.
+CORE = "core"
 
-#: The one module of another layer the flow API imports at import: the values of a reflective
-#: tool, one type each for a flow and for the drivers that offer them.
-FAKING = "hmz.coganchor.faking"
+#: The distributions `hmz` is to be split into by dependency weight (#1235), each the layers it
+#: ships; a layer not named ships with the longest layer named above it. Each imports only its
+#: own layers and `CORE`'s.
+SPLIT: dict[str, tuple[str, ...]] = {
+    # The modules under every layer, the wire, the carriers between a client and a daemon, the
+    # texts every interface says, the flow API, which the SDK's own signatures name, and the
+    # move of an earlier release's storage, which every install keeps.
+    CORE: (
+        *BOTTOM,
+        "hmz.flows",
+        "hmz.migration",
+        "hmz.reach",
+        "hmz.rpc",
+        "hmz.trust",
+        "hmz.words",
+    ),
+    # The daemon, with the binaries it starts: how a flow runs (`runtime`); the coding agents,
+    # machines and controller every run reaches (`coganchor`); and the driver APIs, whose
+    # drivers are found and loaded on this side -- its own are inside them, and the harness
+    # driver API is coganchor's engine.
+    "daemon": (
+        "hmz.coganchor",
+        "hmz.daemon",
+        "hmz.envdrivers",
+        "hmz.harnessdrivers",
+        "hmz.runtime",
+    ),
+    "client": ("hmz.cli", "hmz.sdk"),
+    "tui": ("hmz.tui",),
+    "web": ("hmz.web",),
+    # The network connector, and p2p: both ends of its carrier in one -- the rooms, the sealing
+    # and the media are the same at each -- with aiortc and the media's clients behind its extra
+    # `p2p`, imported only once a channel is dialled or served.
+    "network": ("hmz.connector", "hmz.p2p"),
+}
+
+#: The hand-offs across the split: each the module that makes it and the module it reaches, by
+#: `import_module` of a name written out, the first time what it reaches is needed -- an
+#: optional distribution above, which a program that never needs it may not have, and which says
+#: what to install where it is not there. Exactly these: a module of the same layer, another
+#: module of the same distribution, `__import__`, and an import statement of the same module, are
+#: none, and one no longer made comes off.
+HANDOFFS: frozenset[tuple[str, str]] = frozenset(
+    {
+        # A flow defined or loaded before any engine registered itself: Humanize's own.
+        ("hmz.flows.engine", "hmz.runtime.flowing.engine"),
+        # A role given as a driver object: a private daemon, in the program's own process.
+        ("hmz.sdk.running", "hmz.daemon.faking"),
+        # A flow made in this process: where it was loaded from, and the entry point it is.
+        ("hmz.sdk.running", "hmz.runtime.flowing.loading"),
+        # `fakes`: the drivers a flow is tested on, and running it on them.
+        ("hmz.sdk.faking", "hmz.runtime.doing.faking"),
+        # `hmz` opening the interface: `Humanize`.
+        ("hmz.cli", "hmz.tui"),
+        # `hmz web`: the page's server, and the origins it answers.
+        ("hmz.cli.web", "hmz.web"),
+        # `hmz daemon serve` and the `--listen` it reads: the daemon process, assembled by the
+        # daemon itself; and `hmz daemon install`, which installs no service it is not here for.
+        ("hmz.cli.daemon", "hmz.daemon.serving"),
+    }
+)
+
+#: The modules each layer names outside its row of `ALLOWED`, each exactly and not its subtree,
+#: with what for: every one an edge still to be taken away, and every import across `SPLIT` but
+#: a hand-off `HANDOFFS` lists among them. One its layer no longer imports fails the run until
+#: it is taken off; and none is added: an import a layer may not make is taken out where it is
+#: written, not listed here.
+EDGES: dict[str, set[str]] = {
+    "hmz.cli": {
+        # `hmz`, `hmz daemon connect --stdio` and `hmz remote`: `dial`, `Route`, `SYNC`,
+        # `splice`, `stdio`, the carriers to a daemon.
+        "hmz.reach",
+        # `hmz daemon connect --stdio --route` and `hmz remote`: `secured`, `Daemons`, `secret`.
+        "hmz.reach.daemons",
+        # `hmz` opening the interface and `hmz web` serving the page: `attach`, `Older`; and
+        # `hmz daemon connect --stdio` starting this machine's daemon: `start`.
+        "hmz.reach.local",
+    },
+    # The p2p carrier a route is dialled over, which ships with the network connectors.
+    "hmz.reach.daemons": {"hmz.p2p"},
+    "hmz.tui": {
+        # The CLIs and how each is driven, for the pickers of agents and accounts: `backends`,
+        # `AgentBase`, `driver`, how its accounts are made, and which other CLIs an account
+        # could be written down for.
+        "hmz.coganchor.agents",
+        "hmz.coganchor.backends",
+        "hmz.coganchor.harnessed",
+        "hmz.coganchor.providers",
+        # `Hmz`, for how a flow named by its path is set up here, which no daemon loads, and
+        # the backup targets a resumed epic's flow was set up with.
+        "hmz.daemon",
+        # An `-e` read as the runtime reads it: `parse_envs`.
+        "hmz.runtime.flowing",
+    },
+}
 
 
 def _module(source: Path) -> str:
@@ -301,6 +383,17 @@ def _layer(module: str) -> str:
     return max((one for one in ALLOWED if _covers(one, module)), key=len, default="")
 
 
+def _may(layer: str) -> tuple[str, ...]:
+    """What a layer may import, each with its subtree: itself, its row, and `BOTTOM`."""
+    return (layer, *ALLOWED[layer], *(() if layer in BOTTOM else BOTTOM))
+
+
+def _ships_in(module: str) -> str:
+    """The distribution a module ships in: that of the longest layer `SPLIT` names above it."""
+    shipped = {layer: one for one, layers in SPLIT.items() for layer in layers}
+    return shipped[max((one for one in shipped if _covers(one, module)), key=len)]
+
+
 def _spelled(node: ast.Import | ast.ImportFrom, package: str) -> list[str]:
     """The modules an import statement is written as importing, relative spellings resolved."""
     if isinstance(node, ast.Import):
@@ -315,8 +408,8 @@ def _spelled(node: ast.Import | ast.ImportFrom, package: str) -> list[str]:
 def _named(node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
     """The `hmz` modules one import statement names.
 
-    `from hmz.runtime import telemetry` names `hmz.runtime.telemetry` and not the package it
-    was taken out of; `from hmz.runtime import Hmz, telemetry` names both.
+    `from hmz.runtime import settings` names `hmz.runtime.settings` and not the package it
+    was taken out of; `from hmz.runtime import Hmz, settings` names both.
     """
     if isinstance(node, ast.Import):
         named = set(_spelled(node, package))
@@ -342,17 +435,376 @@ def _within(
         yield from _within(child, inside)
 
 
+#: The two ways to import a module by its name, which the readers below know by these names.
+LOADERS = frozenset({"__import__", "import_module"})
+
+
+class Read(NamedTuple):
+    """What the modules of the tree import, each by its module."""
+
+    #: Every `hmz` module a module names in an import statement, however it is spelled.
+    named: dict[str, frozenset[str]]
+    #: Every `hmz` module a module imports by a name written in it, but by a hand-off.
+    by_name: dict[str, frozenset[str]]
+    #: Every one it hands off to: imports by `import_module` of a name written out.
+    handed: dict[str, frozenset[str]]
+    #: The imports by name a module makes that the reader refuses, as written.
+    unread: dict[str, frozenset[str]]
+
+
+def _loader(node: ast.AST) -> str:
+    """Which of `LOADERS` a node names, bare or as a module's; "" for anything else."""
+    if isinstance(node, ast.Name):
+        return node.id if node.id in LOADERS else ""
+    return node.attr if isinstance(node, ast.Attribute) and node.attr in LOADERS else ""
+
+
+def _literal(node: ast.expr | None) -> TypeGuard[ast.Constant | ast.Tuple | ast.List]:
+    """Whether a value is written out whole: a constant, or a tuple or list of them."""
+    return isinstance(node, ast.Constant) or (
+        isinstance(node, ast.Tuple | ast.List)
+        and all(isinstance(one, ast.Constant) for one in node.elts)
+    )
+
+
+def _binds(node: ast.AST) -> str:
+    """The name a node binds other than by assigning a value: "" where it binds none.
+
+    A parameter, an import, a definition, a caught exception, a pattern's capture, or any
+    target not assigned a value of its own -- a loop's, a `with`'s, an unpacking's, an
+    augmented assignment's.
+    """
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+        return node.id
+    if isinstance(node, ast.MatchAs | ast.MatchStar):
+        return node.name or ""
+    if isinstance(node, ast.MatchMapping):
+        return node.rest or ""
+    if isinstance(node, ast.arg):
+        return node.arg
+    if isinstance(node, ast.alias):
+        return node.asname or node.name.partition(".")[0]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        return node.name
+    return node.name or "" if isinstance(node, ast.ExceptHandler) else ""
+
+
+def _by_name(tree: ast.Module, package: str) -> tuple[set[str], set[str], set[str]]:
+    """The `hmz` modules a module imports by a name written in it, and what it refuses.
+
+    A name is read where it is written out: a string, a name every binding of which in the
+    module is that one string (as `DEFAULT`'s is), or an f-string of those; relative to the
+    package given; with each of a `fromlist`. A key looked up -- `[key]`, or a dict's
+    `.get(key)` -- in a table of whole names written out is read as each of them, where the
+    call gives the name alone, directly or through a name every binding of which is that
+    lookup: a table being a name given a dict, list or tuple of strings by one plain
+    assignment to it alone, and otherwise only looked up, asked whether it holds a key, or
+    handed to a loader (as a lazy front door's `_WRITTEN` is). A
+    name computed from anything else is a run's to know, and is let be -- but where it may
+    begin with something of Humanize's (`hmz` or `.`) as written, through any binding, default,
+    branch, concatenation or format, it is refused; so is any other lookup in a name (`[key]`,
+    `.get`, `.pop` or `.setdefault`), a relative import it cannot read, a call whose arguments
+    are unpacked or whose depth it cannot read, a `fromlist` of Humanize's it cannot read, and
+    `import_module` or `__import__` taken anywhere but into a call, as renamed or handed on.
+
+    The first answer leaves out what it hands off to, the third: an import by `import_module`
+    of a name written out (`HANDOFFS`). A module reached both ways is in both.
+    """
+    nodes = list(ast.walk(tree))
+    called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+    bound: dict[str, list[ast.expr | None]] = {}
+    assigned: set[int] = set()
+    for node in nodes:
+        if isinstance(node, ast.Assign | ast.AnnAssign | ast.NamedExpr):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    bound.setdefault(target.id, []).append(node.value)
+                    assigned.add(id(target))
+                elif isinstance(target, ast.Tuple | ast.List) and node.value:
+                    # Each name unpacked is one of what the value holds: unknown, but
+                    # begun as that is (see `doubted`).
+                    for one in ast.walk(target):
+                        if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store):
+                            bound.setdefault(one.id, []).append(node.value)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            given = node.args
+            ordered = [*given.posonlyargs, *given.args]
+            for arg, default in (
+                *zip(
+                    ordered[len(ordered) - len(given.defaults) :],
+                    given.defaults,
+                    strict=True,
+                ),
+                *zip(given.kwonlyargs, given.kw_defaults, strict=True),
+            ):
+                # What a parameter is when nobody says: one of its values, as written.
+                bound.setdefault(arg.arg, []).append(default)
+    for node in nodes:
+        if id(node) not in assigned and (name := _binds(node)):
+            bound.setdefault(name, []).append(None)
+    # What `__package__` is where the module does not bind it: the package it is in.
+    bound.setdefault("__package__", [ast.Constant(package)])
+    parents = {
+        id(child): node for node in nodes for child in ast.iter_child_nodes(node)
+    }
+
+    def kept(name: str) -> bool:
+        """Whether a name is bound once and nothing could change what it holds after.
+
+        Every other use of it reads it: looked up by a key, asked whether it holds one, or
+        handed to a loader.
+        """
+        stores = 0
+        for node in nodes:
+            if not isinstance(node, ast.Name) or node.id != name:
+                continue
+            up = parents.get(id(node))
+            if isinstance(node.ctx, ast.Store):
+                stores += 1
+                if not isinstance(up, ast.Assign) or up.targets != [node]:
+                    return False
+            elif isinstance(up, ast.Subscript) and up.value is node:
+                if not isinstance(up.ctx, ast.Load) or isinstance(up.slice, ast.Slice):
+                    return False
+            elif (
+                isinstance(up, ast.Attribute) and up.value is node and up.attr == "get"
+            ):
+                call = parents.get(id(up))
+                if not isinstance(call, ast.Call) or call.func is not up:
+                    return False
+            elif isinstance(up, ast.Compare):
+                # Asked whether it holds a key, and handed to nothing else's comparison.
+                if node is not up.comparators[-1] or not isinstance(
+                    up.ops[-1], ast.In | ast.NotIn
+                ):
+                    return False
+            elif isinstance(up, ast.keyword):
+                call = parents.get(id(up))
+                if not isinstance(call, ast.Call) or not _loader(call.func):
+                    return False
+            elif not (
+                isinstance(up, ast.Call) and _loader(up.func) and node in up.args
+            ):
+                return False
+        return stores == 1
+
+    def said(node: ast.expr | None) -> object:
+        if isinstance(node, ast.Name):
+            values = bound.get(node.id, [])
+            read = {repr(said(one)) for one in values if _literal(one)}
+            literal = values and all(map(_literal, values)) and len(read) == 1
+            if literal and isinstance(values[0], ast.Tuple | ast.List):
+                # A list or a tuple is what it is written as only where nothing changes it.
+                literal = kept(node.id)
+            return said(values[0]) if literal else None
+        if isinstance(node, ast.NamedExpr):
+            return said(node.value)
+        if isinstance(node, ast.Tuple | ast.List):
+            return tuple(said(one) for one in node.elts)
+        if isinstance(node, ast.FormattedValue):
+            return said(node.value)
+        if isinstance(node, ast.JoinedStr):
+            parts = [said(one) for one in node.values]
+            text = [one for one in parts if isinstance(one, str)]
+            return "".join(text) if len(text) == len(parts) else None
+        return node.value if isinstance(node, ast.Constant) else None
+
+    def picked(
+        node: ast.expr | None, seen: frozenset[str] = frozenset()
+    ) -> set[str] | None:
+        """Every name a key looked up in a table of whole names may be: None for no such lookup."""
+        table: ast.expr | None = None
+        if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+            table = node.value
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and len(node.args) == 1
+            and not isinstance(node.args[0], ast.Starred)
+            and not node.keywords
+        ):
+            table = node.func.value
+        elif isinstance(node, ast.NamedExpr):
+            return picked(node.value, seen)
+        elif isinstance(node, ast.Name) and node.id not in seen and bound.get(node.id):
+            names: set[str] = set()
+            for one in bound[node.id]:
+                got = picked(one, seen | {node.id})
+                if got is None:
+                    return None
+                names |= got
+            return names
+        if (
+            not isinstance(table, ast.Name)
+            or len(bound.get(table.id, [])) != 1
+            or not kept(table.id)
+        ):
+            return None
+        (written_as,) = bound[table.id]
+        if isinstance(written_as, ast.Dict) and None not in written_as.keys:
+            items = written_as.values
+        elif isinstance(written_as, ast.List | ast.Tuple) and isinstance(
+            node, ast.Subscript
+        ):
+            items = written_as.elts
+        else:
+            return None
+        whole: set[str] = set()
+        for one in items:
+            if not isinstance(one, ast.Constant) or not isinstance(one.value, str):
+                return None
+            whole.add(one.value)
+        return whole
+
+    def doubted(node: ast.expr | None, seen: frozenset[str] = frozenset()) -> bool:
+        """Whether a name may begin with something of Humanize's, as far as it is written.
+
+        `hmz` or `.`, or a key looked up in a name, through any binding, branch, walrus,
+        concatenation, format or a lookup's default.
+        """
+        if isinstance(node, ast.Constant):
+            return isinstance(node.value, str) and node.value.startswith(("hmz", "."))
+        if isinstance(node, ast.Name):
+            return node.id not in seen and any(
+                doubted(one, seen | {node.id}) for one in bound.get(node.id, [])
+            )
+        if isinstance(node, ast.Subscript):
+            return isinstance(node.value, ast.Name) or doubted(node.value, seen)
+        if isinstance(node, ast.JoinedStr):
+            return bool(node.values) and doubted(node.values[0], seen)
+        if isinstance(node, ast.FormattedValue | ast.NamedExpr):
+            return doubted(node.value, seen)
+        if isinstance(node, ast.BinOp):
+            return doubted(node.left, seen)
+        if isinstance(node, ast.IfExp):
+            return doubted(node.body, seen) or doubted(node.orelse, seen)
+        if isinstance(node, ast.BoolOp):
+            return any(doubted(one, seen) for one in node.values)
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            return False
+        if node.func.attr == "format":
+            return doubted(node.func.value, seen)
+        if node.func.attr not in {"get", "pop", "setdefault"}:
+            return False
+        # A lookup in a name or in what is doubted, or a lookup's default as written.
+        default = [
+            *node.args[1:2],
+            *(one.value for one in node.keywords if one.arg == "default"),
+        ]
+        receiver = node.func.value
+        return (
+            isinstance(receiver, ast.Name)
+            or doubted(receiver, seen)
+            or any(doubted(one, seen) for one in default)
+        )
+
+    named: set[str] = set()
+    handed: set[str] = set()
+    unread: set[str] = set()
+    for node in nodes:
+        if (
+            isinstance(node, ast.ImportFrom)
+            and any(
+                one.name in LOADERS and one.asname not in {None, one.name}
+                for one in node.names
+            )
+        ) or (_loader(node) and id(node) not in called):
+            unread.add(ast.unparse(node))
+        if not (isinstance(node, ast.Call) and (kind := _loader(node.func))):
+            continue
+        builtin = kind == "__import__"
+        spots = ("name", "globals", "locals", "fromlist", "level")
+        given = dict(
+            zip(spots if builtin else ("name", "package"), node.args, strict=False)
+        )
+        given |= {one.arg: one.value for one in node.keywords if one.arg}
+        name = said(given.get("name"))
+        level = said(given["level"]) if "level" in given else 0
+        base = package if builtin else said(given.get("package"))
+        if (
+            any(isinstance(one, ast.Starred) for one in node.args)
+            or any(one.arg is None for one in node.keywords)
+            or not isinstance(level, int)
+        ):
+            # Unpacked, or of a depth it cannot read: where it goes is a run's to know.
+            unread.add(ast.unparse(node))
+            continue
+        if isinstance(name, str):
+            name = "." * level + name
+            if name.startswith("."):
+                name = (
+                    importlib.util.resolve_name(name, base)
+                    if isinstance(base, str)
+                    else None
+                )
+        if not isinstance(name, str):
+            looked_up = picked(given.get("name"))
+            if (
+                looked_up is not None
+                and set(given) == {"name"}
+                and not any(one.startswith(".") for one in looked_up)
+            ):
+                # A key looked up in a table of whole names, as a lazy front door's
+                # `_WRITTEN` is: each of them.
+                named |= {
+                    one for one in looked_up if _covers("hmz", one) and _is_module(one)
+                }
+            elif level or doubted(given.get("name")):
+                # Relative, and so Humanize's; or begun with Humanize's as written.
+                unread.add(ast.unparse(node))
+            continue
+        froms = said(given["fromlist"]) if "fromlist" in given else ()
+        each = cast("tuple[object, ...]", froms) if isinstance(froms, tuple) else None
+        if each is None or not all(isinstance(one, str) for one in each):
+            if name.startswith("hmz"):
+                unread.add(ast.unparse(node))
+            each = ()
+        under = [f"{name}.{one}" for one in each]
+        # `hmz` itself is what is imported, but where every `fromlist` entry is a module of it.
+        whole = (
+            () if name == "hmz" and under and all(map(_is_module, under)) else (name,)
+        )
+        reached = {
+            one
+            for one in (*whole, *under)
+            if (one == "hmz" or one.startswith("hmz.")) and _is_module(one)
+        }
+        # A hand-off is `import_module` of a name written out; anything else by name is an
+        # import by name, even of the same module.
+        if builtin:
+            named |= reached
+        else:
+            handed |= reached
+    return named, unread, handed
+
+
 @cache
+def _read() -> Read:
+    """What every module of the tree imports: each file read once, and that alone kept."""
+    read = Read({}, {}, {}, {})
+    for source in sorted(SRC.rglob("*.py")):
+        tree, module, package = (
+            ast.parse(source.read_text()),
+            _module(source),
+            _package(source),
+        )
+        read.named[module] = frozenset(
+            one for node, _ in _within(tree) for one in _named(node, package)
+        )
+        by_name, unread, handed = _by_name(tree, package)
+        read.by_name[module], read.unread[module], read.handed[module] = (
+            frozenset(by_name),
+            frozenset(unread),
+            frozenset(handed),
+        )
+    return read
+
+
 def _imports() -> dict[str, frozenset[str]]:
     """Every `hmz` module each module of the tree names, however it is spelled."""
-    return {
-        _module(source): frozenset(
-            one
-            for node, _ in _within(ast.parse(source.read_text()))
-            for one in _named(node, _package(source))
-        )
-        for source in sorted(SRC.rglob("*.py"))
-    }
+    return _read().named
 
 
 def test_the_tree_is_read_at_all() -> None:
@@ -361,41 +813,210 @@ def test_the_tree_is_read_at_all() -> None:
     assert (SRC / "hmz" / "py.typed").is_file()
 
 
+def _beyond(
+    module: str,
+    named: frozenset[str],
+    by_name: frozenset[str],
+    handed: frozenset[str],
+) -> set[str]:
+    """What one module of a layer imports beyond its layer's row, `BOTTOM` and subtree.
+
+    Every module it names in an import statement, and every one it imports by name across
+    the split -- but a hand-off `HANDOFFS` lists for it, which excuses only itself.
+    """
+    layer = _layer(module)
+
+    def crosses(one: str) -> bool:
+        return one == "hmz" or _ships_in(one) != _ships_in(module)
+
+    crossing = {one for one in by_name if crosses(one)} | {
+        one for one in handed if crosses(one) and (module, one) not in HANDOFFS
+    }
+    return {
+        one
+        for one in named | crossing
+        if not any(_covers(may, one) for may in _may(layer))
+    }
+
+
 def test_every_module_imports_only_what_its_layer_may() -> None:
-    offenders: dict[str, set[str]] = {}
+    """Beyond its row, `BOTTOM` and its own subtree, a layer imports what `EDGES` names.
+
+    By name too, where that leaves its own distribution. And only that: an edge its layer no
+    longer imports, or that its row allows, comes off `EDGES`.
+    """
+    beyond: dict[tuple[str, str], set[str]] = {}
+    read = _read()
     for module, named in _imports().items():
         if not (layer := _layer(module)):
             continue
-        may = (layer, *ALLOWED[layer], *(() if layer in BOTTOM else BOTTOM))
-        bad = {
-            one
-            for one in named
-            if one != "hmz"
-            and not any(
-                one == allowed
-                if layer == "hmz.cli" and allowed in CLI_EDGES
-                else _covers(allowed, one)
-                for allowed in may
-            )
-        }
-        if bad:
-            offenders[module] = bad
-    assert not offenders, f"these import outside their layer: {offenders}"
+        for one in _beyond(module, named, read.by_name[module], read.handed[module]):
+            beyond.setdefault((layer, one), set()).add(module)
+    edges = {(layer, one) for layer, named in EDGES.items() for one in named}
+    outside = {edge: modules for edge, modules in beyond.items() if edge not in edges}
+    assert not outside, f"these import outside their layer: {outside}"
+    owed = edges - set(beyond)
+    assert not owed, f"taken away, or allowed by ALLOWED, so off EDGES: {owed}"
 
 
-def test_every_top_level_package_is_a_layer() -> None:
-    tops = {
-        f"hmz.{path.stem}"
-        for path in (SRC / "hmz").iterdir()
-        if not path.name.startswith("__")
-        and (path.suffix == ".py" or (path / "__init__.py").is_file())
+def test_every_module_but_hmz_itself_and_its_main_is_in_a_layer() -> None:
+    """And what the two import, however spelled: `hmz.places`, and the command line."""
+    outside = {
+        module: _imports()[module] | _read().by_name[module] | _read().handed[module]
+        for module in _imports()
+        if not _layer(module)
     }
-    assert tops <= set(ALLOWED)
+    assert outside == {
+        "hmz": frozenset({"hmz.places"}),
+        "hmz.__main__": frozenset({"hmz.cli"}),
+    }
+
+
+def test_every_import_by_name_is_read() -> None:
+    """None the reader refuses: a name of Humanize's it cannot read, or a renamed loader."""
+    unread = {module: one for module, one in _read().unread.items() if one}
+    assert not unread, (
+        f"write these imports by name out, or import the module: {unread}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "read"),
+    [
+        # A lazy front door: a key looked up in its table is each name in it.
+        ('_WRITTEN = {"a": "hmz.rpc", "b": "hmz.trust"}', {"hmz.rpc", "hmz.trust"}),
+        # A table changed after it is written: refused, whatever it held at first.
+        ('_WRITTEN = {"a": "json"}\n_WRITTEN["b"] = "hmz.trust"', None),
+    ],
+)
+def test_a_name_looked_up_in_a_table_is_read_as_each_name_in_it(
+    table: str, read: set[str] | None
+) -> None:
+    """Every name the table holds, or the import refused where the table may change."""
+    module = (
+        f"from importlib import import_module\n{table}\n"
+        "def __getattr__(name):\n"
+        "    where_ = _WRITTEN.get(name)\n"
+        "    return import_module(where_)\n"
+    )
+    named, unread, _ = _by_name(ast.parse(module), "hmz.sdk")
+    assert (named, bool(unread)) == (
+        (read, False) if read is not None else (set(), True)
+    )
+
+
+def test_every_hand_off_across_the_split_is_one_handoffs_lists() -> None:
+    """A module reaches a distribution above it by name where `HANDOFFS` says, and only there.
+
+    And every hand-off `HANDOFFS` lists is still made: one that is not comes off.
+    """
+    made = {
+        (module, one)
+        for module, handed in _read().handed.items()
+        for one in handed
+        if _ships_in(one) not in {CORE, _ships_in(module)}
+    }
+    assert made == HANDOFFS
+
+
+_ENGINE = "hmz.runtime.flowing.engine"
+
+
+@pytest.mark.parametrize(
+    ("module", "source", "beyond"),
+    [
+        # The hand-off `HANDOFFS` lists, which is all it excuses.
+        (
+            "hmz.flows.engine",
+            f"import importlib\nimportlib.import_module('{_ENGINE}')",
+            set[str](),
+        ),
+        # An import statement of the same module beside it.
+        (
+            "hmz.flows.engine",
+            f"import importlib\nimport {_ENGINE}\nimportlib.import_module('{_ENGINE}')",
+            {_ENGINE},
+        ),
+        # `__import__`, which is no hand-off, alone and beside one.
+        ("hmz.flows.engine", f"__import__('{_ENGINE}')", {_ENGINE}),
+        (
+            "hmz.flows.engine",
+            f"import importlib\nimportlib.import_module('{_ENGINE}')\n__import__('{_ENGINE}')",
+            {_ENGINE},
+        ),
+        # A key looked up in a table, beside a hand-off of what it holds.
+        (
+            "hmz.flows.engine",
+            (
+                f"from importlib import import_module\n_WRITTEN = {{'e': '{_ENGINE}'}}\n"
+                f"import_module('{_ENGINE}')\n"
+                "def __getattr__(name):\n"
+                "    where_ = _WRITTEN.get(name)\n"
+                "    return import_module(where_)\n"
+            ),
+            {_ENGINE},
+        ),
+        # Another module of the same layer.
+        (
+            "hmz.flows.agents",
+            f"import importlib\nimportlib.import_module('{_ENGINE}')",
+            {_ENGINE},
+        ),
+        # Another module beside the one it reaches.
+        (
+            "hmz.flows.engine",
+            "import importlib\nimportlib.import_module('hmz.runtime.flowing.loading')",
+            {"hmz.runtime.flowing.loading"},
+        ),
+    ],
+)
+def test_a_hand_off_excuses_only_itself(
+    module: str, source: str, beyond: set[str]
+) -> None:
+    tree = ast.parse(source)
+    package = module.rpartition(".")[0]
+    named = frozenset(one for node, _ in _within(tree) for one in _named(node, package))
+    by_name, _, handed = _by_name(tree, package)
+    assert _beyond(module, named, frozenset(by_name), frozenset(handed)) == beyond
+
+
+def test_every_layer_ships_in_one_distribution() -> None:
+    """`SPLIT` names layers, each once, and every layer is under one it names."""
+    shipped = [layer for layers in SPLIT.values() for layer in layers]
+    assert len(shipped) == len(set(shipped)), shipped
+    assert set(shipped) <= set(ALLOWED), set(shipped) - set(ALLOWED)
+    assert all(any(_covers(one, layer) for one in shipped) for layer in ALLOWED)
+
+
+def test_every_layer_keeps_to_the_split() -> None:
+    """A layer may import its own distribution and `CORE` alone, whatever it names covers.
+
+    So an import across the split passes only where `EDGES` names it, or as a hand-off
+    `HANDOFFS` lists.
+    """
+    crossing = {
+        (layer, module)
+        for layer in ALLOWED
+        for may in _may(layer)
+        for module in _imports()
+        if _covers(may, module) and _ships_in(module) not in {CORE, _ships_in(layer)}
+    }
+    assert not crossing, f"these may import across the split: {crossing}"
+
+
+@cache
+def _layers_named() -> frozenset[tuple[str, str]]:
+    """Each layer, and every other whose modules it does import: `EDGES` among them."""
+    return frozenset(
+        (_layer(module), _layer(one))
+        for module, named in _imports().items()
+        for one in named
+    )
 
 
 def _may_name(layer: str, other: str) -> bool:
-    """Whether the table lets `layer` name `other`, or any module of `other`'s own layer."""
-    return any(
+    """Whether `layer` names `other`, or any module of `other`'s own layer, or may."""
+    return (layer, other) in _layers_named() or any(
         _covers(one, other) or (_covers(other, one) and _layer(one) == other)
         for one in ALLOWED[layer]
     )
@@ -436,12 +1057,12 @@ def test_no_import_cycle_crosses_a_layer() -> None:
     assert not cycles, f"these cross-layer imports are part of a cycle: {cycles}"
 
 
-def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> None:
+def test_the_flow_api_names_nothing_outside_it() -> None:
     """Not even lazily, inside a function: the engine is registered with it, not imported.
 
-    Nothing but those and `BOTTOM`, which is under every layer: the budget, the errors a run
-    that spent one raises and the kinds of harness and environment are `hmz.model`'s, and the
-    flow API hands a flow those same classes.
+    Nothing but `BOTTOM`, which is under every layer: the budget, the errors a run that spent
+    one raises, the kinds of harness and environment and the reflective tools are
+    `hmz.model`'s, and the flow API hands a flow those same classes.
     """
     reached: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
@@ -449,7 +1070,7 @@ def test_the_flow_api_names_nothing_outside_it_but_the_reflective_tools() -> Non
             for name in _spelled(node, _package(source)):
                 if name.split(".")[0] != "hmz" or _covers("hmz.flows", name):
                     continue
-                if name != FAKING and not any(_covers(one, name) for one in BOTTOM):
+                if not any(_covers(one, name) for one in BOTTOM):
                     reached.setdefault(source.name, set()).add(ast.unparse(node))
     assert not reached, f"the flow API reaches past itself: {reached}"
 
@@ -459,9 +1080,7 @@ def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
     dynamic: dict[str, set[str]] = {}
     for source in sorted((SRC / "hmz" / "flows").rglob("*.py")):
         for node in ast.walk(ast.parse(source.read_text())):
-            if isinstance(node, ast.Call) and (
-                ast.unparse(node.func).endswith(("import_module", "__import__"))
-            ):
+            if isinstance(node, ast.Call) and _loader(node.func):
                 dynamic.setdefault(source.name, set()).add(ast.unparse(node))
     assert dynamic == {"engine.py": {"importlib.import_module(DEFAULT)"}}, dynamic
     assert DEFAULT == "hmz.runtime.flowing.engine"
@@ -509,28 +1128,39 @@ def _loaded(*statements: str) -> set[str]:
 
 @pytest.mark.parametrize(
     "front",
-    ["hmz.flows", "hmz.runtime", "hmz.coganchor", "hmz.daemon", "hmz.sdk", "hmz.cli"],
+    [
+        "hmz.flows",
+        "hmz.runtime",
+        "hmz.coganchor",
+        "hmz.daemon",
+        "hmz.connector",
+        "hmz.sdk",
+        "hmz.cli",
+        "hmz.migration",
+    ],
 )
 def test_importing_a_layer_loads_no_other_layer(front: str) -> None:
     """Every cross-layer import is made inside the call that needs it, not at import."""
     loaded = _loaded(f"import {front}")
     assert front in loaded, "the probe imported nothing, so this checks nothing"
-    # The flow API's one module of coganchor, and the front door it is reached through.
-    faking: set[str] = {"hmz.coganchor", FAKING} if front == "hmz.flows" else set()
-    assert loaded <= {"hmz", *BOTTOM, *faking} | {
+    assert loaded <= {"hmz", *BOTTOM} | {
         one
         for one in loaded
         if _covers(front, one) or any(_covers(bottom, one) for bottom in BOTTOM)
     }, loaded
 
 
-def test_reading_an_exec_line_loads_neither_the_interface_nor_the_daemon() -> None:
+def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None:
     loaded = _loaded(
         "import contextlib, io",
         "from hmz.cli import main",
-        "with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):",
-        "    main(['exec', '--help'])",
+        "said = io.StringIO()",
+        "with contextlib.redirect_stdout(said), contextlib.suppress(SystemExit):",
+        "    main(['run', '--help'])",
+        "assert said.getvalue().startswith('usage: hmz run'), said.getvalue()",
     )
     assert "hmz.cli" in loaded
     assert not {one for one in loaded if _covers("hmz.tui", one)}, loaded
     assert not {one for one in loaded if _covers("hmz.daemon", one)}, loaded
+    # Nor the move of an earlier release's storage, which only a line that names a flow notes.
+    assert not {one for one in loaded if _covers("hmz.migration", one)}, loaded

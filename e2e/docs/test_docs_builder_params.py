@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: `polish`, whose four params say how many
 review rounds it takes, what each looks for and whether it commits. It is put among the
-project's own flows, run and refused by `hmz exec`, filled in on the app's New epic page and
+project's own flows, run and refused by `hmz run`, filled in on the app's New epic page and
 set up on the terminal's params sheet. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_builder_params.py`.
 """
@@ -152,9 +152,9 @@ def _written(world: World) -> None:
 def _exec(*params: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
-        "polish",
+        "@local/polish",
         "-a",
         f"coder={AGENT}",
         "-p",
@@ -225,19 +225,19 @@ def test_the_app_asks_each_param_as_a_field_of_its_type(world: World) -> None:
 
 async def test_the_terminal_asks_them_on_one_sheet(world: World) -> None:
     from hmz.tui.dropdown import Dropdown
-    from hmz.tui.flows import Flows
-    from hmz.tui.pick import Configures
+    from hmz.tui.flows.menu import Flows
+    from hmz.tui.pick.flowsetup import Configures
 
     _written(world)
     async with world.tui(size=(100, 32)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow polish", "enter")
+        await pilot.press(*"/flow @local/polish", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await onto(pilot, "\x1eparams")
         await pilot.press("enter")
         await on(pilot, Configures)
-        await shows(pilot, "Set up polish")
+        await shows(pilot, "Set up @local/polish")
         await _settled(pilot)
         shots.tui(app, f"{_PAGE}-terminal")
 

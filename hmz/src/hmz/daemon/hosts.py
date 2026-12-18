@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import itertools
 import os
+import shlex
 import sys
 import threading
 import time
@@ -21,9 +22,10 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 from hmz import where
+from hmz.daemon.carrying import RELEASE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Callable, Collection, Generator, Mapping
     from pathlib import Path
 
     from hmz.daemon.reach import Links
@@ -88,6 +90,10 @@ class Subscription:
         self.hosted = hosted
         self.tag = f"{id(session):x}/{sub}"
         self.client = ""
+        #: The start its starter attached with and reserved, until its `epic.start` asks it.
+        self.attempt = ""
+        #: What is told as it ends: what it holds at the daemon let go of with it.
+        self.ending: list[Callable[[], None]] = []
         self._lock = threading.RLock()
         self._open = False
         self._held: list[dict[str, Any]] = []
@@ -165,6 +171,20 @@ class Subscription:
         if detaching and self.client:
             self.hosted.detach(self.client)
 
+    def holding(self, then: Callable[[], None], ending: Callable[[], None]) -> None:
+        """Does `then` while it is held open, and has `ending` told once it ends.
+
+        Raises:
+          RpcError: 409 where it has ended already.
+        """
+        from hmz.rpc import Code, RpcError
+
+        with self._lock:
+            if self._gone:
+                raise RpcError(Code.CONFLICT, "This frontend has gone.")
+            then()
+            self.ending.append(ending)
+
     def dropped(self) -> None:
         """Ends it silently, its session gone, and lets the host's frontend go."""
         with self._lock:
@@ -181,6 +201,10 @@ class Subscription:
             if self.session.subs.get(self.sub) is self:
                 del self.session.subs[self.sub]
         self.hosted.forget(self)
+        # Each takes no lock but the registry's, which comes after this one's.
+        for one in self.ending:
+            with contextlib.suppress(Exception):
+                one()
         if self._following is not None:
             with contextlib.suppress(Exception):
                 self._following.close()
@@ -215,6 +239,8 @@ class Hosted:
         self.slot = slot
         self.said: dict[str, Any] = {}
         self.peer: Peer | None = None
+        #: Only a runner in another process can predate this daemon's release.
+        self.older = False
         #: The record of its runner, whose `pid` is what ends it by force.
         self.record: Path | None = None
         #: How it stood as it went, as it said last of all; None while it is up, or where it
@@ -285,12 +311,32 @@ class Hosted:
             raise
         return str(said["client"])
 
+    def check_start(self) -> None:
+        """Refuses new runs on an older runner, leaving its runs and attachments alone."""
+        if not self.older:
+            return
+        from hmz.rpc import Code, RpcError
+        from hmz.trust.machine import host
+
+        stop = ["hmz", "host", "stop", "-w", self.workspace]
+        if self.slot:
+            stop.extend(("--slot", self.slot))
+        raise RpcError(
+            Code.CONFLICT,
+            f"The host (pid {self.said['pid']}) runs an earlier release of hmz, "
+            f"so once its runs end, run `{shlex.join(stop)}` "
+            f"on the daemon's machine ({host()}) and retry.",
+        )
+
     def ask(self, client: str, said: dict[str, Any]) -> dict[str, Any]:
         """Asks the host what one frontend asked, as it answers it: `ok`, and `why` where not.
 
         Raises:
           RpcError: 409, where the host could not be asked.
         """
+        do = said.get("do")
+        if do == "start" or (do == "aside" and said.get("runs")):
+            self.check_start()
         answer: Any = self._call("ask", {"client": client, "said": said})
         return answer if isinstance(answer, dict) else {"ok": False, "why": "no answer"}  # pyright: ignore[reportUnknownVariableType]
 
@@ -327,6 +373,8 @@ class Hosted:
         Raises:
           RpcError: 409, where the host could not be asked.
         """
+        if said.get("do") == "start":
+            self.check_start()
         answer: Any = self._call("chat", {"said": said})
         return answer if isinstance(answer, dict) else {"ok": False, "why": "no answer"}  # pyright: ignore[reportUnknownVariableType]
 
@@ -405,14 +453,19 @@ class Hosted:
     def _call(
         self, method: str, params: dict[str, Any], timeout: float | None = None
     ) -> Any:
-        from hmz.rpc import Closed, Code, RpcError
+        from hmz.rpc import Closed, Code, RpcError, Unsent
 
         if self.peer is None:
             raise RpcError(Code.CONFLICT, CLOSED)
         try:
             return self.peer.call(method, params, timeout=timeout)
-        except Closed:
+        except Unsent:
+            # Closed before the call went: it was never carried out.
             raise RpcError(Code.CONFLICT, CLOSED) from None
+        except Closed:
+            # Carried, and the link went before the answer: what was asked may have been
+            # done, which is said apart from a host closed before it was asked.
+            raise RpcError(Code.CONFLICT, CLOSED, {"lost": True}) from None
         except RpcError as why:
             raise RpcError(Code.CONFLICT, _why(why.message)) from None
 
@@ -447,7 +500,7 @@ def _user() -> str:
     """Who is at this end, as a frontend is named for want of a name."""
     import getpass
 
-    from hmz.coganchor import settings
+    from hmz import settings
 
     user = settings.text("name")
     if not user:
@@ -468,7 +521,7 @@ class Hosts:
         self._lock = threading.Lock()
         self._held: dict[tuple[str, str], Hosted] = {}
         self._starting: dict[tuple[str, str], Future[Hosted]] = {}
-        #: Every slot of a chat or an `hmz exec` whose host has gone, which is not started again.
+        #: Every slot of a chat or an `hmz run` whose host has gone, which is not started again.
         self._gone: set[tuple[str, str]] = set()
         #: How each host that has gone stood as it went, until `left` is asked.
         self._left: dict[tuple[str, str], dict[str, Any]] = {}
@@ -484,6 +537,11 @@ class Hosts:
         self._expected: set[Path] = set()
         #: Whether the daemon is letting go of every host, as it goes.
         self._releasing = False
+        #: Every start reserved here, by workspace and what it is called: the subscription its
+        #: starter attached with it, and whether that subscription's start of it is being
+        #: handed to the host. From the attaching until the host answered that start, or the
+        #: subscription ended before it was asked.
+        self._attempts: dict[tuple[str, str], tuple[Subscription, bool]] = {}
 
     def __len__(self) -> int:
         with self._lock:
@@ -500,14 +558,77 @@ class Hosts:
             return self._held.get((workspace, slot))
 
     def gone(self, workspace: str, slot: str) -> bool:
-        """Whether the host of a chat's or an `hmz exec`'s slot has gone, not to come back."""
+        """Whether the host of a chat's or an `hmz run`'s slot has gone, not to come back."""
         with self._lock:
             return (workspace, slot) in self._gone
+
+    def reserve(self, workspace: str, attempt: str, sub: Subscription) -> None:
+        """Reserves a start of an epic of a workspace for the subscription that will ask it.
+
+        Args:
+          workspace: The workspace.
+          attempt: What the start is called.
+          sub: The subscription its starter attached.
+
+        Raises:
+          RpcError: 409 where a start of that name is reserved here already.
+        """
+        from hmz.rpc import Code, RpcError
+
+        key = (workspace, attempt)
+
+        def reserves() -> None:
+            with self._lock:
+                if key in self._attempts:
+                    raise RpcError(Code.CONFLICT, f"{attempt} is starting already.")
+                self._attempts[key] = (sub, False)
+
+        # Its lock first, then this registry's, as its ending takes them: so that it ends
+        # either before the reservation, refusing it, or after, letting it go.
+        sub.holding(reserves, lambda: self._unreserved(key, sub))
+
+    @contextlib.contextmanager
+    def handing(
+        self, workspace: str, attempt: str, sub: Subscription
+    ) -> Generator[None]:
+        """Holds a reserved start as its subscription hands it to the host, and lets it go after.
+
+        Raises:
+          RpcError: 409 where it is not this subscription's, or its subscription has ended:
+            a start asked after its starter went is not started.
+        """
+        from hmz.rpc import Code, RpcError
+
+        key = (workspace, attempt)
+        with self._lock:
+            held = self._attempts.get(key)
+            if held is None or held[0] is not sub:
+                raise RpcError(
+                    Code.CONFLICT, f"{attempt} is no start this frontend reserved."
+                )
+            self._attempts[key] = (sub, True)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._attempts.pop(key, None)
+
+    def attempted(self, workspace: str, attempt: str) -> bool:
+        """Whether a start of that name is reserved here: until asked, or its frontend gone."""
+        with self._lock:
+            return (workspace, attempt) in self._attempts
+
+    def _unreserved(self, key: tuple[str, str], sub: Subscription) -> None:
+        """Lets go of a start its subscription reserved and never asked, as it ends."""
+        with self._lock:
+            held = self._attempts.get(key)
+            if held is not None and held[0] is sub and not held[1]:
+                del self._attempts[key]
 
     def left(self) -> dict[tuple[str, str], dict[str, Any]]:
         """How each host that went since this was last asked stood as it went, asked once.
 
-        A host goes as soon as it is idle, an `hmz exec`'s right after its epic ends: how it
+        A host goes as soon as it is idle, an `hmz run`'s right after its epic ends: how it
         stood then is what the notice of that epic is made of, which no status asked of the
         hosts still held would say.
 
@@ -526,7 +647,7 @@ class Hosts:
         has gone.
 
         Raises:
-          RpcError: 409 for a chat or an `hmz exec` whose host has gone, or an Ai-chan host
+          RpcError: 409 for a chat or an `hmz run` whose host has gone, or an Ai-chan host
             that refused its start; 404 for an `ai:` slot of no conversation; and 503 where
             the host could not be started.
         """
@@ -592,9 +713,15 @@ class Hosts:
             )
         elif ai is not None:
             try:
-                ai.after(hosted)
+                # An older runner dialled back while we waited for this slot. Follow its
+                # conversation as in hello, without starting another or closing this one.
+                if hosted.older:
+                    ai.again(hosted)
+                else:
+                    ai.after(hosted)
             except Exception as why:  # noqa: BLE001 -- whoever waits on it is told why
-                hosted.stop()
+                if not hosted.older:
+                    hosted.stop()
                 starting.set_exception(
                     why
                     if isinstance(why, RpcError)
@@ -631,8 +758,9 @@ class Hosts:
                         raise OSError(
                             f"the runner ended before it came up; {where.LOG} says why"
                         )
-                    _detaches(workspace, slot, env or {})
-                    started = True
+                    # Not one of ours where another held the record as it came up -- this
+                    # daemon settling the runner before, say -- and that one has gone since.
+                    started = _detaches(workspace, slot, env or {})
                 if time.monotonic() > ends:
                     raise OSError("the runner did not come up in time")
         finally:
@@ -653,16 +781,23 @@ class Hosts:
 
         Args:
           peer: The daemon's end of the runner's link, which its session came in on.
-          said: What it said of itself: `workspace`, `slot`, `pid`, `started`, `protocol`.
+          said: Its `workspace`, `slot`, `pid`, `started`, `protocol` and optional `version`.
           taken: Told the host as it is taken on, before anybody else can reach it.
 
         Raises:
           RpcError: 409 where another runner holds that workspace and slot here already.
         """
+        from packaging.version import InvalidVersion, Version
+
         from hmz.rpc import Code, RpcError
 
         workspace, slot = str(said["workspace"]), str(said["slot"])
         hosted = Hosted(workspace, slot)
+        try:
+            hosted.older = Version(said.get("version", "")) < Version(RELEASE)
+        except InvalidVersion:
+            # Runners before 0.4.1 said no version. An unreadable one is no better.
+            hosted.older = True
         hosted.said = {
             "pid": said.get("pid"),
             "workspace": workspace,
@@ -961,8 +1096,11 @@ def _ends(records: Collection[Path]) -> None:
     for record in records:
         try:
             lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CLOEXEC)
-        except OSError:
+        except FileNotFoundError:
             record.unlink(missing_ok=True)
+            continue
+        except OSError:
+            # Whether its runner still runs cannot be told: its record stays.
             continue
         try:
             try:
@@ -994,13 +1132,16 @@ def _ends(records: Collection[Path]) -> None:
             os.close(lock)
 
 
-def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> None:
+def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> bool:
     """Starts the runner of a host apart from this daemon, and comes back once it runs.
 
     A fresh interpreter in a session of its own, which forks once more so that it is nobody's
     child, and says down a pipe that it holds its record -- or why it could not. One that
     finds another holding the record already -- a runner started a moment ago -- is no
-    failure: that one is the runner.
+    failure: that one is the runner, until it ends.
+
+    Returns:
+      Whether the runner started here holds the record: False where another held it.
 
     Raises:
       OSError: If it could not be started, with why.
@@ -1065,6 +1206,8 @@ def _detaches(workspace: str, slot: str, env: Mapping[str, str]) -> None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(_PATIENCE)
     why = said.decode(errors="replace").strip()
-    if why.startswith("running") or " is held by pid " in why:
-        return
+    if why.startswith("running"):
+        return True
+    if " is held by pid " in why:
+        return False
     raise OSError(why or f"it ended before it came up; {where.LOG} says why")

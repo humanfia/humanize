@@ -28,7 +28,7 @@ Hover over a chat in the sidebar and click **More options** (`…`), or right-cl
 | **New chat like it** | Opens a new chat with the same folder and agent. |
 | **Fork** | Copies the chat into a new chat and opens the copy. |
 | **Copy link**, **Copy first message**, **Copy ID** | Copies the value to the clipboard. |
-| **Upload** | Backs the chat up now. See [Back up to git](/user/backups). |
+| **Upload** | Backs the chat up now. See [Back up to git](backups.md). |
 | **Archive** / **Unarchive** | Removes the chat from the list, or restores it. |
 | **Delete** | Permanently deletes the chat after confirmation. |
 
@@ -45,7 +45,7 @@ Select **Fork** to create a new chat in the same folder. The new chat continues 
 
 ### Pin and mark unread
 
-Select **Pin** to keep a chat at the top of the list under **Pinned**. Select **Mark as unread** to show a dot on the row until you open the chat. [Notifications](/user/notifications) mark rows unread the same way.
+Select **Pin** to keep a chat at the top of the list under **Pinned**. Select **Mark as unread** to show a dot on the row until you open the chat. [Notifications](notifications.md) mark rows unread the same way.
 
 ![The sidebar with one chat under Pinned and a dot on a chat marked unread](/shots/user-manage-chats-pinned.svg)
 
@@ -61,7 +61,7 @@ To view and restore archived chats:
 2. Click **Archived chats**.
 3. Click a title to read the chat, **Unarchive** to restore it to the list, or **Delete** to remove it.
 
-Chats started with **No folder** appear under the **No folder** heading below the folder's archived chats, whichever folder's settings you opened. **Workspace settings** on the sidebar's **No folder** heading lists them alone. See [Workspace settings](/user/settings#workspace-settings).
+Chats started with **No folder** appear under the **No folder** heading below the folder's archived chats, whichever folder's settings you opened. **Workspace settings** on the sidebar's **No folder** heading lists them alone. See [Workspace settings](settings.md#workspace-settings).
 
 An open archived chat also has an **Unarchive** button on its top bar.
 
@@ -112,7 +112,7 @@ If a folder contains no chats and no epics, its menu includes **Forget**, which 
 3. Press <kbd>↑</kbd> and <kbd>↓</kbd> to move through results, and press <kbd>enter</kbd> to open one.
 4. Right-click a result, or press <kbd>option+enter</kbd> (<kbd>alt+enter</kbd>), to open its menu.
 
-Select **Search here** in a folder's menu to search only that folder. For search filters and epics, see [History and search](/user/history).
+Select **Search here** in a folder's menu to search only that folder. For search filters and epics, see [History and search](history.md).
 
 ![Search is opened with cmd+K and lists every chat; typing catalogue leaves the two chats whose title says it](/shots/user-manage-chats-search.svg)
 
@@ -120,7 +120,7 @@ Select **Search here** in a folder's menu to search only that folder. For search
 
 `hmz` opens directly into a chat. To manage chats in the current directory:
 
-1. Type `/resume` inside a chat and press <kbd>enter</kbd>. You see the directory's chats, newest first, with the chat you are in ticked once it has a message. (Outside a chat, `/resume` resumes an epic instead; see [Resume a run](/user/resuming).)
+1. Type `/resume` inside a chat and press <kbd>enter</kbd>. You see the directory's chats, newest first, with the chat you are in ticked once it has a message. (Outside a chat, `/resume` resumes an epic instead; see [Resume a run](resuming.md).)
 2. Press <kbd>enter</kbd> on a chat to continue it, <kbd>/</kbd> to search the list, or <kbd>m</kbd> to open the menu for the selected chat.
 
 ![/resume lists the chats of the directory; m opens one chat's menu; archive takes the chat out of the list](/shots/user-manage-chats-resume.svg)
@@ -169,12 +169,12 @@ hmz chat rename 20261121T041901.042Z-f214a8 "Discount codes"
 | `archive CHAT` | Removes the chat from the lists. | The chat's line. |
 | `unarchive CHAT` | Restores an archived chat. | The chat's line. |
 | `backup CHAT` | Backs the chat up to its backup targets, or to each `--to TARGET`. | The targets. |
-| `delete CHAT` | Permanently deletes the chat after asking `[y/N]`. | Nothing. |
-| `delete CHAT --yes` | Deletes the chat without asking. | Nothing. |
+| `rm CHAT` | Permanently deletes the chat after asking `[y/N]`. | Nothing. |
+| `rm CHAT --yes` | Deletes the chat without asking. | Nothing. |
 | `harness list` | Lists the sessions a harness ran on its own in this directory. | One line per session. |
 | `harness adopt HARNESS SESSION` | Continues a harness session in a new chat. | The new chat's ID. |
 
-Add `--json` to any command to print one JSON document instead. Without `--yes`, `delete` prompts only in an interactive terminal; in a script, it deletes nothing and exits with status 1. To continue a chat by ID, run `hmz chat say` (see [Chat with an agent](/user/chat)).
+Add `--json` to any command to print one JSON document instead. Without `--yes`, `rm` prompts only in an interactive terminal; in a script, it deletes nothing and exits with status 1. To continue a chat by ID, run `hmz chat say` (see [Chat with an agent](chat.md)).
 
 ## Good to know
 
@@ -183,4 +183,4 @@ Add `--json` to any command to print one JSON document instead. Without `--yes`,
 - List lines in the terminal and on the command line show at most 60 characters of a title.
 - An archived chat appears only on the **Archived chats** page, under its folder or under **No folder**, never under **Pinned**.
 - You cannot fork a chat if its coding agent stores the conversation outside the chat's own record.
-- You can list standalone sessions from other coding CLIs alongside your chats. See [Continue sessions from other CLIs](/user/harness-sessions).
+- You can list standalone sessions from other coding CLIs alongside your chats. See [Continue sessions from other CLIs](harness-sessions.md).

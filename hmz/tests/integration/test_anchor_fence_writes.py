@@ -27,7 +27,6 @@ from hmz.coganchor.fence import (
     enforceable,
     landlocked,
 )
-from hmz.coganchor.providers import redirect
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -91,22 +90,18 @@ def _turn(
 @pytest.mark.parametrize("backend", BACKENDS)
 @pytest.mark.parametrize(
     "put_up",
-    [
-        "wrapper",
-        pytest.param(
-            "supervisor",
-            marks=pytest.mark.skipif(
-                not landlocked(net=False) or not redirect.supervises(),
-                reason="this machine supervises nothing",
-            ),
-        ),
-    ],
+    ["wrapper", "supervisor"],
 )
 def test_a_scratch_swapped_for_a_link_out_is_refused_where_the_fence_is_put_up_again(
-    tmp_path: Path, put_up: str, backend: str
+    tmp_path: Path, put_up: str, backend: str, request: pytest.FixtureRequest
 ) -> None:
-    if put_up == "supervisor" and backend == "bwrap":
-        pytest.skip("a supervised agent is walled in by Landlock alone")
+    if put_up == "supervisor":
+        if backend == "bwrap":
+            pytest.skip("a supervised agent is walled in by Landlock alone")
+        # Asked here, in the test's own places, and not as the module is imported.
+        request.getfixturevalue("supervised")
+        if not landlocked(net=False):
+            pytest.skip("this machine cannot wall a supervised agent in")
     tmp_path = tmp_path.resolve()
     home, work, state = tmp_path / "home", tmp_path / "work", tmp_path / "state"
     for one in (home, work, state):
@@ -131,10 +126,11 @@ def test_a_scratch_swapped_for_a_link_out_is_refused_where_the_fence_is_put_up_a
         f"os.symlink({str(home)!r}, {str(scratch)!r})",
         backend,
     )
-    if sys.platform == "darwin" or backend == "bwrap":
+    if sys.platform == "darwin" or backend == "bwrap" or not landlocked(net=False):
         # Seatbelt lets no directory it writes be taken from its name, nor any root be made
-        # a link, and a directory bubblewrap mounts cannot be moved; one is put there as a
-        # fence from before that, or a program outside any, could have left it.
+        # a link, and a directory bubblewrap mounts cannot be moved (`auto` is bubblewrap
+        # where Landlock cannot hold the fence); one is put there as a fence from before
+        # that, or a program outside any, could have left it.
         assert swapped.returncode != 0
         assert scratch.is_dir()
         assert not scratch.is_symlink()

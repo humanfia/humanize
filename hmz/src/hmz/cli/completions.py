@@ -11,7 +11,7 @@ typed down that table to the command being written. And what is offered is read 
 walk ended: the values of an option that was just named, the options where a `-` is being
 typed, and otherwise the commands under it, or files where it has none.
 
-A command that reads its own line (`hmz exec`, `hmz web`) is offered by name and files after
+A command that reads its own line (`hmz run`, `hmz web`) is offered by name and files after
 it: what it takes is not written anywhere a script can be made from.
 """
 

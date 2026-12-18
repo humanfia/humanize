@@ -1,9 +1,8 @@
-"""What starts a flow: the line naming it, the drivers it is handed, and the run written down.
+"""What starts a flow: the drivers it is handed, and the run written down.
 
-The line is read here rather than beside the command that carries it out, because the terminal
-interface starts a flow from the same parts: a flow, what each of its agent and environment
-roles is given, its params, and what the run may spend. A reader that lived in the command line
-would be one the interface had to reach up into.
+A flow is started from the same parts wherever it is started -- a flow, what each of its agent
+and environment roles is given, its params, and what the run may spend -- whether an `hmz run`
+line (:mod:`hmz.sdk.lines`) or the terminal interface named them.
 
 A run is four steps, and the first three refuse before anything runs. The flow is loaded and
 what it declares is read (:mod:`hmz.runtime.flowing.finding`); what each role is given is
@@ -27,16 +26,20 @@ import asyncio
 import contextlib
 import dataclasses
 import json
+import logging
 import math
+import secrets
 import threading
 import time
 import weakref
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from hmz import telemetry
 from hmz.model import Refused
 
-from . import telemetry
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import os
@@ -45,7 +48,8 @@ if TYPE_CHECKING:
     import pydantic
 
     from hmz.coganchor.agents import AgentBase, SessionBase
-    from hmz.flows import Budget, EnvError, FlowParams, Usage
+    from hmz.coganchor.prices import Listing
+    from hmz.flows import Budget, EnvError, FlowException, FlowParams, Usage
     from hmz.model.epics import Drove
     from hmz.runtime.flowing import (
         AgentDriver,
@@ -58,14 +62,31 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harnesses import Listener
+    from hmz.runtime.flowing.harnesses import FlowHarness, Listener
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
+    from hmz.settings import Switched
 
     from .epic import Epic
 
-__all__ = ["Line", "Runner", "read_line"]
+__all__ = ["STRICT", "Runner", "strict"]
+
+#: The setting that holds every finite cost limit strictly: a run whose cost cap could not
+#: hold what it spends is refused rather than warned of (:meth:`Runner.unreadable`).
+STRICT = "strict_cost_caps"
+
+
+def strict() -> Switched:
+    """Whether this machine holds finite cost limits strictly, and which layer said so.
+
+    Read afresh every time it is asked: a run reads it once, as it is made, and keeps what it
+    read (:attr:`Runner.strict_cost_caps`).
+    """
+    from hmz import settings
+
+    return settings.switched(STRICT, otherwise=False)
+
 
 #: What is told of each session a run opens, as it is opened: the role it was opened for, the
 #: coganchor agent and conversation behind it, and where it works -- or None for a driver that
@@ -73,165 +94,33 @@ __all__ = ["Line", "Runner", "read_line"]
 type Opened = Callable[[str, AgentBase, SessionBase, Placement | None], None]
 
 
-class Line(NamedTuple):
-    """An `hmz exec` line, read.
+#: The tokens every turn of an agent is charged for, at the least: what the price of a route a
+#: cost cap holds must cover for the cap to count its turns (:meth:`Runner.unreadable`).
+_TURN = MappingProxyType({"input": 1.0, "output": 1.0})
+
+
+class _Route(NamedTuple):
+    """One route a turn of a run's agents can be taken at, as the run's admission says it.
 
     Attributes:
-      flow: The flow, as the line named it.
-      task: What it is to do.
-      agents: What each agent role is given, in the order the line wrote them.
-      envs: What each environment role is given, likewise.
-      params: Each param as the line wrote it, which the flow's own model reads.
-      budget: What the run may spend, as its `-p budget.<limit>=` said, or None where the
-        line said nothing of it.
-      profile_flow: Whether to sample the flow's own Python while the run goes.
-      profile_environment: Whether to profile the programs the run's agents start, as well as
-        trace them.
-      resume: Whether to pick up the newest run of the flow here that can be.
-      as_json: Whether a program is reading the run rather than a person.
-      backup: The backup targets the epic goes to, by name, or None for the defaults.
+      said: What the admission calls it: `<nous> (via <role>[=<given>])`, the concrete nous
+        `<harness>[@<account>]/<model>[:<effort>]` a turn is taken at and the role whose agent
+        takes it, with what the role was given where that is not the route itself -- a
+        virtual nous it starts at, or the nous whose `then` leads there.
+      model: The model it runs, which the price list is asked of.
+      attributes: Whether the agent taking a turn there says what each model it runs spends
+        (:meth:`hmz.coganchor.agents.AgentBase.attributes`), or True for a driver that says
+        what it spends in dollars itself.
     """
 
-    flow: str
-    task: str
-    agents: tuple[AgentSpec, ...] = ()
-    envs: tuple[EnvSpec, ...] = ()
-    params: dict[str, str] = {}  # noqa: RUF012 -- a NamedTuple's default, never written to
-    budget: Budget | None = None
-    profile_flow: bool = False
-    profile_environment: bool = False
-    resume: bool = False
-    as_json: bool = False
-    backup: tuple[str, ...] | None = None
+    said: str
+    model: str
+    attributes: bool
 
 
-def read_line(argv: list[str]) -> Line:
-    """Reads an `hmz exec` line.
-
-    Only the line: which roles the flow has, and whether it needs a budget, are asked of the
-    flow by :class:`Runner`, so that `--help` loads no flow and pays for no driver.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      The line.
-
-    Raises:
-      SystemExit: For a line that is not one, as argparse rejects it -- an unknown flag, no
-        flow or task, or an `-a`, `-e` or `-p` that cannot be read.
-    """
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        prog="hmz exec",
-        description="Run an agent flow in this directory.",
-        allow_abbrev=False,
-    )
-    parser.add_argument(
-        "-f",
-        "--flow",
-        required=True,
-        metavar="FLOW",
-        help="the flow to run: a name (ralph_loop, alice/kernel, @VERSE/FLOW, @local/FLOW), a path "
-        "starting with ., / or ~, or git+URL#subdir; NAME:OTHER for another flow of its "
-        "module",
-    )
-    parser.add_argument(
-        "-a",
-        "--agents",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="what an agent role runs: ROLE=CLI[@PROVIDER]/MODEL[:EFFORT], where CLI is "
-        "e.g. claude or codex; comma-separate or repeat for more roles",
-    )
-    parser.add_argument(
-        "-e",
-        "--envs",
-        action="append",
-        default=[],
-        metavar="ROLE=SPEC[,...]",
-        help="where an environment role works: ROLE=DRIVER[@PROVIDER][/WORKDIR], "
-        "PROVIDER a saved runtime or, for ssh only, a host in brackets "
-        "(ssh@[me@box:22]/srv); none, except for ssh, is this machine",
-    )
-    parser.add_argument(
-        "-p",
-        "--params",
-        action="append",
-        default=[],
-        metavar="KEY=VALUE[,...]",
-        help="a flow param, read as its type or as JSON; budget.duration, budget.cost "
-        "(USD), budget.output_tokens and budget.graceful -- or budget.graceful.<limit> "
-        "for one limit -- set what the run may spend, which is required",
-    )
-    parser.add_argument(
-        "--profile-flow",
-        action="store_true",
-        help="sample the flow's own Python while the run goes, so the run's trace shows "
-        "where the flow spent its time between and around the turns",
-    )
-    parser.add_argument(
-        "--profile-environment",
-        action="store_true",
-        help="sample the programs the agents start while the run goes, so the run's trace "
-        "shows what each turn spent its time on beside the turn",
-    )
-    parser.add_argument(
-        "--resume",
-        action="store_true",
-        help="pick up the newest run of this flow here, if the flow can be picked up",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="as_json",
-        help="write the run to stdout as NDJSON, one object per event, for a program "
-        "to read",
-    )
-    parser.add_argument(
-        "--backup",
-        action="append",
-        metavar="NAME",
-        help="a backup target in settings to back the epic up to, repeatable; none "
-        "alone disables backups and cannot be combined with named targets; the "
-        "default targets when not given",
-    )
-    parser.add_argument(
-        "task",
-        help="what the flow is to do, after -- if it starts with a dash",
-    )
-    args = parser.parse_args(argv)
-    backup: list[str] | None = args.backup
-    if backup is not None and "none" in backup:
-        if set(backup) != {"none"}:
-            parser.error(
-                "--backup none cannot be combined with named targets; use --backup none "
-                "alone to disable backups, or --backup NAME to select targets"
-            )
-        backup = []
-
-    from hmz.model import SpecError
-    from hmz.model.budget import parse_budget, parse_params
-    from hmz.runtime.flowing.specs import parse_agents, parse_envs
-
-    try:
-        return Line(
-            flow=args.flow,
-            task=args.task,
-            agents=tuple(parse_agents(args.agents)),
-            envs=tuple(parse_envs(args.envs)),
-            params=parse_params(args.params),
-            budget=parse_budget(args.params),
-            profile_flow=args.profile_flow,
-            profile_environment=args.profile_environment,
-            resume=args.resume,
-            as_json=args.as_json,
-            backup=None if backup is None else tuple(backup),
-        )
-    except SpecError as bad:
-        parser.error(str(bad))
+def _said(routes: Iterable[_Route]) -> list[str]:
+    """What the admission says of some routes: each once, in the order they come."""
+    return list(dict.fromkeys(one.said for one in routes))
 
 
 class Runner:
@@ -257,6 +146,7 @@ class Runner:
         backup: Iterable[str] | None = None,
         local: EnvDriver | None = None,
         journal: tuple[Path, bool] | None = None,
+        attempt: str = "",
     ) -> None:
         """Loads the flow and checks what it is given against what it declares.
 
@@ -284,6 +174,8 @@ class Runner:
           local: What fills every `LocalEnv` role, or None for the workspace: a test's fake.
           journal: Where a resumable flow's journal is kept and whether to pick it up, or
             None for its epic's: a test's own.
+          attempt: What this start of the run is called by whoever started it, or "" for a
+            name of its own: what its epic says it began as, and its flow reads.
 
         Raises:
           Refused: For a flow that cannot be loaded; a role given that it does not declare,
@@ -293,13 +185,17 @@ class Runner:
             run to pick up that is not there or of a flow that cannot be picked up; and a
             backup target settings has none of.
         """
+        from hmz.coganchor import nous
         from hmz.flows import Budget, FlowException
         from hmz.runtime.flowing import FlowImpl, resolved
+        from hmz.runtime.flowing.harnesses import FlowHarness
+        from hmz.runtime.flowing.specs import AgentSpec
         from hmz.runtime.flowing.specs import EnvSpec as Spec
         from hmz.runtime.flowing.verses import spelled
 
         self._named = flow.ref if isinstance(flow, FlowImpl) else spelled(flow)
         self._workspace = Path(workspace) if workspace is not None else Path.cwd()
+        self._attempt = attempt or secrets.token_urlsafe(16)
         self._local = local
         self._journal = journal
         try:
@@ -309,6 +205,10 @@ class Runner:
             raise Refused(str(why)) from why
         self._impl: FlowImpl = impl
         self._declared = declared
+        #: The nous book as this run read it, once: what a role named by a virtual nous is
+        #: read in, and what every turn of every agent of the run is walked through for as
+        #: long as it runs -- so that a nous written meanwhile is the next run's.
+        self._rules = nous.book()
         agents_given, self._specs = self._agents_of(agents)
         envs_given, self._places = self._envs_of(envs)
         try:
@@ -321,8 +221,14 @@ class Runner:
                 "budget.cost=...,budget.duration=...,budget.output_tokens=..."
             )
         self._budget = budget if isinstance(budget, Budget) else _budget(budget)
+        #: What this epic may spend: the budget, but where it picks an epic up, its cost less
+        #: what the line it goes on spent before it, which its cost cap counts too.
+        self._effective = self._budget
         self._profile_flow = profile_flow
         self._profile_environment = profile_environment
+        #: Whether this run's cost caps are held strictly, read once and kept for its whole
+        #: life: before the epic it would pick up is checked, which it decides too.
+        self._strict = strict()
         self._picked_up = self._picks_up(resume)
         from .backing import chosen
 
@@ -333,6 +239,14 @@ class Runner:
         # Made last, once everything that could refuse the run has had its say: a driver
         # starts nothing as it is made, and none is made for a run that is refused.
         self._agents = agent_drivers(agents_given)
+        #: The spec each role a driver of Humanize's own fills was given: what every turn of
+        #: its agent is routed from, and what the price list is held against. A driver of any
+        #: other kind says what it spends in dollars itself.
+        self._roots: dict[str, AgentSpec] = {
+            role: given.spec if isinstance(given, FlowHarness) else given
+            for role, given in agents_given.items()
+            if isinstance(given, AgentSpec | FlowHarness)
+        }
         #: Where each pool role's environments are brought up, as `-e` gave it: one is
         #: opened per acquire as the flow goes, never ahead of the run.
         self._pooled: dict[str, Spec | EnvSource] = {
@@ -356,7 +270,12 @@ class Runner:
         self._still: telemetry.Still | None = None
         #: Held while the price list is brought up to date for this run, which is done once.
         self._pricing = threading.Lock()
-        self._priced = False
+        #: The price list as this run read it as it started (:meth:`_reading`): what its start
+        #: was admitted by, and what it prices everything of its own by until it ends.
+        self._listing: Listing | None = None
+        #: Every route a turn of the run's agents can be taken at, once worked out: of what the
+        #: run was given and the nous book it read, neither of which changes (:meth:`_routes`).
+        self._reached: list[_Route] | None = None
 
     # ------------------------------------------------------------------ what is checked
 
@@ -369,6 +288,7 @@ class Runner:
           Refused: For a role that cannot be given this.
         """
         from hmz.model import SpecError
+        from hmz.runtime.flowing.harnesses import FlowHarness
         from hmz.runtime.flowing.specs import AgentSpec, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
@@ -389,16 +309,25 @@ class Runner:
                 )
             if name in drivers:
                 raise Refused(f"{named}: duplicate agent role {name!r}")
+            # A role named by a virtual nous is read in this run's nous book, whichever book its
+            # spec was read in: where the nous starts is the run's to say, as its walks are.
+            written = (
+                given_as.nous
+                if isinstance(given_as, AgentSpec) and given_as.nous
+                else given_as
+            )
             try:
                 said = (
-                    parse_agents([f"{name}={given_as}"])[0]
-                    if isinstance(given_as, str)
-                    else given_as
-                    if isinstance(given_as, AgentSpec)
-                    else cast("AgentDriver", given_as)
+                    parse_agents([f"{name}={written}"], rules=self._rules)[0]
+                    if isinstance(written, str)
+                    else written
+                    if isinstance(written, AgentSpec)
+                    else cast("AgentDriver", written)
                 )
             except SpecError as why:
                 raise Refused(str(why)) from why
+            if isinstance(said, FlowHarness):
+                self._starts(name, said)
             if isinstance(said, AgentSpec):
                 harness, capabilities = said.harness, HARNESS_CAPABILITIES[said.harness]
             else:
@@ -437,6 +366,34 @@ class Runner:
                 "with -a ROLE=CLI/MODEL:EFFORT"
             )
         return drivers, specs
+
+    def _starts(self, name: str, driver: FlowHarness) -> None:
+        """Refuses a driver made already at where its virtual nous no longer starts.
+
+        Its turns are walked through this run's reading of the nous book, as every turn of the
+        run is, and the agent it was made as is where that nous started when it was made: one
+        this run's book no longer starts the nous at is an agent the run does not walk from.
+
+        Raises:
+          Refused: For a driver its virtual nous has moved on from.
+        """
+        from hmz.model import SpecError
+        from hmz.runtime.flowing.specs import parse_agents
+
+        named = self._named
+        made = driver.spec
+        if not made.nous:
+            return
+        try:
+            now = parse_agents([f"{name}={made.nous}"], rules=self._rules)[0]
+        except SpecError as why:
+            raise Refused(str(why)) from why
+        if now != dataclasses.replace(made, role=name):
+            starts = str(dataclasses.replace(now, nous="")).partition("=")[2]
+            raise Refused(
+                f"{named}: the driver given for {name!r} was made where {made.nous} "
+                f"started, and it starts at {starts} now; make the driver again"
+            )
 
     def _envs_of(
         self, given: Mapping[str, str | EnvDriver] | Iterable[EnvSpec]
@@ -525,10 +482,19 @@ class Runner:
     def _picks_up(self, resume: bool | str | os.PathLike[str]) -> Path | None:  # noqa: FBT001
         """The epic this run picks up, or None for a run from the top.
 
+        Chosen once, here, and checked again as it is picked up (:meth:`arun`): never
+        another in its place.
+
         Raises:
-          Refused: For a flow that cannot be picked up, or no run of it to pick up.
+          Refused: For a flow that cannot be picked up, no run of it to pick up, and one
+            that cannot be picked up now, saying why.
         """
-        from .epic import foreign, picks_up, resumed
+        import os
+
+        from hmz.model.epics import Liveness
+
+        from .epic import Uncarried, certified, liveness, outlay, resumed, under
+        from .epic.lines import Unreadable, Unsaved, checked, newest, picking
 
         if resume is False:
             return None
@@ -539,16 +505,104 @@ class Runner:
         if resume is True:
             found = resumed(self._impl.ref, self._workspace)
             if found is None:
-                raise Refused(
-                    f"{self._named} has no run to resume here: none saved any progress"
+                # Passed over for going on, said as such: it is no run that saved nothing.
+                going = next(
+                    (
+                        one
+                        for one in newest(self._impl.ref, self._workspace)
+                        if liveness(one) is Liveness.RUNNING
+                    ),
+                    None,
                 )
-            return found
-        found = Path(resume)
-        if why := foreign(found):
-            raise Refused(f"{found.name} cannot be resumed here: {why}")
-        if not picks_up(found):
-            raise Refused(f"{found.name} has no saved progress to resume from")
+                raise Refused(
+                    f"{self._named} has no run to resume here: "
+                    + (
+                        f"{going.name}, the newest epic of its line, is still going"
+                        if going is not None
+                        else "none saved any progress"
+                    )
+                )
+        else:
+            said = os.fspath(resume)
+            # An epic by its name, as `hmz epic list` prints one: of this workspace's.
+            plain = said and not {"/", os.sep} & set(said) and not said.startswith(".")
+            found = under(self._workspace) / said if plain else Path(said)
+        # Checked under the lock a pick-up takes, as `runs.get` reads what stands in the way:
+        # one that cannot be held stands in the way, never read as saving nothing. Taken only
+        # where this workspace's epics are kept: an epic anywhere else is refused unlocked,
+        # leaving nothing behind there.
+        store = under(self._workspace)
+        try:
+            here = store.is_dir() and found.parent.resolve() == store.resolve()
+        except OSError:
+            # A store that cannot be looked at is checked unlocked: unreadable, as it is.
+            here = False
+        beside = picking(store) if here else contextlib.nullcontext()
+        try:
+            with beside:
+                checked(found, self._workspace, (self._impl.ref, self._named))
+        except Unreadable as why:
+            # What cannot be read now may be read again: unknown, never not there.
+            raise Refused(str(why), code=503, data={"unreadable": True}) from why
+        except Unsaved as why:
+            # Said apart from the rest: a run started afresh is not stood in the way of by it.
+            raise Refused(str(why), data={"unsaved": True}) from why
+        except Uncarried as why:
+            raise Refused(str(why)) from why
+        except OSError as why:
+            raise Refused(
+                f"{found.name} cannot be resumed: {why.strerror or why}"
+            ) from why
+        self._effective = self._held_to(
+            outlay(found), found, certified=certified(found)
+        )
         return found
+
+    def _held_to(self, spent: float | None, found: Path, *, certified: bool) -> Budget:
+        """What this epic may spend, picking up one whose line spent `spent` before it.
+
+        Its cost cap is the line's: what the line spent before it counts against it, once.
+        Its duration and output tokens are its own.
+
+        Args:
+          spent: What the line spent before it, in US dollars, or None where that cannot be
+            counted.
+          found: The epic it picks up.
+          certified: Whether that is counted under the rule in force
+            (:func:`hmz.runtime.epic.certified`): a line written before it may have counted
+            what could not be priced as nothing.
+
+        Raises:
+          Refused: Under a finite cost cap, for a line whose spend cannot be counted, or one
+            that has spent all of it already; and under strict cost caps, for one not
+            counted under the rule in force.
+        """
+        from hmz.model.figures import money
+
+        cost = self._budget.cost
+        if cost is None or math.isinf(cost):
+            return self._budget
+        if spent is None:
+            raise Refused(
+                f"{found.name} cannot be resumed: what its line spent cannot be counted, so "
+                f"cost={cost:g} cannot hold what it goes on to spend; resume it with "
+                "budget.cost=inf"
+            )
+        if self._strict.on and not certified:
+            # A figure written under an older rule may hold a cost of nothing for what could
+            # not be priced, or a short one for what it priced as cheaper than it was: strict
+            # cost caps take no such figure.
+            raise Refused(
+                f"{found.name} cannot be resumed: its line was counted under an older rule "
+                f"than Humanize counts spend by now, so cost={cost:g} cannot hold it; "
+                "resume it with budget.cost=inf"
+            )
+        if spent >= cost:
+            raise Refused(
+                f"{found.name} cannot be resumed: its line has spent {money(spent)} of "
+                f"cost={cost:g} already; raise budget.cost to go on"
+            )
+        return self._budget.model_copy(update={"cost": cost - spent})
 
     # ----------------------------------------------------------------------- what it is
 
@@ -597,8 +651,8 @@ class Runner:
 
     @property
     def budget(self) -> Budget:
-        """What the run may spend."""
-        return self._budget
+        """What this epic may spend: where it picks one up, less what its line spent before it."""
+        return self._effective
 
     @property
     def backup(self) -> tuple[str, ...]:
@@ -616,6 +670,11 @@ class Runner:
         return self._profile_environment
 
     @property
+    def attempt(self) -> str:
+        """What this start of the run is called, as its epic says it and its flow reads it."""
+        return self._attempt
+
+    @property
     def picked_up(self) -> Path | None:
         """The epic this run picks up, or None for a run from the top."""
         return self._picked_up
@@ -631,6 +690,14 @@ class Runner:
         return self._recorder
 
     @property
+    def strict_cost_caps(self) -> Switched:
+        """Whether this run's finite cost limits are held strictly, and which layer said so.
+
+        Read once, as the run was made, and kept for its whole life (:data:`STRICT`).
+        """
+        return self._strict
+
+    @property
     def _capped(self) -> bool:
         """Whether the run is held to a cost it could run out of."""
         cost = self._budget.cost
@@ -641,10 +708,17 @@ class Runner:
     ) -> str:
         """Which cap of the run nothing it drives can read, in words, or "" for none.
 
-        A cost cap over an agent whose model nobody prices is a cap that cannot bite: its
-        turns cost nothing anybody can count, which reads exactly like a cap that has not bitten
-        yet. Answered before the first turn rather than at the end of a run that never stopped,
-        and of the price list as it stands once a stale or missing one has been asked for.
+        A cost cap over a route nobody prices is a cap that cannot bite: the turns taken there
+        cost nothing anybody can count, which reads exactly like a cap that has not bitten
+        yet. Answered before the first turn rather than at the end of a run that never
+        stopped, and of the price list as it stands once a stale or missing one has been asked
+        for.
+
+        Under strict cost caps (:attr:`strict_cost_caps`) such a cap is not said but refused,
+        and so is one over a route whose harness cannot say what each model it runs spends:
+        what it spends on a model it does not name could be counted against none. Save by a
+        check that fetches nothing, of a kept list a start would fetch first, which says that
+        instead and leaves the start to decide once it has.
 
         Args:
           stopped: Asked while the list is waited for, so that a run stopped meanwhile is not
@@ -653,23 +727,71 @@ class Runner:
             kept, reaching no other machine, as a check that starts nothing does.
 
         Raises:
-          Refused: If the price list gives a price that is not a finite number.
+          Refused: If the price list gives a price that is not a finite number; and, under
+            strict cost caps, for a cost cap that cannot stop what the run spends.
         """
-        unpriced = self._prices(stopped, fetch=fetch)
+        from hmz.coganchor import prices
+
+        listing = self._reading(stopped, fetch=fetch)
         if not self._capped:
             return ""
         cost = self._budget.cost or 0.0
-        if not unpriced:
-            return ""
-        return (
-            f"nobody lists a price for {', '.join(unpriced)}, so cost={cost:g} cannot "
-            "stop what it spends"
+        unpriced = _said(
+            one
+            for one in self._routes()
+            if not listing.quote(_TURN, one.model).complete
         )
+        unattributed = (
+            _said(one for one in self._routes() if not one.attributes)
+            if self._strict.on
+            else []
+        )
+        if self._strict.on and not fetch and self._routes() and prices.due():
+            # A start reads another list than this one: what it says of prices is not known
+            # yet, and only what no list changes is refused.
+            if not unattributed:
+                return (
+                    f"the price list needs refreshing before cost={cost:g} can be "
+                    "checked"
+                )
+            unpriced = []
+        if not unpriced and not unattributed:
+            return ""
+        said: list[str] = []
+        if unpriced:
+            said.append(f"nobody lists a price for {', '.join(unpriced)}")
+        if unattributed:
+            runs = "it runs" if len(unattributed) == 1 else "they run"
+            said.append(
+                f"{', '.join(unattributed)} cannot say what each model {runs} spends"
+            )
+        why = f"{', and '.join(said)}, so cost={cost:g} cannot stop what it spends"
+        if not self._strict.on:
+            return why
+        raise Refused(why)
 
-    def _prices(
+    def admit(self, stopped: Callable[[], bool] | None = None) -> None:
+        """Refuses the run where strict cost caps cannot hold its cost cap, as it is to start.
+
+        What a host asks before it says the run started: under strict cost caps, a stale or
+        missing price list is fetched first -- waited on for no longer than the fetch takes,
+        and not at all once the run is stopped -- and the run refused of the list then kept
+        (:meth:`unreadable`). Nothing at all is done without them.
+
+        Args:
+          stopped: Asked while the list is waited for.
+
+        Raises:
+          Refused: Under strict cost caps, for a cost cap that cannot stop what the run
+            spends, or a price list that gives a price that is not a finite number.
+        """
+        if self._strict.on:
+            self.unreadable(stopped)
+
+    def _reading(
         self, stopped: Callable[[], bool] | None = None, *, fetch: bool = True
-    ) -> list[str]:
-        """Brings the price list up to date for this run, once, whichever way it was started.
+    ) -> Listing:
+        """The price list for this run, brought up to date once, whichever way it was started.
 
         A run is priced wherever it is started -- a command line, a tool, the interface -- so
         the list is asked for here rather than by whichever of those happens to have a screen.
@@ -678,16 +800,16 @@ class Runner:
         bites; any other run has it fetched on a thread of its own, and what is kept serves it
         meanwhile. Refused, like every fetch, by `prices = false`.
 
-        Asked once, and read every time it is asked: a list that gives a price that is not a
-        finite number refuses the run whatever its budget, since one such figure makes its
+        Read once as the run starts, the first time it is asked with `fetch`, and kept: the
+        reading its start was admitted by is the one it is priced by for its whole life, a
+        refresh landing meanwhile changing nothing in it. A list that gives a price that is not
+        a finite number refuses the run whatever its budget, since one such figure makes its
         spend one no cost cap over it -- a flow's own among them -- can hold.
 
         Args:
           stopped: Asked while the list is waited for.
-          fetch: Whether the list is brought up to date first, or only read as it is kept.
-
-        Returns:
-          The models of the run's agents that nobody lists a price for, in order.
+          fetch: Whether the list is brought up to date first, and this run's reading taken;
+            False reads it as it is kept, every time, as a check that starts nothing does.
 
         Raises:
           Refused: If the price list gives a price that is not a finite number.
@@ -696,21 +818,63 @@ class Runner:
 
         try:
             with self._pricing:
-                if fetch and not self._priced:
-                    self._priced = True
+                if not fetch:
+                    return prices.read()
+                if self._listing is None:
                     if self._capped:
                         prices.ready(stopped=stopped)
                     else:
                         prices.refresh()
-            return sorted(
-                {
-                    one.model
-                    for one in self._agents.values()
-                    if prices.price(one.model) is None
-                }
-            )
+                    self._listing = prices.read()
+                return self._listing
         except prices.PriceError as error:
             raise Refused(str(error)) from error
+
+    def _routes(self) -> list[_Route]:
+        """Every route a turn of the run's agents can be taken at, role by role, worked out once.
+
+        Every concrete nous its walk can come to (:func:`hmz.coganchor.nous.reachable`), in
+        this run's reading of the nous book, from what each role was given: each member of a
+        virtual nous and of a balance, and each `then`, in the order a walk first comes to
+        them -- but one where no agent can take a turn of the role's, which a walk passes by.
+        Only the roles a driver of Humanize's own fills (:attr:`_roots`): what any other
+        driver spends, it says in dollars itself.
+
+        Raises:
+          Refused: For a nous of the run's book no walk can start at.
+        """
+        from hmz.coganchor import nous
+        from hmz.model.agents import parted
+        from hmz.model.nous import spec
+        from hmz.runtime.flowing.harnesses import FlowHarness
+
+        if self._reached is not None:
+            return self._reached
+        routes: list[_Route] = []
+        for role, root in self._roots.items():
+            given = root.nous or spec(root.cli, root.model, root.provider, root.effort)
+            driver = self._agents[role]
+            try:
+                reached = nous.reachable(given, self._rules)
+            except ValueError as why:
+                raise Refused(f"{self._named}: {role!r}: {why}") from why
+            for one in reached:
+                # Asked of the agent a turn there is taken by, made as a walk makes it and kept
+                # nowhere, with nothing installed. One whose driver will not load without what
+                # it depends on being installed cannot be shown to say it, and is taken not to.
+                attributes: bool | None = True
+                if isinstance(driver, FlowHarness):
+                    try:
+                        attributes = driver.attributes(one)
+                    except ValueError:
+                        attributes = False
+                    if attributes is None:
+                        continue  # no agent of the role's can take a turn there
+                via = role if one == given else f"{role}={given}"
+                model = parted(one.partition("/")[2])[0]
+                routes.append(_Route(f"{one} (via {via})", model, attributes))
+        self._reached = routes
+        return routes
 
     def watch(self, listener: Listener) -> None:
         """Has everything every session of the run says reach `listener`.
@@ -743,6 +907,7 @@ class Runner:
         opened: Opened | None = None,
         started: Callable[[Epic], None] | None = None,
         noticed: Callable[[str], None] | None = None,
+        ai: bool = False,
     ) -> Any:
         """Runs the flow to its return, on the loop this is awaited on.
 
@@ -754,28 +919,32 @@ class Runner:
           started: What is handed the epic the run is written into, once it is open.
           noticed: What is told Humanize's own word about the run, in a line: an
             environment moved off the runtime its `-e` named, and why.
+          ai: Whether this run is an Ai-chan conversation.
 
         Returns:
           What the flow returned.
 
         Raises:
           Refused: If an environment cannot be reached -- nor any runtime its runtime falls
-            back to --, or the drivers do not meet what the flow declares -- before the flow
-            has been called. Where a harness runs is settled by each session's first turn.
-          BaseException: Whatever the flow raised, as it raised it.
+            back to --, the drivers do not meet what the flow declares, or strict cost caps
+            cannot hold its cost cap (:meth:`unreadable`) -- before the flow has been
+            called; and from the `CostUnknown` that ended it once it ran. Where a harness
+            runs is settled by each session's first turn.
+          BaseException: Whatever else the flow raised, as it raised it.
         """
         from hmz.flows import (
-            BudgetExceeded,
-            FlowCancelled,
+            CostUnknown,
             FlowDefinitionError,
             FlowException,
             ParamsError,
             RequirementError,
         )
+        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
+        from hmz.runtime.flowing.harnesses import FlowHarness
 
         from .backing import Keeping
-        from .epic import Epic, Uncarried
+        from .epic import Uncarried
 
         local: EnvDriver | None = None
         try:
@@ -783,12 +952,17 @@ class Runner:
             # reaching it here lets go of the wait rather than sitting it out.
             given_up = threading.Event()
             try:
-                await asyncio.to_thread(self._prices, given_up.is_set)
+                await asyncio.to_thread(self.unreadable, given_up.is_set)
             finally:
                 given_up.set()
             await self._settled(noticed)
             # Off the loop: opening the workspace waits on its driver.
             local = self._local or await asyncio.to_thread(local_env, self._workspace)
+            # Priced, for its whole life, by the list as it read it as it started: a refresh
+            # landing while it goes changes nothing in it.
+            for driver in self._agents.values():
+                if isinstance(driver, FlowHarness):
+                    driver.prices = self._listing
         except BaseException as why:
             # Stopped, or refused, before the run began: what it was given goes either way.
             await asyncio.shield(self._closed(local))
@@ -797,37 +971,13 @@ class Runner:
             raise
         impl = self._impl
         try:
-            epic = Epic(
-                self._named,
-                task,
-                self._workspace,
-                ref=impl.ref,
-                agents=[
-                    drove(role, spec, self._agents[role].name)
-                    for role, spec in self._specs.items()
-                ],
-                envs=[f"{role}={spec}" for role, spec in self._places.items()],
-                used=[f"{role}={spec}" for role, spec in self._used.items()],
-                # Through JSON text rather than `mode="json"`, which leaves an infinite cost a
-                # float: `Budget(cost=inf)` is written as the string it reads back from. The
-                # record says a duration in seconds, where that JSON says it in ISO 8601.
-                params=json.loads(self._params.model_dump_json()),
-                budget=json.loads(self._budget.model_dump_json())
-                | {
-                    "duration": None
-                    if self._budget.duration is None
-                    else self._budget.duration.total_seconds()
-                },
-                resumable=impl.resumable,
-                picked_up=self._picked_up,
-                profile_flow=self._profile_flow,
-                profile_environment=self._profile_environment,
-                backup=self._backup,
-            )
-        except Uncarried as why:
+            epic = self._opens(task, ai=ai)
+        except (Refused, Uncarried) as why:
             # Nothing of it ran: what it was given goes, and the epic it would have picked
             # up is there to be picked up again.
             await asyncio.shield(self._closed(local))
+            if isinstance(why, Refused):
+                raise
             raise Refused(str(why)) from why.__cause__
         # Backed up as its targets' policies say, each on a thread of its own: as a session
         # closes, every so often while it runs, and once it has ended.
@@ -855,7 +1005,7 @@ class Runner:
                         agents=self._agents,
                         envs=self._envs,
                         params=self._params,
-                        budget=self._budget,
+                        budget=self._effective,
                         outworlder=outworlder,
                         journal=self._journal[0]
                         if self._journal is not None
@@ -867,18 +1017,31 @@ class Runner:
                         local=local,
                         recorder=recorder,
                         pools=self._pool_sources(noticed),
+                        attempt=self._attempt,
+                        reading=self._rules,
+                        strict=self._strict.on,
                     )
-                except (RequirementError, ParamsError, FlowDefinitionError) as why:
-                    # Refused by the engine before the flow was called: the drivers do not
-                    # meet what it declares, or a skill a role names is not to be had.
-                    if not recorder.started:
+                except BaseException as why:
+                    # Written down as its end is said: stopped for one stopped or spent,
+                    # failed for any other, named alike.
+                    how, typed, within = ending(why)
+                    epic.raised("" if typed is None else named(typed, within))
+                    if how in ("stopped", "budget"):
+                        epic.stopped()
+                    # Refused by the engine before the flow was called -- the drivers do not
+                    # meet what it declares, or a skill a role names is not to be had -- or
+                    # as it ran, by a cost limit that could not count what was spent against
+                    # it: Humanize would not let it spend on, as it would not let it start.
+                    elif (
+                        isinstance(
+                            why, RequirementError | ParamsError | FlowDefinitionError
+                        )
+                        and not recorder.started
+                    ) or isinstance(why, CostUnknown):
                         raise Refused(str(why)) from why
                     raise
-                except (asyncio.CancelledError, FlowCancelled, BudgetExceeded):
-                    epic.stopped()
-                    raise
                 finally:
-                    spent(epic, recorder.finished())
+                    spent(epic, recorder.finished(), settled=recorder.settled)
         finally:
             self._still = None
             _GOING.discard(self)
@@ -887,6 +1050,55 @@ class Runner:
             finally:
                 # Once it says how it ended, and what it made has been let go of.
                 keeping.ended()
+
+    def _opens(self, task: str, *, ai: bool) -> Epic:
+        """Makes the epic the run is written into: picking up the one it picks up, if any.
+
+        That one is checked again as it is picked up (:func:`taking`), which holds it while
+        the new epic is put in place and claims it: what its line spent must be counted where
+        a cost cap is to hold it, which the epic's budget is then held to.
+
+        Raises:
+          Uncarried: Where the epic it picks up cannot be picked up now, saying why.
+          Refused: Where its cost cap cannot hold what it goes on to spend.
+        """
+        from .epic import Epic, taking
+
+        impl = self._impl
+        given: dict[str, Any] = {
+            "ai": ai,
+            "ref": impl.ref,
+            "agents": [
+                drove(role, spec, self._agents[role].name)
+                for role, spec in self._specs.items()
+            ],
+            "envs": [f"{role}={spec}" for role, spec in self._places.items()],
+            "used": [f"{role}={spec}" for role, spec in self._used.items()],
+            # Through JSON text rather than `mode="json"`, which leaves an infinite cost a
+            # float: `Budget(cost=inf)` is written as the string it reads back from. The
+            # record says a duration in seconds, where that JSON says it in ISO 8601. The
+            # budget as it was asked for: what the line spent before it is said beside it.
+            "params": json.loads(self._params.model_dump_json()),
+            "budget": json.loads(self._budget.model_dump_json())
+            | {
+                "duration": None
+                if self._budget.duration is None
+                else self._budget.duration.total_seconds()
+            },
+            "resumable": impl.resumable,
+            "attempt": self._attempt,
+            "profile_flow": self._profile_flow,
+            "profile_environment": self._profile_environment,
+            "backup": self._backup,
+        }
+        picked = self._picked_up
+        if picked is None:
+            return Epic(self._named, task, self._workspace, **given)
+        with taking(picked, self._workspace, (impl.ref, self._named)) as took:
+            self._effective = self._held_to(
+                took.spent, picked, certified=took.certified
+            )
+            return Epic(self._named, task, self._workspace, taken=took, **given)
 
     async def _settled(self, noticed: Callable[[str], None] | None) -> None:
         """Probes every environment, each given as an `-e` falling back where it is not held.
@@ -1081,11 +1293,63 @@ class Recorder:
         self._live: dict[int, SessionHandle] = {}
         self._spent: Callable[[], Usage] | None = None
         self._final: Usage | None = None
+        #: How many turns of the run's agents are under way, as the engine said them begin
+        #: and end: what the run spent is all it has spent only while none is.
+        self._outstanding = 0
         self.started = False
+
+    @property
+    def settled(self) -> bool:
+        """Whether no turn of the run's agents is under way: what it spent is then all of it.
+
+        Which a figure says in dollars only then.
+        """
+        return self._outstanding == 0
 
     def began(self, spent: Callable[[], Usage]) -> None:
         """The run began, and `spent()` is what it has spent so far."""
         self._spent = spent
+
+    def turning(self) -> bool:
+        """A turn of the run is about to be sent: where it is the only one, written down.
+
+        As spending what is not known, before the turn spends anything: a run killed while
+        it goes is never counted to what it had spent before the turn.
+
+        Returns:
+          Whether it was, as :meth:`turned` says; never once the run is over
+          (:meth:`finished`), whose last figure nothing it went on to spend would be in.
+        """
+        self._outstanding += 1
+        if self._final is not None:
+            return False
+        # Into work under way only with the first: after it, the record says so already.
+        return self._checked() if self._outstanding == 1 else True
+
+    def turned(self) -> bool:
+        """A turn of the run is over: what it has spent so far is written down.
+
+        What a run killed later is counted to: in dollars where no turn of it is still under
+        way, else as what is not known. Nothing once the run is over: its last figure is
+        written (:meth:`finished`), and nothing comes after it.
+
+        Returns:
+          Whether it was: a record that cannot be written to is said in the log, never in
+          place of what the turn raised, and the engine takes no further turn of the run.
+        """
+        self._outstanding -= 1
+        if self._final is not None:
+            return True
+        return self._checked()
+
+    def _checked(self) -> bool:
+        """Writes down what the run has spent so far, its cost only where it is settled."""
+        try:
+            spent(self._epic, self.usage(), event="spending", settled=self.settled)
+        except OSError:
+            log.exception("what the run has spent could not be written down")
+            return False
+        return True
 
     def entered(self, call: LiveCall) -> None:
         """A flow call started: the run's own, or one written into a record of its own."""
@@ -1099,17 +1363,13 @@ class Recorder:
         )
 
     def left(self, call: LiveCall, error: BaseException | None) -> None:
-        """A flow call ended, which closes its record."""
-        from hmz.flows import BudgetExceeded, FlowCancelled
-
+        """A flow call ended, which closes its record: as an epic's end says it (:func:`ending`)."""
         from .epic import Sub
 
         record = self._records.pop(id(call), None)
         if not isinstance(record, Sub):
             return
-        stopped = isinstance(
-            error, asyncio.CancelledError | FlowCancelled | BudgetExceeded
-        )
+        stopped = error is not None and ending(error)[0] in ("stopped", "budget")
         record.ended(
             None if error is None else type(error), "stopped" if stopped else ""
         )
@@ -1178,8 +1438,15 @@ class Recorder:
         return Usage() if spent is None else spent()
 
     def finished(self) -> Usage:
-        """The run is over: what it spent, kept as it stands, and the run let go of."""
-        final = self._final = self.usage()
+        """The run is over: what it spent, kept as it stands, and the run let go of.
+
+        Not all of it, where a turn of it was still under way: what that turn goes on to
+        spend is in no figure, so its cost is not known, as its last figure says.
+        """
+        final = self.usage()
+        if not self.settled:
+            final = final.model_copy(update={"cost_complete": False})
+        self._final = final
         self._spent = None
         return final
 
@@ -1281,7 +1548,10 @@ def saved(said: AgentSpec, who: str) -> None:
 
 
 def agent_drivers(
-    given: Mapping[str, AgentSpec | AgentDriver], name: str = ""
+    given: Mapping[str, AgentSpec | AgentDriver],
+    name: str = "",
+    *,
+    memory: bool = False,
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1289,6 +1559,8 @@ def agent_drivers(
       given: What each role was given: a spec, or a driver already made.
       name: What an agent made here is called, for a chat carried on as the agent its epic
         wrote down, or "" for a codename apiece.
+      memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
+        chat's does and a flow's does not: see :func:`~hmz.runtime.flowing.harnesses.open_agent`.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1302,7 +1574,11 @@ def agent_drivers(
 
     try:
         return {
-            role: open_agent(said, name) if isinstance(said, AgentSpec) else said
+            role: (
+                open_agent(said, name, memory=memory)
+                if isinstance(said, AgentSpec)
+                else said
+            )
             for role, said in given.items()
         }
     except FlowException as why:
@@ -1322,18 +1598,70 @@ async def closed(drivers: Iterable[AgentDriver | EnvDriver | None]) -> None:
             await driver.close()
 
 
-def spent(epic: Epic, usage: Usage) -> None:
+def ending(
+    error: BaseException,
+) -> tuple[str, BaseException | None, type[FlowException]]:
+    """How an exception ends an epic: one reading, for its end said and its records alike.
+
+    The first of these it is: `stopped` -- cancelled, interrupted or stopped from outside;
+    `refused`; `budget`; `failed`, any other exception of the flow API; and `crashed`,
+    anything else. A flow's own exception that is two of them is the first. Asks nothing of
+    the exception itself: what its end names is read off what is returned
+    (:func:`hmz.flows.errors.named`, :func:`hmz.flows.errors.fields`).
+
+    Args:
+      error: What ended the epic.
+
+    Returns:
+      How, as an epic's end says it; the exception of the flow API the end names -- a
+      refusal's by the one outside `BudgetExceeded` it was raised from -- or None; and the
+      branch it is named within.
+    """
+    from hmz.coganchor.agents import Stopped
+    from hmz.flows import BudgetExceeded
+    from hmz.flows import FlowException as Flow
+
+    if isinstance(error, asyncio.CancelledError | KeyboardInterrupt | Stopped):
+        return "stopped", None, Flow
+    if isinstance(error, Refused):
+        cause = error.__cause__
+        typed = isinstance(cause, Flow) and not isinstance(cause, BudgetExceeded)
+        return "refused", cause if typed else None, Flow
+    if isinstance(error, BudgetExceeded):
+        return "budget", error, BudgetExceeded
+    if isinstance(error, Flow):
+        return "failed", error, Flow
+    return "crashed", None, Flow
+
+
+def spent(
+    epic: Epic, usage: Usage, *, event: str = "usage", settled: bool = True
+) -> None:
     """Writes what an epic spent since it began or was opened again, as it is about to end.
 
     Args:
       epic: The epic.
       usage: What it spent.
+      event: `usage` as it is about to end; `spending` for what it had spent so far, as it
+        began, as a turn of it began with no other under way, and each time a turn of it
+        ended.
+      settled: Whether no turn of it was under way: what one spends is in no figure until it
+        ends, so a figure written while one is says no cost, which is what is not known.
     """
-    epic.write(
-        "usage",
-        # Left out where it is not a number, which a price list gone bad under the epic
-        # leaves: nothing reading it back could add it up.
-        **({"cost": usage.cost} if math.isfinite(usage.cost) else {}),
+    cost = usage.cost
+    # Lasting a crash of the machine: what the run goes on to keep is never on disk without
+    # what it spent getting there, nor a turn spending without its record saying so.
+    epic.keep(
+        event,
+        # Said only where it is all the epic spent, as a sum of dollars: settled, complete,
+        # finite and not below nought. Left out otherwise -- a turn under way, something
+        # spent that could not be priced, a price list gone bad under the epic -- and what
+        # the epic spent is then not known, which is what nothing reading it back counts.
+        **(
+            {"cost": cost}
+            if settled and usage.cost_complete and math.isfinite(cost) and cost >= 0
+            else {}
+        ),
         output_tokens=usage.output_tokens,
         seconds=usage.duration.total_seconds(),
     )

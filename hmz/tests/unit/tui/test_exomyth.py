@@ -8,7 +8,7 @@ import pytest
 from textual.content import Content
 
 from hmz.runtime.tracing.timeline import VERSION
-from hmz.tui.exomyth import (
+from hmz.tui.exomyth.model import (
     Flamed,
     Laid,
     Slice,

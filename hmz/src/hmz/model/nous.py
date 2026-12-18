@@ -11,7 +11,7 @@ it names, is the runtime's to say: :mod:`hmz.coganchor.nous`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.model.accounts import AUTO
@@ -39,6 +39,7 @@ __all__ = [
     "loops",
     "named",
     "names_of",
+    "ruled",
     "shown",
     "spec",
     "written",
@@ -414,9 +415,25 @@ def comes_round(
     """Refuses a nous that comes round to itself through those held."""
     if name in path:
         raise ValueError(f"{' -> '.join((*path, name))} comes round")
-    found = held.get(name) or held.get(bare(name))
-    for onward in sorted(names_of(found)) if found is not None else ():
+    for onward in sorted(names_of(ruled(held, name))):
         comes_round(held, onward, (*path, name))
+
+
+def ruled(held: Mapping[str, Nous], name: str) -> Nous:
+    """What is written down about one nous among those held, under its own name.
+
+    A concrete nous with an effort that nothing is written against has whatever is written
+    against it without its effort: `claude/opus` is every effort of it.
+
+    Args:
+      held: Every nous written down, by name.
+      name: The nous, in its canonical spelling.
+
+    Returns:
+      Its entry, or one that says nothing.
+    """
+    found = held.get(name) or held.get(bare(name))
+    return replace(found, name=name) if found is not None else Nous(name)
 
 
 def counted(said: object) -> int:

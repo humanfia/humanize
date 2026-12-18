@@ -10,7 +10,6 @@ supervise -- that nothing of a turn's processes outlives it.
 from __future__ import annotations
 
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -55,10 +54,7 @@ def test_swaps_are_the_cred_the_turn_is_held_under() -> None:
     }
 
 
-@pytest.mark.skipif(
-    sys.platform == "linux" and redirect.supervises(),
-    reason="this machine can supervise, so the turn would run redirected",
-)
+@pytest.mark.usefixtures("unsupervised")
 def test_a_machine_that_cannot_supervise_refuses_the_turn_rather_than_run_it_unswapped(
     tmp_path: Path,
 ) -> None:
@@ -93,10 +89,7 @@ def test_a_plain_cog_line_that_names_nothing_usable_is_a_usage_error(
     assert "Usage" in said.stderr or "usage" in said.stderr
 
 
-supervised = pytest.mark.skipif(
-    not (sys.platform == "linux" and redirect.supervises()),
-    reason="this machine cannot supervise a turn",
-)
+supervised = pytest.mark.usefixtures("supervised")
 
 
 def _line(tmp_path: Path, script: str) -> list[str]:
@@ -104,6 +97,24 @@ def _line(tmp_path: Path, script: str) -> list[str]:
         [(str(tmp_path / "theirs.json"), str(tmp_path / "mine.json"))],
         ["/bin/sh", "-c", script],
     )
+
+
+@supervised
+def test_spawnable_preserves_the_working_directory_without_importing_from_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "hmz.py").touch()
+    ran = subprocess.run(
+        launch.spawnable(_line(tmp_path, "pwd")),
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=PATIENCE,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert Path(ran.stdout.strip()).samefile(tmp_path)
 
 
 def _running(pid: int) -> bool:

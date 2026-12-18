@@ -15,28 +15,41 @@ holds, is the runtime's (:mod:`hmz.runtime.flowing.verses`); this is only how th
 
 from __future__ import annotations
 
+import hashlib
+import os
+import posixpath
 import re
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
+from urllib.parse import unquote, unquote_to_bytes, urlsplit
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
-    from pathlib import Path
+    from collections.abc import Callable, Collection, Mapping
 
 __all__ = [
     "AT",
     "FLOWS",
-    "INDEX",
     "INSTALLED",
+    "KEPT",
     "LOCAL",
     "MINE",
     "NAMED",
     "OFFICIAL",
     "USER",
     "called",
+    "downloaded",
+    "fetched_at",
+    "git_parts",
+    "inside",
+    "kept_at",
+    "lookup_order",
+    "pathed",
+    "placed",
     "plain",
     "renamed",
     "split",
     "tilded",
+    "url_key",
 ]
 
 #: What Humanize's own flows are listed under: always listed, whether or not it has been
@@ -48,16 +61,20 @@ OFFICIAL = "official"
 LOCAL = "local"
 USER = "user"
 
-#: And the two, nearest first.
+#: The order in which the two appear in a list of flows.
 MINE = (LOCAL, USER)
+
+#: What a path starts with, which is how it is told from a flow's name: nothing else is one.
+_PATHED = (".", "/", "~")
 
 #: The directory of Humanize's data directory the flows of your own are kept in.
 FLOWS = "flows"
 
-#: The two directories a flowverse's own directory holds: what was fetched of it, and the flows
-#: installed out of it. Beside each other rather than one inside the other, so that a fetch,
-#: which resets the clone to what its repository says now, never reaches what was installed.
-INDEX = "index"
+#: The directory of Humanize's data directory every flowverse is kept in, each in one of its
+#: own, named for it.
+KEPT = "flowverses"
+
+#: The directory of installed flows, separate from every fetched copy of the index.
 INSTALLED = "installed"
 
 #: What a flowverse may be called: one directory name, and one that cannot climb out of the
@@ -67,6 +84,12 @@ NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 #: What a flow's name starts with where it is of a flowverse other than `official`, whose own
 #: are said bare: `@theirs/review`, `@local/scheduler`.
 AT = "@"
+
+#: The schemes a git URL may be fetched over.
+_GIT = frozenset({"https", "http", "ssh", "git", "file"})
+
+#: The `@` that ends a repository's path and starts its ref: one that does not start a part.
+_AT = re.compile(r"(?<!/)@")
 
 
 def tilded(at: Path, home: Path) -> str:
@@ -85,6 +108,111 @@ def tilded(at: Path, home: Path) -> str:
     return str(at)
 
 
+def kept_at(name: str) -> PurePosixPath:
+    """Where one flowverse is kept, in Humanize's data directory.
+
+    What was fetched of it, and what was installed out of it.
+
+    Raises:
+      ValueError: If the name is not one a flowverse may have -- a name is a directory, and
+        one that climbs out of this one is not a name.
+    """
+    if not NAMED.match(name):
+        raise ValueError(
+            f"{name!r} is not a flowverse name: letters, digits, dot, dash and underscore, "
+            "starting with a letter or a digit"
+        )
+    return PurePosixPath(KEPT, name)
+
+
+def downloaded(url: str) -> str:
+    """The name an archive downloaded from a URL is kept under: its own, which says its kind."""
+    return PurePosixPath(unquote(urlsplit(url).path)).name
+
+
+def inside(said: str, whole: str) -> str:
+    """A relative directory, normalised, once it is known not to climb out of where it starts.
+
+    Raises:
+      ValueError: For an absolute one, or one with a `..` in it.
+    """
+    if "\\" in said:
+        raise ValueError(f"{whole!r}: {said!r} is written with /, not \\")
+    written = PurePosixPath(said)
+    if written.is_absolute() or ".." in written.parts:
+        raise ValueError(f"{whole!r}: {said!r} is not a directory inside the root")
+    return posixpath.normpath(said) if said else "."
+
+
+def git_parts(said: str) -> tuple[str, str | None, str]:
+    """Reads `git+<scheme>://<repository>[@<ref>][#<directory>]`."""
+    url, _, fragment = said.removeprefix("git+").partition("#")
+    split = urlsplit(url)
+    if split.scheme not in _GIT or not (split.netloc or split.scheme == "file"):
+        raise ValueError(f"{said!r}: {url!r} is not a URL git can fetch")
+    # The first `@` inside a part of the path ends the repository, so a ref after it may hold
+    # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
+    # path's.
+    found = _AT.search(split.path)
+    at = found is not None
+    path, ref = (
+        (split.path[: found.start()], split.path[found.end() :])
+        if found
+        else (split.path, "")
+    )
+    if not path.strip("/"):
+        raise ValueError(f"{said!r} names no repository")
+    if at and not ref:
+        raise ValueError(f"{said!r} has an @ with no ref after it")
+    where = inside(fragment.strip("/"), said)
+    fetched = split._replace(path=path, fragment="").geturl()
+    return fetched, ref or None, "" if where == "." else where
+
+
+def url_key(url: str, *, resolve: Callable[[Path], Path]) -> str:
+    """The source of a download or clone, including any Git ref and subdirectory.
+
+    The caller resolves local repository links on the machine keeping the clone.
+    """
+    git = git_parts(url.strip()) if url.startswith("git+") else None
+    parts = urlsplit(git[0] if git else url)
+    parts = parts._replace(netloc=parts.netloc.rpartition("@")[2].lower())
+    if git is None:
+        return parts.geturl()
+    _, ref, directory = git
+    repo = parts.path.rstrip("/")
+    if parts.scheme == "file":
+        local = resolve(Path(os.fsdecode(unquote_to_bytes(repo))))
+        repo = urlsplit(local.as_uri()).path
+    elif parts.hostname == "github.com":
+        # GitHub accepts either spelling. Other servers and local disks can have
+        # two separate repositories named "team" and "team.git".
+        repo = repo.removesuffix(".git")
+    if ref:
+        repo += f"@{ref}"
+    return "git+" + parts._replace(path=repo, fragment=directory).geturl()
+
+
+def fetched_at(
+    name: str, url: str, *, resolve: Callable[[Path], Path]
+) -> PurePosixPath:
+    """Where this source's clone or archive is kept under the data directory."""
+    kept = kept_at(name)
+    key = url_key(url, resolve=resolve)
+    digest = hashlib.blake2b(key.encode(), digest_size=16).hexdigest()
+    if url.startswith("git+"):
+        return kept / "clones" / digest
+    return kept / "downloads" / digest / downloaded(url)
+
+
+def lookup_order[T](verses: Mapping[str, T]) -> list[T]:
+    """Flowverses in bare name lookup order, given each by name in offer order.
+
+    Only the user's own flows and installed copies can answer a bare name.
+    """
+    return [verses[USER], *(one for name, one in verses.items() if name not in MINE)]
+
+
 def called(verse: str, flow: str) -> str:
     """What a flow is called, given its flowverse and what that flowverse calls it.
 
@@ -97,6 +225,25 @@ def called(verse: str, flow: str) -> str:
       The name as it is for `official`, and after `@<flowverse>/` for every other one.
     """
     return flow if verse == OFFICIAL else f"{AT}{verse}/{flow}"
+
+
+def pathed(said: str) -> bool:
+    """Whether what names a flow is a path to one rather than its name: `./x`, `/x`, `~/x`."""
+    return said.startswith(_PATHED)
+
+
+def placed(flow: str) -> bool:
+    """Whether a flow is named by where it is, a path or a repository, rather than as offered.
+
+    Read as a flow ref is read: a repository is `git+...`, or anything with a `#`; a path is
+    `./x`, `/x` or `~/x`, with an entry point's `:<key>` after it or not. A name, such as
+    `goal` or `@local/review:main`, is neither, whatever is on disk.
+
+    Args:
+      flow: The flow, as it is written.
+    """
+    said = flow.strip()
+    return pathed(said) or said.startswith("git+") or "#" in said
 
 
 def split(name: str) -> tuple[str, str]:

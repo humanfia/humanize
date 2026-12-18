@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import BaseModel
 
 from hmz.coganchor import fence, models
@@ -457,6 +458,46 @@ def test_a_user_s_mcp_json_that_cannot_be_read_refuses_the_tools(
     with pytest.raises(Unrecoverable, match=r"mcp\.json is not a JSON object"):
         session("one")
     assert not spawner.started
+
+
+def test_a_turn_that_keeps_memory_out_says_it_off_in_a_copy_of_the_config(
+    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    # Inherited through a merge key, and a YAML 1.2 string that YAML 1.1 reads as false.
+    said = (
+        "base: &base\n  model: theirs\n<<: *base\nshell: off\n"
+        "memory:\n  v2:\n    model: mine\n"
+    )
+    (real / "config.yaml").write_text(said)
+    monkeypatch.setenv("MINIMAX_DATA_DIR", str(real))
+    seen: list[Any] = []
+    lines = _turn()
+
+    def script(proc: Any) -> None:
+        found = Path(proc.environ["MINIMAX_DATA_DIR"], "config.yaml")
+        seen.append(yaml.safe_load(found.read_text()))
+        proc.say(*lines)
+        proc.exit(0)
+
+    spawner.script = script
+
+    _mcode(memory=False).new(tmp_path)("go")
+
+    (settings,) = seen
+    assert settings == {
+        "base": {"model": "theirs"},
+        "model": "theirs",
+        "shell": "off",
+        "memory": {
+            "v2": {"model": "mine", "writeEnabled": False, "recallEnabled": False},
+            "enabled": False,
+            "v2_enabled": False,
+            "proactive": False,
+        },
+    }
+    assert (real / "config.yaml").read_text() == said
 
 
 def test_new_opens_a_minimax_session(tmp_path: Path) -> None:

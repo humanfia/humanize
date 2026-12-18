@@ -59,7 +59,7 @@ A thread shows when a turn starts, each tool call, the agent's answer, and the t
 
 The strip under the top bar holds every view of the epic, in the same place on each of them: **Graph**, **List**, **Timeline**, and **Sessions**. The view you are on is highlighted.
 
-Press **List** to show agents as a list. Working agents appear first, each with its `≡ log` link and sessions. Press **Graph** to switch back. The browser remembers your choice. Press **Timeline** to open the epic in Exomyth (see [Trace a run with Exomyth](/user/tracing)).
+Press **List** to show agents as a list. Working agents appear first, each with its `≡ log` link and sessions. Press **Graph** to switch back. The browser remembers your choice. Press **Timeline** to open the epic in Exomyth (see [Trace a run with Exomyth](tracing.md)).
 
 ![The same epic as a list: one card per agent, the working one first](/shots/user-watch-a-run-list.svg)
 
@@ -91,7 +91,7 @@ When an epic ends, the **Details** pane updates. **Figures** shows money spent, 
 
 Click a task longer than 400 characters to unfold it. Right-click a path in the panel and select **Copy path**.
 
-See [Ask a side question](/user/side-questions) for **Side questions**, [Talk to a running flow](/user/steering) for **Board**, and [Answer a flow's questions](/user/questions) for **People**.
+See [Ask a side question](side-questions.md) for **Side questions**, [Talk to a running flow](steering.md) for **Board**, and [Answer a flow's questions](questions.md) for **People**.
 
 ## In the terminal
 
@@ -133,7 +133,7 @@ Each box is a flat block in a heavy square frame, with a stripe down its left si
 | <kbd>enter</kbd> | Open the node: an agent or session opens its log, an environment its page, the epic row the epic page |
 | <kbd>space</kbd> | Open an agent out to its sessions, or shut it |
 | <kbd>ctrl+t</kbd> | Switch between graph and list |
-| <kbd>ctrl+e</kbd> | Open the epic in Exomyth (see [Trace a run with Exomyth](/user/tracing)) |
+| <kbd>ctrl+e</kbd> | Open the epic in Exomyth (see [Trace a run with Exomyth](tracing.md)) |
 | <kbd>→</kbd> | Go back to the log |
 
 You can also use the mouse: click an agent's box to select it, double-click to open it, click its left edge to expand or collapse it, click any other row to open it, and click **Graph**, **List**, or **Exomyth** at the top.
@@ -156,11 +156,11 @@ Below the graph, the monitor shows run details:
 
 The prompt remains at the bottom of the monitor. When you type, keys go to the prompt instead of the monitor, except <kbd>ctrl+t</kbd>.
 
-A person's role appears as a node above the agents, and a board has a node per line. See [Answer a flow's questions](/user/questions) and [Talk to a running flow](/user/steering).
+A person's role appears as a node above the agents, and a board has a node per line. See [Answer a flow's questions](questions.md) and [Talk to a running flow](steering.md).
 
 ### Open the epic page or an environment
 
-1. In the monitor, select the first row and press <kbd>enter</kbd> to open the epic page. It shows figures, budget meters, setup details, running flows, and a **Stop** button (see [Stop a run](/user/stopping)).
+1. In the monitor, select the first row and press <kbd>enter</kbd> to open the epic page. It shows figures, budget meters, setup details, running flows, and a **Stop** button (see [Stop a run](stopping.md)).
 2. Press <kbd>esc</kbd> to return to the monitor.
 
 ![The epic page in the terminal: figures, budget meters, the set-up and a Stop button](/shots/user-watch-a-run-epic-page.svg)
@@ -169,11 +169,11 @@ Press <kbd>enter</kbd> on an environment row to see its kind, target, workdir, g
 
 ## From the command line
 
-`hmz exec` prints the run as it goes: a line when an agent starts, its tool calls, its answer, and the turn's spend and duration.
+`hmz run` prints the run as it goes: a line when an agent starts, its tool calls, its answer, and the turn's spend and duration.
 
-![What hmz exec prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
+![What hmz run prints for the same run: each agent's turn in order, with the tokens it spent and the time it took](/shots/user-watch-a-run-exec.svg)
 
-The summary line after each answer shows tokens by kind, model, agent, and cost (if the model has a price). For streams, `--json`, and exit statuses, see [The command line](/user/command-line).
+The summary line after each answer shows tokens by kind, model, agent, and cost (if every model the turn ran on has a price; `+` marks a figure that is not exact where some of it could not be priced, or the coding agent does not report its spending model by model). For streams, `--json`, and exit statuses, see [The command line](command-line.md).
 
 ## How spending is counted
 
@@ -181,10 +181,11 @@ Humanize reads spend from each coding agent's log while the turn runs, updating 
 
 - Tokens are counted separately by kind: input, output, cache read, cache write, and reasoning. They are never summed into one total.
 - Rate is output tokens per second over the last five minutes.
-- Cost appears only for priced models. Unpriced models show no cost, rather than `$0.00`.
+- Cost appears only for priced models. Unpriced models show no cost, rather than `$0.00`. A cost only part of which could be priced shows what was priced, marked with `+` as not exact.
 - When a coding agent omits a token kind, the figure is marked as a minimum: `+` in the terminal, `≥` in the app.
+- These live figures are read from the agents' logs at the price list as it stands, and estimate what a turn is spending. What an epic is held to and records is counted apart, at the prices it started with: see [Cost and usage](usage.md#unknown).
 
-See [Budgets](/user/budgets) for limits and [Cost and usage](/user/usage) for totals by day and flow.
+See [Budgets](budgets.md) for limits and [Cost and usage](usage.md) for totals by day and flow.
 
 ## Good to know
 
@@ -193,4 +194,4 @@ See [Budgets](/user/budgets) for limits and [Cost and usage](/user/usage) for to
 - The terminal forgets your graph or list choice and expanded agents when you quit `hmz`.
 - A thread in the app renders at most the last 3000 lines, though the epic stores every line.
 - When an epic ends, the app reconstructs turns and handovers from the logs. If this fails, press **Read turns** to retry.
-- To inspect a finished run, see [History and search](/user/history).
+- To inspect a finished run, see [History and search](history.md).

@@ -12,7 +12,7 @@ up to.
 
 A leaf rather than part of the interface, for the reason the agents kept under a name are one:
 the interface writes these and a command line has to be able to read them without loading the
-interface to do it. `hmz exec` reports a crash or does not according to the same answer the
+interface to do it. `hmz run` reports a crash or does not according to the same answer the
 menu wrote.
 
 Kept per flow rather than per workspace alone, because what an agent runs is only meaningful
@@ -28,7 +28,6 @@ set up, and remembered here against that flow's own name for it.
 
 from __future__ import annotations
 
-import copy
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
@@ -38,7 +37,7 @@ from hmz.runtime.kept import Runs, read_back, written
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-__all__ = ["POLICIES", "Settings", "Target"]
+__all__ = ["POLICIES", "TARGET_NAMED", "Settings", "Target"]
 
 #: When an epic is backed up to a target without anybody asking: as each of its sessions
 #: closes, every `every` minutes while it runs, and once it has ended. None of them is
@@ -46,11 +45,7 @@ __all__ = ["POLICIES", "Settings", "Target"]
 POLICIES = ("session", "interval", "end")
 
 #: What a backup target may be called: one short word, since it is a directory and a flag.
-_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
-
-#: Where the file says how it spells an environment, which every write writes: see
-#: :data:`hmz.coganchor.machines.store.SPELLING`.
-_SPELLING = "spelling"
+TARGET_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 
 
 class Target(NamedTuple):
@@ -82,14 +77,11 @@ class Settings:
         Args:
           workspace: Which project this is for, defaulting to this directory.
         """
-        from hmz.coganchor import settings
+        from hmz import settings
 
         self._where = str(Path(workspace or Path.cwd()).resolve())
+        # Read as the file's own fixes leave it: an environment kept the old way, respelled.
         self._held = settings.read()
-        if _SPELLING not in self._held and _respelled(copy.deepcopy(self._held)):
-            # Once, for every workspace, and marked so as every write is: `ssh@gpu/x` kept
-            # from here on is the runtime `gpu`, never read again as a host nobody saved.
-            self._write(_respell)
 
     @property
     def flow(self) -> str:
@@ -355,8 +347,8 @@ class Settings:
         Returns:
           One `<driver>[@<provider>][/<workdir>]` per role, and nothing at all for a flow
           that was given none here -- one whose environments are the workspace it runs in.
-          One kept the way `-e` spelled it before an `@` was a provider's alone was written
-          again as it is spelled now when the file was first read.
+          One kept the way `-e` spelled it before an `@` was a provider's alone is read as it
+          is spelled now, and written so by the next write of the file.
         """
         held = self._kept(flow, "envs")
         if not all(isinstance(one, str) for one in held.values()):
@@ -603,7 +595,7 @@ class Settings:
         Two of these are alive at once wherever a menu writes a setting while the interface
         goes on remembering flows, and wherever two `hmz` share a home -- so what this holds
         is never written back: the change is made to the file as it is now, under the lock
-        :func:`hmz.coganchor.settings.changes` takes, and what this holds from then on is the
+        :func:`hmz.settings.changes` takes, and what this holds from then on is the
         file as it wrote it.
 
         A file nobody can write, or one that cannot be read and so is not written over, is
@@ -617,66 +609,13 @@ class Settings:
             the file as it is now, and -- where that could not be written -- to what this
             holds.
         """
-        from hmz.coganchor import settings
-
-        def marked(held: dict[str, Any]) -> None:
-            change(held)
-            held[_SPELLING] = _spelling()
+        from hmz import settings
 
         try:
-            self._held = settings.changes(marked)
+            self._held = settings.changes(change)
         except (OSError, ValueError):
             # Remembered for as long as this is, which is all it can be.
             change(self._held)
-
-
-def _spelling() -> int:
-    """How an environment written now is spelled."""
-    from hmz.coganchor.machines.store import SPELLING
-
-    return SPELLING
-
-
-def _respelled(held: dict[str, Any]) -> bool:
-    """Spells every environment in one reading of the file as `-e` spells one now.
-
-    What was kept before an `@` was a provider's alone -- `local@/x`, `docker@local/x`,
-    `swarm@local/x`, `apple-container@local/x`, an ssh host nobody saved out of brackets -- in
-    every workspace, and nothing else.
-
-    Args:
-      held: The reading, which is changed in place.
-
-    Returns:
-      Whether anything was.
-    """
-    kept = [
-        envs
-        for entry in _mapping(held.get("workspaces")).values()
-        for flow in _mapping(_mapping(entry).get("flows")).values()
-        if (envs := _mapping(_mapping(flow).get("envs")))
-    ]
-    if not kept:
-        return False  # nothing to read, and nothing of `-e` to load to read it
-    from hmz.coganchor.machines.store import respelled
-
-    changed = False
-    for envs in kept:
-        for role, spec in envs.items():
-            if isinstance(spec, str) and (now := respelled(spec)) != spec:
-                envs[role] = now
-                changed = True
-    return changed
-
-
-def _respell(held: dict[str, Any]) -> None:
-    """:func:`_respelled`, as a change :meth:`Settings._write` makes.
-
-    Of a reading not marked yet, and only that: another writer since may have respelled and
-    marked it, after which what it holds is spelled as it is meant.
-    """
-    if _SPELLING not in held:
-        _respelled(held)
 
 
 def _target(raw: object) -> Target:
@@ -687,7 +626,7 @@ def _target(raw: object) -> Target:
     """
     said = _mapping(raw)
     name = str(said.get("name") or "")
-    if not _NAMED.fullmatch(name):
+    if not TARGET_NAMED.fullmatch(name):
         raise ValueError(f"a backup target is named by one short word, not {name!r}")
     url = str(said.get("url") or "").strip()
     if not url:

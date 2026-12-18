@@ -22,6 +22,15 @@ def signals(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     return held
 
 
+@pytest.fixture(autouse=True)
+def exits(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """The exit hooks `serve` registers, kept here rather than run as the suite ends."""
+    held = mock.Mock()
+    monkeypatch.setattr("atexit.register", held.register)
+    monkeypatch.setattr("atexit.unregister", held.unregister)
+    return held
+
+
 @pytest.fixture
 def settled(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     held = mock.Mock()
@@ -68,34 +77,79 @@ def test_serve_says_a_listener_it_cannot_open(
     assert said.err == f"hmz: the daemon cannot be reached: {failed}\n"
 
 
-def test_serve_says_each_route_it_listens_on(
+def test_serve_hands_its_listeners_to_its_connector_and_ends_with_it(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     settled: mock.Mock,
 ) -> None:
-    def serves(**said: Any) -> None:
+    def serves(**said: Any) -> bool:
         # The environment every host takes is settled before the daemon serves.
         settled.assert_called_once_with()
-        assert said["listen"] == ["tcp://127.0.0.1:0"]
-        assert said["kept"] is True
-        said["opened"]("tcp://127.0.0.1:4100")
+        assert said == {"connector": ["tcp://127.0.0.1:0"], "stopped": []}
+        # Its network connector ended by itself.
+        return True
 
     monkeypatch.setattr(hmz.daemon.routing, "serves", serves)
 
-    assert serve(["tcp://127.0.0.1:0"]) == 0
-    assert capsys.readouterr().out == "hmz daemon: listening on tcp://127.0.0.1:4100\n"
+    assert serve(["tcp://127.0.0.1:0"]) == 1
+    said = capsys.readouterr()
+    assert said.err == "hmz: the network connector ended; so did the daemon\n"
 
 
 @pytest.mark.usefixtures("settled")
 def test_serve_stopped_by_sigterm_exits_0_and_ignores_sighup(
-    monkeypatch: pytest.MonkeyPatch, signals: mock.Mock
+    monkeypatch: pytest.MonkeyPatch, signals: mock.Mock, exits: mock.Mock
 ) -> None:
-    monkeypatch.setattr(
-        hmz.daemon.routing, "serves", mock.Mock(side_effect=KeyboardInterrupt)
-    )
+    def serves(*, connector: list[str], stopped: list[int]) -> bool:
+        del connector
+        # A terminate while the daemon serves, taken by its handler: written down, which
+        # the daemon's loop stops at.
+        (term,) = [
+            one for one in signals.call_args_list if one.args[0] == signal.SIGTERM
+        ]
+        term.args[1](signal.SIGTERM, None)
+        assert stopped == [signal.SIGTERM]
+        return False
+
+    monkeypatch.setattr(hmz.daemon.routing, "serves", serves)
 
     assert serve() == 0
     signals.assert_any_call(signal.SIGHUP, signal.SIG_IGN)
-    (term,) = [one for one in signals.call_args_list if one.args[0] == signal.SIGTERM]
-    with pytest.raises(KeyboardInterrupt):
-        term.args[1](signal.SIGTERM, None)
+    # Stopped, it ignores both as it exits: Python puts back their default as it finalizes,
+    # which would end it killed by a further one rather than stopped.
+    (ignores,) = exits.register.call_args.args
+    exits.unregister.assert_not_called()
+    ignores()
+    signals.assert_any_call(signal.SIGTERM, signal.SIG_IGN)
+    signals.assert_any_call(signal.SIGINT, signal.SIG_IGN)
+
+
+@pytest.mark.usefixtures("settled")
+def test_a_second_interrupt_ends_serve_there_and_then_as_stopped(
+    monkeypatch: pytest.MonkeyPatch, signals: mock.Mock
+) -> None:
+    exited = mock.Mock()
+    monkeypatch.setattr("os._exit", exited)
+
+    def serves(*, connector: list[str], stopped: list[int]) -> bool:
+        del connector, stopped
+        (interrupts,) = [
+            one.args[1]
+            for one in signals.call_args_list
+            if one.args[0] == signal.SIGINT
+        ]
+        (terminates,) = [
+            one.args[1]
+            for one in signals.call_args_list
+            if one.args[0] == signal.SIGTERM
+        ]
+        terminates(signal.SIGTERM, None)
+        interrupts(signal.SIGINT, None)
+        exited.assert_not_called()
+        interrupts(signal.SIGINT, None)
+        exited.assert_called_once_with(0)
+        return False
+
+    monkeypatch.setattr(hmz.daemon.routing, "serves", serves)
+
+    assert serve() == 0

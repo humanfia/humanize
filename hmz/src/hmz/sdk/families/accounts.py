@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from . import Family
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 __all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Login", "Way"]
 
@@ -38,6 +38,8 @@ class Account:
     """When the harness was last asked what it runs, as an ISO 8601 time; `""` if never."""
     serves: tuple[str, ...]
     """The other harnesses it could be copied to."""
+    usable: bool
+    """Whether a turn of its harness runs under it, as the harness's driver says."""
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,10 @@ class Backend:
 
     cli: str
     ways: tuple[Way, ...]
+    local: str
+    """What the account nobody made is, where it is not a sign-in outside Humanize; `""`."""
+    unaccounted: str
+    """What is said where it has no account a turn runs under; `""` where none is needed."""
 
     def way(self, name: str) -> Way | None:
         """Its way of that name, or None."""
@@ -109,6 +115,15 @@ class Login:
     """Where to run it."""
 
 
+def _accounting(backend: Mapping[str, Any], key: str) -> str:
+    """One thing a harness's `accounting` says, or `""` where it says nothing."""
+    said: object = backend.get("accounting")
+    told: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", said) if isinstance(said, dict) else {}
+    )
+    return str(told.get(key) or "")
+
+
 def _listing(said: Mapping[str, Any]) -> Listing:
     return Listing(
         accounts=tuple(
@@ -121,6 +136,7 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                 models=tuple(one.get("models") or ()),
                 asked=str(one.get("asked") or ""),
                 serves=tuple(one.get("serves") or ()),
+                usable=one.get("usable") is not False,
             )
             for one in said.get("accounts") or ()
         ),
@@ -144,6 +160,8 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     )
                     for way in one.get("ways") or ()
                 ),
+                local=_accounting(one, "local"),
+                unaccounted=_accounting(one, "unaccounted"),
             )
             for one in said.get("backends") or ()
         ),
@@ -162,6 +180,7 @@ class Accounts(Family):
         "accounts.remove",
         "accounts.models",
         "accounts.copy",
+        "accounts.preview",
     )
 
     def list(self) -> Listing:
@@ -330,3 +349,24 @@ class Accounts(Family):
         return _listing(
             self._call("accounts.copy", cli=cli, name=name, into=into, idem=idem)
         )
+
+    def preview(self, cli: str, way: str, names: Sequence[str] = ()) -> tuple[str, ...]:
+        """Which other harnesses an account not made yet could be copied to.
+
+        What its `serves` would say once it is made. Only the names of the variables it would
+        set are read: nothing is made or written down.
+
+        Args:
+          cli: The harness it would be for.
+          way: The way of signing in it would be made by.
+          names: The variables it would set, for the way of variables of your own (`env`); any
+            other way sets those it asks for and keeps, and those it sets.
+
+        Returns:
+          Those harnesses, in the order they are listed.
+
+        Raises:
+          hmz.sdk.Refused: 400 for a harness nothing drives or a way it does not offer.
+        """
+        said = self._call("accounts.preview", cli=cli, way=way, names=list(names))
+        return tuple(said.get("serves") or ())

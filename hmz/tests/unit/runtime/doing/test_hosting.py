@@ -18,6 +18,7 @@ import pytest
 
 from hmz.flows import Budget, BudgetExceeded, FlowNotFound, Usage
 from hmz.model import Refused
+from hmz.rpc import PROTOCOL
 from hmz.runtime import Host, flowing
 from hmz.runtime.chatting import ChatEnd
 from hmz.runtime.doing import hosting
@@ -72,6 +73,12 @@ class Agent:
     config: Config = field(default_factory=Config)
     sessions: list[Session] = field(default_factory=list[Session])
     waiting: object = None
+    #: Where it keeps its sessions, where somebody has said.
+    keeps: Path | None = None
+    #: The price list its run read as it started: none, which is the list as it is kept.
+    prices: object = None
+    #: Whether every token it spends is reported at the model that served it.
+    attributes: bool = True
 
     def kept(self) -> Path | None:
         return None
@@ -84,6 +91,7 @@ class Event:
     whose: str = "agent"
     tokens: dict[str, int] = field(default_factory=dict[str, int])
     spent: dict[str, float] = field(default_factory=dict[str, float])
+    models: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
 def _record(
@@ -94,12 +102,12 @@ def _record(
 
 @pytest.fixture
 def cost(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.coganchor.prices.cost`, mocked: half a dollar unless told otherwise."""
-    import hmz.coganchor.prices
+    """What the price list as it is kept quotes, mocked: half a dollar, all of it, unless told."""
+    from hmz.coganchor import prices
 
-    held = mock.Mock(return_value=0.5)
-    monkeypatch.setattr(hmz.coganchor.prices, "cost", held)
-    return held
+    quote = mock.Mock(return_value=prices.Quote(0.5, complete=True))
+    monkeypatch.setattr(prices, "read", mock.Mock(return_value=mock.Mock(quote=quote)))
+    return quote
 
 
 def test_an_event_is_written_down_the_one_way_every_frontend_reads_it(
@@ -147,35 +155,107 @@ def test_an_event_is_written_down_the_one_way_every_frontend_reads_it(
     assert (said["tokens"], said["spent"]) == ({"out": 3}, {"cost": 0.5})
     assert (said["cost"], said["money"]) == (0.5, "$0.50")
     # Priced as the one model the turn named, over the one the agent was configured with.
-    cost.assert_called_once_with({"cost": 0.5}, "out")
+    cost.assert_called_once_with({"cost": 0.5}, "out", hour=0.0, tiered={})
 
 
-def test_a_turn_is_priced_as_the_agents_model_where_it_named_none_or_several(
+def test_a_turn_of_an_agent_not_saying_whose_its_tokens_were_says_no_exact_bill(
+    cost: mock.Mock,
+) -> None:
+    said = _record(
+        Agent(attributes=False),
+        Session(named="abc"),
+        Event("result", "done", tokens={"opus": 3}, spent={"output": 3.0}),
+    )
+
+    # What its tokens came to at the models they were counted at is under what it spent.
+    assert (said["cost"], said["money"]) == (None, "$0.50+")
+
+
+def test_a_turn_is_priced_at_the_one_model_it_names_or_else_the_agents(
     cost: mock.Mock,
 ) -> None:
     assert hosting.priced({"input": 9}, {}, "opus") == (0.5, "$0.50")
-    cost.assert_called_with({"input": 9}, "opus")
-    hosting.priced({"input": 9}, {"a": 1, "b": 2}, "opus")
-    cost.assert_called_with({"input": 9}, "opus")
+    cost.assert_called_with({"input": 9}, "opus", hour=0.0, tiered={})
+    assert hosting.priced({"input": 9}, {"haiku": 9}, "opus") == (0.5, "$0.50")
+    cost.assert_called_with({"input": 9}, "haiku", hour=0.0, tiered={})
 
 
 def test_a_turn_nobody_prices_has_no_money_and_one_that_spent_nothing_is_not_asked(
     cost: mock.Mock,
 ) -> None:
-    cost.return_value = None
+    from hmz.coganchor.prices import Quote
+
+    cost.return_value = Quote(0.0, complete=False, missing=("input",))
     assert hosting.priced({"input": 9}, {}, "opus") == (None, "")
     cost.reset_mock()
     assert hosting.priced({}, {"m": 1}, "opus") == (None, "")
     cost.assert_not_called()
 
 
-def test_a_price_list_nobody_can_read_is_a_bill_nobody_can_read(
+def test_a_turn_priced_in_part_says_no_cost_and_what_was_priced_as_not_exact(
     cost: mock.Mock,
 ) -> None:
-    from hmz.coganchor.prices import PriceError
+    from hmz.coganchor.prices import Quote
 
-    cost.side_effect = PriceError("NaN")
+    cost.return_value = Quote(0.5, complete=False, missing=("cache_read",))
+    assert hosting.priced({"input": 9, "cache_read": 9}, {}, "opus") == (None, "$0.50+")
+
+
+def test_a_turn_is_priced_model_by_model_where_its_backend_tells_them_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import prices
+    from hmz.coganchor.agents import Usage as Tokens
+
+    def quote(usage: Tokens, model: str, **_: Any) -> prices.Quote:
+        if model == "elsewhere":
+            return prices.Quote(0.0, complete=False, missing=tuple(usage))
+        return prices.Quote({"opus": 1.0, "haiku": 0.25}[model], complete=True)
+
+    reading = mock.Mock(quote=quote)
+    monkeypatch.setattr(prices, "read", mock.Mock(return_value=reading))
+    spent = Tokens({"input": 9.0})
+    apart = {"opus": Tokens({"input": 5.0}), "haiku": Tokens({"input": 4.0})}
+    tokens = {"opus": 5, "haiku": 4}
+
+    # Each model at its own price; a model nothing prices leaves it not exact; several models
+    # nothing tells apart, no bill at all.
+    assert hosting.priced(spent, tokens, "opus", models=apart) == (1.25, "$1.25")
+    unpriced = apart | {"elsewhere": Tokens({"input": 1.0})}
+    assert hosting.priced(spent, tokens, "opus", models=unpriced) == (None, "$1.25+")
+    assert hosting.priced(spent, tokens, "opus") == (None, "")
+
+
+def test_a_turn_that_spent_nothing_has_no_money_even_where_it_says_so_kind_by_kind(
+    cost: mock.Mock,
+) -> None:
+    assert hosting.priced({"input": 0, "output": 0}, {}, "opus") == (None, "")
+    cost.assert_not_called()
+
+
+def test_a_price_list_nobody_can_read_is_a_bill_nobody_can_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import prices
+
+    monkeypatch.setattr(prices, "read", mock.Mock(side_effect=prices.PriceError("NaN")))
     assert hosting.priced({"input": 9}, {}, "opus") == (None, "$?")
+
+
+def test_a_turn_is_priced_off_the_list_its_run_read_and_not_the_one_kept_now(
+    cost: mock.Mock,
+) -> None:
+    from hmz.coganchor.prices import Quote
+
+    read_then = mock.Mock(quote=mock.Mock(return_value=Quote(2.0, complete=True)))
+    said = _record(
+        Agent(prices=read_then),
+        Session(named="abc"),
+        Event("result", "done", tokens={"out": 3}, spent={"output": 3.0}),
+    )
+
+    assert (said["cost"], said["money"]) == (2.0, "$2.00")
+    cost.assert_not_called()
 
 
 def test_what_the_agent_said_for_every_conversation_names_none(
@@ -208,6 +288,8 @@ class FakeRun:
     flow: str = "ralph"
     ref: str = "official/ralph"
     kind: str = "flow"
+    #: What its start is called: as asked, or one of its own, as a runner's is.
+    attempt: str = "its-own-attempt"
     declaration: Declaration = field(default_factory=Declaration)
     budget: Budget = field(default_factory=lambda: Budget(cost=2.0))
     usage: Usage = field(default_factory=lambda: Usage(cost=0.5))
@@ -217,6 +299,8 @@ class FakeRun:
     epic: Path | None = None
     blind: str = ""
     raises: BaseException | None = None
+    #: What admitting it raises, as strict cost caps refuse a start.
+    refuses: BaseException | None = None
     agents: list[Agent] = field(default_factory=list[Agent])
     names: dict[str, str] = field(default_factory=lambda: {"builder": "NeiKos496"})
     listener: Callable[..., None] | None = None
@@ -241,6 +325,10 @@ class FakeRun:
 
     def unreadable(self) -> str:
         return self.blind
+
+    def admit(self) -> None:
+        if self.refuses is not None:
+            raise self.refuses
 
     def run(self) -> None:
         self.going.set()
@@ -425,10 +513,10 @@ class Epics:
     def chat(self, said: str) -> Path | None:
         return self.kept.get(said)
 
-    def read(self, epic: Path) -> Any:
+    def read(self, epic: Path, *, strict: bool = False) -> Any:
         from types import SimpleNamespace
 
-        del epic
+        del epic, strict
         return SimpleNamespace(
             agents=[SimpleNamespace(spec="claude/opus:high")], permission="read-only"
         )
@@ -486,6 +574,7 @@ class Workspace:
             raise self.refuses
         self.asked.append({"flow": flow, "task": task, **said})
         made = self.next_run or FakeRun(flow=flow)
+        made.attempt = said.get("attempt") or made.attempt
         self.next_run = None
         self.runs.append(made)
         return made
@@ -585,11 +674,9 @@ def host(where: Workspace, outworlders: Outworlders) -> Iterator[Host]:
 
 
 def _started(alice: Told, where: Workspace, **said: Any) -> FakeRun:
-    assert alice.asks("start", flow="ralph", task="fix it", **said) == {
-        "ok": True,
-        "run": len(where.runs),
-    }
+    answer = alice.asks("start", flow="ralph", task="fix it", **said)
     run = where.runs[-1]
+    assert answer == {"ok": True, "run": len(where.runs), "attempt": run.attempt}
     assert run.going.wait(PATIENCE)
     return run
 
@@ -613,7 +700,7 @@ def test_a_frontend_is_told_who_it_is_then_the_run_then_how_things_stand(
     assert welcome["client"] == alice.client
     assert welcome["kind"] == "sdk"
     assert welcome["workspace"] == str(where.workspace)
-    assert welcome["protocol"] == "4.1.0"
+    assert welcome["protocol"] == PROTOCOL
     assert welcome["epoch"] == host.epoch
     assert kinds[1] == "printed"
     assert seen[1]["text"] == "before anybody"
@@ -848,6 +935,13 @@ def test_a_flow_that_will_not_start_is_said_as_why(
     assert alice.asks("start", flow="ralph") == {
         "ok": False,
         "why": "ralph needs an agent for 'builder'",
+    }
+    # What it was refused with goes with it: an epic that saved no progress said apart.
+    where.refuses = Refused("e1 has no saved progress", data={"unsaved": True})
+    assert alice.asks("start", flow="ralph") == {
+        "ok": False,
+        "why": "e1 has no saved progress",
+        "data": {"unsaved": True},
     }
     # And it is not left starting.
     where.refuses = None
@@ -1891,7 +1985,7 @@ def test_a_chat_takes_a_virtual_nous_as_its_agent(
     def virtual(name: str) -> bool:
         return name == "smart"
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         return "claude@work/opus:high"
 
     monkeypatch.setattr(nous, "virtual", virtual)
@@ -2782,16 +2876,23 @@ class Copied(Agent):
     """An agent that can be copied, which is what a side conversation is opened on."""
 
     copies: list[Agent] = field(default_factory=list[Agent])
+    #: What opening a conversation of it, or of a copy of it, raises.
+    refuses: BaseException | None = None
 
     def clone(self, *, config: Config, name: str, skills: tuple[str, ...]) -> Agent:
         del skills
-        self.copies.append(Copied(id=name, backend=self.backend, config=config))
-        return self.copies[-1]
+        copy = Copied(
+            id=name, backend=self.backend, config=config, refuses=self.refuses
+        )
+        self.copies.append(copy)
+        return copy
 
     def watch(self, listener: object) -> None:
         del listener
 
     def new(self, cwd: str | None) -> Session:
+        if self.refuses is not None:
+            raise self.refuses
         return Working(cwd=cwd or "")
 
 
@@ -2846,6 +2947,161 @@ def test_an_aside_of_a_codex_agent_is_asked_nothing_whatever_hooks_its_source_ha
     assert copy.features == (("shell_snapshot", False),)
     assert driver.hung == [frozenset()]
     assert cast("Hooked", agent.config).approvals == "untrusted"
+    run.released.set()
+
+
+@dataclass
+class Spoken(Config):
+    """An agent's settings as `-a` spells them, which a side conversation's copy is held by."""
+
+    effort: str = ""
+    provider: str | None = None
+    nous: object = None
+    fence: Reading = field(default_factory=Reading)
+    goals: bool = True
+
+
+@dataclass(eq=False)
+class Forked(Working):
+    """A conversation carried on from another, as a side conversation is."""
+
+    def loads(self, skills: object) -> None:
+        del skills
+
+    def offers(self, tools: object) -> None:
+        del tools
+
+
+@dataclass(eq=False)
+class Recalled(Working):
+    """A conversation an earlier run kept, brought back: forked as a session forks one."""
+
+    forks: bool = True
+    #: Where the agent it was brought back to keeps its sessions.
+    keeps: Path | None = None
+    fails: bool = False
+
+    def fork(self, *, into: Agent) -> Session:
+        if self.fails:
+            raise RuntimeError("the conversation cannot be carried on")
+        # The child is kept where the conversation is.
+        into.keeps = self.keeps
+        return Forked()
+
+
+@dataclass(eq=False)
+class Recalling(Copied):
+    """An agent a side conversation about an earlier run's session is opened on."""
+
+    config: Config = field(default_factory=Spoken)
+    forking_fails: bool = False
+
+    def recall(self, ident: str, kept: str, cwd: str) -> Session:
+        del ident, kept, cwd
+        return Recalled(keeps=self.keeps, fails=self.forking_fails)
+
+
+def _unflowing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has a side conversation's copy configured by no harness driver, as one nobody packaged."""
+    from hmz.coganchor import harnessed
+
+    capable = harnessed.capable
+
+    def unflowing(name: str, capability: Any) -> Any:
+        return (
+            None
+            if capability is harnessed.CanHarnessFlows
+            else capable(name, capability)
+        )
+
+    monkeypatch.setattr(harnessed, "capable", unflowing)
+
+
+def _recalling(monkeypatch: pytest.MonkeyPatch, made: Recalling) -> None:
+    """Has every agent an aside about an earlier run asks for made as `made`."""
+    from hmz.coganchor import agents
+
+    def driver(cli: str) -> tuple[Callable[[object], Recalling], type[Spoken]]:
+        del cli
+        return lambda _config: made, Spoken
+
+    monkeypatch.setattr(agents, "driver", driver)
+    _unflowing(monkeypatch)
+
+
+@pytest.mark.parametrize(
+    ("fork", "forking_fails", "forked"),
+    [(True, False, True), (True, True, False), (False, False, False)],
+    ids=["forked", "afresh-as-the-fork-fails", "afresh"],
+)
+def test_an_aside_about_an_earlier_runs_session_is_kept_apart_until_it_closes(
+    fork: bool,
+    forking_fails: bool,
+    forked: bool,
+    host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz import places
+
+    made = Recalling(forking_fails=forking_fails)
+    _recalling(monkeypatch, made)
+    alice = Told(host, "alice")
+
+    said = alice.asks(
+        "aside", runs="claude/opus", recall="c0ffee42", kept="/k", cwd="/w", fork=fork
+    )
+
+    assert said == {"ok": True, "side": "s1", "forked": forked}
+    kept = made.keeps
+    assert kept is not None
+    assert kept.parent == places.state() / "asides"
+    # Its copy, forked into or opened afresh, is kept there too, never in its CLI's home.
+    assert made.copies[-1].keeps == kept
+    assert alice.asks("unaside", side="s1") == {"ok": True}
+    assert not kept.exists()
+
+
+def test_an_aside_that_cannot_be_opened_leaves_nothing_behind(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import places
+
+    _recalling(monkeypatch, Recalling(refuses=OSError("no claude here")))
+
+    said = Told(host, "alice").asks(
+        "aside", runs="claude/opus", recall="c0ffee42", kept="/k", cwd="/w"
+    )
+
+    assert said == {"ok": False, "why": "no claude here"}
+    assert list((places.state() / "asides").iterdir()) == []
+
+
+def test_a_fresh_aside_about_a_live_session_is_kept_apart_from_the_runs_sessions(
+    host: Host, where: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import places
+
+    _unflowing(monkeypatch)
+    alice = Told(host, "alice")
+    run = _started(alice, where)
+    # Where the run keeps its agent's sessions, which each fork of the run carries along.
+    kept = tmp_path / "epic" / "sessions"
+    kept.mkdir(parents=True)
+    agent = Copied(config=Spoken(), keeps=kept)
+    _opened(run, agent, Working())
+    alice.told("opened", key="NeiKos496/1")
+
+    assert alice.asks("aside", key="NeiKos496/1") == {
+        "ok": True,
+        "side": "s1",
+        "forked": False,
+    }
+
+    apart = agent.copies[-1].keeps
+    assert apart is not None
+    assert apart.parent == places.state() / "asides"
+    assert alice.asks("unaside", side="s1") == {"ok": True}
+    assert not apart.exists()
     run.released.set()
 
 

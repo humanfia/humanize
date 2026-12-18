@@ -319,6 +319,8 @@ def host(
             at = where.at()
             _machine(seconds)
             peer, _ = dialed(at, seconds=seconds)
+        except where.NotOurs:
+            raise
         except OSError as why:
             if why.errno == errno.EADDRINUSE:
                 raise
@@ -357,6 +359,7 @@ def _machine(seconds: float) -> dict[str, Any]:
       What it wrote down about itself.
 
     Raises:
+      NotOurs: If what listens on its socket is another user's: none is started for it.
       OSError: If it is a daemon of an older Humanize, or none could be started.
     """
     said = _daemon()
@@ -430,6 +433,8 @@ def attach(
         try:
             start()
             return reached(where.at(), named, name, kind, slot=slot, figures=figures)
+        except where.NotOurs:
+            raise
         except OSError as why:
             if why.errno == errno.EADDRINUSE:
                 raise Older(why.strerror or str(why)) from why
@@ -459,6 +464,7 @@ def _daemon() -> dict[str, Any] | None:
 
     Raises:
       PermissionError: If its directory is one somebody else could write.
+      NotOurs: If what listens on its socket is another user's.
     """
     at = where.at()
     said = where.held(at)
@@ -507,9 +513,15 @@ def _other(said: dict[str, Any], workspace: str) -> Daemon:
 
 
 def _listening(at: Path) -> bool:
-    """Whether something is actually listening on the socket there."""
+    """Whether something is actually listening on the socket there.
+
+    Raises:
+      NotOurs: If what listens there is another user's: no daemon of this user's, nor absent.
+    """
     try:
         where.connects(at, _ANSWERS_AT_ONCE).close()
+    except where.NotOurs:
+        raise
     except OSError:
         return False
     return True

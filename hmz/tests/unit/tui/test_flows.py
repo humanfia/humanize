@@ -7,28 +7,24 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.tui.flows import (
-    HOME,
-    INSTALLED,
-    VERSE,
-    VERSES,
-    VERSIONS,
-    Fetches,
+from hmz.tui.flows.menu import HOME, INSTALLED, VERSE, VERSES, VERSIONS, Lists
+from hmz.tui.flows.questions import Fetches, Removes
+from hmz.tui.flows.shelf import (
     Flowverse,
     Installed,
     Listed,
-    Lists,
     Offer,
-    Removes,
     Shelf,
     Skipped,
     Version,
-    about_flow,
     newer,
+    source_of,
+)
+from hmz.tui.flows.wording import (
+    about_flow,
     offered,
     origin_said,
     passed_over,
-    source_of,
     standing,
     version_marks,
     where_cut,
@@ -392,10 +388,17 @@ def test_a_flowverse_added_is_named_by_what_the_daemon_lists_new() -> None:
 
 def test_copying_and_setting_up_are_writes_about_the_workspace() -> None:
     shelf = _Asked(
-        {"flows.fork": {"said": "s", "at": "/w/.hmz/flows/goal"}, "flows.setup": {}}
+        {
+            "flows.fork": {
+                "said": "s",
+                "at": "/w/.hmz/flows/goal",
+                "name": "@local/goal",
+            },
+            "flows.setup": {},
+        }
     )
 
-    assert shelf.fork("goal") == "/w/.hmz/flows/goal"
+    assert shelf.fork("goal") == ("/w/.hmz/flows/goal", "@local/goal")
     shelf.setup("goal", {"agents": {"a": "claude/m:high"}, "budget": {"cost": 1}})
 
     assert shelf.asked == [

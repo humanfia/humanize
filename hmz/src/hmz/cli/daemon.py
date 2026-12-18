@@ -6,9 +6,8 @@
   socket, which is what an `ssh` or `wsl` route runs on the far machine, or to the daemon a
   route reaches, inside TLS keyed by the secret said on the first line of standard input where
   the route is untrusted.
-- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
-- `secrets ...`: the named secrets clients reach it with, a declared command
-  (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
+- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running. A
+  service runs `hmz daemon serve`, so none is installed where the daemon of hmz is not.
 """
 
 from __future__ import annotations
@@ -19,8 +18,12 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
+    from types import ModuleType
 
 __all__ = ["daemon"]
+
+#: The daemon's own process, handed off to by name: it ships with the daemon of hmz.
+_SERVING = "hmz.daemon.serving"
 
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
@@ -29,15 +32,22 @@ LABEL = "ai.humanfia.hmz.daemon"
 _LINE = 4096
 
 
-def _listener(said: str) -> str:
-    import argparse
-
-    from hmz.daemon.serving import listener
+def _serving() -> ModuleType | None:
+    """The daemon's own process, reached by name: None where it is not installed, said so."""
+    import importlib
 
     try:
-        return listener(said)
-    except ValueError as why:
-        raise argparse.ArgumentTypeError(str(why)) from None
+        return importlib.import_module(_SERVING)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _SERVING):
+            raise
+        print(
+            f"hmz: {_SERVING} is not installed: install the daemon of hmz, which ships it",
+            file=sys.stderr,
+        )
+        return None
 
 
 def _route(said: str) -> str:
@@ -58,7 +68,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon, and keep its secrets.",
+        description="Run, reach and install this machine's daemon.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(
@@ -66,12 +76,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--listen",
-        type=_listener,
         action="append",
         default=[],
         metavar="SPEC",
         help="a listener to open beside the socket; any number of times",
     )
+    # A listener is read by the daemon's own process, once it is reached, and refused as
+    # this line's own.
+    serve.set_defaults(refuses=serve.error)
     connect = doing.add_parser(
         "connect",
         help="carry standard input and output to the daemon's socket",
@@ -88,12 +100,6 @@ def _parser() -> argparse.ArgumentParser:
         "install", help="run the daemon as a service at login", allow_abbrev=False
     )
     doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
-    # Read by `hmz daemon secrets` itself: here to be listed.
-    doing.add_parser(
-        "secrets",
-        help="list, generate, rotate and revoke the secrets that admit clients",
-        add_help=False,
-    )
     return parser
 
 
@@ -106,18 +112,25 @@ def daemon(argv: list[str]) -> int:
     Returns:
       Its exit status.
     """
-    if argv[:1] == ["secrets"]:
-        from .commands.secrets import secrets
-
-        return secrets(argv[1:])
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
-        from hmz.daemon.serving import serve
-
-        return serve(line.listen)
+        serving = _serving()
+        if serving is None:
+            return 1
+        listening: list[str] = []
+        for said in line.listen:
+            try:
+                listening.append(serving.listener(said))
+            except ValueError as why:
+                line.refuses(f"argument --listen: {why}")
+        return serving.serve(listening)
     if line.doing == "connect":
         return _connect(line.route)
+    # A service that runs a daemon this environment does not have could never start; one
+    # already installed can always be removed.
+    if line.doing == "install" and _serving() is None:
+        return 1
     return _service(install=line.doing == "install")
 
 
@@ -226,7 +239,7 @@ def _service(*, install: bool) -> int:
         )
         render = _plist
     elif sys.platform.startswith("linux"):
-        from hmz.runtime.migration.systemd import UNIT, configured, unit_path
+        from hmz.where import UNIT, configured, unit_path
 
         at = unit_path(configured())
         steps = (
@@ -245,7 +258,7 @@ def _service(*, install: bool) -> int:
         print(f"hmz: no service is installed at {at}", file=sys.stderr)
         return 1
     if install:
-        from hmz import location_environment
+        from hmz.places import location_environment
 
         try:
             definition = render(_hmz(), location_environment())
@@ -274,14 +287,32 @@ def _service(*, install: bool) -> int:
 
 
 def _hmz() -> Path:
-    """The absolute path of the hmz that runs this."""
+    """The absolute path of the hmz that runs this.
+
+    Raises:
+      ValueError: Where there is none a service could run: `python -m hmz` with no hmz on
+        `PATH` is run as `hmz/__main__.py`, which is no command.
+    """
+    import os
     import shutil
     from pathlib import Path
 
     # Not resolved: a link an installer keeps in place across upgrades is what stays there.
     ran = sys.argv[0]
     found = shutil.which("hmz") if ran.endswith(".py") else shutil.which(ran)
-    return Path(found or ran).absolute()
+    if found is None and Path(ran).is_file() and os.access(ran, os.X_OK):
+        # What ran it, by a path `PATH` does not hold: `./python hmz` in its own directory.
+        found = ran
+    # This package's own `__main__.py` is no command, however it was found and whatever its
+    # mode says.
+    if found is not None and Path(found).resolve() == (
+        Path(__file__).resolve().parents[1] / "__main__.py"
+    ):
+        found = None
+    if found is None:
+        missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
+        raise ValueError(f"no hmz command for the service to run: {missing}")
+    return Path(found).absolute()
 
 
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:

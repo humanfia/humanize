@@ -128,7 +128,7 @@ def _script(world: World, *, after: float) -> None:
 
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/review_parts",
     "-a",
@@ -197,7 +197,7 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     _script(world, after=60)
     async with world.tui(size=(108, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow review_parts` page would leave it: an agent, a budget.
+        # Set up as its `/flow @local/review_parts` page would leave it: an agent, a budget.
         app.settings.remember(
             "@local/review_parts",
             {"reviewer": Runs(AGENT)},

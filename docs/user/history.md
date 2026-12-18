@@ -17,7 +17,7 @@ Humanize Desktop and the web page work the same way.
 
 Click a row in the sidebar to open that epic. The sidebar lists the active daemon's chats and epics and updates while they run. Each epic row shows the first line of its task, its state (`Running`, `Asking`, `Waiting`, `Stopping`, `Done`, `Failed`, `Refused`, `Crashed`, `Stopped`, `Budget spent`, `Unfinished` or `Unknown`), its flow, and `live` or when it started. Point at a row to see the full task and start time.
 
-Each group shows 20 rows, followed by a `Show N more` button. To pin, regroup or sort rows, see [Organise chats](/user/manage-chats).
+Each group shows 20 rows, followed by a `Show N more` button. To pin, regroup or sort rows, see [Organise chats](manage-chats.md).
 
 ### Expand agents and sessions
 
@@ -26,7 +26,7 @@ Click the chevron (**Expand**) on an epic row to see its agents and the sessions
 - Click an agent to open the epic with that agent selected. Right-click it for **Show on graph**, **Open log** and **Copy agent**.
 - Click a session to read it. Right-click it for **Open**, **Copy link** and **Copy session ID**.
 
-See [Watch a run](/user/watch-a-run) for what an open epic shows.
+See [Watch a run](watch-a-run.md) for what an open epic shows.
 
 ### Use an epic's menu
 
@@ -39,13 +39,13 @@ Click **More options** at the end of a row, or right-click the row.
 | **Open** | Opens the epic. |
 | **Pin** / **Unpin** | Keeps the row first, under **Pinned**. |
 | **Mark as unread** / **Mark as read** | Adds or removes the unread dot on the row. |
-| **Exomyth** | Opens the epic's trace. See [Trace a run with Exomyth](/user/tracing). |
-| **Resume** | Opens the **Resume epic** form, which starts a new epic from where this one stopped. Shown for a resumable epic that is not running and did not end as `Done`. See [Resume a run](/user/resuming). |
+| **Exomyth** | Opens the epic's trace. See [Trace a run with Exomyth](tracing.md). |
+| **Resume** | Opens the **Resume epic** form, which starts a new epic from where this one stopped. Shown for a resumable epic that is not running and did not end as `Done`. See [Resume a run](resuming.md). |
 | **New epic like it** | Opens **New epic** with the same flow and folder. |
 | **Copy link**, **Copy task**, **Copy name** | Copies that value to the clipboard. |
-| **Export** | Saves the epic as a `.hmzepic` file. Hidden while the epic runs. See [Export and import a run](/user/export). |
-| **Upload** | Backs the epic up to its backup targets now. See [Back up to git](/user/backups). |
-| **Stop** | Stops the epic. Shown while the daemon holds the running epic. See [Stop a run](/user/stopping). |
+| **Export** | Saves the epic as a `.hmzepic` file. Hidden while the epic runs. See [Export and import a run](export.md). |
+| **Upload** | Backs the epic up to its backup targets now. See [Back up to git](backups.md). |
+| **Stop** | Stops the epic. Shown while the daemon holds the running epic. See [Stop a run](stopping.md). |
 
 ### Search chats and epics
 
@@ -76,7 +76,7 @@ To search a single folder, right-click the folder heading in the sidebar and cho
 
 ### Switch to another daemon
 
-Click the daemon bar at the bottom of the sidebar and pick another machine. The sidebar and Search switch to that daemon's chats and epics. See [Connect to other machines](/user/daemons).
+Click the daemon bar at the bottom of the sidebar and pick another machine. The sidebar and Search switch to that daemon's chats and epics. See [Connect to other machines](daemons.md).
 
 ## In the terminal
 
@@ -94,7 +94,7 @@ Each row shows the start time, flow, task, agents, spend, output tokens, duratio
 | <kbd>ctrl+t</kbd> or **This machine** | Toggle between this directory and all directories on this machine. `hmz` remembers your choice. |
 | `State`, `Flow` rows | Filter by outcome or flow, with a count for each value. When listing all directories, a `Folder` row filters by directory. |
 | <kbd>/</kbd> or **Search** | Search by flow, task and epic name, and by directory when listing all directories |
-| <kbd>i</kbd> or **Import…** | Import a `.hmzepic` file. See [Export and import a run](/user/export). |
+| <kbd>i</kbd> or **Import…** | Import a `.hmzepic` file. See [Export and import a run](export.md). |
 | **Daemon…** | List another daemon's epics |
 | **Newer**, **Older** | Turn the page when more than 50 epics match |
 
@@ -104,10 +104,10 @@ Press <kbd>enter</kbd> on an epic. The top of the menu shows its path on disk, h
 
 | Row | What it does |
 | --- | --- |
-| `Resume epic` | Picks the epic up. Shown when its flow is resumable. An imported epic whose workspace or commit is not on this machine has no such row, and the menu says why. Refused if the epic ran in another directory or another flow is running here. See [Resume a run](/user/resuming). |
+| `Resume epic` | Picks the epic up. Shown when its flow is resumable. An imported epic whose workspace or commit is not on this machine has no such row, and the menu says why. Refused if the epic ran in another directory or another flow is running here. See [Resume a run](resuming.md). |
 | `Graph` | Shows its agents, called flows and sessions |
 | `Export` | Saves it as a `.hmzepic` file, including its trace |
-| `Exomyth` | Opens its trace. See [Trace a run with Exomyth](/user/tracing). |
+| `Exomyth` | Opens its trace. See [Trace a run with Exomyth](tracing.md). |
 | `Upload` | Backs it up now. Shown when a backup target exists. |
 | `Copy name`, `Copy task`, `Copy path` | Copies that value to the clipboard |
 
@@ -138,28 +138,28 @@ The list shows each epic's workspace on that machine, plus any active chat there
 | `Upload` | Backs the epic up on that machine |
 | `Copy name`, `Copy task`, `Copy workspace` | Copies that value to the clipboard |
 
-A chat row has only `Follow` and `Copy ID`. Press <kbd>n</kbd> or choose **New epic…** to start and follow an epic on that machine. Choose **Refresh** to reload the list. To add a daemon, see [Connect to other machines](/user/daemons).
+A chat row has only `Follow` and `Copy ID`. Press <kbd>n</kbd> or choose **New epic…** to start and follow an epic on that machine. Choose **Refresh** to reload the list. To add a daemon, see [Connect to other machines](daemons.md).
 
 ## From the command line
 
-Run `hmz runs list` to list the epics the daemon wrote down, newest first: name, status, flow, when it began, and the first line of its task.
+Run `hmz epic list` to list the epics the daemon wrote down, newest first: name, status, flow, when it began, and the first line of its task.
 
 ```console
-$ hmz runs list --status failed --flow goal -q checkout
-$ hmz runs show 20261012T091500.123Z-1a2b3c
+$ hmz epic list --status failed --flow goal -q checkout
+$ hmz epic show 20261012T091500.123Z-1a2b3c
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runs list` | Lists epics. Filter with `--workspace PATH`, `--status STATUS`, `--flow NAME` and `-q TEXT`; page with `--offset N` and `--limit N`. |
-| `hmz runs show NAME` | Prints one epic: its fields one per line, then its whole task. |
-| `hmz runs trace NAME` | Prints what each session said and did, in order. |
+| `hmz epic list` | Lists epics. Filter with `--workspace PATH`, `--status STATUS`, `--flow NAME` and `-q TEXT`; page with `--offset N` and `--limit N`. |
+| `hmz epic show NAME` | Prints one epic: its fields one per line, then its whole task. |
+| `hmz epic trace NAME` | Prints what each session said and did, in order. |
 
-`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](/reference/cli#hmz-runs).
+`--status` is `running`, `done`, `failed`, `stopped` or `unfinished`. Add `--json` for one JSON document. These commands list epics only; chats are not among them. See [The hmz command](../reference/cli.md#hmz-epic).
 
 ## Good to know
 
-- `/epics` does not list local chats. Run `/resume` inside a chat instead. See [Organise chats](/user/manage-chats).
-- Search excludes archived chats and [sessions from other CLIs](/user/harness-sessions).
+- `/epics` does not list local chats. Run `/resume` inside a chat instead. See [Organise chats](manage-chats.md).
+- Search excludes archived chats and [sessions from other CLIs](harness-sessions.md).
 - Setting a flow or outcome filter makes the **All** tab list epics only, because chats have neither.
 - The app or browser stores pins, unread marks and expanded sidebar rows locally, not on the daemon.

@@ -23,7 +23,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL, official
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -352,6 +352,6 @@ def test_a_flow_not_installed_is_refused_on_the_command_line(
 ) -> None:
     official(world, tmp_path, installed=("goal",))
     shots.cli(
-        ["hmz", "exec", "-f", "rlar", "Add a discount code to checkout"],
+        ["hmz", "run", "-f", "rlar", "Add a discount code to checkout"],
         f"{_PAGE}-exec-refused",
     )

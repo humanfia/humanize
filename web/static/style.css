@@ -185,6 +185,15 @@
   --ease: cubic-bezier(0.165, 0.84, 0.44, 1);
   --dur: 120ms; /* colour, background, border colour, opacity */
   --dur-slow: 200ms; /* an overlay fading in, the drawer sliding */
+
+  /* Safe-area insets for displays with notches or rounded corners, and visual-viewport offsets
+     while an on-screen keyboard is open (viewport.js). */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --vv-top: 0px;
+  --vv-bottom: 0px;
 }
 
 /* The controls, the lines and the state fills, in the paper's colours unless a theme says
@@ -262,6 +271,8 @@ body {
 }
 
 html {
+  overflow: hidden;
+  overflow: clip;
   background: var(--paper);
 }
 
@@ -348,6 +359,14 @@ code {
   grid-template-columns: var(--side-wide) minmax(min(360px, 100%), 1fr) minmax(0, auto);
   height: 100vh;
   height: 100dvh;
+  padding-top: var(--vv-top);
+}
+
+/* On iOS Safari, 100dvh can expand when the bottom toolbar collapses for the keyboard, making
+   `100dvh - var(--vv-bottom)` taller than `visualViewport.height`. Size `.app` directly to the
+   visual viewport while the keyboard is open so the composer always sits above it. */
+:root[data-keyboard='open'] .app {
+  height: calc(var(--vv-top) + var(--vv-height));
 }
 
 /* Folded, the sidebar keeps its column at no width, so that it slides shut and open again rather
@@ -530,6 +549,7 @@ code {
 }
 
 .side-nav {
+  flex: none;
   display: grid;
 }
 
@@ -1330,13 +1350,13 @@ code {
    bar there. The newest first, each under the one before. */
 .toasts {
   position: fixed;
-  top: calc(var(--bar-h) + var(--under, 0px) + var(--space-8));
-  right: var(--space-16);
+  top: calc(var(--bar-h) + var(--under, 0px) + var(--space-8) + var(--safe-top) + var(--vv-top));
+  right: calc(var(--space-16) + var(--safe-right));
   z-index: var(--z-toast);
   display: grid;
   gap: var(--space-8);
   justify-items: end;
-  width: min(var(--toast-wide), var(--panel-wide) - 2 * var(--space-16), 100vw - 2 * var(--space-16));
+  width: min(var(--toast-wide), var(--panel-wide) - 2 * var(--space-16), 100vw - 2 * var(--space-16) - var(--safe-left) - var(--safe-right));
   pointer-events: none;
 }
 
@@ -1524,7 +1544,7 @@ img {
   width: 100%;
   max-width: var(--column);
   margin: 0 auto;
-  padding: var(--space-24) var(--gutter) var(--space-40);
+  padding: var(--space-24) calc(var(--gutter) + var(--safe-right)) calc(var(--space-40) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
 }
 
 .view-pad.wide {
@@ -1543,8 +1563,8 @@ img {
   align-items: flex-start;
   gap: 0 var(--space-8);
   min-width: 0;
-  min-height: var(--bar-h);
-  padding: var(--border-w) var(--space-8) 0;
+  min-height: calc(var(--bar-h) + var(--safe-top));
+  padding: calc(var(--border-w) + var(--safe-top)) calc(var(--space-8) + var(--safe-right)) 0 calc(var(--space-8) + var(--safe-left));
   border-bottom: var(--border);
   background: var(--paper);
   overflow: hidden;
@@ -3364,7 +3384,31 @@ details.fold[open] > summary {
   grid-auto-rows: auto;
   justify-items: center;
   gap: var(--space-8);
-  padding: 0 var(--gutter) var(--space-8);
+  padding: 0 calc(var(--gutter) + var(--safe-right)) calc(var(--space-8) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+}
+
+:root[data-keyboard='open'] .epic-main {
+  min-height: 0;
+}
+
+:root[data-keyboard='open'] .dock {
+  padding-bottom: var(--space-8);
+}
+
+:root[data-keyboard='open'] .dock:not(:has(> .questions)) {
+  flex: 0 0 auto;
+}
+
+:root[data-keyboard='open'] .dock:has(.questions:focus-within) > .composer {
+  display: none;
+}
+
+:root[data-keyboard='open'] .composer-under {
+  display: none;
+}
+
+:root[data-keyboard='open'] .composer textarea {
+  max-height: min(30vh, 140px);
 }
 
 .dock:empty {
@@ -3763,8 +3807,8 @@ details.fold[open] > summary {
    shape at the top right, each set in by the same step. */
 .zoom {
   position: absolute;
-  left: var(--space-12);
-  bottom: var(--space-12);
+  left: calc(var(--space-12) + var(--safe-left));
+  bottom: calc(var(--space-12) + var(--safe-bottom));
   z-index: var(--z-float);
   display: flex;
   align-items: center;
@@ -3804,7 +3848,7 @@ details.fold[open] > summary {
   align-items: center;
   gap: var(--space-2);
   min-height: var(--bar-h);
-  padding: 0 var(--space-8);
+  padding: 0 calc(var(--space-8) + var(--safe-right)) 0 calc(var(--space-8) + var(--safe-left));
   border-bottom: var(--border);
   background: var(--paper);
   overflow-x: auto;
@@ -4102,9 +4146,9 @@ table.spending tbody tr:last-child td {
   padding: var(--space-24) var(--space-32) var(--space-32);
 }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
   .thread-column {
-    padding-inline: var(--gutter);
+    padding-inline: calc(var(--gutter) + var(--safe-left)) calc(var(--gutter) + var(--safe-right));
   }
 }
 
@@ -5416,7 +5460,10 @@ details.skipped {
    by fading in as the first dialog opens; one that takes another's place is simply there. */
 .overlay {
   position: fixed;
-  inset: 0;
+  top: var(--vv-top);
+  right: 0;
+  bottom: var(--vv-bottom);
+  left: 0;
   z-index: var(--z-dialog);
   display: grid;
   /* One column and one row no larger than the window, however large what is in them would like
@@ -5425,6 +5472,11 @@ details.skipped {
   place-items: center;
   padding: var(--space-16);
   animation: appear var(--dur-slow) var(--ease);
+}
+
+:root[data-keyboard='open'] .overlay {
+  bottom: auto;
+  height: var(--vv-height);
 }
 
 .dialog-scrim {
@@ -5831,10 +5883,13 @@ body:has(> .overlay > .dialog-settings) {
     display: flex;
     position: fixed;
     z-index: var(--z-drawer);
-    top: 0;
+    top: var(--vv-top);
     bottom: 0;
     left: 0;
     width: min(86vw, 300px);
+    padding-bottom: var(--vv-bottom);
+    overflow-x: hidden;
+    overflow-y: auto;
     transform: translateX(-100%);
     visibility: hidden;
     transition:
@@ -5876,23 +5931,41 @@ body:has(> .overlay > .dialog-settings) {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .epic-main {
+    min-height: 0;
+  }
+
+  .dock:not(:has(> .questions)) {
+    flex: 0 0 auto;
+  }
+
   /* The sheet: the panel over the foot of the view, rounded where it meets it. */
   .inspector {
     position: fixed;
     z-index: var(--z-sheet);
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--vv-bottom);
     width: auto;
-    max-height: 72vh;
+    max-height: min(72vh, calc(var(--vv-height, 100dvh) - var(--bar-h)));
+    padding-bottom: var(--safe-bottom);
     border-left: 0;
     border-top: var(--border);
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 
+  :root[data-keyboard='open'] .inspector {
+    padding-bottom: 0;
+  }
+
+  :root[data-keyboard='open'] .inspector.aichan {
+    bottom: auto;
+    height: var(--vv-height);
+  }
+
   /* Ai-chan's drawer covers the view, closed by its button or Escape. */
   .inspector.aichan {
-    top: 0;
+    top: var(--vv-top);
     max-height: none;
     border-top: 0;
     border-radius: 0;
@@ -5919,6 +5992,27 @@ body:has(> .overlay > .dialog-settings) {
       visibility 0s linear var(--dur-slow);
   }
 
+  .inspector.aichan .aichan-head {
+    min-height: calc(var(--bar-h) + var(--safe-top));
+    padding-top: calc(var(--space-8) + var(--safe-top));
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--control-h-sm) + 2 * var(--space-8) + var(--safe-right));
+  }
+
+  .inspector .panel-close {
+    right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .inspector.aichan .panel-close {
+    top: calc(var(--space-8) + var(--safe-top));
+  }
+
+  .inspector .panel-pane,
+  .inspector.aichan .aichan-body {
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--gutter) + var(--safe-right));
+  }
+
   /* A dialog fills the window and has no frame of its own. One that only asks stays a card in
      the window's middle. */
   .overlay:not(:has(> .dialog-delete)) {
@@ -5933,6 +6027,28 @@ body:has(> .overlay > .dialog-settings) {
     border-radius: 0;
   }
 
+  .dialog:not(.dialog-delete) .dialog-head {
+    min-height: calc(var(--bar-h) + var(--safe-top));
+    padding-top: var(--safe-top);
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .dialog:not(.dialog-delete) .dialog-body {
+    padding-left: calc(var(--space-8) + var(--safe-left));
+    padding-right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .dialog:not(.dialog-delete) .dialog-foot {
+    padding-bottom: calc(var(--space-12) + var(--safe-bottom));
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--gutter) + var(--safe-right));
+  }
+
+  :root[data-keyboard='open'] .dialog:not(.dialog-delete) .dialog-foot {
+    padding-bottom: var(--space-12);
+  }
+
   /* Settings names its pages in one strip across the top, as high as a bar, which scrolls
      inside itself. */
   .dialog-settings {
@@ -5942,12 +6058,12 @@ body:has(> .overlay > .dialog-settings) {
   .settings-nav {
     flex: none;
     width: auto;
-    height: var(--bar-h);
+    height: calc(var(--bar-h) + var(--safe-top));
     display: flex;
     flex-wrap: nowrap;
     align-items: flex-start;
     gap: var(--space-4);
-    padding: var(--space-8) var(--space-8) 0;
+    padding: calc(var(--space-8) + var(--safe-top)) calc(var(--space-8) + var(--safe-right)) 0 calc(var(--space-8) + var(--safe-left));
     border-right: 0;
     border-bottom: var(--border);
     overflow-x: auto;
@@ -5976,7 +6092,7 @@ body:has(> .overlay > .dialog-settings) {
   }
 
   body:has(> .overlay:not([hidden]) > .dialog:not(.dialog-delete)) > .toasts {
-    bottom: var(--space-8);
+    bottom: calc(var(--space-8) + var(--safe-bottom) + var(--vv-bottom));
   }
 
   body:has(> .overlay:not([hidden]) > .dialog:not(.dialog-delete)) > .toasts > * {
@@ -5996,6 +6112,146 @@ body:has(> .overlay > .dialog-settings) {
   }
 }
 
+/* Between a tablet and a phone (720px and narrower): grids tighten from three columns to two,
+   and card and dialog rows wrap cleanly. */
+@media (max-width: 720px) {
+  .option-group > .row:has(> .field) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel > header,
+  .dialog-foot,
+  .exo-stats-head,
+  .graph-note {
+    flex-wrap: wrap;
+  }
+
+  .graph-note {
+    width: min(100% - 2 * var(--space-12), 520px);
+  }
+
+  .release > :first-child {
+    flex-basis: 160px;
+  }
+}
+
+/* Phone portrait widths (430px and narrower, down to 320px): forms and fact lists stack into
+   one column, cards keep breathing room without overflowing, and every dialog spans the full
+   viewport width. */
+@media (max-width: 430px) {
+  .option-group > .row:has(> .field) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  dl.facts dd {
+    margin-bottom: var(--space-6);
+  }
+
+  dl.facts dd:last-child {
+    margin-bottom: 0;
+  }
+
+  .board .line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-of {
+    flex-wrap: wrap;
+    gap: var(--space-4) var(--space-8);
+  }
+
+  .settings-path {
+    flex: 1 1 100%;
+  }
+
+  .panel {
+    padding: var(--space-12);
+  }
+
+  .said.you .body {
+    max-width: 92%;
+  }
+
+  .thread-ask {
+    padding-left: 0;
+  }
+
+  .overlay {
+    padding: 0;
+  }
+
+  .dialog {
+    width: 100%;
+    max-width: none;
+    border-inline: 0;
+    border-radius: 0;
+  }
+
+  .popover {
+    max-width: min(var(--menu-max), calc(100vw - 2 * var(--space-8) - var(--safe-left) - var(--safe-right)));
+  }
+
+  .path-panel {
+    width: calc(100vw - 2 * var(--space-8) - var(--safe-left) - var(--safe-right));
+  }
+}
+
+/* Landscape phone viewports (short height): dialogs span the full window width and height,
+   headers stay compact, and the composer and sheets leave room for the conversation above. */
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .overlay {
+    padding: 0;
+  }
+
+  .dialog {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .dialog .dialog-head {
+    min-height: calc(var(--bar-h) + var(--safe-top));
+    padding-top: var(--safe-top);
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .dialog .dialog-body {
+    padding-left: calc(var(--space-8) + var(--safe-left));
+    padding-right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .dialog .dialog-foot {
+    padding-bottom: calc(var(--space-8) + var(--safe-bottom));
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--gutter) + var(--safe-right));
+  }
+
+  .epic-main {
+    min-height: 0;
+  }
+
+  .dock:not(:has(> .questions)) {
+    flex: 0 0 auto;
+  }
+
+  .composer textarea {
+    max-height: min(28vh, 112px);
+  }
+
+  .inspector {
+    max-height: min(82vh, calc(var(--vv-height, 100dvh) - var(--bar-h)));
+  }
+}
+
 /* Under a finger a small control is taken hold of in a room 40 across and 40 high, whatever
    size it is drawn at: the room reaches past its edges as far as it falls short of that, and
    not at all past an edge it is already long enough along. It never reaches over a control
@@ -6003,6 +6259,12 @@ body:has(> .overlay > .dialog-settings) {
    own, it reaches halfway across what parts the two -- which is said for each line that parts
    its controls -- and toward anything else, the whole way. */
 @media (pointer: coarse) {
+  /* Keep text fields at least 16px so mobile browsers (especially iOS Safari) do not auto-zoom
+     when focused. */
+  :root :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    font-size: max(16px, var(--text));
+  }
+
   :where(.icon-btn, .chip-btn, .flow-picker, .desk-check, .send, .segmented button) {
     position: relative;
   }
@@ -6068,6 +6330,15 @@ body:has(> .overlay > .dialog-settings) {
 }
 
 /* -------------------------------------------------------- Humanize Desktop's window */
+
+/* Humanize Desktop manages its own window chrome (`--lights` on macOS, `--captions` on Windows),
+   so safe-area insets stay zero there and never shift the top bar or sidebar. */
+:root[data-shell] {
+  --safe-top: 0px;
+  --safe-right: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+}
 
 /* There the page runs to the window's top edge, and the window's traffic lights stand over its
    top row, at the left, centred in the row's height. Whichever row is the window's top left keeps
@@ -6423,6 +6694,7 @@ input[aria-invalid='true'] {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  min-width: 0;
   min-height: var(--control-h);
   padding: var(--space-6) var(--space-24);
   border-bottom: var(--border);
@@ -6435,12 +6707,14 @@ input[aria-invalid='true'] {
 }
 
 .settings-of .label {
+  flex: none;
   font: 500 var(--text-sm)/16px var(--sans);
   color: var(--ink-3);
 }
 
 .settings-of b {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6585,15 +6859,46 @@ body:has(> .overlay > .dialog-workspace) {
   }
 
   .settings-head {
-    padding-left: var(--gutter);
+    padding-left: calc(var(--gutter) + var(--safe-left));
+    padding-right: calc(var(--control-h-sm) + 2 * var(--space-8) + var(--safe-right));
+  }
+
+  .settings-head > .icon-btn {
+    right: calc(var(--space-8) + var(--safe-right));
   }
 
   .settings-of {
-    padding: var(--space-6) var(--gutter);
+    padding: var(--space-6) calc(var(--gutter) + var(--safe-right)) var(--space-6) calc(var(--gutter) + var(--safe-left));
   }
 
   .settings-body {
-    padding: var(--gutter);
+    padding: var(--gutter) calc(var(--gutter) + var(--safe-right)) calc(var(--gutter) + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+  }
+}
+
+@media (min-width: 861px) and (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .settings-nav {
+    width: calc(200px + var(--safe-left));
+    padding-left: calc(var(--space-8) + var(--safe-left));
+    padding-bottom: calc(var(--space-8) + var(--safe-bottom));
+  }
+
+  .settings-head {
+    padding-block: var(--space-8);
+    padding-right: calc(var(--control-h-sm) + 2 * var(--space-8) + var(--safe-right));
+  }
+
+  .settings-head > .icon-btn {
+    right: calc(var(--space-8) + var(--safe-right));
+  }
+
+  .settings-of {
+    padding-right: calc(var(--gutter) + var(--safe-right));
+  }
+
+  .settings-body {
+    padding-right: calc(var(--gutter) + var(--safe-right));
+    padding-bottom: calc(var(--gutter) + var(--safe-bottom));
   }
 }
 
@@ -7975,6 +8280,36 @@ pre.ask-plain {
   flex: 1;
   min-height: 120px;
   overflow-y: auto;
+}
+
+@media (max-width: 860px), (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .aichan-scroll {
+    min-height: 0;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .aichan-body {
+    padding-block: var(--space-8);
+  }
+}
+
+@media (max-height: 240px) and (pointer: coarse) {
+  .aichan-body {
+    padding-block: var(--space-4);
+  }
+
+  .aichan-chat {
+    gap: var(--space-4);
+  }
+
+  .aichan-crumb {
+    display: none;
+  }
+}
+
+:root[data-keyboard='open'] .aichan-scroll {
+  min-height: 0;
 }
 
 /* A conversation with her, as a chat app draws one: what she says in bubbles at the left, beside

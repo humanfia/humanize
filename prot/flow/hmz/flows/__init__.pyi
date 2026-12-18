@@ -17,6 +17,14 @@ common set (a mixin whose only bases are other mixins).
 Importing `hmz.flows` imports no other hmz module, save those defining
 `ReflectiveTool` and `ReflectiveCommand`. The message of an exception hmz raises is informative
 unless a docstring here quotes it.
+
+A flow engine does what this module cannot: defining or loading a flow, `current_env`,
+`Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
+it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
+need none). Where none is registered, the first of them imports hmz's own,
+`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
+is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
+knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -74,6 +82,7 @@ __all__ = [
     "ComputeEnvMixin",
     "ComputeEnvPoolMixin",
     "CostExceeded",
+    "CostUnknown",
     "CursorAgent",
     "DeepSeekHarnessAgent",
     "Deriving",
@@ -378,8 +387,21 @@ class FlowContext(Protocol):
     """The context of one flow call; each call has its own."""
 
     @property
+    def attempt(self) -> str:
+        """What the start of the epic this call is part of is called, the same in every call.
+
+        As whoever started the epic named it (`Run.attempt`), or one Humanize made where
+        none was named. A resumed epic is a start of its own, with an attempt of its own.
+        """
+
+    @property
     def budget(self) -> Budget:
-        """The call's effective budget now: see `Budget`."""
+        """The call's effective budget now: see `Budget`.
+
+        In a resumed epic, a finite `cost` the epic was given is held less what the epics
+        it goes on from spent, so that the line of epics is held to it as one run; `usage`
+        counts this epic's spending alone.
+        """
 
     @property
     def flow(self) -> Flow:
@@ -410,7 +432,11 @@ class FlowState(Protocol):
 
     A value reads back as its JSON round trip, and a resumed call sees the state its
     earlier call had when that epic ended. Every write and deletion is durable before
-    it returns. Mutating a value read does not change the state; assign it again.
+    it returns, or raises `FlowRuntimeError`: once the epic's journal could not be
+    written, or what the epic spent could not be written down, it keeps nothing more,
+    and nothing resumes it from beyond what it kept -- save where its journal could be
+    neither set aside nor emptied, when a resumed call may see the write or deletion
+    that raised. Mutating a value read does not change the state; assign it again.
     A resumable flow called under a non-resumable top call gets a state held for the
     epic only.
 
@@ -560,9 +586,9 @@ class Agent(Protocol):
         that environment's machine (which must be the turn's); a `Machine` runs hmz's
         own harness there; `None` runs the installed one where the turn can be held
         there (permission fenceable, no unservable hook, no reflective tools, no kept
-        conversation) and hmz's own on this machine otherwise. The first turn fixes the
-        session's placement; a later turn in another workdir on the same machine forks
-        the conversation there.
+        conversation, a harness that keeps its own memory out there) and hmz's own on
+        this machine otherwise. The first turn fixes the session's placement; a later
+        turn in another workdir on the same machine forks the conversation there.
 
         On the first turn a `SESSION_START` context is prepended; a
         `USER_PROMPT_SUBMIT` context is appended; queued steers are appended; a `STOP`
@@ -574,6 +600,8 @@ class Agent(Protocol):
             CapabilityNotGranted: A `/goal` or `/loop` prompt, or a later turn in another
                 workdir, without its mixin; nothing is sent.
             BudgetExceeded: The subclass for a limit spent before or during the turn.
+            CostUnknown: Under strict cost caps, the turn, or one before it under the
+                same finite cost limit, spent what cannot be counted.
             TypeError: `env` or `harness_runtime` was not handed out in this epic.
             SessionError: `session` is not this agent's (or a derived one's), is busy,
                 closed or interrupted, is a fork whose parent moved on, `env`'s workdir
@@ -582,13 +610,17 @@ class Agent(Protocol):
                 driver says `environment = false`, as `litellm`'s; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
-                fork there; a reflective tool on a harness off this machine; or what the
+                fork there; a reflective tool on a harness off this machine; a harness
+                off this machine that keeps its own memory out only on it; or what the
                 harness has no means to do.
             HarnessNotInstalled: A native harness absent from the env machine.
             HarnessSandboxed: The session cannot be held to its permission.
             OutputSchemaError: No candidate validates as `output_schema`.
             HarnessError: The subclass the harness's failure maps to.
             FlowCancelled: The caller or the epic has ended.
+            FlowRuntimeError: What the epic spent could not be written down, as an earlier
+                turn ended or before this one was sent, which is then not sent: it takes
+                no further turn.
             asyncio.CancelledError: The awaiting task was cancelled; the harness is
                 interrupted.
         """
@@ -1026,10 +1058,39 @@ class Permission:
     `preset` expands to `read_only("/")`; `read_only("/"), allow(".")`; or
     `allow("/")`. `network` governs all network access, the harness's own web tools
     included, independently of the rules. On top of the rules, hmz always grants the
-    harness its own state, sign-in and temporary files, and where `.` is writable also
-    `/tmp`, `/var/tmp` and `$TMPDIR`; between such a grant and a rule the deeper path
-    decides, and for one path the more permissive. A session never runs wider than
-    its permission: one that cannot be held to it raises `HarnessSandboxed`.
+    harness its own state, sign-in and temporary files. A writable `.` also grants
+    writes to `/tmp`, `/var/tmp` and `$TMPDIR` subject to the exclusions below.
+    The deeper path decides, and for one path the more permissive. On each
+    machine a fence excludes Humanize's credential stores, daemon secrets, web
+    admission page, client registry, macOS desktop stores, run records and cache.
+    The selected sign-in and session's own paths remain available, including a
+    directory needed for token replacement or locking. These exclusions do not
+    apply when `sandbox.native` replaces the fence with the harness's sandbox.
+
+    Landlock requires ABI 3 or later to protect file contents against truncation.
+    Even on read-only or denied paths, a session can read metadata and change
+    mode, owner, times and extended attributes where the harness user can.
+    Bubblewrap requires a private PID namespace and a fresh `/proc` mount.
+
+    A network cut or path restriction also fences Full access. Linux `auto`
+    prefers bubblewrap when a requested write (including `.`, `~` or `/`) would
+    be withdrawn or Landlock cannot list a required directory. If bubblewrap
+    cannot hold the fence or Landlock is pinned, hmz names lost writes and their
+    stores once per session and suggests a narrower rule, a different workdir
+    or bubblewrap. An unlistable directory then causes refusal with its path.
+
+    Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
+    each write grant containing a protected path, including a temporary directory
+    holding any existing machine directory of the user. The agent's own
+    `TMPDIR`, unaffected temporary directories and independent grants below
+    the withdrawn write stay writable.
+    Landlock grants existing siblings along each path to an exclusion. The program
+    can traverse those ancestors but cannot list them, add entries there or reach
+    entries added there after launch, including later automounts. With the
+    default stores these can include `/`, `~`, `~/.config`, `~/.cache`, `~/.local`,
+    `~/.local/share`, `~/.local/state` and the parent of the machine directory.
+    A session never runs wider than its permission. If the fence cannot be
+    enforced, hmz raises `HarnessSandboxed`.
 
     Raises:
         ValueError: `preset` is not in `PRESETS`.
@@ -1101,6 +1162,7 @@ class HookFn[P: HookParams, R](Protocol):
     raises it. Hung mid-turn, it applies to the turn's later moments, or from the next
     turn where it changes how the harness starts. A moment from inside the harness not
     answered within 900 seconds is answered as if no hook were hung, except `ASK_USER`.
+    If the harness stops waiting sooner, its own policy for an unanswered hook applies.
     """
 
     async def __call__(self, params: P, /) -> R: ...
@@ -1663,8 +1725,14 @@ class SubdirEnvMixin(Protocol):
     def derive_subdir(self, *, subdir: pathlib.PurePosixPath | str) -> Deriving[Self]:
         """An environment at `subdir` under this workdir, made where missing.
 
+        It is made, with the directories missing above it, inside this environment's
+        workspace, which is the new environment's workspace too: a link on the way is
+        followed as `FilesEnvMixin` says, and a link at `subdir` itself only to a directory
+        that is there.
+
         Raises:
             ValueError: `subdir` is absolute or climbs out of the workdir.
+            EnvPermissionDenied: A link on the way leads out of the workspace.
             EnvError: The directory cannot be made.
         """
 
@@ -1751,19 +1819,34 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
     ) -> ExecResult: ...
 
 class FilesEnvMixin(Protocol):
+    """`path` is relative to the workdir, absolute, or `~/...` under the home directory there.
+
+    A relative path stays inside the environment's workspace: its workdir, or the workspace
+    of the environment `derive_subdir` made it from. Its `.` and `..` are taken as written,
+    a link on the way is followed only while it stays inside -- one with an absolute target
+    only where that names the workspace as its path is written -- and a path that would
+    lead out raises `EnvPermissionDenied`, nothing read or written outside. The workspace is
+    the directory at its path at each call; on a runtime, the one there at the first such
+    call, held open until the environment it is the workspace of -- never one
+    `derive_subdir` made, which shares it -- is released or destroyed and the calls in
+    flight through it have ended, or until that environment is closed or the connection
+    made again; the next such call finds it again. An absolute or `~/...` path is the
+    flow's own choice, followed wherever it leads.
+    """
+
     async def read(self, path: str) -> bytes:
-        """The bytes of the file at `path`, relative to the workdir or absolute.
+        """The bytes of the file at `path`.
 
         Raises:
             EnvFileNotFound: The file is missing.
-            EnvPermissionDenied: It cannot be read.
+            EnvPermissionDenied: It cannot be read, or it leads out of the workspace.
         """
 
     async def write(self, path: str, data: bytes) -> None:
         """Replace the file at `path` whole with `data`, making the directories above it.
 
         Raises:
-            EnvPermissionDenied: It cannot be written.
+            EnvPermissionDenied: It cannot be written, or it leads out of the workspace.
         """
 
 class RewindableEnvMixin(Protocol):
@@ -1999,15 +2082,20 @@ class Budget(pydantic.BaseModel):
     """Limits on a flow call or turn.
 
     `duration` is wall-clock time, `cost` US dollars, and `output_tokens` the tokens
-    agents write.
+    agents write. A turn spends whatever each of its attempts did -- a try that failed,
+    and every try at a fallback included -- and each model's tokens cost that model's price.
 
     A graceful limit reached lets the turn under way finish and the next turn raise; a
     limit that is not graceful stops the harness and the turn raises. A spent budget
-    stays spent. Cost and tokens count against a call and every call above it;
+    stays spent, even when the CLI later says some of what it spent was a cheaper model's.
+    Cost and tokens count against a call and every call above it;
     `duration` is a deadline, the earliest over the chain of calls, past which the call
     is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
     of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
-    survives JSON as `"Infinity"`. Models absent from hmz's price table cost 0.
+    survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
+    counted as no money and leaves `Usage.cost_complete` false, never a cost of 0. Under
+    strict cost caps, a finite `cost` over a turn that spends what cannot be counted
+    raises `CostUnknown`, whatever its grace.
 
     Frozen; refuses undeclared keys; a `Graceful` whose fields agree reads as that
     `bool`.
@@ -2028,6 +2116,24 @@ class Budget(pydantic.BaseModel):
 class Usage(pydantic.BaseModel):
     """Spending: summed turn durations (concurrent turns each count), US dollars and tokens written.
 
+    A harness's turns are priced at hmz's price list as the epic read it when it
+    started, which a refresh of the list while the epic goes changes nothing in; a
+    request served at a dearer service tier, such as fast mode, at the multiple of
+    those prices its provider publishes for that model.
+    `cost_complete` says whether `cost` is all the turns cost. It is false where some of
+    what they spent could not be priced -- a model the list has no price for, or none
+    named; a kind of token the list gives that model no price of its own for; tokens
+    whose long-context tier the harness leaves unknown; tokens served at a service tier
+    hmz has no price for at that model; a web search -- where the harness does not
+    report every token at the model that served it, where the harness cannot say
+    exactly what a turn spent -- a try of it left, its harness gone or cut off, with
+    some of what it had reported settled by no answer or totals, among others -- and
+    where a turn was given up on while its harness could still be
+    spending. A try that failed having said its totals spent what they say.
+    What was spent is otherwise not known, and `cost` is only what could be counted of
+    it. Once false it stays false for whatever this counts. A `Usage` given no
+    `cost_complete` is complete.
+
     Frozen; refuses undeclared keys.
     """
 
@@ -2035,6 +2141,7 @@ class Usage(pydantic.BaseModel):
     duration: datetime.timedelta = ...
     cost: float = 0.0
     output_tokens: int = 0
+    cost_complete: bool = True
 
 def load(ref: str) -> Flow:
     """The flow `ref` names, resolved relative to the calling module.
@@ -2047,9 +2154,11 @@ def load(ref: str) -> Flow:
     - `:KEY` -- the entry point `KEY` of the calling flow; in a module no `hmz.toml`
       describes, the flow `KEY` defined beside the caller.
     - `[@verse/]id[:KEY]` -- a bare `id` is looked up in the calling flow's flowverse
-      (`local`, `user`, or the one it was installed from), else in `local`
-      (`.hmz/flows/`), `user`, `official`, then other flowverses alphabetically;
-      `@verse/` in that flowverse alone. Only installed or local flows are found.
+      (`local`, `user`, or the one it was installed from), then in `user`, then in
+      flows installed from `official`, then in flows installed from other flowverses.
+      Among these other flowverses, those named by a ref come before those without a
+      ref. Each group is sorted by flowverse name. Use `@verse/` for that flowverse
+      alone. Only a project flow can find a sibling in `local` by bare name.
     - `.../`, `/...` or `~...` `[:KEY]` -- the flow directory at that path, or the
       archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
     - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
@@ -2065,7 +2174,9 @@ def load(ref: str) -> Flow:
     flow must declare exactly one, else `FlowNotFound` lists its keys. `MODULE` is a
     dotted path from the flow's directory, `__init__` being its own `__init__.py`; the
     directory is imported as a package so its modules import one another relatively, and
-    is also on `sys.path`, a module reached both ways being one module. `ATTR` must be a
+    is on `sys.path` during package import. Afterwards, plain names remain available
+    for sibling `.py` files and packages with `__init__.py` present at load time whose
+    names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
 
     Raises:
@@ -2131,6 +2242,19 @@ class BudgetExceeded(FlowRuntimeError):
 class DurationExceeded(BudgetExceeded, TimeoutError): ...
 class CostExceeded(BudgetExceeded): ...
 class OutputTokensExceeded(BudgetExceeded): ...
+
+class CostUnknown(FlowRuntimeError):
+    """What a turn spent cannot be counted, under strict cost caps and a finite cost limit.
+
+    Strict cost caps are the machine's `strict_cost_caps` setting. Where they are on and a
+    turn spends what cannot be counted -- a model or a kind of token the price list gives no
+    price, a spend its harness reports against no model -- while any finite `cost` is over
+    it, the turn is stopped at once and raises this, whatever the limit's grace; every
+    later `run` under that limit raises it before it starts, since the limit can hold
+    nothing any more. An epic whose own budget's `cost` is finite ends refused once this
+    is raised in it, even where the flow catches it; under a tighter limit alone, the flow
+    may go on with work no finite cost is over.
+    """
 
 class FlowCancelled(FlowRuntimeError):
     """An operation of a flow call after its caller, a call above it, or the epic ended."""

@@ -138,7 +138,7 @@ ignore = [
 "hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/session.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
-"hmz/src/hmz/harnessdrivers/builtin/codex/agent.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
 "hmz/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
@@ -165,8 +165,10 @@ ignore = [
 "hmz/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
 "hmz/src/hmz/cli/**" = ["T201"]
-# And so does the daemon process `hmz daemon serve` hands its line to.
+# And so does the daemon process `hmz daemon serve` hands its line to, and the network connector
+# it runs beside it, which writes to the same standard output.
 "hmz/src/hmz/daemon/serving.py" = ["T201"]
+"hmz/src/hmz/connector/__init__.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a

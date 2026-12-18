@@ -13,7 +13,7 @@ it (`flows.get`) -- so that starting the same flow again is typing the task and 
 Start. Start asks the daemon to check the set-up first (`flows.check`), and what it refuses
 is said on the row it is about; then the epic starts the way `/flow` starts one.
 
-The form is :class:`hmz.tui.pick.Form`, its params are read by :func:`hmz.tui.asking.fields`,
+The form is :class:`hmz.tui.pick.form.Form`, its params are read by :func:`hmz.tui.asking.fields`,
 and what a dropped list does not offer -- an account, an effort, a machine not saved -- is
 picked on the sheets `/flow` picks them on.
 """
@@ -42,22 +42,10 @@ from textual.widgets.option_list import Option
 from hmz.tui import humanfia
 from hmz.tui.asking import Field, _read, _typed, fields, valued
 from hmz.tui.dropdown import Value
-from hmz.tui.pick import (
-    _APART_MARK,
-    _CHORD,
-    _FINISH,
-    _NO,
-    _STEPS,
-    _WRITES,
-    _YES,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Form,
-    Key,
-    Question,
-    _rpc,
-)
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.form import _STEPS, _WRITES, Form, Question
+from hmz.tui.pick.marks import _APART_MARK, _NO, _YES, Drop
+from hmz.tui.pick.sheet import _CHORD, _FINISH, Action, Key
 from hmz.tui.shell import View
 from hmz.words import t
 
@@ -1265,7 +1253,7 @@ def _made(app: App[None]) -> NewEpic:
         _ON.pop(app, None)
         raise SkipAction
     host = cast("Humanize", app)
-    here = str(Path(host.hmz.workspace).resolve())
+    here = str(Path.cwd().resolve())
 
     def refuses() -> str:
         if host._afar is not None:
@@ -1292,7 +1280,7 @@ def _made(app: App[None]) -> NewEpic:
                     "first."
                 )
             )
-        from hmz.tui.pick import declared_of
+        from hmz.tui.pick.flowsetup import declared_of
 
         # What the flow declares is what its params are read back through: asked off the loop.
         await asyncio.to_thread(declared_of, str(start["flow"]))
@@ -1328,7 +1316,7 @@ def _starts_here(host: Humanize, start: Mapping[str, Any]) -> None:
     """
     from hmz.model.agents import Runs, read_back
     from hmz.model.budget import Budget
-    from hmz.tui.pick import Chosen, params_of
+    from hmz.tui.pick.flowsetup import Chosen, params_of
 
     flow = str(start["flow"])
     backup = start.get("backup")
@@ -1363,14 +1351,11 @@ async def _picked(
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
     from hmz.model.agents import Runs, read_back, written
-    from hmz.tui.pick import (
-        Agent,
-        Placing,
-        agents_here,
-        declared_of,
-        read_drivers,
-        read_machines,
-    )
+    from hmz.tui.pick.agents import Agent
+    from hmz.tui.pick.calls import agents_here
+    from hmz.tui.pick.flowsetup import declared_of
+    from hmz.tui.pick.placing import Placing
+    from hmz.tui.pick.runtimes import read_drivers, read_machines
 
     if kind == "env":
         saved = await read_machines(LOCAL_DAEMON)

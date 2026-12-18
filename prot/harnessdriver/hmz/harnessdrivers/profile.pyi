@@ -77,21 +77,25 @@ class Hooked:
 
 @dataclass(frozen=True, slots=True)
 class Launcher:
-    """One file of a project's own that can make its CLI start a program, and where in it.
+    """A project file or directory whose settings can affect the CLI's machine.
 
-    A hook, an MCP server it spawns, a helper it asks for a key, a plugin it loads: each is a
-    program the CLI starts on the machine the CLI runs on, because a project said so. Which is
-    the work's machine wherever the CLI is too, and some other one wherever it is not -- see
-    :mod:`hmz.coganchor.crossing`, which reads these.
+    When the CLI runs apart from its work, programs it starts normally run on the work's
+    machine. The CLI and its launcher stay on the CLI's machine, and so does any program
+    whose path is kept for local execution: the interpreters and programs of its install
+    that Humanize recognizes, programs under some of its state directories, and Humanize's
+    callback helpers. Code a plugin loads into the CLI runs there too, and requests to HTTP
+    hooks and network MCP servers normally leave from there. Claude Code can also apply a
+    project's `env` to its own process. :mod:`hmz.coganchor.crossing` checks these settings
+    when the CLI runs apart from its work.
 
     Attributes:
       path: The file, relative to a directory the CLI works in, in `/`-separated parts; or
-        a directory, ending in `/`, of programs the CLI loads, which counts where it holds
+        a directory, ending in `/`, of programs the CLI loads, which counts if it holds
         anything.
-      keys: Where in it, as dotted key paths -- `hooks`, `mcpServers.*.command` -- `*` being
-        any one key of a table or item of a list. One that is there and holds anything says
-        the file starts something. Empty for a file whose being there at all says so, and
-        for a directory.
+      keys: Dotted key paths such as `hooks` and `mcpServers.*.command`, `*` matching any one
+        key of a table or item of a list. A value counts unless it is null, false, an empty
+        string, an empty table or an empty list. Empty for a file whose presence alone
+        counts, and for a directory.
     """
 
     path: str

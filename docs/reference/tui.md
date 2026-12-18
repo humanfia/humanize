@@ -5,7 +5,7 @@ description: Look up every slash command of the terminal interface and every key
 
 # Terminal commands and keys
 
-Look up every command you can type at the `hmz` prompt and every key each screen accepts. See [The terminal interface](/user/terminal) for how the screens fit together.
+Look up every command you can type at the `hmz` prompt and every key each screen accepts. See [The terminal interface](../user/terminal.md) for how the screens fit together.
 
 ![The list of commands that opens when you type a slash at the prompt](/shots/reference-tui-commands.svg)
 
@@ -19,7 +19,7 @@ Press <kbd>enter</kbd> to send a line. `hmz` reads the line in this order and ta
 | --- | --- |
 | Any line not starting with `/`, in btw mode | A side question |
 | `/` plus one of the commands below | That command |
-| A line starting with `$`, `/`, `!` or `@`, in a chat | Input for the chat's coding agent. See [Commands, skills and files in a chat](/user/chat-input) |
+| A line starting with `$`, `/`, `!` or `@`, in a chat | Input for the chat's coding agent. See [Commands, skills and files in a chat](../user/chat-input.md) |
 | `$<flow> <task>` | Starts an epic of that flow, unless a question is waiting for your answer |
 | Any other `/` line | Refused: ``hmz: No such command: `/<name>`.`` |
 | Anything else | An answer to the waiting question, else a line said to the agent or chat on screen |
@@ -135,7 +135,7 @@ The navigator lists every chat, epic and harness session of this machine's daemo
 | Harness session | `Open`, `Pin`, `Mark as unread`, `Copy session ID` |
 | Folder | `New chat here` and `New epic here`, which open the New chat page and the New epic page on that folder (not offered for a folder that is gone), `Search here`, `Copy path`, `Host status`, `Let clients go`, `Stop host`, `Collapse`, `Forget` for an empty folder |
 
-`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz hosts list`, `hmz hosts detach` and `hmz hosts stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
+`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz host list`, `hmz host detach` and `hmz host stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
 
 `Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
 
@@ -168,7 +168,7 @@ While the keys are in the navigator, rows keep their places: changes are drawn w
 
 ### Monitor
 
-Use these keys in the monitor, graph or list, while its prompt is empty. See [Watch a run](/user/watch-a-run).
+Use these keys in the monitor, graph or list, while its prompt is empty. See [Watch a run](../user/watch-a-run.md).
 
 | Key | Action |
 | --- | --- |
@@ -236,7 +236,7 @@ If you leave a menu with unsaved changes, `Save changes?` opens with **Save** an
 
 When an SSH machine has no hmz, a box asks `hmz is not installed on <name>. Install it?` over whatever is on screen, with `Install` and `Not now`. <kbd>esc</kbd> answers `Not now`, which leaves the daemon `failed` with `hmz is not installed on <name>.` until you pick `Connect` again. After `Install`, that daemon is not asked about again while the interface runs and its routes stay the same.
 
-<kbd>enter</kbd> or <kbd>m</kbd> on an epic of `/epics` opens its rows: `Resume epic`, `Graph`, `Export`, `Exomyth`, `Upload`, `Copy name`, `Copy task`, `Copy path`. See [History and search](/user/history).
+<kbd>enter</kbd> or <kbd>m</kbd> on an epic of `/epics` opens its rows: `Resume epic`, `Graph`, `Export`, `Exomyth`, `Upload`, `Copy name`, `Copy task`, `Copy path`. See [History and search](../user/history.md).
 
 ### Epics list
 
@@ -249,7 +249,7 @@ When an SSH machine has no hmz, a box asks `hmz is not installed on <name>. Inst
 
 ### Question form
 
-Press <kbd>enter</kbd> on an empty prompt to open a waiting question's form along the bottom. See [Answer a flow's questions](/user/questions).
+Press <kbd>enter</kbd> on an empty prompt to open a waiting question's form along the bottom. See [Answer a flow's questions](../user/questions.md).
 
 | Key | Action |
 | --- | --- |
@@ -264,7 +264,7 @@ Send a bare number at the prompt to pick that numbered answer directly.
 
 ### Environment panels
 
-Run `/env` to open an environment's panels. Press <kbd>tab</kbd> and <kbd>shift+tab</kbd> to switch panels, or <kbd>esc</kbd> to go back. See [Files, changes and terminal](/user/environment-panels).
+Run `/env` to open an environment's panels. Press <kbd>tab</kbd> and <kbd>shift+tab</kbd> to switch panels, or <kbd>esc</kbd> to go back. See [Files, changes and terminal](../user/environment-panels.md).
 
 | Panel | Key | Action |
 | --- | --- | --- |
@@ -345,7 +345,7 @@ Press <kbd>f5</kbd>, <kbd>f6</kbd> or <kbd>f7</kbd> to open Files, Changes or Te
 
 ### Exomyth
 
-Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomyth](/user/tracing).
+Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomyth](../user/tracing.md).
 
 | View | Key | Action |
 | --- | --- | --- |
@@ -463,7 +463,7 @@ One form with everything an epic starts with: Flow, Folder, Task, an agent and a
 | --- | --- | --- |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>1</kbd>–<kbd>4</kbd> | Any tab | Previous or next tab; the tab of that number. |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Any tab | Previous or next row. |
-| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `hmz.<random>/<hash>.html` in the system's temporary directory and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
+| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `faces/hmz.<random>/<hash>.html` in the [cache directory](files.md#the-cache-directory) and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
 | <kbd>enter</kbd> | Board | Edits the line. |
 | <kbd>a</kbd> | Board | Adds a line. |
 | <kbd>d</kbd> | Board | Removes the line, after asking. |

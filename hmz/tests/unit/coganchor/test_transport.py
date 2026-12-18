@@ -7,6 +7,7 @@ import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,8 +19,8 @@ from hmz.coganchor.transport import (
     Road,
     Target,
     idling,
-    ssh_flags,
 )
+from hmz.reach import ssh
 
 # --------------------------------------------------------------------------- targets
 
@@ -306,8 +307,13 @@ def test_a_context_is_named_as_a_context() -> None:
     assert line[line.index("docker") :] == ["docker", "--context", "far", "ps"]
 
 
-def test_an_ssh_daemon_with_options_is_dialled_through_an_ssh_told_them() -> None:
+def test_an_ssh_daemon_with_options_is_dialled_through_an_ssh_told_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    told = Mock(return_value=("-o", "IdentityFile=/k"))
+    monkeypatch.setattr(ssh, "flags", told)
     line = Endpoint.parse("ssh://h?IdentityFile=/k").docker("ps")
+    told.assert_called_with((("IdentityFile", "/k"),))
     path = next(word for word in line if word.startswith("PATH="))
     shim = Path(path.removeprefix("PATH=").split(os.pathsep)[0])
     script = (shim / "ssh").read_text()
@@ -315,24 +321,6 @@ def test_an_ssh_daemon_with_options_is_dialled_through_an_ssh_told_them() -> Non
     assert "exec ssh -o IdentityFile=/k" in script
     assert os.access(shim / "ssh", os.X_OK)
     assert Endpoint.parse("ssh://h?IdentityFile=/k").docker("ps") == line
-
-
-# ------------------------------------------------------------------------- ssh flags
-
-
-@pytest.mark.parametrize(
-    ("options", "flags"),
-    [
-        ((), ()),
-        ((("F", "/cfg"),), ("-F", "/cfg")),
-        ((("Port", "2"), ("User", "me")), ("-o", "Port=2", "-o", "User=me")),
-        ((("ProxyCommand", "nc %h %p"),), ("-o", 'ProxyCommand="nc %h %p"')),
-    ],
-)
-def test_ssh_options_become_flags_in_order(
-    options: tuple[tuple[str, str], ...], flags: tuple[str, ...]
-) -> None:
-    assert ssh_flags(options) == flags
 
 
 # ----------------------------------------------------------------------------- roads
@@ -343,16 +331,17 @@ def test_a_local_road_runs_a_command_as_it_is() -> None:
     assert road.line(["ls", "a b"]) == ["ls", "a b"]
 
 
-def test_an_ssh_road_quotes_one_line_for_the_far_shell() -> None:
+def test_an_ssh_road_runs_the_ssh_line_for_its_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prefix = Mock(return_value=("ssh", "-T", "me@box"))
+    remote = Mock(return_value="exec ls x")
+    monkeypatch.setattr(ssh, "prefix", prefix)
+    monkeypatch.setattr(ssh, "remote", remote)
     road = Road.to(Target.parse("ssh://me@box:2201?IdentityFile=/k"))
-    prefix = list(road.prefix)
-    assert prefix[0] == "ssh"
-    assert prefix[-3:] == ["-p", "2201", "me@box"]
-    # The target's own options come before Humanize's, so that ssh keeps them.
-    assert prefix.index("IdentityFile=/k") < prefix.index("-T")
-    line = road.line(["ls", "a b", "$HOME"])
-    assert line[: len(prefix)] == prefix
-    assert shlex.split(line[-1]) == ["exec", "ls", "a b", "$HOME"]
+    prefix.assert_called_once_with("me@box", 2201, (("IdentityFile", "/k"),))
+    assert road.line(["ls", "x"]) == ["ssh", "-T", "me@box", "exec ls x"]
+    remote.assert_called_once_with(["ls", "x"])
 
 
 @pytest.mark.parametrize(

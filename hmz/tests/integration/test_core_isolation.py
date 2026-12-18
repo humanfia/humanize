@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import hmz
+import hmz.places
 from tests.homes import QUIET, home_of
 
 if TYPE_CHECKING:
@@ -23,23 +23,23 @@ if TYPE_CHECKING:
 def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    homes = (hmz.config, hmz.data, hmz.state, hmz.cache)
+    homes = (hmz.places.config, hmz.places.data, hmz.places.state, hmz.places.cache)
     assert [one() for one in homes] == [
         home_of(tmp_path) / kind / "hmz"
         for kind in ("config", "data", "state", "cache")
     ]
-    mine = hmz.machine()
+    mine = hmz.places.machine()
 
     # As the end of the test does it, for whatever of it is still going.
     monkeypatch.undo()
 
-    suite = hmz.data()
+    suite = hmz.places.data()
     assert suite.parent.parent.name == "home"
     assert not suite.is_relative_to(tmp_path)
     between = Path(os.environ["TMPDIR"])
     assert (between.name, between.parent) == ("between", suite.parent.parent.parent)
     assert tempfile.gettempdir() == str(between)
-    assert hmz.machine() == between / mine.name
+    assert hmz.places.machine() == between / mine.name
     kept = (suite.parent.parent / "config" / "hmz" / "settings.toml").read_text()
     assert kept == QUIET
 
@@ -56,7 +56,7 @@ def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     # `~` is never the home of whoever runs the suite, nor is what they installed found.
     nobody = Path.home()
     assert nobody not in (mine, Path(THEIRS["HOME"]))
-    assert (nobody.name, nobody.parent) == ("nobody", hmz.data().parents[2])
+    assert (nobody.name, nobody.parent) == ("nobody", hmz.places.data().parents[2])
     assert Path(THEIRS["HOME"]) not in Path("~/.hmz").expanduser().parents
     searched = os.environ["PATH"].split(os.pathsep)
     assert set(searched) <= {

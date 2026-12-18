@@ -36,7 +36,7 @@ Humanize scrubs every file in the archive and replaces recognized secrets with `
 Humanize never removes token counts, costs, or model names. `manifest.json` lists the kinds of credential that are scrubbed under `redacted`.
 
 ::: warning
-Scrubbing removes credentials only. Your task, prompts, and agent output remain in the file. Read [Security](/user/security) before attaching an export to a public issue.
+Scrubbing removes credentials only. Your task, prompts, and agent output remain in the file. Read [Security](security.md) before attaching an export to a public issue.
 :::
 
 ## Export an epic
@@ -106,9 +106,9 @@ The terminal also has an Export page and an Import page, opened from an epic's r
 
 ## Use an imported epic
 
-An imported epic works like any local epic. Humanize files it under its original workspace path, even if that directory does not exist on your machine. See [History and search](/user/history) and [Trace a run with Exomyth](/user/tracing) to inspect it.
+An imported epic works like any local epic. Humanize files it under its original workspace path, even if that directory does not exist on your machine. See [History and search](history.md) and [Trace a run with Exomyth](tracing.md) to inspect it.
 
-You can resume an imported epic only if the workspace exists at the same path on your machine and, for a git repository, contains the original commit (it does not need to be checked out). Otherwise, the app shows `Imported · not resumable here:` with the reason. See [Resume a run](/user/resuming).
+You can resume an imported epic only if the workspace exists at the same path on your machine and, for a git repository, contains the original commit (it does not need to be checked out). Otherwise, the app shows `Imported · not resumable here:` with the reason. See [Resume a run](resuming.md).
 
 ## Copy a link to an epic
 
@@ -116,31 +116,32 @@ Click **Copy link** in an epic's bar or menu to copy its page address. The link 
 
 ## From the command line
 
-Run `hmz runs export NAME` to write `<name>.hmzepic` in the current directory, and `hmz runs import FILE` to import one. `NAME` is the epic's name, as `hmz runs list` prints it.
+Run `hmz epic export NAME` to write `<name>.hmzepic` in the current directory, and `hmz epic import FILE` to import one. `NAME` is the epic's name, as `hmz epic list` prints it.
 
 ```console
-$ hmz runs export 20261012T091500.123Z-1a2b3c -o ~/epics/
-$ hmz runs import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
+$ hmz epic export 20261012T091500.123Z-1a2b3c -o ~/epics/
+$ hmz epic import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runs export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
+| `hmz epic export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
 | `-o FILE` | The file to write, or a directory to write it into. An existing file is replaced. |
-| `hmz runs import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
+| `hmz epic import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
 | `--there` | `FILE` is an absolute path on the daemon's machine; the daemon reads it there. |
 
-Importing an epic that is already there exits 1. See [The hmz command](/reference/cli#hmz-runs).
+Importing an epic that is already there exits 1. See [The hmz command](../reference/cli.md#hmz-epic).
 
 ## From Python
 
-Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's name. See [The Python SDK](/builder/sdk).
+Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's name. See [The Python SDK](../builder/sdk.md).
 
 ## Good to know
 
 - The web app uploads imports in chunks and refuses files over 2 GiB.
 - Humanize refuses files that do not end in `.hmzepic`, archives containing multiple epics or symbolic links, and archives missing `manifest.json`.
+- Importing an archive or pulling a backup checks the paths in every epic record before moving session files. Session IDs must be single path components without backslashes or the glob characters `*`, `?`, or `[`. An invalid path stops the import and the error names the record and field. Later exports and backups read the session logs an imported epic brought with it only from inside that epic.
 - The harnesses `opencode`, `mimo` and `cursor-agent` keep their sessions in their own storage, so the archive holds no log files for their sessions. `manifest.json` says so for each such session.
 - Imports are atomic: Humanize imports the entire epic or nothing, and never modifies the `.hmzepic` file.
 - If you open or drop multiple files on Humanize Desktop at once, it imports only the last `.hmzepic` file.
-- To store epics in a git repository instead of sending files, see [Back up to git](/user/backups).
+- To store epics in a git repository instead of sending files, see [Back up to git](backups.md).

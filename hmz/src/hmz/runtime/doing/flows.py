@@ -58,7 +58,7 @@ class Flowverses:
             return verses.flowverses()
 
     def nearest(self) -> list[Flowverse]:
-        """The same places, in the order a flow's name is looked up in."""
+        """The places a bare name searches, in lookup order."""
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
 
@@ -256,7 +256,7 @@ class Flowverses:
         """Who named one: `builtin`, `workspace` or `user`, "" for your own two.
 
         `builtin` for `official`, `workspace` for one a ref in this project's `.hmz/flows`
-        names, `user` for any other -- one in your own flows, `flowverses add`'s or your own
+        names, `user` for any other -- one in your own flows, `hmz flowverse add`'s or your own
         hand's, and one nothing names any more.
         """
         with _within(self._workspace):
@@ -394,6 +394,13 @@ class Flows:
 
             return find(named)
 
+    def missing(self, named: str, *, own: bool) -> str:
+        """Why a name is missing in this workspace, as the runner reports it."""
+        with _within(self._workspace):
+            from hmz.runtime.flowing.finding import missing
+
+            return missing(named, own=own)
+
     def about(self, named: str) -> str:
         """The line a flow says about itself, and "" for one that says nothing."""
         with _within(self._workspace):
@@ -429,7 +436,9 @@ class Flows:
         with _within(self._workspace):
             return self.declared(named).resumable
 
-    def fork(self, named: str, into: str | os.PathLike[str] | None = None) -> str:
+    def fork(
+        self, named: str, into: str | os.PathLike[str] | None = None
+    ) -> tuple[str, str]:
         """Copies a flow into this project's own flows, whole -- what it imports and all.
 
         Args:
@@ -437,11 +446,8 @@ class Flows:
           into: Where to put it, defaulting to this project's own flows.
 
         Returns:
-          The directory it was copied to, spelled as it was reached -- this project's own
-          flows are named from the project, so a copy that went there is named from there
-          too. The name it is offered under from now on is the one it already had, yours
-          being looked in first: `@theirs/rlar` forked is `@local/rlar`, which a bare
-          `rlar` means from then on.
+          The directory and qualified name of the copy. A custom destination has no
+          offered name and returns an empty string for it.
 
         Raises:
           ValueError: If nothing of that name is a flow, or there is already one of that
@@ -470,6 +476,6 @@ def _within(
     workspace: str | os.PathLike[str] | None,
 ) -> contextlib.AbstractContextManager[None]:
     """Where `here` is while flows are asked about: the workspace, where one was named."""
-    from hmz import working_in
+    from hmz.places import working_in
 
     return contextlib.nullcontext() if workspace is None else working_in(workspace)

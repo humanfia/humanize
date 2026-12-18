@@ -3,7 +3,7 @@
 One epic of `ralph_loop`, started in the terminal interface: `/exit` asks what is to become
 of it, the app -- open on the same epic while the terminal still is -- lists both frontends,
 the terminal detaches, and `hmz` run again in the directory reads the epic from its start and
-lists it as going. Beside it, what `hmz exec` prints, which holds its terminal until its epic
+lists it as going. Beside it, what `hmz run` prints, which holds its terminal until its epic
 ends. Run it by naming it: `uv run pytest e2e/docs/test_docs_user_leaving.py`.
 """
 
@@ -16,8 +16,10 @@ from playwright.sync_api import expect
 
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms, Leaves
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
+from hmz.tui.pick.questions import Leaves
 from tests.integration.doubles_tui import on, onto, shows, until
 
 if TYPE_CHECKING:
@@ -169,7 +171,7 @@ def test_exec_holds_its_terminal_until_its_epic_ends(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

@@ -76,7 +76,7 @@ Write an objective the agent can verify for itself.
 
 ### In the app
 
-Start the flow from **New epic** (see [Flows](/user/flows)), then open the epic and select the worker's session. The thread shows the `/goal` prompt from the flow, everything the agent did, and where it stopped.
+Start the flow from **New epic** (see [Flows](../user/flows.md)), then open the epic and select the worker's session. The thread shows the `/goal` prompt from the flow, everything the agent did, and where it stopped.
 
 ![The epic's thread in the app: one /goal prompt, then edits and test runs, then the agent's last message](/shots/builder-goals-thread.svg)
 
@@ -85,12 +85,12 @@ Start the flow from **New epic** (see [Flows](/user/flows)), then open the epic 
 ### From the command line
 
 ```sh
-hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
+hmz run -f @local/aim -a worker=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 \
     "checkout takes a coupon code, and pytest -q passes"
 ```
 
-![hmz exec running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
+![hmz run running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
 
 ## Check harness support
 
@@ -102,13 +102,13 @@ hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
 | `dsh` | yes | no |
 | `acp`, `agy`, `cursor-agent`, `grok`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | no | no |
 
-A harness without the command cannot fill a role that declares the mixin. `hmz exec` refuses before the epic starts:
+A harness without the command cannot fill a role that declares the mixin. `hmz run` refuses before the epic starts:
 
-![hmz exec refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
+![hmz run refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
 
 In the terminal, the role picker lists only compatible harnesses. In Python, this raises `CapabilityMissing`.
 
-See [Agents and harnesses](/reference/agents) for full harness capabilities, and [Agent roles](/builder/agents) for declaring roles and mixins.
+See [Agents and harnesses](../reference/agents.md) for full harness capabilities, and [Agent roles](agents.md) for declaring roles and mixins.
 
 ## Repeat a task with `/loop`
 
@@ -126,7 +126,7 @@ class Agents(AgentCollection):
 await watcher.run("/loop 10m check CI", session=session)
 ```
 
-Import `LoopCommandAgentMixin` from `hmz.flows`. To control a loop from your flow instead, write it in Python (see [Loops](/builder/loops)).
+Import `LoopCommandAgentMixin` from `hmz.flows`. To control a loop from your flow instead, write it in Python (see [Loops](loops.md)).
 
 ## Choose who decides the work is done
 
@@ -136,11 +136,11 @@ Import `LoopCommandAgentMixin` from `hmz.flows`. To control a loop from your flo
 | A stop hook that blocks | Your code, each time a turn is about to end | Every harness |
 | A loop in the flow | Your code, between turns | Every harness |
 
-See [Hooks](/builder/hooks) for stop hooks.
+See [Hooks](hooks.md) for stop hooks.
 
 ## Test the flow
 
-A fake agent emulates `claude` by default, or any harness you name, with that harness's exact capabilities. Use it to test both the prompt and the refusal (see [Test a flow](/builder/testing)).
+A fake agent emulates `claude` by default, or any harness you name, with that harness's exact capabilities. Use it to test both the prompt and the refusal (see [Test a flow](testing.md)).
 
 ```python
 # tests/test_aim.py
@@ -153,7 +153,7 @@ from hmz.sdk import fakes
 async def test_the_task_becomes_a_goal() -> None:
     worker = fakes.FakeAgentDriver()
 
-    await fakes.run_fake("aim", "ship it", agents={"worker": worker})
+    await fakes.run_fake("@local/aim", "ship it", agents={"worker": worker})
 
     assert worker.prompts == ["/goal ship it"]
 
@@ -162,7 +162,7 @@ async def test_a_harness_without_goals_is_refused() -> None:
     pi = fakes.FakeAgentDriver("pi")
 
     with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("aim", "ship it", agents={"worker": pi})
+        await fakes.run_fake("@local/aim", "ship it", agents={"worker": pi})
 ```
 
 ## Good to know
@@ -171,7 +171,7 @@ async def test_a_harness_without_goals_is_refused() -> None:
 - Start the prompt with exactly `/goal` and one space, with nothing before it. Only that form sets the harness's goal; a prompt with whitespace before `/goal`, or with a tab or newline after it, reaches the harness as ordinary text.
 - The role needs the mixin whenever the prompt, after leading whitespace, is `/goal` alone or `/goal` followed by whitespace. `/goals` is an ordinary prompt.
 - Humanize interprets no other slash command and passes every other prompt to the harness unchanged.
-- Every turn of a goal spends the epic's budget. Set a budget to stop a goal that never settles (see [Budgets in a flow](/builder/budgets)).
+- Every turn of a goal spends the epic's budget. Set a budget to stop a goal that never settles (see [Budgets in a flow](budgets.md)).
 - Vague objectives like "Make it better" never settle. Give the agent a condition it can check.
 - A stop hook still runs when the goal ends. If it blocks, the turn continues with the hook's reason as an ordinary prompt, not as a new goal.
 - A goal does not hold the harness to an `output_schema`. Humanize only reads the last message as that model, and raises `OutputSchemaError` if it is not one, so ask for the JSON in the objective.

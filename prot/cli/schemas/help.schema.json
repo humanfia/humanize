@@ -2,35 +2,48 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/cli/help.schema.json",
   "title": "hmz help --json document",
-  "type": "object",
-  "required": ["version", "usage", "description", "conventions", "groups", "commands"],
-  "properties": {
-    "version": { "type": "string" },
-    "usage": { "type": "string" },
-    "description": { "type": "string" },
-    "conventions": {
-      "type": "object",
-      "required": ["options", "exit_status", "json"],
-      "properties": {
-        "options": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
-        "exit_status": { "$ref": "#/$defs/exit_status" },
-        "json": { "type": "string" }
-      }
-    },
-    "groups": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["title", "commands"],
-        "properties": {
-          "title": { "type": "string" },
-          "commands": { "type": "array", "items": { "type": "string" } }
-        }
-      }
-    },
-    "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } }
-  },
+  "description": "The help of hmz and of its commands; of hmz help completions, the completion script.",
+  "oneOf": [{ "$ref": "#/$defs/help" }, { "$ref": "#/$defs/completions" }],
   "$defs": {
+    "help": {
+      "type": "object",
+      "required": ["version", "usage", "description", "conventions", "groups", "commands"],
+      "properties": {
+        "version": { "type": "string" },
+        "usage": { "type": "string" },
+        "description": { "type": "string" },
+        "conventions": {
+          "type": "object",
+          "required": ["options", "exit_status", "json"],
+          "properties": {
+            "options": { "type": "array", "items": { "$ref": "#/$defs/argument" } },
+            "exit_status": { "$ref": "#/$defs/exit_status" },
+            "json": { "type": "string" }
+          }
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["title", "commands"],
+            "properties": {
+              "title": { "type": "string" },
+              "commands": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "commands": { "type": "array", "items": { "$ref": "#/$defs/command" } }
+      }
+    },
+    "completions": {
+      "type": "object",
+      "required": ["shell", "script"],
+      "additionalProperties": false,
+      "properties": {
+        "shell": { "enum": ["bash", "zsh", "fish"] },
+        "script": { "type": "string" }
+      }
+    },
     "exit_status": {
       "type": "object",
       "propertyNames": { "pattern": "^[0-9]+$" },

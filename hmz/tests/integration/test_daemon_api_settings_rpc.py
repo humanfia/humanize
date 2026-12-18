@@ -11,13 +11,14 @@ import contextlib
 import json
 import socket
 import tomllib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pytest
+from jsonschema import Draft7Validator, ValidationError
 
 import hmz.coganchor.models
-from hmz import config
 from hmz.daemon.api import accounts, nous, runtimes, settings
+from hmz.places import config
 from hmz.rpc import PROTOCOL, Call, Dispatcher, Peer, RpcError, admit, document, hello
 from hmz.runtime import Hmz
 
@@ -75,6 +76,24 @@ def _refused(client: Peer, code: int, method: str, **params: Any) -> str:
     return refused.value.message
 
 
+class Checks(Protocol):
+    """What of a jsonschema validator this uses, typed."""
+
+    def iter_errors(self, instance: object) -> Iterator[ValidationError]: ...
+
+
+def _conforms(method: str, said: Any) -> Any:
+    """What a method answered, checked against what the document says it answers."""
+    held = document()
+    schema = next(one for one in held["methods"] if one["name"] == method)["result"]
+    schema = schema["schema"]
+    if "$ref" in schema:
+        schema = held["components"]["schemas"][schema["$ref"].rsplit("/", 1)[1]]
+    checking = cast("Checks", Draft7Validator(schema))
+    assert [one.message for one in checking.iter_errors(said)] == [], method
+    return said
+
+
 def _file() -> dict[str, Any]:
     return tomllib.loads((config() / "settings.toml").read_text())
 
@@ -112,6 +131,35 @@ def test_settings_are_read_and_forgotten_where_no_directory_is_left(
     assert _refused(client, 404, "settings.set", workspace=str(workspace)) == (
         f"There is no directory {workspace}."
     )
+
+
+def test_what_changes_nothing_reads_a_file_fixed_and_leaves_it_as_it_is(
+    client: Peer, tmp_path: Path
+) -> None:
+    workspace = str(tmp_path.resolve())
+    at = config() / "settings.toml"
+    at.write_text(
+        at.read_text(encoding="utf-8")
+        + '\n[clis.my-agent]\ncommand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
+        f'\n[workspaces."{workspace}".flows.ralph.envs]\nbox = "docker@local/srv"\n',
+        encoding="utf-8",
+    )
+    written = at.read_text(encoding="utf-8")
+
+    listed = _call(client, "accounts.list")["backends"]
+    assert "my-agent" in {one["cli"] for one in listed}
+    _call(client, "settings.get", workspace=workspace)
+    _call(client, "nous.list")
+    _call(client, "runtimes.list")
+    assert at.read_text(encoding="utf-8") == written
+
+    # What may change something writes the file fixed.
+    _call(client, "settings.set", workspace=workspace, details=True)
+    fixed = _file()
+    assert fixed["clis"]["my-agent"]["hosts"] == ["api.mine"]
+    assert fixed["workspaces"][workspace]["flows"]["ralph"]["envs"] == {
+        "box": "docker/srv"
+    }
 
 
 def test_settings_are_written_read_back_and_never_echo_a_secret(
@@ -158,13 +206,140 @@ def test_settings_are_written_read_back_and_never_echo_a_secret(
     assert _file()["listen"] == []
 
 
+def test_a_flow_given_by_where_it_is_is_set_up_by_its_key_and_never_loaded(
+    client: Peer, tmp_path: Path
+) -> None:
+    workspace = str(tmp_path)
+    # Nothing at either: what is kept is found by the key, and no flow is found or loaded.
+    mine, theirs = "./flows/review.py:main", "git+https://example.org/flows#review"
+    empty: dict[str, Any] = {
+        "agents": {},
+        "envs": {},
+        "params": {},
+        "budget": {},
+        "profile_flow": False,
+        "profile_environment": False,
+        "backup": None,
+    }
+    read = _call(client, "settings.get", workspace=workspace, flow=mine)
+    assert read["remembered"] == empty
+
+    said = _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=mine,
+        remembered={
+            # A word no harness answers to is a virtual nous by name, written down or not.
+            "agents": {"coder": "claude/opus", "reviewer": "smart"},
+            "budget": {"duration": "PT1H"},
+            "profile_flow": True,
+            "backup": ["lab", "lab"],
+        },
+    )
+    assert said["flow"] == mine
+    assert said["remembered"] == empty | {
+        "agents": {"coder": "claude/opus:auto", "reviewer": "smart"},
+        "budget": {"duration": "PT1H", "graceful": True},
+        "profile_flow": True,
+        "backup": ["lab"],
+    }
+    # Left out, a field keeps what is written; empty or false, it is cleared.
+    _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=mine,
+        remembered={"agents": {"coder": "codex/gpt-5:high"}, "budget": {}},
+    )
+    kept = _call(client, "settings.get", workspace=workspace, flow=mine)["remembered"]
+    assert kept == empty | {
+        "agents": {"coder": "codex/gpt-5:high"},
+        "profile_flow": True,
+        "backup": ["lab"],
+    }
+    _call(
+        client,
+        "settings.set",
+        workspace=workspace,
+        flow=theirs,
+        remembered={"agents": {}},
+    )
+    assert _call(client, "settings.get", workspace=workspace)["flows"] == sorted(
+        (mine, theirs)
+    )
+
+    # A flow offered by its name is set up with `flows.setup`, which knows what it
+    # declares; and a request refused writes nothing of anything it carries, not even the
+    # mending a CLI added by hand the way an older release wrote one has coming.
+    from hmz import settings as kept
+
+    kept.changes(
+        lambda held: held.update(
+            clis={"other": {"command": ["x"], "host": "example.org"}}
+        )
+    )
+    before = _file()
+    wrongs: list[dict[str, Any]] = [
+        {"flow": "goal", "remembered": {"agents": {}}},
+        {"flow": " ", "remembered": {"agents": {}}},
+        {"flow": mine},
+        {"flow": mine, "remembered": {"agents": {"coder": "claude"}}},
+        {"flow": mine, "remembered": {"agents": {"coder": "bad cli/opus"}}},
+        {"flow": mine, "remembered": {"agents": {"coder": "claude@a b/opus"}}},
+        {"flow": mine, "remembered": {"agents": {}, "budget": {"cost": False}}},
+        {
+            "flow": mine,
+            "remembered": {"agents": {}, "budget": {"duration": "01:00:00"}},
+        },
+        {"flow": mine, "remembered": {"agents": {}, "budget": {"cost": -1}}},
+        {"flow": mine, "remembered": {"agents": {}, "backup": ["two words"]}},
+        {"flow": mine, "remembered": {"envs": {}}},
+    ]
+    for wrong in wrongs:
+        _refused(
+            client, 400, "settings.set", workspace=workspace, details=True, **wrong
+        )
+    assert _file() == before
+    _refused(client, 400, "settings.get", flow=mine)
+
+
+def test_a_harness_named_alone_is_no_agent_of_a_flows_setup(
+    client: Peer, tmp_path: Path
+) -> None:
+    from hmz.runtime.kept import Runs
+    from hmz.runtime.settings import Settings
+
+    workspace = str(tmp_path)
+    # Written by hand: a word that is a harness's name, so no virtual nous.
+    Settings(tmp_path).remember("./review.py", {"coder": Runs("claude")})
+
+    # Read back as no agent, and refused as one before anything is written.
+    read = _call(client, "settings.get", workspace=workspace, flow="./review.py")
+    assert read["remembered"]["agents"] == {}
+    before = _file()
+    _refused(
+        client,
+        400,
+        "settings.set",
+        workspace=workspace,
+        flow="./review.py",
+        remembered={"agents": {"coder": "claude"}},
+    )
+    assert _file() == before
+
+
 def test_accounts_are_made_corrected_and_removed_without_their_values(
     client: Peer,
 ) -> None:
-    backends = _call(client, "accounts.list")["backends"]
+    backends = _conforms("accounts.list", _call(client, "accounts.list"))["backends"]
     claude = next(one for one in backends if one["cli"] == "claude")
     way = next(one for one in claude["ways"] if not one["terminal"] and one["asks"])
     asks = {one["env"]: _KEY for one in way["asks"] if not one["fixed"]}
+    drafted = _conforms(
+        "accounts.preview",
+        _call(client, "accounts.preview", cli="claude", way=way["name"]),
+    )
 
     made = _call(
         client,
@@ -175,8 +350,19 @@ def test_accounts_are_made_corrected_and_removed_without_their_values(
         answers=asks,
     )
 
-    assert _KEY not in json.dumps(made)
-    assert ("claude", "work") in {(one["cli"], one["name"]) for one in made["accounts"]}
+    assert _KEY not in json.dumps(_conforms("accounts.create", made))
+    work = next(one for one in made["accounts"] if one["name"] == "work")
+    # Where a draft could be copied is where the account made from it can.
+    assert drafted["serves"] == work["serves"]
+    assert drafted["serves"]
+    by_hand = _call(
+        client, "accounts.preview", cli="claude", way="env", names=sorted(work["sets"])
+    )
+    assert by_hand == drafted
+    assert _call(client, "accounts.preview", cli="claude", way="env") == {"serves": []}
+    _refused(client, 400, "accounts.preview", cli="claude", way="nothing")
+    for name in [42, {"A": "1"}]:
+        _refused(client, 400, "accounts.preview", cli="claude", way="env", names=[name])
     _refused(
         client,
         409,

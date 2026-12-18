@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://humanfia.ai/hmz/harnessdriver/harness-driver.schema.json",
   "title": "hmz.toml of a harness driver",
-  "description": "The hmz.toml at the root of a harness driver's directory, or of the one top-level directory of its archive, read as TOML. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
+  "description": "The hmz.toml at the root of a harness driver's directory, or of the one top-level directory of its archive, read as TOML. Project sources in .hmz/harnessdrivers require explicit installation as a copy without symbolic links. Keys not stated here are ignored, so that a file written for a later hmz of the same format reads in this one.",
   "type": "object",
   "required": ["format", "type", "id", "name", "driver"],
   "properties": {
@@ -16,7 +16,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the one of the workspace (.hmz/harnessdrivers) wins over the user's, the user's over a flowverse's, and a flowverse's over hmz's own (hmz.harnessdrivers.builtin)."
+      "description": "The harness: what -a <role>=<id>/<model> names. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own (hmz.harnessdrivers.builtin)."
     },
     "name": {
       "type": "string",
@@ -37,10 +37,10 @@
       "items": {
         "type": "string",
         "minLength": 1,
-        "description": "A PEP 508 requirement."
+        "description": "A PEP 508 requirement without a local file or path reference."
       },
       "default": [],
-      "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of the process that drives the CLI, after hmz's own; installed by hmz harness-drivers install, or by the first turn of the driver."
+      "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of the process that drives the CLI, after hmz's own; installed by hmz driver harness install, or by the first turn of the driver."
     },
     "requires-python": {
       "type": "string",

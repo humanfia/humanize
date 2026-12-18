@@ -32,7 +32,7 @@ Every text here is one of :mod:`hmz.words`, said as it is drawn rather than as t
 read, so that a language chosen is the language of the next thing drawn.
 """
 
-# The pages are the mixins of `pick`, and what they share is that module's own.
+# The pages are the mixins of `pick`, and what they share is that package's own.
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations
@@ -59,44 +59,46 @@ from hmz.words import LANGUAGES, speak, t
 from . import humanfia, own
 from .chats import Archived
 from .dropdown import Value
-from .pick import (
+from .pick.agents import Agent, complete
+from .pick.backups import Backups
+from .pick.calls import (
+    _UNREACHED,
+    LOCAL_DAEMON,
+    _machine_wide,
+    _rpc,
+    agents_here,
+    keeps_here,
+    kept_here,
+)
+from .pick.daemons import Daemons
+from .pick.machines import Machines
+from .pick.marks import (
+    _DOT,
+    _DROPS,
+    _NO,
+    _OPENS,
+    _YES,
+    Drop,
+    _chip,
+    _shade,
+    _shortly,
+    bad,
+    switched,
+)
+from .pick.nous import NousPage
+from .pick.pages import (
     _ACCOUNTS,
     _BACKUP,
     _DAEMONS,
     _DIRECTORY,
-    _DOT,
-    _DROPS,
     _EVERYWHERE,
     _MACHINES,
-    _NO,
     _NOTIFICATIONS,
     _NOUS,
-    _OPENS,
-    _UNREACHED,
-    _YES,
-    LOCAL_DAEMON,
-    Action,
     Adjusted,
-    Agent,
-    Backups,
-    Daemons,
-    Drop,
-    Key,
-    Machines,
-    NousPage,
-    Providers,
-    _chip,
-    _machine_wide,
-    _rpc,
-    _shade,
-    _shortly,
-    agents_here,
-    bad,
-    complete,
-    keeps_here,
-    kept_here,
-    switched,
 )
+from .pick.providers import Providers
+from .pick.sheet import Action, Key
 from .usage import Spends
 
 if TYPE_CHECKING:

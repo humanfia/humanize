@@ -481,22 +481,22 @@
    "text": "put an archived chat back in the list"
   },
   {
-   "wants": "summary of `hmz chat delete CHAT`: delete a chat and the sessions it kept, for good",
+   "wants": "summary of `hmz chat rm CHAT`: delete a chat and the sessions it kept, for good",
    "where": "command summary in a --help listing",
    "text": "permanently delete a chat and its harness sessions"
   },
   {
-   "wants": "paragraph for `hmz chat delete`: asks before deleting unless `--yes` is given; where standard input is not a terminal it deletes nothing without `--yes`; a deleted chat cannot be brought back. Keep the backticks.",
+   "wants": "paragraph for `hmz chat rm`: asks before deleting unless `--yes` is given; where standard input is not a terminal it deletes nothing without `--yes`; a deleted chat cannot be brought back. Keep the backticks.",
    "where": "paragraph of --help, one or two sentences, at most 30 words",
    "text": "Asks before deleting unless `--yes` is given; without a terminal on standard input it deletes nothing without `--yes`. A deleted chat cannot be brought back."
   },
   {
-   "wants": "the -y/--yes switch of `hmz chat delete`: delete without asking",
+   "wants": "the -y/--yes switch of `hmz chat rm`: delete without asking",
    "where": "option description, lower case start, no full stop, at most 30 words",
    "text": "delete without asking"
   },
   {
-   "wants": "what `hmz chat delete` prints as text: nothing on standard output; the question on standard error",
+   "wants": "what `hmz chat rm` prints as text: nothing on standard output; the question on standard error",
    "where": "sentence in the Output section of --help, at most 30 words",
    "text": "Prints nothing on standard output, and asks the question on standard error."
   },
@@ -516,17 +516,17 @@
    "text": "delete a chat from a script without being asked"
   },
   {
-   "wants": "refusal of `hmz chat delete` without `--yes` when standard input is not a terminal: nobody is at a terminal to ask; pass `--yes` to delete. Keep the backticks.",
+   "wants": "refusal of `hmz chat rm` without `--yes` when standard input is not a terminal: nobody is at a terminal to ask; pass `--yes` to delete. Keep the backticks.",
    "where": "one line on standard error, sentence with full stop",
    "text": "Nobody is at a terminal to ask; pass `--yes` to delete."
   },
   {
-   "wants": "what `hmz chat delete` says when the person answered no: chat {id} was not deleted. Keep {id}.",
+   "wants": "what `hmz chat rm` says when the person answered no: chat {id} was not deleted. Keep {id}.",
    "where": "one line on standard error, sentence with full stop",
    "text": "Chat {id} was not deleted."
   },
   {
-   "wants": "second sentence of the question `hmz chat delete` asks at the terminal, after `Delete {name}?`: it cannot be brought back",
+   "wants": "second sentence of the question `hmz chat rm` asks at the terminal, after `Delete {name}?`: it cannot be brought back",
    "where": "one sentence with full stop, shown before [y/N]",
    "text": "It cannot be brought back."
   },
@@ -860,6 +860,5 @@
    "where": "what an example command does, lower case start, no full stop",
    "text": "continue a harness session of Codex with another model, and send the new chat a message"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

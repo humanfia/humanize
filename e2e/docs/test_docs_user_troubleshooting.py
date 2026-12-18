@@ -108,11 +108,11 @@ def test_the_launch_window_says_each_startup_error() -> None:
     reel.save()
 
 
-def test_a_line_is_refused_before_anything_runs(world: World) -> None:
+def test_a_run_names_a_cli_that_is_not_installed(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

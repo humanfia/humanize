@@ -11,11 +11,11 @@ a folder, and prints the notifications of a workspace it attaches to. Then point
 script at a daemon on another machine.
 
 Any language that can start a process and read and write lines can do the same. From Python,
-use the SDK instead: see [Drive Humanize from Python](/tutorials/drive-from-python).
+use the SDK instead: see [Drive Humanize from Python](drive-from-python.md).
 
 ## What you need
 
-- Humanize installed, so that `hmz` is on your `PATH`. See [Install and update](/user/install).
+- Humanize installed, so that `hmz` is on your `PATH`. See [Install and update](../user/install.md).
 - Node 18 or newer. The script uses only Node's own modules.
 - A project folder. This tutorial uses `~/shop`.
 
@@ -91,7 +91,7 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const hello = await call('session.hello', {
-  protocol: '4.1.0',
+  protocol: '4.9.0',
   client: { name: 'shop-client', kind: 'sdk' },
 })
 console.log(`hello: hmz ${hello.version}, protocol ${hello.protocol}, device ${hello.device}`)
@@ -103,7 +103,7 @@ says `sdk`, as the Python SDK does. `name` is yours to choose.
 
 The daemon admits a client of its own major version and a minor version no newer than its own.
 Any other is refused with error `426`, and its `data` holds the daemon's `protocol`. See
-[Versions](/reference/daemon#versions).
+[Versions](../reference/daemon.md#versions).
 
 ## 4. Ask what the daemon serves, and read something
 
@@ -112,6 +112,12 @@ and its errors. The same document is
 [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json)
 in the repository. Parameters go by name. `runs.list` reads the epics written down in a
 workspace, which is a folder on the daemon's machine.
+
+To parse `-a` and `-e` values, call `flows.parse` with `agents` and `envs` arrays and
+an optional `workspace`. It takes no flow name and loads no flow. To check a flow,
+use `flows.check`. Bare names search user and installed flows. A workspace flow
+needs `@local/<id>` or a path. A read-only Ai-chan session cannot use `flows.get`,
+`flows.check` or `flows.params` with `@local/` flows, paths or repository refs.
 
 Add to `client.mjs`:
 
@@ -160,8 +166,8 @@ node client.mjs
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.1.0, device local
-discover: 153 methods
+hello: hmz 0.0.0, protocol 4.9.0, device local
+discover: 156 methods
 runs: 0 epics in /Users/alex/shop
 event: welcome
 event: clients
@@ -184,7 +190,7 @@ git; yours prints the version you installed.
 
 ## 7. Reach another machine
 
-Give the script a [route](/reference/daemon#routes) and it reaches another daemon. The script
+Give the script a [route](../reference/daemon.md#routes) and it reaches another daemon. The script
 does not change: `hmz daemon connect --stdio --route` opens the route, and your lines go
 through it. The workspace is a folder on that daemon's machine, so pass it too.
 
@@ -195,11 +201,14 @@ node client.mjs ssh://alex@studio /home/alex/shop
 ```
 
 Over TCP, the route is wrapped in TLS 1.3 keyed by a named secret of that daemon. On
-`studio`, make one for your client, and listen on a port:
+`studio`, listen on a port, then make a secret for your client from another terminal there:
 
 ```sh
-hmz daemon secrets generate shop-client
 hmz daemon serve --listen tcp://0.0.0.0:41817
+```
+
+```sh
+hmz secret create shop-client
 ```
 
 Then, on your machine, hand the script the secret it printed:
@@ -209,8 +218,8 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 ```
 
 ```text
-hello: hmz 0.0.0, protocol 4.1.0, device shop-client
-discover: 153 methods
+hello: hmz 0.0.0, protocol 4.9.0, device shop-client
+discover: 156 methods
 runs: 0 epics in /home/alex/shop
 event: welcome
 event: clients
@@ -229,7 +238,7 @@ event: gone
 ```
 
 The device is now `shop-client`, the name of the secret. See
-[Connect to other machines](/user/daemons) for routes, listeners and secrets.
+[Connect to other machines](../user/daemons.md) for routes, listeners and secrets.
 
 ## 8. Before you write
 
@@ -248,7 +257,7 @@ answers what it answered the first time, and does not do it twice.
 
 ## Next
 
-- [Daemon and wire](/reference/daemon): routes, secrets, lines and versions.
+- [Daemon and wire](../reference/daemon.md): routes, secrets, lines and versions.
 - [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json):
   every method and notification.
-- [Drive Humanize from Python](/tutorials/drive-from-python): the same work through the SDK.
+- [Drive Humanize from Python](drive-from-python.md): the same work through the SDK.

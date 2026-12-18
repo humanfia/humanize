@@ -3,21 +3,27 @@
 Every line here is the command itself (`hmz.cli.main`) reaching this machine's daemon over its
 socket: the chat started on a host of its own, its turn followed and its answer printed, and
 the chat then written down for `list`, `show`, `rename`, `fork`, `archive` and `delete` to
-find by its id. The same is then asked through `hmz.sdk.client.Client.chats`.
+find by its id -- run as a program where a signal is to end it. The same is then asked
+through `hmz.sdk.client.Client.chats`.
 """
 
 from __future__ import annotations
 
 import json
+import signal
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, machine
+from hmz import cli
 from hmz.model.figures import money
+from hmz.places import machine
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, MODEL, install, started
+from tests.integration.doubles_daemon import until
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -165,6 +171,43 @@ def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     assert started(tmp_path) == []
 
 
+def test_a_signal_leaves_the_turn_to_its_host_which_carries_it_on(
+    project: Path,
+) -> None:
+    # A turn that goes on until it is told to, in the project, where it says it began.
+    waits = [["sh", "-c", "touch began; while [ ! -e go ]; do sleep 0.05; done"]]
+    # In a process of its own, as it is typed, which the signal ends.
+    line = ["chat", "start", "--json", "-a", AGENT, f"run: {json.dumps(waits)}"]
+    chatting = subprocess.Popen(
+        [sys.executable, "-m", "hmz", *line],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert until((project / "began").exists)
+        chatting.send_signal(signal.SIGINT)
+        out, err = chatting.communicate(timeout=60)
+    finally:
+        chatting.kill()
+        chatting.wait()
+        # The turn told to go on to its end, however the command ended.
+        (project / "go").touch()
+
+    assert (chatting.returncode, out, err) == (128 + signal.SIGINT, "", "")
+    with Client.local() as client:
+        # Left, not stopped: still held by its host, which carries the turn to its answer.
+        (chat,) = client.chats.list(workspace=str(project.resolve())).chats
+        try:
+            assert chat.slot
+            with client.chats.follow(chat.workspace, chat.slot) as turn:
+                assert turn.wait() == json.dumps([[0, "", ""]])
+        finally:
+            # Ended, as the command would have: a host left holding it outlives the daemon
+            # of the test, on a thread of this process, into the tests after it.
+            client.chats.rest(chat.id)
+
+
 def test_the_agent_is_the_one_remembered_where_none_is_given(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -198,9 +241,9 @@ def test_a_chat_is_renamed_forked_archived_and_deleted_by_its_id(
     assert _json(capsys, "list", "-q", "parser")["total"] == 2
 
     # Nobody is at a terminal here, so nothing is asked and nothing deleted without a yes.
-    assert cli.main(["chat", "delete", fork]) == 1
+    assert cli.main(["chat", "rm", fork]) == 1
     assert "`-y`" in capsys.readouterr().err
-    assert _json(capsys, "delete", "--yes", fork) == {"deleted": fork}
+    assert _json(capsys, "rm", "--yes", fork) == {"deleted": fork}
     assert _json(capsys, "show", fork, status=1) == {
         "error": {"code": 404, "message": f"There is no chat {fork}."}
     }

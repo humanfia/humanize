@@ -11,11 +11,11 @@ by the daemon from then on.
 from __future__ import annotations
 
 import contextlib
-import datetime
 import os
 from typing import TYPE_CHECKING
 
 from hmz.model import Refused
+from hmz.model.accounts import overdue
 
 from .families.accounts import Account
 from .families.flows import Model
@@ -33,9 +33,6 @@ _MISSING = 404
 
 #: The code a daemon says a harness that would not say what it runs with.
 _SILENT = 502
-
-#: How long what a harness said it runs is taken as what it runs: what the daemon asks again.
-_STALE = datetime.timedelta(days=7)
 
 
 def _local() -> Client:
@@ -99,6 +96,7 @@ class Accounts:
             models=tuple(one.name for one in models),
             asked=asked,
             serves=(),
+            usable=True,
         )
 
     def make(
@@ -245,12 +243,10 @@ class Accounts:
     def stale(self, cli: str, provider: str = "") -> bool:
         """Whether `models` is to be asked again: never asked, or asked over a week ago."""
         try:
-            when = datetime.datetime.strptime(
-                self.asked(cli, provider), "%Y-%m-%dT%H:%M:%SZ"
-            ).replace(tzinfo=datetime.UTC)
+            when = self.asked(cli, provider)
         except ValueError:
             return True
-        return datetime.datetime.now(datetime.UTC) - when > _STALE
+        return overdue(when)
 
     def ask(
         self, cli: str, provider: str = "", seconds: float | None = None

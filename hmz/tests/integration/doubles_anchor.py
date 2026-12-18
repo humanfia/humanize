@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor.controller import PROTOCOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -73,13 +74,22 @@ def stall_if(key):
 
 #: ssh's options that take a value; every other `-x` is a switch.
 _SSH = """
-note("ssh")
 args = sys.argv[1:]
+dump = False
 valued = set("BbcDEeFIiJLlmOoPpQRSWw")
 while args and args[0].startswith("-") and len(args[0]) > 1:
     flag = args.pop(0)
+    if flag == "-G":
+        dump = True
     if flag[1] in valued and len(flag) == 2:
         args.pop(0)
+if dump:
+    if real := os.environ.get("FAKE_SSH_CONFIG_READER"):
+        os.execv(real, [real, *sys.argv[1:]])
+    print("hostname", args[0])
+    print("controlmaster false")
+    sys.exit(0)
+note("ssh")
 fail_if_asked("ssh")
 if not args:
     sys.exit(255)
@@ -560,9 +570,6 @@ def echoing(host: str) -> Iterator[tuple[str, int]]:
 
 #: The JSON-RPC 2.0 code of a method the controller does not serve.
 METHOD_NOT_FOUND = -32601
-
-#: The protocol version a client of the controller says it speaks.
-PROTOCOL = "2.0.0"
 
 
 class RpcError(Exception):

@@ -24,7 +24,7 @@ from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
-from hmz.tui.pick import (
+from hmz.tui.pick.aichan import (
     AI_MARKS,
     AI_NEW,
     AiForgets,
@@ -166,7 +166,7 @@ class Conversations(OptionList):
         Args:
           follows: Follows one conversation in the log, as picking it from `/ai` does.
           news: Starts a new conversation, as **New** of `/ai` does.
-          asks: One `aichan.*` call of the daemon, as :func:`hmz.tui.pick.ai_chan` makes it.
+          asks: One `aichan.*` call of the daemon, as :func:`hmz.tui.pick.aichan.ai_chan` makes it.
           marks: Which are pinned and which unread; this interface's own for None.
           kept: Where they are kept from one opening of the interface to the next; the
             navigator's own file for None.

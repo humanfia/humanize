@@ -56,7 +56,7 @@ from .engine import registered
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
-    from hmz.coganchor.faking import ReflectiveTool
+    from hmz.model.reflective import ReflectiveTool
 
     from .asking import Block
     from .envs import Env, Machine
@@ -247,7 +247,7 @@ def read_only(path: str) -> Rule:
 
 
 def deny(path: str) -> Rule:
-    """A rule that keeps `path` from being touched at all."""
+    """A rule that keeps `path` from being read or written; under Landlock, not its metadata."""
     return Rule(path, Access.NONE)
 
 
@@ -279,15 +279,28 @@ type _Laid = tuple[str, ...]
 class Permission:
     """What an agent may touch: a preset, the network, and rules over them path by path.
 
-    The preset is where the rules start -- `read-only` reads the whole machine,
+    The preset is where the rules start -- `read-only` grants reads from `/`,
     `workspace-write` writes the workdir besides, `danger-full-access` writes everything --
     and `granular` follows it. Each rule matches its path and everything beneath it, and the
-    last that matches a path decides it; a path no rule matches is not touched at all. A
-    session that may write its workdir may write the temporary directories as well, and
+    last that matches a path decides it; a path no rule matches is neither read nor written.
+    A session that may write its workdir may write the temporary directories as well, and
     whatever the rules say, a harness keeps its own state, its sign-in and its temporary
     files. `network` is the network, the harness's own web search and fetching included, and
-    is independent of the rules. Left alone, an agent may change its workdir, read the rest
-    of the machine, and go online.
+    is independent of the rules. By default an agent may write its workdir, read
+    elsewhere and go online, subject to the fence's exclusions.
+
+    On each machine the fence excludes Humanize's credential stores, daemon secrets,
+    run records and cache from broad grants. The selected sign-in and this session's
+    own paths remain available. Landlock withdraws writes above protected stores while
+    keeping private scratch and independent deeper writes. Linux `auto` prefers
+    bubblewrap when needed to keep a requested write or when Landlock cannot list
+    an ancestor. With Landlock pinned or the only option, hmz names withdrawn
+    writes and their stores once per session, even for fenced Full access.
+
+    Landlock requires ABI 3 or later to prevent truncation. It leaves metadata
+    subject to the harness user's permissions. Even on read-only or denied paths
+    the agent can read metadata and change the mode, owner, times and extended
+    attributes wherever that user can.
 
     Whatever is granted, an agent's actions are never put to anybody for approval: every
     harness runs with approvals bypassed, or where a managed policy refuses that, in the most
@@ -670,7 +683,7 @@ class Outworlder(Agent, Protocol):
 
     @property
     def away(self) -> bool:
-        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz exec`."""
+        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz run`."""
         ...
 
     def on_outworlder_run(

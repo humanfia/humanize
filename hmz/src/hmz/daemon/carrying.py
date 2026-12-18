@@ -43,6 +43,7 @@ import traceback
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import where
+from hmz.coganchor import __version__
 
 if TYPE_CHECKING:
     import socket
@@ -53,6 +54,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "HOST_LOG",
+    "RELEASE",
     "Carrier",
     "Printed",
     "keeps",
@@ -60,6 +62,10 @@ __all__ = [
     "serves",
     "settles",
 ]
+
+#: The release at process start, even on a later dial after an update. A source tree
+#: without package metadata says 0.0.0 as in the daemon's session.hello.
+RELEASE = "0.0.0" if __version__ == "unknown" else __version__
 
 #: What a host process wrote while it held a run, in that run's epic: what the CLIs it
 #: started wrote straight to a descriptor, and every line :func:`logged` wrote.
@@ -164,6 +170,7 @@ class Carrier:
                 lambda message: _told(link, tag, message),
                 replay=said.get("replay", True) is not False,
                 since=_since(since),
+                linked=lambda: not link.closed,
             )
             self.ever = True
             return {"client": client}
@@ -184,7 +191,7 @@ class Carrier:
 
     def lets_go(self) -> int:
         """Lets every frontend go, and says how many there were."""
-        clients = [one["client"] for one in self._host.status()["clients"]]
+        clients = self._host.clients()
         for client in clients:
             self._host.detach(client)
         return len(clients)
@@ -289,7 +296,7 @@ def serves(
       link: The one link a daemon holds it by, after which there is no other; or None for a
         runner, which dials this machine's daemon, and dials again whenever that one has gone.
       slot: Which of the workspace's hosts this is: "" for its own, `chat:<hex>` for a chat's,
-        `exec:<hex>` for an `hmz exec`'s.
+        `exec:<hex>` for an `hmz run`'s.
     """
     from hmz.rpc import PROTOCOL, Peer
     from hmz.rpc.pipe import SocketPipe
@@ -361,7 +368,9 @@ class _Dialing:
 
         Waits a tick at most where it is not yet time to dial again.
         """
-        from hmz.rpc import Closed, Peer, RpcError, hello
+        from semver import Version
+
+        from hmz.rpc import Closed, Code, Peer, RpcError, hello
         from hmz.rpc.pipe import SocketPipe
 
         wait = self._next - time.monotonic()
@@ -370,6 +379,13 @@ class _Dialing:
             return None
         try:
             one = where.connects(where.at(), _DIALING)
+        except where.NotOurs as why:
+            # Another user's listener, where this user's daemon was: said once, and asked
+            # again only long after, as a daemon refusing the runner is.
+            if not self._refused:
+                logged(f"the daemon's socket is refused: {why.strerror}")
+            self._refused = True
+            return self._again(refused=True)
         except OSError:
             # Nobody is there: the runs wait for the next daemon.
             return self._again()
@@ -387,24 +403,41 @@ class _Dialing:
                     "pid": said["pid"],
                     "started": said["started"],
                     "protocol": said["protocol"],
+                    "version": RELEASE,
                 },
                 timeout=_DIALING,
             )
         except RpcError as why:
             peer.close()
-            # A daemon that refuses it -- of another protocol, or holding this slot already --
-            # is asked again long after, rather than every moment.
-            if not self._refused:
-                logged(f"the daemon refused this runner: {why.message}")
-            self._refused = True
-            return self._again(refused=True)
+            # Whatever that daemon attached before it refused is let go of with its link.
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
+            refused = why
         except (Closed, TimeoutError, OSError):
             peer.close()
+            with contextlib.suppress(Exception):
+                carrier.lets_go()
             return self._again()
-        self._pause = _REDIALING
-        self._next = 0.0
-        self._refused = False
-        return peer
+        else:
+            self._pause = _REDIALING
+            self._next = 0.0
+            self._refused = False
+            return peer
+
+        # A refusal is an expected reply. Log it once, without a traceback.
+        if not self._refused:
+            message = f"the daemon refused this runner: {refused.message}"
+            if refused.code == Code.PROTOCOL_MISMATCH:
+                theirs = str((refused.data or {}).get("protocol", ""))
+                with contextlib.suppress(ValueError):
+                    if Version.parse(theirs) < Version.parse(said["protocol"]):
+                        message = (
+                            f"The daemon runs an earlier release of hmz (protocol {theirs}) "
+                            "and must be restarted to accept this runner."
+                        )
+            logged(message)
+        self._refused = True
+        return self._again(refused=True)
 
     def _again(self, *, refused: bool = False) -> None:
         """Puts the next dial off: longer each time a daemon is not there, up to a second."""
@@ -420,8 +453,9 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
 
     Done by the daemon for a runner that ended with a status other than 0, or that it found
     gone without having written that it ended: each epic and chat of the workspace written
-    since that runner started, that has no end and that no process holds, ended as `failed`,
-    and how its runner died written into its `host.log`.
+    since that runner started, whose last opening that runner's process made, that has no end
+    and that no process holds, ended as `failed`, and how its runner died written into its
+    `host.log`. One no record says that process opened is left unfinished.
 
     Args:
       workspace: The workspace the runner held runs of.
@@ -430,7 +464,10 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
     """
     from hmz.runtime import epic as kept
 
-    since = where.recorded(where.hosted(where.at(), workspace, slot)).get("started")
+    record = where.recorded(where.hosted(where.at(), workspace, slot))
+    since, pid = record.get("started"), record.get("pid")
+    if not isinstance(pid, int):
+        return
     began = float(since) if isinstance(since, int | float) else 0.0
     how = "" if status is None else f" (status {status})"
     for one in [*kept.epics(workspace), *kept.chats(workspace)]:
@@ -439,10 +476,14 @@ def settles(workspace: str, slot: str, status: int | None = None) -> None:
                 continue
         except OSError:
             continue
-        ran = kept.read(one)
-        if ran is None or ran.how or kept.going(one):
+        # Under its own lock, which nothing holds once its process went: one held, or that
+        # cannot be locked, may go on; one that ended, or was imported, is as it says; and
+        # one another process opened -- of another slot, or of another workspace kept under
+        # the same name -- is that process's to end.
+        if not kept.settled(one, "failed", pid=pid, workspace=workspace):
             continue
-        with contextlib.suppress(OSError):
-            kept.note(one, "ended", how="failed")
-            with (one / HOST_LOG).open("a", encoding="utf-8") as log:
-                log.write(f"the runner running this died{how}\n")
+        with (
+            contextlib.suppress(OSError),
+            (one / HOST_LOG).open("a", encoding="utf-8") as log,
+        ):
+            log.write(f"the runner running this died{how}\n")

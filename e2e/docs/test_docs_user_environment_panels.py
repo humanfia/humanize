@@ -21,7 +21,9 @@ from textual.widgets import OptionList
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL, write_flow
 from e2e.web.doubles_browser import go
-from hmz.tui.envs import Changes, Diff, Editing, Envs, Files
+from hmz.tui.envs.editor import Editing
+from hmz.tui.envs.pages import Changes, Envs, Files
+from hmz.tui.envs.sheets import Diff
 from tests.integration.doubles_tui import on, shows
 
 if TYPE_CHECKING:

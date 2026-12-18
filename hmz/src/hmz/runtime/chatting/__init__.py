@@ -18,7 +18,8 @@ its own -- or in a git worktree of it, where the chat was started in one -- and 
 written down in a record of its own, as a run's epic is (:mod:`hmz.runtime.epic`), and backed
 up as a run's is -- with no engine, no budget and no journal between them. The assistant is
 given every capability its harness has and the web besides, since a person talking to a coding
-agent expects what they would get at its own prompt.
+agent expects what they would get at its own prompt -- what its CLI remembers across sessions
+among it, which a flow's turns keep out (:attr:`hmz.coganchor.agents.config.AgentConfig.memory`).
 
 A chat is kept as it stands without anything being kept for it: the conversation's own files
 are in the chat's directory already, where every session a run opens keeps them in its epic,
@@ -32,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import math
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -385,7 +387,7 @@ class Chat:
         if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, wanted.name)[ASSISTANT]
+        driver = agent_drivers({ASSISTANT: said}, wanted.name, memory=True)[ASSISTANT]
         watch = getattr(driver, "watch", None)
         if callable(watch):
             for listener in self._listeners:
@@ -622,7 +624,7 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, named)[ASSISTANT]
+            driver = agent_drivers({ASSISTANT: said}, named, memory=True)[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
@@ -695,8 +697,7 @@ class Chat:
                     kind="chat",
                     agents=[_drove(said, driver.name)],
                     backup=backup,
-                    picked_up=carried,
-                    reopened=carried is not None,
+                    reopens=carried,
                     prefer=self._prefer,
                     permission=None
                     if self.permission in (None, PERMISSION)
@@ -1400,13 +1401,25 @@ class _Spending:
         """Nothing spent."""
         self._lock = threading.Lock()
         self._cost = 0.0
+        self._complete = True
         self._output_tokens = 0
         self._seconds = 0.0
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
-        """Adds what a turn spent since it last said, from whichever thread it says it on."""
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
+        """Adds what a turn spent since it last said, from whichever thread it says it on.
+
+        What could not all be priced leaves what the chat spent not known from then on.
+        """
         with self._lock:
             self._cost += cost
+            self._complete = self._complete and complete
             self._output_tokens += output_tokens
             self._seconds += duration
 
@@ -1419,6 +1432,7 @@ class _Spending:
                 cost=self._cost,
                 output_tokens=self._output_tokens,
                 duration=datetime.timedelta(seconds=self._seconds),
+                cost_complete=self._complete and math.isfinite(self._cost),
             )
 
 
@@ -1518,11 +1532,13 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
     """The chat to carry on, checked, and what its record said before it is opened again.
 
     Raises:
-      Refused: For one that is not a chat or is going on already, and for one that cannot be
-        continued here: another workspace's.
+      Refused: For one that is not a chat, for one another process holds (409), for one
+        whose record cannot be read now (503), and for one that cannot be continued here:
+        another workspace's.
     """
     from hmz.model import Refused
-    from hmz.runtime.epic import CHATTED, going, historical, journal, read
+    from hmz.model.epics import Liveness
+    from hmz.runtime.epic import CHATTED, historical, journal, liveness, read
 
     if resume is None:
         return None, None
@@ -1530,7 +1546,14 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
         raise Refused(
             f"{resume.name} worked in an earlier directory left in place by hmz migrate"
         )
-    ran = read(resume)
+    try:
+        ran = read(resume, strict=True)
+    except OSError as why:
+        raise Refused(
+            f"The record of chat {resume.name} cannot be read: {why.strerror or why}.",
+            code=503,
+            data={"unreadable": True},
+        ) from why
     # One an earlier hmz kept as an epic is no chat until it is moved.
     if ran is None or not ran.chat or journal(resume).name != CHATTED:
         raise Refused(f"{resume.name} is not a chat, so there is no chat to carry on")
@@ -1538,8 +1561,10 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
         raise Refused(
             f"{resume.name}: the chat cannot be continued here: it is of {ran.workspace}"
         )
-    if going(resume):
-        raise Refused(f"{resume.name} is going on already")
+    # Held by another process: carried on there. One that nothing can tell of is carried
+    # on here only by the process that takes its lock, as it is opened again.
+    if liveness(resume) is Liveness.RUNNING:
+        raise Refused(f"{resume.name} goes on in another process already", code=409)
     return resume, ran
 
 

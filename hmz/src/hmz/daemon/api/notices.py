@@ -67,7 +67,7 @@ def watched() -> Notices:
             from .workspaces import left, statuses
 
             # A host that went since the last look says how it stood as it went, over what
-            # it said while it was up: an `hmz exec`'s goes right after its epic ends.
+            # it said while it was up: an `hmz run`'s goes right after its epic ends.
             _held = Notices(lambda: {**statuses(), **left()})
             _held.start()
         return _held

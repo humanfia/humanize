@@ -20,7 +20,7 @@ three, the network has exactly one gate -- a proxy that passes a connection only
 the backend cannot run without.
 
 What cannot be fenced is refused rather than run wider. A Linux host with no backend that
-starts -- a kernel older than 5.13 or booted without Landlock, or older than 6.7 where the
+starts -- a kernel older than 6.2 or booted without Landlock, or older than 6.7 where the
 network is to be cut, and no bubblewrap -- or a Mac already inside a sandbox of its own
 enforces nothing, and :func:`enforceable` is what says so before a session is opened, having
 asked the controller (`fence.able`).
@@ -37,7 +37,10 @@ service is the same. Where the network is cut on Linux, TCP is cut by port rathe
 address: the proxy's port is reachable on any address, which is reachable by number only,
 there being no name resolution left inside the fence to find one. And where it is cut on a
 Mac, Seatbelt cannot tell loopback from every address when a socket is bound: a program
-inside may listen on every address, though it still connects to nothing but the proxy.
+inside may listen on every address, though it still connects to nothing but the proxy. Nor
+does Landlock govern a path's metadata: what may only be read, or not be reached at all, can
+still have its mode, owner, times and extended attributes changed, and what may not be
+reached its metadata read, as far as the user may.
 """
 
 from __future__ import annotations
@@ -76,14 +79,23 @@ __all__ = [
     "WRITE",
     "Fence",
     "able",
+    "bubblewrap_needs",
     "chosen",
     "enforceable",
     "inside",
     "landlocked",
     "natives",
     "needs",
+    "stores",
     "unheld",
 ]
+
+#: Relative to the directory of each kind on the machine drawing the fence.
+#: Shared with the standalone coganchor. A whole directory covers atomic replacements;
+#: its named stores are also protected if they are links leading outside it.
+_PRIVATE: Final[dict[str, list[str]]] = json.loads(
+    Path(__file__).with_name("private.json").read_text(encoding="utf-8")
+)
 
 #: What `sandbox.backend` may say: Landlock where it can hold a fence and bubblewrap otherwise,
 #: or one of them alone. What `coganchor` is passed as `--sandbox`.
@@ -419,15 +431,90 @@ def _under(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
 
+def _private_paths() -> Iterable[str]:
+    """Existing stores of a caller whose locations may differ from its controller's.
+
+    Raises:
+      OSError: Where one of a private daemon's could not be looked at
+        (:func:`hmz.places.private_roots`): the stores a fence keeps out are not guessed at.
+    """
+    from hmz.places import private_roots
+
+    private: list[tuple[str, Path]] = []
+    for kind, root, error in private_roots():
+        if error is not None:
+            raise error
+        private.append((kind, root))
+    return (one for one in _listed(_roots(private)) if Path(one).exists())
+
+
+def stores() -> tuple[str, ...]:
+    """Where Humanize's stores on this machine are, as this process names them, there or not.
+
+    Every store :data:`_PRIVATE` names in each directory of its kind this process names: the
+    settings, data, state and cache directories, this machine directory, an earlier release's
+    home and what one kept beneath the home, a Mac's desktop stores, and a private daemon's
+    own with the machine directory its process had before (:func:`hmz.places.private_roots`).
+    Each as named, its links not followed. What Humanize keeps clear of by what each is,
+    however a path names it, as it acts for an agent outside its fence
+    (:meth:`hmz.coganchor.beneath.Resolved.allowed`); the controller finds its own to keep
+    out of a fence's grants, and is told :func:`_private_paths` besides.
+
+    Nothing is made, and nothing there is judged: whether a store is there, and what it is, or
+    that it cannot be told, is for whoever looks at it as it judges.
+
+    Returns:
+      Their paths, each once.
+    """
+    from hmz.places import machine_path, private_roots
+
+    # One of a private daemon's that could not be looked at as well: whoever judges tells.
+    private = [(kind, root) for kind, root, _ in private_roots()]
+    return tuple(
+        dict.fromkeys(_listed([*_roots(private), ("machine", machine_path())]))
+    )
+
+
+def _roots(private: Iterable[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    """Each directory of a kind :data:`_PRIVATE` names stores in, as this process names it.
+
+    Args:
+      private: Those a private daemon of this process keeps (:func:`hmz.places.private_roots`).
+    """
+    from hmz.places import cache, config, data, former_homes, state
+
+    roots = [
+        ("config", config()),
+        ("data", data()),
+        ("state", state()),
+        ("cache", cache()),
+        ("home", Path.home()),
+        *(("former", path) for path in former_homes()),
+        *private,
+    ]
+    if sys.platform == "darwin":
+        roots.append(("macos", Path.home()))
+    return roots
+
+
+def _listed(roots: Iterable[tuple[str, Path]]) -> Iterable[str]:
+    """Each store :data:`_PRIVATE` lists in each directory of its kind, as named."""
+    return (str(root / name) for kind, root in roots for name in _PRIVATE.get(kind, ()))
+
+
 def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
     Read inside every fence, because Humanize's own supervisors run inside it: a turn under a
     provider is a plain cog supervising the CLI. An interpreter uv installed lives
     under the user's home, and a checkout installed in place is wherever it was checked out.
+    The interpreter is named as it is run as well as where it leads: a venv's `python` can
+    lead through links outside every prefix -- uv's, through the link it keeps for each minor
+    version -- and bubblewrap makes again only the links on the way to a path a fence names.
     """
     executable = Path(sys.executable).resolve()
     return (
+        sys.executable,
         sys.prefix,
         sys.base_prefix,
         sys.exec_prefix,
@@ -486,6 +573,11 @@ class Fence:
         by path. What another machine draws the same fence again from, around its own
         workdir and home: the paths are this machine's, and the rules are what they mean
         anywhere.
+      requested: The writes the rules asked for, including a writable workdir.
+      private: Private paths on this machine in addition to the controller's own stores.
+      stage: Where a supervisor keeps copies of the program's credentials that it answers
+        reads with, on this machine alone: a directory of the agent's own that no other
+        agent's fence reaches, granted to write as the scratch is -- or "" for the scratch.
       listen: TCP ports the program may bind while `online` is False: the one exact port a
         CLI that serves itself to its driver over loopback was told to listen on, never 0 and
         never a range. Binding is not a way out -- what is inside still connects to nothing
@@ -504,8 +596,13 @@ class Fence:
     tmp: str = ""
     drawn: tuple[tuple[str, str], ...] = ()
     listen: tuple[int, ...] = ()
+    requested: tuple[str, ...] = ()
+    private: tuple[str, ...] = ()
+    stage: str = ""
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "requested", _normal(self.requested))
+        object.__setattr__(self, "private", _normal(self.private))
         write = _normal(self.write)
         object.__setattr__(self, "write", write)
         object.__setattr__(
@@ -528,6 +625,8 @@ class Fence:
             drawn.append((_anchored(path), str(access)))
         object.__setattr__(self, "drawn", tuple(drawn))
         object.__setattr__(self, "listen", tuple(dict.fromkeys(self.listen)))
+        if self.stage and not Path(self.stage).is_absolute():
+            raise ValueError("a fence's stage is an absolute path, or empty")
 
     @classmethod
     def of(
@@ -586,8 +685,11 @@ class Fence:
         dots = _normal((workdir, *((cwd,) if cwd else ())))
         homed = _normal((home,))[0] if home else ""
         held = _compiled(drawn, dots=dots, home=homed)
-        writing: list[str] = []
-        if _deepest(held, dots[0]) == WRITE:
+        # Preserve the workdir's own grant if Landlock must drop a wider
+        # write, for example when the workdir is below the system temp.
+        writing = [dot for dot in dots if _deepest(held, dot) == WRITE]
+        requested = tuple(writing)
+        if dots[0] in writing:
             writing.extend(_temporary())
         # The home written as the home, and not as a workdir it happens to be inside.
         users = [one for one in drawn if one[0].partition("/")[0] != _WORKDIR]
@@ -600,9 +702,9 @@ class Fence:
         # Granted before the rules are set against them, so that a rule carves out what it
         # holds beneath them and loses to them at their own path: the deeper decides, and at
         # one depth the wider.
-        fence = cls(online=online, hosts=tuple(hosts), drawn=drawn).granting(
-            write=writing
-        )
+        fence = cls(
+            online=online, hosts=tuple(hosts), drawn=drawn, requested=requested
+        ).granting(write=writing)
         return fence._at(held).granting(  # noqa: SLF001 -- its own class's
             read=(*SYSTEM, *_developer(), *_ours(), *read),
             write=(*_written(), *write),
@@ -612,18 +714,20 @@ class Fence:
         """This fence with each path compiled rules land on held at their access.
 
         Shallowest first, so that each is set against what those above it already gave: a
-        level wider than that is granted, one narrower is carved out, and one the same needs
-        nothing.
+        level wider than that is granted and one narrower carved out. Keep explicit
+        writes even under another write that Landlock may have to withdraw.
         """
         fence = self
         for path in sorted(held, key=_depth):
             want, now = _rank(held[path]), _rank(fence.level(path))
-            if want > now:
-                fence = (
-                    fence.granting(write=[path])
-                    if LEVELS[want] == WRITE
-                    else fence.granting(read=[path])
+            if LEVELS[want] == WRITE:
+                fence = dataclasses.replace(
+                    fence,
+                    write=(*fence.write, path),
+                    requested=(*fence.requested, path),
                 )
+            elif want > now:
+                fence = fence.granting(read=[path])
             elif path in fence.write:
                 # Written at that very path, which a carve-out there could not take back.
                 continue
@@ -704,6 +808,22 @@ class Fence:
         return any(path not in minimum for path in self.write) and (
             not self.drawn or any(access == WRITE for _, access in self.standing)
         )
+
+    def protection(self, *, supervised: bool = False) -> tuple[Fence, dict[str, str]]:
+        """The effective grants and the stores costing requested paths their writes.
+
+        Helpers acting outside the wall must use the same policy as the
+        program inside it. A locally supervised mirror always uses Landlock.
+        Only the rules cross to a target, which resolves its own stores.
+        """
+        if self.open:
+            return self, {}
+        answer = _asked(policy=self, sandbox=LANDLOCK if supervised else chosen())
+        if why := answer.get("unheld"):
+            raise OSError(str(why))
+        if "policy" not in answer:
+            raise OSError("the controller did not return a protected fence")
+        return Fence.loads(json.dumps(answer["policy"])), answer.get("readonly", {})
 
     def reading(self) -> Fence:
         """This fence with nothing written but the minimum every program needs to run.
@@ -953,7 +1073,11 @@ class Fence:
 
     def dumps(self) -> str:
         """This fence as JSON, which is the fence object a turn is held to."""
-        return json.dumps(dataclasses.asdict(self), separators=(",", ":"))
+        fields = dataclasses.asdict(self)
+        for name in ("requested", "private", "stage"):
+            if not fields[name]:
+                del fields[name]
+        return json.dumps(fields, separators=(",", ":"))
 
     @classmethod
     def loads(cls, said: str) -> Self:
@@ -976,7 +1100,7 @@ class Fence:
         names = {one.name for one in dataclasses.fields(cls)}
         if unknown := set(held) - names:
             raise ValueError(f"not a fence's: {', '.join(sorted(unknown))}")
-        for name in ("read", "write", "keep", "deny", "hosts"):
+        for name in ("read", "write", "keep", "deny", "hosts", "requested", "private"):
             listed: object = held.get(name, [])
             if not isinstance(listed, list) or not all(
                 isinstance(one, str) for one in cast("list[object]", listed)
@@ -1002,8 +1126,9 @@ class Fence:
         )
         if not isinstance(held.get("online", True), bool):
             raise ValueError("a fence's online is true or false")  # noqa: TRY004
-        if not isinstance(held.get("tmp", ""), str):
-            raise ValueError("a fence's tmp is a path")  # noqa: TRY004
+        for name in ("tmp", "stage"):
+            if not isinstance(held.get(name, ""), str):
+                raise ValueError(f"a fence's {name} is a path")  # noqa: TRY004
         return cls(**held)
 
 
@@ -1019,8 +1144,9 @@ def enforceable(*, net: bool) -> bool:
       holds the network as well as the filesystem; on Linux, whether Landlock is here -- at an
       ABI that governs TCP where `net` is asked for, with the socket filter that shuts every
       other protocol loadable beside it, and a supervisor able to keep a listener on loopback
-      -- or bubblewrap starts here, with a network namespace of its own where `net` is asked
-      for. False where there is no `coganchor` for this machine, or it could not say.
+      -- or bubblewrap can create a PID namespace and mount a fresh `/proc` in it, plus
+      a network namespace where `net` is asked for. False where there is no `coganchor`
+      for this machine, or it could not say.
     """
     try:
         fs, cuts = able(chosen())
@@ -1103,10 +1229,17 @@ def natives() -> frozenset[str]:
 
 def _sandbox() -> dict[str, Any]:
     """`sandbox` out of this machine's settings, or nothing where it is not a mapping."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.read().get("sandbox")
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+
+
+def bubblewrap_needs(*, net: bool) -> str:
+    """What bubblewrap needs on either machine, including network isolation if requested."""
+    return "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount" + (
+        ", plus a private network namespace" if net else ""
+    )
 
 
 def needs(*, net: bool) -> str:
@@ -1131,11 +1264,12 @@ def needs(*, net: bool) -> str:
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
-        else "Landlock (Linux 5.13 or later, with landlock in its lsm= list)"
+        else (
+            "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list) "
+            "and seccomp"
+        )
     )
-    bwrap = "a bubblewrap (bwrap) that starts here" + (
-        ", with a network namespace of its own" if net else ""
-    )
+    bwrap = bubblewrap_needs(net=net)
     return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")
 
 
@@ -1174,6 +1308,12 @@ def _asked(*, policy: Fence | None = None, sandbox: str) -> dict[str, Any]:
 
     if binary.found() is None:
         raise FileNotFoundError(errno.ENOENT, "no coganchor is built for this machine")
+    if policy is not None:
+        # Every store of this caller's, judged by `coganchor` where the policy's links lead:
+        # a grant through a link reaches a store that its name does not.
+        policy = dataclasses.replace(
+            policy, private=(*policy.private, *_private_paths())
+        )
     return controller.shared().fence_able(
         policy=json.loads(policy.dumps()) if policy is not None else None,
         sandbox=sandbox,

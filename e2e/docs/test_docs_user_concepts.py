@@ -15,7 +15,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ def test_a_flow_is_run_from_the_command_line(world: World) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

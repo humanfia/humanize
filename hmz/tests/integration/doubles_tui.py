@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import html
+import inspect
 import json
 import os
 import re
@@ -47,8 +48,9 @@ from textual.widgets import OptionList
 from hmz.model.agents import NativeCommand
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
 
 if TYPE_CHECKING:
     import threading
@@ -166,6 +168,21 @@ def log(name, said):
 def say(**said):
     print(json.dumps(said), flush=True)
 
+def answering(text):
+    # What a turn's one request came to, as Claude Code streams it where asked to: opened,
+    # written, and closed with what it came to -- each turn's rise of the totals below.
+    request, streams = str(uuid.uuid4()), "--include-partial-messages" in sys.argv
+    if streams:
+        say(type="stream_event", event={"type": "message_start", "message": {
+            "id": request, "model": "MODEL",
+            "usage": {"input_tokens": 1000, "output_tokens": 1}}})
+    say(type="assistant", message={"id": request, "model": "MODEL",
+        "content": [{"type": "text", "text": text}],
+        "usage": {"input_tokens": 1000, "output_tokens": 200}})
+    if streams:
+        say(type="stream_event", event={"type": "message_delta",
+            "usage": {"output_tokens": 200}})
+
 log("started.jsonl", sys.argv[1:])
 flags = dict(zip(sys.argv, sys.argv[1:]))
 said = flags.get("--session-id") or flags.get("--resume") or "stand-in"
@@ -191,7 +208,7 @@ for line in sys.stdin:
     if message.get("type") == "control_response":
         given = message["response"]["response"].get("updatedInput") or {}
         answer = "picked " + " ".join((given.get("answers") or {}).values())
-        say(type="assistant", message={"content": [{"type": "text", "text": answer}]})
+        answering(answer)
         turns += 1
         say(type="result", subtype="success", result=answer, modelUsage={
             "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
@@ -229,7 +246,7 @@ for line in sys.stdin:
              "input": {"command": "foo\\\\ bar"}},
         ]})
     answer = "heard " + " then ".join(held)
-    say(type="assistant", message={"content": [{"type": "text", "text": answer}]})
+    answering(answer)
     turns += 1
     say(type="result", subtype="success", result=answer, modelUsage={
         "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
@@ -592,14 +609,23 @@ async def on[T](pilot: Pilot[None], sheet: type[T]) -> T:
     return held
 
 
-def rows(app: Humanize) -> list[str]:
-    """The ids of the rows the sheet on top lists, in order: the flows, the pages, the fields."""
-    listing = app.screen.query_one("#choices", OptionList)
-    return [str(one.id).removeprefix("=") for one in listing.options]
+def rows(app: Humanize, listing: str = "#choices") -> list[str]:
+    """The ids of the rows a list on the screen on top holds, in order.
+
+    Args:
+      app: The interface.
+      listing: The list, as a selector: the rows of a sheet -- the flows, the pages, the
+        fields -- unless it says otherwise.
+    """
+    held = app.screen.query_one(listing, OptionList)
+    return [str(one.id).removeprefix("=") for one in held.options]
 
 
 async def onto(pilot: Pilot[None], row: str, listing: str = "#choices") -> None:
     """Walks the cursor of a list on the screen on top on to one row, with the arrow keys.
+
+    Once the list holds the row: a page a worker draws, as a flow's own page is drawn after
+    enter on the flow, lists its rows a moment after the key that asked for it.
 
     Args:
       pilot: What drives the interface.
@@ -607,8 +633,9 @@ async def onto(pilot: Pilot[None], row: str, listing: str = "#choices") -> None:
       listing: The list, as a selector: the rows of a sheet unless it says otherwise.
     """
     app = _app(pilot)
+    await until(pilot, lambda: row in rows(app, listing), f"the row {row!r}")
     listed = app.screen.query_one(listing, OptionList)
-    ids = [str(one.id).removeprefix("=") for one in listed.options]
+    ids = rows(app, listing)
     at = ids.index(row)
     for _ in range(len(ids) + 1):
         if listed.highlighted == at:
@@ -649,20 +676,23 @@ async def picks(pilot: Pilot[None], row: str, value: str) -> None:
 async def leaves(pilot: Pilot[None], *, saving: bool = True) -> None:
     """Presses esc until every sheet is closed, saving or dropping what they hold when asked.
 
+    For as long as anything here waits, not a number of times: a sheet that saves what it
+    holds closes only once the save has finished, which a busy machine takes its time over.
+
     Args:
       pilot: What drives the interface.
       saving: Whether to answer the question about unsaved changes with save.
     """
     app = _app(pilot)
-    for _ in range(12):
-        if len(app.screen_stack) == 1:
-            return
+    deadline = time.monotonic() + PATIENCE
+    while len(app.screen_stack) > 1:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"could not leave a screen showing:\n{screen(app)}")
         if isinstance(app.screen, Confirms):
             await pilot.press(*(("enter",) if saving else ("down", "enter")))
         else:
             await pilot.press("escape")
         await pilot.pause()
-    raise AssertionError(f"could not leave a screen showing:\n{screen(app)}")
 
 
 def _app(pilot: Pilot[None]) -> Humanize:
@@ -711,7 +741,7 @@ class Chats:
         from hmz.runtime.chatting import Chat
 
         # The interface's one way to the daemon's chats, named rather than reached into.
-        real = vars(Humanize)["_chat_asked"]
+        real = inspect.getattr_static(Humanize, "_chat_asked")
         catalog = list(self.catalog)
 
         # A function rather than this bound method, so that the interface is handed to it.
@@ -745,7 +775,7 @@ def tell(app: Humanize, message: dict[str, Any]) -> None:
     a question asked as a form, pending, answered.
     """
     # The interface's one way in for what the runs say, named rather than reached into.
-    vars(Humanize)["_told"](app, message)
+    inspect.getattr_static(Humanize, "_told")(app, message)
 
 
 class Answers:

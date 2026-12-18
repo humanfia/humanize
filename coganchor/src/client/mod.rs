@@ -897,6 +897,11 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    let callback_socket = meta
+        .get("callback")
+        .and_then(Value::as_str)
+        .map(bytes)
+        .unwrap_or_default();
     Ok(pb::ExecStart {
         argv,
         program,
@@ -906,6 +911,7 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
         winsize,
         fence,
         sandbox,
+        callback_socket,
     })
 }
 

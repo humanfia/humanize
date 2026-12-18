@@ -10,8 +10,10 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import shlex
 import stat
+import threading
 import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
@@ -45,11 +47,11 @@ from hmz.coganchor.agents.event import (
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers import at
 from hmz.model.accounts import Provider
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import (
     Scripted,
@@ -61,7 +63,7 @@ from tests.unit.coganchor.agents.doubles_core import (
 from tests.unit.coganchor.agents.doubles_u5 import afar, carried
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from pathlib import Path
 
     from hmz.coganchor.launch import Launch
@@ -126,8 +128,10 @@ def test_a_meter_adds_one_hour_cache_writes_beside_the_kinds() -> None:
     meter = Meter()
     meter.spend(Usage({"cache_write": 10.0}, hour=4.0))
     meter.spend(Usage({"cache_write": 5.0}, hour=1.0))
+    # Which cache some writes went to, said once they were counted: no turn, and kept.
+    meter.spend(Usage(hour=2.0))
     assert dict(meter.spent()) == {"input": 0.0, "output": 0.0, "cache_write": 15.0}
-    assert meter.spent().hour == 5.0
+    assert meter.spent().hour == 7.0
 
 
 def test_a_meters_rate_is_over_the_window() -> None:
@@ -355,6 +359,22 @@ def test_subagents_fire_their_moments() -> None:
 
 
 # -- failures --------------------------------------------------------------------------
+
+
+def test_a_backend_whose_turn_will_not_start_fails_as_a_turn_that_could_not_run() -> (
+    None
+):
+    class Absent(Turns):
+        """A backend whose turn raises before it hands back anything to read."""
+
+        def _stream(
+            self, prompt: str, *, schema: type[BaseModel] | None = None
+        ) -> Iterator[Event]:
+            raise FileNotFoundError(2, "No such file or directory", "double")
+
+    with pytest.raises(Failed) as failed:
+        Scripted(session=Absent)("go")
+    assert failed.value.returncode == 127
 
 
 def test_a_failed_turn_raises() -> None:
@@ -634,6 +654,69 @@ def test_a_turn_cut_off_by_a_failure_answers_with_what_it_said() -> None:
     assert agent("go") == "so far"
 
 
+def test_closing_a_session_ends_its_turn_on_what_was_said() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        yield Event("text", "so far")
+        session.close()
+        # What closing does to the process the turn is running in.
+        raise Failed(-15, ["double"])
+
+    agent = Scripted(script=script)
+    said = heard(agent)
+    session = agent.new()
+    assert session("go") == "so far"
+    assert session.told == ["go"]
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+
+
+def test_closing_a_session_ends_the_pause_before_another_try() -> None:
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del session, prompt
+        yield Event("text", "so far")
+        # A rate limit, which is half a minute's pause before the next try.
+        raise Failed(1, ["double"], fault="throttled")
+
+    agent = Scripted(script=script)
+    session = agent.new()
+    pausing = threading.Event()
+
+    def told(_agent: AgentBase, _session: SessionBase | None, event: Event) -> None:
+        if event.kind == "notice":  # the pause, said as it starts
+            pausing.set()
+
+    agent.watch(told)
+    answered: list[str] = []
+    turn = threading.Thread(target=lambda: answered.append(session("go")), daemon=True)
+    turn.start()
+    assert pausing.wait(10)
+    session.close()
+    turn.join(10)
+    assert answered == ["so far"]
+    assert session.told == ["go"]
+
+
+def test_closing_a_session_while_its_stop_hook_decides_keeps_the_answer() -> None:
+    agent = Scripted()
+    said = heard(agent)
+    session = agent.new()
+
+    def keep_going(occasion: Occasion) -> Verdict:
+        del occasion
+        # Closed while the hook is still deciding whether to send the agent on.
+        session.close()
+        return Verdict(refused=True, because="go on")
+
+    agent.hooks.on(Moment.STOP, keep_going)
+    assert session("start") == "done"
+    assert session.told == ["start"]
+    assert [one.text for one in said if one.kind == "notice"] == [
+        "turn cut off: the session was closed"
+    ]
+
+
 # -- words put in mid-turn -------------------------------------------------------------
 
 
@@ -866,7 +949,7 @@ def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
 
     assert told.variable == "CLAUDE_CONFIG_DIR"
     assert told.rewrites == (".claude.json", "backups", "settings.json")
-    # As this machine has them: the controller carries them to the harness's.
+    # As this machine has them: the home built there links to those paths.
     assert told.skills == (("b", str(tmp_path / "b")),)
     assert told.merges == merges
     assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
@@ -1266,6 +1349,45 @@ def test_a_failed_goal_is_suppressed_when_asked() -> None:
         agent.pursue("x")
 
 
+def test_a_goal_or_turn_is_refused_on_the_thread_of_a_turn_still_being_taken() -> None:
+    """Whose attempt what the backend reports goes to would otherwise be the newcomer's."""
+
+    def told(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        session.tells("live")
+        yield Event(kind="text", text="working")
+        yield Event(kind="result", text="done")
+
+    session = Scripted(session=Steered, script=told).new()
+    turn = session.stream("x")
+    said = [next(turn)]
+
+    with pytest.raises(RuntimeError, match="still being taken"):
+        session.pursue("ship it")
+    with pytest.raises(RuntimeError, match="still being taken"):
+        next(session.stream("y"))
+    # And the turn under way is as it was, the name its backend gave it included.
+    assert session.named == "live"
+    said.extend(turn)
+    assert said[-1].text == "done"
+
+
+def test_a_goal_holds_its_conversation_unless_it_hands_it_to_a_turn() -> None:
+    """A watcher of a goal reaching for a turn is refused; a goal taken as a turn is not."""
+
+    class Nested(Steered):
+        def _pursue(self, objective: str) -> str:
+            return self(objective)
+
+    class Taken(Steered):
+        def _pursue(self, objective: str) -> str:
+            return self._goal_turn(objective)
+
+    with pytest.raises(RuntimeError, match="still being taken"):
+        Scripted(session=Nested).new().pursue("ship it")
+    assert Scripted(session=Taken).new().pursue("ship it") == "done"
+
+
 # -- the agent -------------------------------------------------------------------------
 
 
@@ -1373,6 +1495,21 @@ def test_runs_on_is_only_for_an_agent_that_has_opened_nothing() -> None:
     agent("go")
     with pytest.raises(RuntimeError, match="already opened a session"):
         agent.runs_on(None)
+
+
+def test_a_memory_kept_out_only_here_refuses_a_machine_whose_own_cli_runs_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """As the agent is made, and as it is put on a machine (`runs_on`)."""
+    monkeypatch.setattr(Scripted, "forgets_afar", False)
+    native = AnchoredConfig(anchor=AnchorConfig(target="ssh://box", native=True))
+    with pytest.raises(Unserved, match="memory"):
+        Scripted(AgentConfig(model="m", effort="", memory=False, machine=native))
+    Scripted(AgentConfig(model="m", effort="", machine=native))
+    agent = Scripted(AgentConfig(model="m", effort="", memory=False))
+    with pytest.raises(Unserved, match="memory"):
+        agent.runs_on(native)
+    assert agent.config.machine is None
 
 
 def test_a_clone_is_another_agent_set_up_the_same(tmp_path: Path) -> None:
@@ -1506,6 +1643,88 @@ def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
     assert f"CLAUDE_CONFIG_DIR/projects={kept}" in cog["bring"]
     assert not any(".credentials" in one for one in cog["bring"])
     assert "hmz." in cog["tell"]
+
+
+def _native(tmp_path: Path, backend: str, *kept: str) -> tuple[AgentBase, Provider]:
+    """An agent of the target's own CLI, under an account whose directory holds `kept`."""
+    team = Provider(cli=backend, name="team")
+    for one in kept:
+        (at(team) / one).parent.mkdir(parents=True, exist_ok=True)
+        (at(team) / one).write_text("{}")
+
+    class Signed(Scripted):
+        @property
+        def provider(self) -> Provider | None:
+            return team
+
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    machine = AnchoredConfig(anchor=anchor)
+    agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend=backend)
+    return agent, team
+
+
+@pytest.mark.parametrize(
+    ("backend", "kept", "left"),
+    [
+        # Cursor's own sign-in on a Mac keeps its token at `~/.cursor/auth.json`.
+        (
+            "cursor-agent",
+            ("home/cli-config.json", "user/.cursor/auth.json"),
+            "user/.cursor/auth.json",
+        ),
+        # Claude's `~/.claude.json`, not carried where no home of the account's is projected
+        # for the profile to place it in instead.
+        (
+            "claude",
+            ("user/.claude.json", "config/anthropic/token.json"),
+            "user/.claude.json",
+        ),
+        # OpenCode's home, which Humanize does not carry to the runtime, holding no
+        # credential: nothing of the account is carried.
+        ("opencode", ("home/auth.json.lock",), "home"),
+    ],
+)
+def test_a_native_turn_never_starts_under_an_account_it_cannot_carry(
+    tmp_path: Path, backend: str, kept: tuple[str, ...], left: str
+) -> None:
+    agent, team = _native(tmp_path, backend, *kept)
+
+    with pytest.raises(ValueError, match=re.escape(str(at(team) / left))):
+        agent.spawned([backend])
+
+
+@pytest.mark.parametrize(
+    ("backend", "kept", "projected"),
+    [
+        # Cursor's own sign-in on Linux, its token under XDG_CONFIG_HOME.
+        (
+            "cursor-agent",
+            ("home/cli-config.json", "config/cursor/auth.json"),
+            [("CURSOR_CONFIG_DIR", "home"), ("XDG_CONFIG_HOME", "config")],
+        ),
+        # Claude's, whose `~/.claude.json` the profile places inside the home projected
+        # beside it, and a lock left beside that file, which is no credential.
+        (
+            "claude",
+            ("home/.credentials.json", "user/.claude.json", "user/.claude.json.lock"),
+            [("CLAUDE_CONFIG_DIR", "home")],
+        ),
+    ],
+)
+def test_a_native_turn_projects_the_roots_that_carry_its_account(
+    tmp_path: Path,
+    backend: str,
+    kept: tuple[str, ...],
+    projected: list[tuple[str, str]],
+) -> None:
+    agent, team = _native(tmp_path, backend, *kept)
+
+    cog = agent.spawned([backend]).cog
+
+    assert cog is not None
+    assert sorted(cog["project"]) == sorted(
+        f"{variable}={at(team) / under}" for variable, under in projected
+    )
 
 
 def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:

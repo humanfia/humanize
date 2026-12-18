@@ -1,13 +1,8 @@
 """`harnessdrivers.*`: the harness drivers there are, installing one and removing one.
 
-A harness driver drives one coding agent CLI, the `claude` of `-a coder=claude/...`. Every
-harness driver package in every place -- this project's `.hmz/harnessdrivers`, the user's,
-those installed out of a flowverse and Humanize's own -- the one each id is answered by, the
-ones a nearer place hides and what was skipped with why. One by any name; installing a package
-with what it depends on, and removing an installed one. A URL is never answered with
-anything signed into it. Nothing is installed or removed while an epic runs anywhere on the
-machine. A call naming a workspace sees that workspace's `.hmz/harnessdrivers` as well as
-the machine's.
+Project packages in `.hmz/harnessdrivers` are listed from their manifests as skipped.
+Only drivers in user storage, installed flowverses and Humanize itself can answer a name.
+Returned URLs omit credentials. Installs and removals are refused while an epic runs.
 """
 
 from __future__ import annotations
@@ -83,13 +78,17 @@ def listed() -> dict[str, Any]:
     Looked for afresh, rather than as a harness is when a turn asks: a person asking after
     a package just put in place sees it.
     """
+    from hmz.runtime.envdriving.finding import project
     from hmz.runtime.harnessdriving import harnesses
 
     held = harnesses()
     return {
         "harness_drivers": [described(one) for one in held.harnesses],
         "shadowed": [described(one) for one in held.shadowed],
-        "skipped": [{"at": str(one.at), "why": one.why} for one in held.skipped],
+        "skipped": [
+            {"at": str(one.at), "why": one.why}
+            for one in (*held.skipped, *project("harness-driver"))
+        ],
     }
 
 
@@ -99,11 +98,14 @@ def _shown(name: str) -> dict[str, Any]:
     Raises:
       RpcError: 404, if no driver answers that name.
     """
+    from hmz.runtime.envdriving.finding import project
     from hmz.runtime.harnessdriving import harnesses
 
     held = harnesses()
     one = held.find(name)
     if one is None:
+        if sources := project("harness-driver", name):
+            raise RpcError(Code.NOT_FOUND, sources[0].why)
         raise RpcError(Code.NOT_FOUND, f"There is no harness driver {name}.")
     return described(one) | {
         "shadowed": [described(each) for each in held.shadowed if each.id == one.id]
@@ -140,7 +142,7 @@ def _within(workspace: str | None) -> AbstractContextManager[None]:
 
     The home directory's for a call that names none, as the flowverses' calls take it.
     """
-    from hmz import working_in
+    from hmz.places import working_in
 
     from .workspaces import place
 

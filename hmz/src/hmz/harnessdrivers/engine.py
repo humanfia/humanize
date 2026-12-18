@@ -37,7 +37,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, litellm_params, models, prices, providers, settings
+from hmz import settings
+from hmz.coganchor import backends, litellm_params, models, prices, providers
 from hmz.coganchor.agents._inputs import snapshot
 from hmz.coganchor.agents.acp import (
     _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode
@@ -117,6 +118,7 @@ from hmz.coganchor.agents.hooks import (
     answers,
     arriving,
 )
+from hmz.coganchor.agents.metering import Attempt
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.schemas import strict
 from hmz.coganchor.agents.session import (
@@ -132,12 +134,12 @@ from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import Fence, inside, natives
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (
     Action,
@@ -182,6 +184,7 @@ __all__ = [
     "AgentConfig",
     "AnchorConfig",
     "AnchoredConfig",
+    "Attempt",
     "Budget",
     "CommandSessionBase",
     "Event",
@@ -224,6 +227,7 @@ __all__ = [
     "backends",
     "elsewhere",
     "ended",
+    "fetched",
     "identifying",
     "inside",
     "label",
@@ -273,6 +277,37 @@ def loaded(said: str) -> dict[str, Any]:
     if not isinstance(held, dict):
         raise TypeError("expected an object saying what it runs")
     return cast("dict[str, Any]", held)
+
+
+def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
+    """One file of the machine an anchor reaches, as that machine has it.
+
+    For a driver whose CLI runs here for work on another machine, and reads its project's own
+    files there through this machine's mirror of it.
+
+    Args:
+      anchor: What reaches the machine the work is on.
+      path: The file, as that machine names it.
+
+    Returns:
+      What it holds, or None where nothing is there to read.
+
+    Raises:
+      ValueError: If that machine answered that the file cannot be read.
+      OSError: If it cannot be reached.
+    """
+    import errno
+
+    from hmz.coganchor.opened import Opened, TargetError
+
+    opened, _ = Opened.at(anchor)
+    with opened:
+        try:
+            return opened.read(path)
+        except TargetError as why:
+            if why.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
+                return None
+            raise ValueError(why.strerror) from why
 
 
 def rungs(profile: Profile, said: object) -> tuple[str, ...]:

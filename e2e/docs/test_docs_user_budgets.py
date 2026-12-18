@@ -2,7 +2,7 @@
 
 Each interface where a budget is set and read, as the page tells it: the Budget fields of the
 app's New epic page, the meters of an epic going and what the app says of one its budget
-ended; the terminal's budget sheet and the epic's own page with its meters; and `hmz exec`
+ended; the terminal's budget sheet and the epic's own page with its meters; and `hmz run`
 stopped by a limit, and warned of a cost limit over a model nobody prices. Run it by naming
 it: `uv run pytest e2e/docs/test_docs_user_budgets.py`.
 
@@ -25,8 +25,9 @@ from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
 from hmz.coganchor import prices
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
 from tests.homes import setting
 from tests.integration.doubles_tui import on, onto, screen, shows, until
 
@@ -276,7 +277,7 @@ def test_exec_is_stopped_by_its_budget(world: World) -> None:
             "sh",
             "-c",
             (
-                f"hmz exec -f {_FLOW} -a agent={AGENT}"
+                f"hmz run -f {_FLOW} -a agent={AGENT}"
                 " -p budget.output_tokens=300 -p budget.duration=10m"
                 f' "{_TASK}"; echo "exit status $?"'
             ),
@@ -291,7 +292,7 @@ def test_exec_says_a_cost_limit_cannot_hold_an_unpriced_model(world: World) -> N
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

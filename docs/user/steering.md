@@ -84,7 +84,7 @@ hmz epic say 'use the staging database'
 hmz epic say --to NeiKos 'skip the migration'
 ```
 
-Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz epic attach` follows the epic and shows the line when a session takes it. See [`hmz epic`](/reference/cli#hmz-epic) for `-w` and `--slot`, which name an epic elsewhere.
+Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz epic attach` follows the epic and shows the line when a session takes it. See [`hmz epic`](../reference/cli.md#hmz-epic) for `-w` and `--slot`, which name an epic elsewhere.
 
 ## Follow one epic from several interfaces
 
@@ -92,7 +92,7 @@ Connect any number of windows, web pages, and terminals to the same epic to talk
 
 ![The Frontends section of the epic panel, listing this page and a terminal](/shots/user-steering-frontends.svg)
 
-Each interface uses your login name and its type, such as `alex@tui` or `alex@web`. Set `name` in [settings.toml](/reference/settings) to replace the login name. Duplicate names get a number, such as `#2` or `#3`.
+Each interface uses your login name and its type, such as `alex@tui` or `alex@web`. Set `name` in [settings.toml](../reference/settings.md) to replace the login name. Duplicate names get a number, such as `#2` or `#3`.
 
 Every interface sees every line. A line, an answer or an epic started from another interface carries that interface's name. Each question takes one answer: the first answer wins, and other interfaces see who answered. Stopping the epic stops it everywhere.
 
@@ -120,7 +120,7 @@ Lines tagged **Flow** in the app or `flow's` in the terminal belong to the run a
 
 - Flows written with `hmz.flows` keep no board, so their epics show no **Board** tab and no board in the monitor.
 - The app does not show waiting lines. Check the terminal pins to see lines that have not been taken yet.
-- Sending a line never stops a run. To stop a run, see [Stop a run](/user/stopping).
-- To ask about a run without an agent hearing, [ask a side question](/user/side-questions). To answer a flow, see [Answer a flow's questions](/user/questions).
-- `hmz exec` has no prompt and takes no lines.
-- A flow can send a line into its own agent's running turn. See [Sessions and turns](/builder/turns).
+- Sending a line never stops a run. To stop a run, see [Stop a run](stopping.md).
+- To ask about a run without an agent hearing, [ask a side question](side-questions.md). To answer a flow, see [Answer a flow's questions](questions.md).
+- `hmz run` has no prompt and takes no lines.
+- A flow can send a line into its own agent's running turn. See [Sessions and turns](../builder/turns.md).

@@ -11,7 +11,7 @@ Start a flow on a large task with an eight-hour, twenty-dollar budget, then clos
 
 ## What you need
 
-- You have `hmz` and a coding agent set up, as in [Finish your first task in the terminal](/tutorials/first-task-terminal).
+- You have `hmz` and a coding agent set up, as in [Finish your first task in the terminal](first-task-terminal.md).
 - You have the `stateful_ralph` flow, installed the same way that tutorial installs `ralph_loop`. It saves its progress so you can resume a run.
 - You have a machine that stays on and awake. A reboot ends the epic.
 
@@ -75,7 +75,7 @@ You return to your shell while the epic runs in the background. Closing the term
 **Stop the flow and quit** ends the epic.
 :::
 
-In the app, closing the window, quitting Humanize Desktop, or closing the browser tab detaches automatically without stopping the epic. On Windows, epics run in WSL, which may shut down once the app has quit: see [Humanize Desktop](/user/desktop).
+In the app, closing the window, quitting Humanize Desktop, or closing the browser tab detaches automatically without stopping the epic. On Windows, epics run in WSL, which may shut down once the app has quit: see [Humanize Desktop](../user/desktop.md).
 
 ## 5. Get notified
 
@@ -83,7 +83,7 @@ Leave Humanize Desktop running to receive notifications. Closing its window hide
 
 ![The Notifications settings: the kinds Done, Failed, Stopped, Questions and Waiting, and System on](/shots/tutorials-overnight-run-app-notifications.svg)
 
-Keep `Done`, `Failed`, and `Stopped` checked and **System** on, as they are by default. Humanize Desktop shows a system notification when the epic ends. In a browser, click **Allow** first. See [Notifications](/user/notifications) for terminal options.
+Keep `Done`, `Failed`, and `Stopped` checked and **System** on, as they are by default. Humanize Desktop shows a system notification when the epic ends. In a browser, click **Allow** first. See [Notifications](../user/notifications.md) for terminal options.
 
 ## 6. Reattach to the epic
 
@@ -131,7 +131,7 @@ The agent's changes are in your working tree. Run `git diff` to review them befo
 
 ## Next
 
-- [Leave it running and come back](/user/leaving)
-- [Budgets](/user/budgets)
-- [Resume a run](/user/resuming)
-- [Read back, export and share a run](/tutorials/read-back-a-run)
+- [Leave it running and come back](../user/leaving.md)
+- [Budgets](../user/budgets.md)
+- [Resume a run](../user/resuming.md)
+- [Read back, export and share a run](read-back-a-run.md)

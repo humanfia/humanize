@@ -35,7 +35,7 @@ class Driver:
     name: str
     description: str
     origin: str
-    """`local`, `user`, `flowverse` or `builtin`: the place it is found in."""
+    """`user`, `flowverse` or `builtin`: the place it is found in."""
     verse: str
     """The flowverse it was installed out of, "" for any other place."""
     at: str
@@ -148,8 +148,8 @@ class EnvDrivers(Family):
         """Every driver, the ones a nearer place hides, and what was skipped.
 
         Args:
-          workspace: A workspace, as a whole path, whose `.hmz/envdrivers` counts too; None for
-            the home directory's.
+          workspace: The absolute workspace path whose `.hmz/envdrivers` sources are skipped.
+            None for the home directory.
         """
         return _kept(self._call("envdrivers.list", workspace=workspace))
 
@@ -181,7 +181,7 @@ class EnvDrivers(Family):
             on the daemon's machine, as a whole path, `git+<url>[@<ref>][#<dir>]` or an
             archive's `https://` URL.
           version: For one a flowverse lists, the version; None for the default.
-          workspace: A workspace, as a whole path, whose `.hmz/envdrivers` counts too.
+          workspace: The absolute workspace path whose `.hmz/envdrivers` sources are skipped.
           idem: The key this is done once under.
 
         Raises:

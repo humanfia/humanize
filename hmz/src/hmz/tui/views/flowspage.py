@@ -29,16 +29,11 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
-from hmz.tui import flows, humanfia
-from hmz.tui.pick import (
-    LOCAL_DAEMON,
-    bad,
-    declaration,
-    declared_of,
-    forget_declared,
-    iffy,
-    why_not,
-)
+from hmz.tui import humanfia
+from hmz.tui.flows import menu, questions, shelf, wording
+from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
+from hmz.tui.pick.marks import bad, iffy
 from hmz.tui.shell import Hints, View
 from hmz.words import t
 
@@ -50,17 +45,17 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.tui.flows import Flowverse, Installed, Offer, Version
+    from hmz.tui.flows.shelf import Flowverse, Installed, Offer, Version
 
 __all__ = ["VIEWS", "FlowsPage"]
 
 #: The lists of the page: the two tabs, one flowverse's flows, one flow's versions, and what
 #: one installed flow declares.
 INSTALLED, VERSES, VERSE, VERSIONS, ABOUT = (
-    flows.INSTALLED,
-    flows.VERSES,
-    flows.VERSE,
-    flows.VERSIONS,
+    menu.INSTALLED,
+    menu.VERSES,
+    menu.VERSE,
+    menu.VERSIONS,
     "about",
 )
 
@@ -110,20 +105,23 @@ def _fetched(one: Flowverse) -> str:
     or the archive downloaded. Said of this machine's flowverses alone, and "" for one never
     fetched and for one read where it stands on this machine, which nothing fetches.
     """
-    from hmz.model.verses import INDEX
-    from hmz.runtime.flowing.verses import downloaded, where
+    from pathlib import Path
 
+    from hmz.model.verses import fetched_at
+    from hmz.places import data
+
+    source = one.source or shelf.source_of(one.url)
+    if source not in (shelf.GIT, shelf.ARCHIVE):
+        return ""
     try:
-        kept = where(one.name) / INDEX
+        relative = fetched_at(one.name, one.url, resolve=Path.resolve)
     except ValueError:
         return ""
-    source = one.source or flows.source_of(one.url)
-    if source == flows.GIT:
+    kept = data() / relative
+    if source == shelf.GIT:
         stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]
-    elif source == flows.ARCHIVE:
-        stamped = [kept / downloaded(one.url)]
     else:
-        return ""
+        stamped = [kept]
     for each in stamped:
         try:
             moment = each.stat().st_mtime
@@ -172,7 +170,7 @@ class FlowsPage(Screen[None]):
         """
         super().__init__()
         self._page = page if page in (INSTALLED, VERSES) else INSTALLED
-        self._shelf = flows.Shelf(daemon)
+        self._shelf = shelf.Shelf(daemon)
         #: The flowverse and the flow of it being read, on the lists about one of them, and
         #: the installed flow opened.
         self._verse = ""
@@ -382,13 +380,13 @@ class FlowsPage(Screen[None]):
             about = t("No flows installed yet.") + t(
                 " A flow is what an epic runs. Install one from a flowverse."
             )
-            return rows, "\n".join([about, *flows.passed_over(self._shelf.skipped())])
+            return rows, "\n".join([about, *wording.passed_over(self._shelf.skipped())])
         behind = len(self._shelf.updates())
         about = t("{n} flows", n=len(offers))
         if behind:
             newer = t("{n} flows have a newer version", n=behind)
             about += f" · [$warning]{humanfia.SQUARE} {newer}[/]"
-        return rows, "\n".join([about, *flows.passed_over(self._shelf.skipped())])
+        return rows, "\n".join([about, *wording.passed_over(self._shelf.skipped())])
 
     def _verses(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
         """Every flowverse: how it stands, where it is, when it was fetched, what it holds."""
@@ -401,20 +399,20 @@ class FlowsPage(Screen[None]):
                 when = _fetched(one) if self._shelf.daemon == LOCAL_DAEMON else ""
                 self._stands[one.name] = (
                     when,
-                    flows.where_from(one.url, one.source),
+                    wording.where_from(one.url, one.source),
                 )
 
         def drawn(one: Flowverse, here: bool) -> str:  # noqa: FBT001 -- drawn per row
             said: list[str] = []
             when, whence = self._stands[one.name]
-            state = flows.standing(one)
+            state = wording.standing(one)
             if state in ("fetched", "edited"):
                 said.append(escape(f"{t(state)} {when}".rstrip()))
             else:
                 shade = "$error" if state == "broken" else "$warning"
                 said.append(_shade(shade, t(state), here=here))
             said.append(escape(whence))
-            if origin := flows.origin_said(one):
+            if origin := wording.origin_said(one):
                 said.append(escape(origin))
             if one.error and one.url:
                 said.append(_shade("$error", escape(one.error), here=here))
@@ -432,7 +430,7 @@ class FlowsPage(Screen[None]):
             return f"{mark} [b]{escape(one.name.ljust(wide))}[/]  {about}"
 
         rows = [(one.name, partial(drawn, one)) for one in verses]
-        passed = flows.passed_over(self._shelf.passed())
+        passed = wording.passed_over(self._shelf.passed())
         if not verses:
             return rows, "\n".join([t("No flowverse yet."), *passed])
         about = t(
@@ -467,7 +465,7 @@ class FlowsPage(Screen[None]):
                     escape(t("{version} installed", version=held.version)),
                     here=here,
                 )
-            about = " · ".join(flows.flow_line(found)) if found is not None else ""
+            about = " · ".join(wording.flow_line(found)) if found is not None else ""
             mark = humanfia.SQUARE if newer else " "
             return (
                 f"{_shade('$warning', mark, here=here)} "
@@ -484,8 +482,8 @@ class FlowsPage(Screen[None]):
                     " · ".join(
                         part
                         for part in (
-                            flows.where_from(one.url, one.source),
-                            flows.origin_said(one),
+                            wording.where_from(one.url, one.source),
+                            wording.origin_said(one),
                         )
                         if part
                     )
@@ -509,7 +507,7 @@ class FlowsPage(Screen[None]):
             )
         if listed.error:
             said.append(bad(escape(listed.error)))
-        said.extend(flows.passed_over(listed.skipped))
+        said.extend(wording.passed_over(listed.skipped))
         return rows, "\n".join(said)
 
     def _versions(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
@@ -522,11 +520,11 @@ class FlowsPage(Screen[None]):
         wide = max((len(one.version) for one in versions), default=0)
 
         def drawn(one: Version, here: bool) -> str:  # noqa: FBT001 -- drawn per row
-            marks = flows.version_marks(one, held, default=default, listed=found)
+            marks = wording.version_marks(one, held, default=default, listed=found)
             said = escape("  ".join(marks))
             if held is not None and held.version == one.version:
                 said = _shade("$primary", said, here=here)
-            about = escape(" · ".join(flows.where_cut(one)))
+            about = escape(" · ".join(wording.where_cut(one)))
             return (
                 f"  [b]{escape(one.version.ljust(wide))}[/]  {said}  "
                 f"{_shade('$text-muted', about, here=here)}"
@@ -544,7 +542,7 @@ class FlowsPage(Screen[None]):
         )
         if found is None:
             return rows, said
-        return rows, "\n".join([said, *flows.about_flow(found, self._shelf)])
+        return rows, "\n".join([said, *wording.about_flow(found, self._shelf)])
 
     def _about(self) -> str:
         """What one installed flow is: its version, what it says of itself, and what it declares."""
@@ -765,7 +763,7 @@ class FlowsPage(Screen[None]):
             if mine and self._refused():
                 return
             sure = await self._interface().push_screen_wait(
-                flows.Removes(one.name, mine)
+                questions.Removes(one.name, mine)
             )
             if sure == "yes":
                 self._does(
@@ -781,7 +779,7 @@ class FlowsPage(Screen[None]):
         if held is None or self._refused():
             return
         named = called(held.verse, held.id)
-        sure = await self._interface().push_screen_wait(flows.Uninstalls(named))
+        sure = await self._interface().push_screen_wait(questions.Uninstalls(named))
         if sure == "yes":
             self._does(
                 t("Uninstalling {name}…", name=named),
@@ -793,7 +791,7 @@ class FlowsPage(Screen[None]):
         """Asks where a flowverse is and what to call it here, and fetches it."""
         from hmz.model.verses import plain
 
-        said = await self._interface().push_screen_wait(flows.Fetches())
+        said = await self._interface().push_screen_wait(questions.Fetches())
         if said is None:
             return
         url, name = said
@@ -809,7 +807,7 @@ class FlowsPage(Screen[None]):
     def _fetches(self) -> None:
         """Fetches the flowverse under the cursor, or the one open."""
         one = self._flowverse(self._verse if self._page == VERSE else self._row())
-        if one is not None and flows.fetchable(one):
+        if one is not None and shelf.fetchable(one):
             self._does(
                 t("Fetching {name}…", name=one.name),
                 partial(self._shelf.fetch, one.name),
@@ -841,7 +839,7 @@ class FlowsPage(Screen[None]):
         app = self._interface()
         try:
             said = await asyncio.to_thread(how)
-        except flows.FAILS as why:
+        except shelf.FAILS as why:
             self._busy = ""
             self._said = bad(escape(plain(str(why))))
             if self.is_attached:
@@ -851,7 +849,7 @@ class FlowsPage(Screen[None]):
         self._shelf.forgets()
         forget_declared()
         self._stands.clear()
-        app.post_message(flows.Flows.Told((f"[dim]{escape(said)}[/dim]",)))
+        app.post_message(menu.Flows.Told((f"[dim]{escape(said)}[/dim]",)))
         if not self.is_attached:
             return
         if self._page == ABOUT and self._offer(self._flow) is None:

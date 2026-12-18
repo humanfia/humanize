@@ -85,15 +85,21 @@ const TIOCSCTTY: libc::c_ulong = 0x2000_7461;
 #[cfg(not(target_os = "macos"))]
 const TIOCSCTTY: libc::Ioctl = libc::TIOCSCTTY;
 
-/// Starts the command `request` asks for, as exchange `id`. Errors the request itself makes
-/// (no `argv`, no `cwd`) are `EINVAL`; failing to start the program is that errno.
+/// Starts the command `request` asks for, as exchange `id`, its fence letting it reach the
+/// `callback` socket a native turn's relay allocated, where the cog gives one. Errors the
+/// request itself makes (no `argv`, no `cwd`) are `EINVAL`; failing to start the program is
+/// that errno.
 pub fn exec(
     id: u64,
     request: &Meta,
+    callback: Option<String>,
     exports: Arc<ExportTable>,
     outbox: Arc<dyn Outbox>,
 ) -> Result<Box<dyn Sink>, RemoteError> {
-    let request = Request::parse(request)?;
+    let request = Request {
+        callback,
+        ..Request::parse(request)?
+    };
     start(id, request, &*exports, outbox)
 }
 
@@ -107,7 +113,8 @@ trait Place {
         argv: &[OsString],
         program: Option<&OsString>,
         said: &Value,
-    ) -> Result<Vec<OsString>, RemoteError>;
+        sandbox: Option<&str>,
+    ) -> Result<Option<Vec<OsString>>, RemoteError>;
 }
 
 impl Place for ExportTable {
@@ -124,8 +131,9 @@ impl Place for ExportTable {
         argv: &[OsString],
         program: Option<&OsString>,
         said: &Value,
-    ) -> Result<Vec<OsString>, RemoteError> {
-        crate::fence::abroad::fenced(argv, program, said, self)
+        sandbox: Option<&str>,
+    ) -> Result<Option<Vec<OsString>>, RemoteError> {
+        crate::fence::abroad::fenced(argv, program, said, self, sandbox)
     }
 }
 
@@ -140,6 +148,8 @@ struct Request {
     fence: Option<Value>,
     /// The backend the fence is held with, where one is named.
     sandbox: Option<String>,
+    /// The socket a native turn's relay allocated, which the fence lets the command reach.
+    callback: Option<String>,
 }
 
 impl Request {
@@ -224,6 +234,7 @@ impl Request {
             winsize,
             fence,
             sandbox,
+            callback: None,
         })
     }
 }
@@ -253,11 +264,17 @@ fn start(
         .iter()
         .map(|(name, value)| (name.as_str(), to_os(&place.rewrite(value))));
     let env = compose_env(client_env, cwd.as_os_str(), request.tty);
-    if let Some(rules) = &request.fence {
-        argv = place.fenced(&argv, program.as_ref(), rules)?;
-        // `coganchor internal fence --policy=... -- PROGRAM`: the backend goes before its `--`.
-        if let (Some(sandbox), Some(at)) = (&request.sandbox, argv.iter().position(|w| w == "--")) {
-            argv.insert(at, format!("--sandbox={sandbox}").into());
+    // An open fence holds nothing: the command is started as it is, `program` and all.
+    if let Some(rules) = &request.fence
+        && let Some(fenced) =
+            place.fenced(&argv, program.as_ref(), rules, request.sandbox.as_deref())?
+    {
+        argv = fenced;
+        // `coganchor internal fence --policy=... -- PROGRAM`: the callback socket goes before
+        // its `--`.
+        if let (Some(callback), Some(at)) = (&request.callback, argv.iter().position(|w| w == "--"))
+        {
+            argv.insert(at, format!("--callback={callback}").into());
         }
         program = None;
         if argv.is_empty() {
@@ -775,15 +792,19 @@ mod tests {
             argv: &[OsString],
             _program: Option<&OsString>,
             said: &Value,
-        ) -> Result<Vec<OsString>, RemoteError> {
+            _sandbox: Option<&str>,
+        ) -> Result<Option<Vec<OsString>>, RemoteError> {
             if said == "refuse" {
                 return Err(RemoteError::errno(libc::EPERM));
+            }
+            if said == "open" {
+                return Ok(None);
             }
             let mut fenced: Vec<OsString> = vec!["sh".into(), "-c".into()];
             fenced.push("echo fenced; exec \"$@\"".into());
             fenced.push("fence".into());
             fenced.extend(argv.iter().cloned());
-            Ok(fenced)
+            Ok(Some(fenced))
         }
     }
 
@@ -1046,6 +1067,15 @@ mod tests {
         let mut meta = sh("true");
         meta.insert("fence".into(), Value::from("refuse"));
         assert_eq!(run(meta).0.err().unwrap().errno, libc::EPERM);
+        // An open fence holds nothing: started as it is, its program and its own argv[0].
+        let mut meta = crate::meta! {
+            "argv" => serde_json::json!(["chosen", "-c", "echo $0"]), "cwd" => "/tmp",
+        };
+        meta.insert("program".into(), Value::from("/bin/sh"));
+        meta.insert("fence".into(), Value::from("open"));
+        let (sink, out) = run(meta);
+        sink.unwrap();
+        assert_eq!(output(&out.closed(WAIT), Stream::Stdout), b"chosen\n");
     }
 
     #[test]

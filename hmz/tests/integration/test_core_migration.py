@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -14,8 +15,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import atomic, config, data, state
+from hmz import atomic
 from hmz.cli import main
+from hmz.model.machines import SPELLING
+from hmz.places import config, data, state
 from hmz.runtime import epic
 
 if TYPE_CHECKING:
@@ -69,6 +72,12 @@ def receipt() -> str:
     return json.loads((state() / "migration.json").read_text())["phase"]
 
 
+def _opens(humanize: object) -> int:
+    """The interface as opening it leaves it here: closed at once."""
+    del humanize
+    return 0
+
+
 def test_copy_consent_and_later_cleanup_are_separate(
     home: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -99,7 +108,11 @@ def test_copy_consent_and_later_cleanup_are_separate(
     assert "every machine sharing these paths" in told
     assert "later to clean up" in told
     assert receipt() == "copied"
-    assert tomllib.loads((config() / "settings.toml").read_text()) == {"a": 1}
+    # Written as a write writes it: in the spelling of now.
+    assert tomllib.loads((config() / "settings.toml").read_text()) == {
+        "a": 1,
+        "spelling": SPELLING,
+    }
     assert copied.read_text() == account.read_text()
     assert copied.stat().st_mode & 0o777 == 0o600
     assert not copied.with_name("outside").is_symlink()
@@ -128,7 +141,7 @@ def test_declining_the_automatic_offer_gives_one_hint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     old = put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         stderr = Terminal()
         patch.setattr(sys, "stdin", Terminal("n\n"))
@@ -270,6 +283,62 @@ def test_noninteractive_migrate_reports_once_and_never_takes_piped_consent(
     assert not (config() / "settings.toml").exists()
 
 
+def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr("hmz.cli.opens", _opens)
+    lock = state() / ".migration.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert main(["migrate"]) == 1
+        assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+        # The notice before the interface says nothing of it, and keeps out of the way.
+        assert main([]) == 0
+        assert "Another Humanize migration" not in capsys.readouterr().err
+    # Once a check has been written down, status is still not read past the lock, nor is a
+    # receipt that cannot be read.
+    assert main(["migrate"]) == 0
+    assert receipt() == "pending"
+    capsys.readouterr()
+    written = state() / "migration.json"
+    for kept in (written.read_text(), ""):
+        written.write_text(kept)
+        with lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            assert main(["migrate"]) == 1
+            assert capsys.readouterr().err == "Another Humanize migration is running.\n"
+
+
+def test_migrate_with_nobody_to_ask_that_cannot_take_the_lock_says_so(
+    home: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    put(home / ".hmz/settings.yaml", "a: 1\n")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr("hmz.cli.opens", _opens)
+    assert main(["migrate"]) == 0
+    assert receipt() == "pending"
+    capsys.readouterr()
+    # A lock nobody can open, whoever runs this: a directory in its place.
+    lock = state() / ".migration.lock"
+    lock.unlink()
+    lock.mkdir()
+
+    assert main(["migrate"]) == 1
+    told = capsys.readouterr().err
+    assert told.startswith("hmz migrate: ")
+    assert told.endswith("Run `hmz migrate` to continue later.\n")
+    # Nothing is asked of the lock before the interface where the check is written down.
+    assert main([]) == 0
+    assert capsys.readouterr().err == ""
+
+
 @pytest.mark.parametrize("terminal", [False, True])
 def test_paths_the_plan_keeps_do_not_trigger_migration(
     home: Path, monkeypatch: pytest.MonkeyPatch, terminal: bool
@@ -285,7 +354,7 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
         sys, "stdin", Terminal("yes\n") if terminal else io.StringIO("yes\n")
     )
     monkeypatch.setattr(sys, "stderr", tty)
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
 
     assert main([] if terminal else ["migrate"]) == 0
 
@@ -294,6 +363,22 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
     assert workspace.read_text() == "working files"
     assert old.read_text() == "old prompt\n"
     assert current.read_text() == "current prompt\n"
+
+
+def test_empty_fence_reservations_do_not_offer_a_migration(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = home / "earlier"
+    monkeypatch.setenv("HUMANIZE_HOME", str(old))
+    legacy = home / ".cache/humanize"
+    for path in (old, home / ".hmz", legacy / "litellm", legacy / "shadows"):
+        path.mkdir(parents=True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["migrate"]) == 0
+    assert "Earlier Humanize paths" not in capsys.readouterr().err
+    assert migration(monkeypatch, "yes\nyes\n")[0] == 0
+    assert not (state() / "litellm").exists()
+    assert (legacy / "shadows").is_dir()
 
 
 def test_no_earlier_paths_are_checked_once(
@@ -307,7 +392,7 @@ def test_no_earlier_paths_are_checked_once(
     # Normal startup uses the completed check. An explicit invocation can discover
     # paths that became visible since then.
     put(home / ".hmz/settings.yaml", "a: 1\n")
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\n"))
@@ -341,7 +426,7 @@ def test_a_new_humanize_home_reopens_the_automatic_check(
         assert capsys.readouterr().err == "Migration record: pending.\n"
         assert not (data() / "providers").exists()
 
-    monkeypatch.setattr("hmz.cli.opens", lambda: 0)
+    monkeypatch.setattr("hmz.cli.opens", _opens)
     with monkeypatch.context() as patch:
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\nno\n"))
@@ -452,8 +537,15 @@ def test_copied_flow_with_an_existing_project_cannot_resume(
         "flow": "sample",
         "workspace": str(workspace),
     }
-    put(old / epic.JOURNAL, json.dumps(began) + "\n").chmod(0o400)
-    journal = put(old / epic.RESUME, '{"t":"call","ref":"sample"}\n')
+    ended = {"event": "ended", "how": "stopped"}
+    put(old / epic.JOURNAL, json.dumps(began) + "\n" + json.dumps(ended) + "\n").chmod(
+        0o400
+    )
+    journal = put(
+        old / epic.RESUME,
+        '{"t":"journal","v":1}\n'
+        '{"t":"call","id":1,"parent":0,"digest":"d","seq":0,"ref":"sample"}\n',
+    )
     work = put(home / ".hmz/envs/project/clones/sample/work", "edited in the old run")
     assert epic.picks_up(old)
 

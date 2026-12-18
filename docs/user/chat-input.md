@@ -96,7 +96,7 @@ Humanize handles these commands itself and never passes them to the CLI.
 | `/resume`, `/epics` | Opens Search for the folder |
 | `/exit`, `/quit` | Opens the new epic page |
 | `/settings` | Opens Settings |
-| `/btw <question>` | Asks a [side question](/user/side-questions) in the panel |
+| `/btw <question>` | Asks a [side question](side-questions.md) in the panel |
 | `/flow <name> [task]` | Starts the flow |
 | `/prefer [native\|flow]` | Sets whether a shared `$` name runs the skill or the flow |
 
@@ -118,9 +118,9 @@ Type `/prefer` to see whether shared `$` names run the skill or the flow and whe
 
 ![The terminal interface after /prefer: $<name> runs the skill where it names both: native, from the settings file](/shots/user-chat-input-terminal-prefer.svg)
 
-To change the default for all chats on your machine, run `/settings general` and set **Chat prefers for $**, or set `chat.prefer` in [settings.toml](/reference/settings).
+To change the default for all chats on your machine, run `/settings general` and set **Chat prefers for $**, or set `chat.prefer` in [settings.toml](../reference/settings.md).
 
-See [Terminal commands and keys](/reference/tui) for the full list of Humanize commands (`/clear`, `/resume`, `/exit` and others).
+See [Terminal commands and keys](../reference/tui.md) for the full list of Humanize commands (`/clear`, `/resume`, `/exit` and others).
 
 ## From the command line
 
@@ -132,7 +132,7 @@ hmz chat start -a claude/claude-haiku-4-5 '!git log --oneline'
 
 ![hmz chat start, run with a !git log line: it prints the chat's id, the command, and the one commit](/shots/user-chat-input-cli.svg)
 
-`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz exec -f <name>` instead. See [The command line](/user/command-line).
+`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz run -f <name>` instead. See [The command line](command-line.md).
 
 ## What each CLI takes {#what-each-cli-takes}
 
@@ -155,5 +155,5 @@ Every other CLI, including LiteLLM, has no list of its own: Humanize passes each
 - Humanize stops any `!` command it runs after 10 minutes.
 - A chat's `/prefer` setting is saved with the chat and persists when you resume it.
 - Flow prompts never parse these prefixes. A flow prompt containing `/compact` sends that literal text to the agent.
-- An [Ai-chan](/user/ai-chan) conversation in the app has no Add menu and no completion list, and it refuses `/model` and `/effort`: her nous stays as picked when the conversation was made.
-- See [Skills](/user/skills) for how skills reach an agent, and [Nous](/user/nous) and [Effort and swarm mode](/user/efforts) for model, effort and account settings.
+- An [Ai-chan](ai-chan.md) conversation in the app has no Add menu and no completion list, and it refuses `/model` and `/effort`: her nous stays as picked when the conversation was made.
+- See [Skills](skills.md) for how skills reach an agent, and [Nous](nous.md) and [Effort and swarm mode](efforts.md) for model, effort and account settings.

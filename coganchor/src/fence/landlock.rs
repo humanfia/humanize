@@ -43,6 +43,9 @@ const FS_ABI1: u64 = (1 << 13) - 1;
 const FS_FILE: u64 = FS_EXECUTE | FS_WRITE_FILE | FS_READ_FILE | FS_TRUNCATE | FS_IOCTL_DEV;
 /// What "read" grants: open and list, and run what is there.
 const FS_READ: u64 = FS_EXECUTE | FS_READ_FILE | FS_READ_DIR;
+/// The first ABI that can govern truncating a file. Before it, a file that may only be read
+/// can still be emptied through its path, so no fence on paths is held with less.
+const FS_ABI: u32 = 3;
 
 // `LANDLOCK_ACCESS_NET_*`, ABI 4.
 const NET_BIND_TCP: u64 = 1 << 0;
@@ -97,18 +100,22 @@ pub fn abi() -> u32 {
     })
 }
 
-/// Whether a ruleset can be enforced here: ABI 1, or ABI 4 where it governs TCP.
+/// Whether a ruleset can be enforced here: ABI 3, or ABI 4 where it governs TCP.
 pub fn available(net: bool) -> bool {
-    abi() >= if net { NET_ABI } else { 1 }
+    abi() >= if net { NET_ABI } else { FS_ABI }
 }
 
-/// What this machine can fence: ABI 1 for paths; ABI 4, the socket filter and loopback
-/// supervision for the network too.
+/// What this machine can fence: ABI 3 and a seccomp filter for paths, the filter every wall
+/// holds ([`netfilter::process_program`]); ABI 4, the socket filter and loopback supervision
+/// for the network too.
 pub fn able() -> Able {
     static ABLE: OnceLock<Able> = OnceLock::new();
-    *ABLE.get_or_init(|| Able {
-        fs: available(false),
-        net: available(true) && netfilter::notifiable() && loopback::supervisable(),
+    *ABLE.get_or_init(|| {
+        let filtered = netfilter::filterable();
+        Able {
+            fs: available(false) && filtered,
+            net: available(true) && filtered && netfilter::notifiable() && loopback::supervisable(),
+        }
     })
 }
 
@@ -118,7 +125,7 @@ pub fn handled_fs(version: u32) -> u64 {
     if version >= 2 {
         mask |= FS_REFER;
     }
-    if version >= 3 {
+    if version >= FS_ABI {
         mask |= FS_TRUNCATE;
     }
     if version >= 5 {
@@ -159,6 +166,11 @@ impl Ruleset {
     /// A path that is not there, or cannot be reached to begin with, is left out rather than
     /// failing the call. On ABI 6 and later a signal, and a connection to an abstract Unix
     /// socket, cannot reach a process outside the ruleset.
+    ///
+    /// On every ABI the thread, and everything it starts, also cannot change another process's
+    /// resource limits, nor the priority of a process group or of a user's processes, which no
+    /// Landlock right governs ([`netfilter::process_program`]); where that filter cannot be
+    /// installed the call fails.
     pub fn restrict_self(&self) -> io::Result<()> {
         let version = abi();
         if (!self.connect_ports.is_empty() || !self.bind_ports.is_empty()) && !self.net {
@@ -171,7 +183,7 @@ impl Ruleset {
             let needs = if self.net {
                 format!("ABI {NET_ABI} to govern TCP")
             } else {
-                "Landlock".to_owned()
+                format!("ABI {FS_ABI} to govern truncation")
             };
             return Err(io::Error::other(format!(
                 "this kernel speaks Landlock ABI {version}; needs {needs}"
@@ -232,7 +244,7 @@ impl Ruleset {
         if unsafe { libc::syscall(NR_RESTRICT_SELF, ruleset.as_raw_fd(), 0u32) } < 0 {
             return Err(last_os_error("landlock_restrict_self"));
         }
-        Ok(())
+        netfilter::install_process_filter()
     }
 }
 

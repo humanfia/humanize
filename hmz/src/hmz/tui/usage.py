@@ -9,9 +9,6 @@ take rather than the letters they are, so that a language whose letters are two 
 keeps the column of values a column.
 """
 
-# The page is a mixin of `pick`'s, and what it shares is that module's own.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import textwrap
@@ -28,19 +25,10 @@ from hmz.words import t
 
 from . import humanfia
 from .dropdown import Value
-from .pick import (
-    _DOT,
-    _DROPS,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Key,
-    Pages,
-    _chip,
-    _rpc,
-    _shade,
-    bad,
-)
+from .pick.calls import LOCAL_DAEMON, _rpc
+from .pick.marks import _DOT, _DROPS, Drop, _chip, _shade, bad
+from .pick.pages import Pages
+from .pick.sheet import Action, Key
 
 __all__ = ["Spends"]
 
@@ -78,6 +66,11 @@ def _whose(*, every: bool) -> str:
     return t("Every folder") if every else t("This folder")
 
 
+def _cost(one: dict[str, Any]) -> str:
+    """What some epics cost, as money, marked as not exact where not every cost is known."""
+    return money(one["cost"], complete=one.get("cost_complete") is not False)
+
+
 def _figures(one: dict[str, Any]) -> str:
     """What some epics spent besides the money: how many, output tokens, agent time."""
     return (
@@ -109,7 +102,7 @@ class Spends(Pages):
         """What the page's card says: how far back it looks, and how much went."""
         if self._spent is None:
             return _days(self._range)
-        return f"{money(self._spent['whole']['cost'])}{_DOT}{_days(self._range)}"
+        return f"{_cost(self._spent['whole'])}{_DOT}{_days(self._range)}"
 
     def _usage_actions(self) -> list[Action]:
         """Nothing: the page holds nothing to save."""
@@ -190,24 +183,21 @@ class Spends(Pages):
         ended = ", ".join(f"{count} {how}" for how, count in spent["ended"].items())
         rows += [
             ("", t("Spent"), "", ""),
-            ("whole", money(whole["cost"]), "", f"{_figures(whole)}{_DOT}{ended}"),
+            ("whole", _cost(whole), "", f"{_figures(whole)}{_DOT}{ended}"),
             ("", t("Cost by day"), "", ""),
         ]
         top = max(one["cost"] for one in spent["days"]) or 1.0
         for one in reversed(spent["days"]):
             if one["runs"]:
                 bar = humanfia.BLOCK * max(
-                    bool(one["cost"]), round(_BAR * one["cost"] / top)
+                    bool(one["cost"]), round(_BAR * (one["cost"] / top))
                 )
                 rows.append(
                     (
                         f"day:{one['day']}",
                         one["day"],
                         "",
-                        (
-                            f"{bar}{' ' if bar else ''}{money(one['cost'])}{_DOT}"
-                            f"{_figures(one)}"
-                        ),
+                        f"{bar}{' ' if bar else ''}{_cost(one)}{_DOT}{_figures(one)}",
                     )
                 )
         rows.append(("", t("By flow"), "", ""))
@@ -217,10 +207,7 @@ class Spends(Pages):
                 f"flow:{one['flow']}",
                 one["flow"] or t("unknown"),
                 "",
-                (
-                    f"{money(one['cost'])}{_DOT}{one['cost'] / total:.0%}{_DOT}"
-                    f"{_figures(one)}"
-                ),
+                f"{_cost(one)}{_DOT}{one['cost'] / total:.0%}{_DOT}{_figures(one)}",
             )
             for one in spent["flows"]
         ]

@@ -15,6 +15,11 @@ rest: its client would otherwise follow the subscription on, hearing nothing mor
 A write that carries `idem` is carried out once per device, a secret's name or `local`:
 :class:`Idems` keeps each answer for 600 seconds, the latest 1 024 of
 each device.
+
+Nothing here keeps a line, or what a call carried, longer than it handles it: the writer lets go
+of each line once written, before it waits for the next, and :class:`Idems` keeps an answer as
+data -- a result, or an error's code, message and data -- never the exception a write raised,
+whose traceback holds every frame it went through and the call's params with them.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ import logging
 import threading
 import time
 from concurrent.futures import Future
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -102,7 +107,10 @@ class Outgoing:
                 # Its last answer is on its way out: nothing after it is, nor fails.
                 return
             if self._closed:
-                raise BrokenPipeError("the session has closed")
+                from hmz.rpc import Untaken
+
+                # Taken none of: nothing of it went, which a caller says apart from a loss.
+                raise Untaken("the session has closed")
             self._waiting.append((data, told))
             self._size += len(data)
             behind = self._size > BEHIND
@@ -136,12 +144,20 @@ class Outgoing:
             self._lock.notify()
 
     def close(self) -> None:
-        """Closes the pipe now, whatever is still queued."""
+        """Sends nothing more from now, whatever is still queued, and closes the pipe, once.
+
+        Closing the pipe wakes whatever waits on it, a line being written to a client that
+        reads nothing among them. No pipe a session is carried on waits on its carrier to
+        close, and so neither does this.
+        """
         with self._lock:
+            if self._closed:
+                return
             self._closed = True
             self._waiting.clear()
             self._lock.notify()
-        self._pipe.close()
+        with contextlib.suppress(OSError):
+            self._pipe.close()
 
     def flush_then_close(self) -> None:
         """Writes what is queued now, then closes the pipe; nothing queued after it is sent."""
@@ -150,20 +166,28 @@ class Outgoing:
             self._lock.notify()
 
     def _writes(self) -> None:
-        while True:
-            with self._lock:
-                while not self._waiting and not self._closed and not self._flushing:
-                    self._lock.wait()
-                if self._closed or not self._waiting:
-                    break
-                data, _ = self._waiting.popleft()
-                self._size -= len(data)
-            try:
-                self._pipe.sendall(data)
-            except OSError:
-                break
-        with contextlib.suppress(OSError):
-            self._pipe.close()
+        while self._sends():
+            pass
+        # Closed, flushed, or the pipe took no more: whichever, the pipe is closed once.
+        self.close()
+
+    def _sends(self) -> bool:
+        """Writes the next line, waiting for one; False once nothing more is to be written.
+
+        A frame of its own, gone before the next wait: a line once written is held no longer.
+        """
+        with self._lock:
+            while not self._waiting and not self._closed and not self._flushing:
+                self._lock.wait()
+            if self._closed or not self._waiting:
+                return False
+            data, _ = self._waiting.popleft()
+            self._size -= len(data)
+        try:
+            self._pipe.sendall(data)
+        except OSError:
+            return False
+        return True
 
 
 def _ends(line: bytes) -> bool:
@@ -212,8 +236,9 @@ class Session:
     Attributes:
       peer: Its JSON-RPC end, set once it is made.
       out: The queue of what it is sent.
-      trusted: Whether its carrier is.
       device: The name of the secret it came in under, `local` over a trusted carrier.
+      identity: The PSK identity of that secret, as it came in under it; "" over a trusted
+        carrier. Once that secret is rotated or revoked, the session is closed.
       name: The client's name, as `session.hello` said it.
       kind: What the client is, as `session.hello` said it.
       subs: Its epic subscriptions, by `sub`.
@@ -227,14 +252,14 @@ class Session:
         self,
         out: Outgoing,
         *,
-        trusted: bool,
         device: str,
+        identity: str = "",
         reach: Reach | None = None,
     ) -> None:
         self.peer: Peer | None = None
         self.out = out
-        self.trusted = trusted
         self.device = device
+        self.identity = identity
         self.name = ""
         self.kind = ""
         self.lock = threading.Lock()
@@ -243,6 +268,11 @@ class Session:
         self.reach = reach
         self.runner: Any = None
         self._count = 0
+
+    @property
+    def trusted(self) -> bool:
+        """Whether its carrier is: whether it came in under no secret."""
+        return not self.identity
 
     @property
     def closed(self) -> bool:
@@ -288,8 +318,21 @@ class Session:
             self.out.ended.add(one)
 
 
+class _Refusal(NamedTuple):
+    """An error a write that carried `idem` was answered with, as :class:`Idems` keeps it."""
+
+    code: int
+    message: str
+    data: dict[str, Any] | None
+
+
 class Idems:
-    """The answers of the writes that carried `idem`, per device, each kept 600 seconds."""
+    """The answers of the writes that carried `idem`, per device, each kept 600 seconds.
+
+    Kept as data: a result as it was, an error as its code, message and data. An exception kept
+    would take on a new traceback each time it was raised again, and its frames hold the call
+    and everything it carried.
+    """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
@@ -315,8 +358,11 @@ class Idems:
           What the first call of it answered.
 
         Raises:
-          RpcError: What the first call of it was refused with, or 409 where the key was used
-            for another method.
+          RpcError: What the first call of it was refused with -- to the first call itself, as
+            it was raised; to each repeat, made again from its code, message and data, and the
+            -32603 a failure nobody anticipated was answered with -- or 409 where the key was
+            used for another method.
+          BaseException: To the first call, the failure nobody anticipated, as it was raised.
         """
         from hmz.rpc import Code, RpcError
 
@@ -340,10 +386,18 @@ class Idems:
                 future, mine = held[1], False
         if mine:
             try:
-                future.set_result(doing())
+                result = doing()
             except RpcError as why:
-                future.set_exception(why)
-            except Exception as why:
-                future.set_exception(why)
+                future.set_result(_Refusal(why.code, why.message, why.data))
                 raise
-        return future.result()
+            except BaseException as why:
+                # Answered all the same, so that no repeat waits for ever.
+                answered = RpcError.unanticipated(why)
+                future.set_result(_Refusal(answered.code, answered.message, None))
+                raise
+            future.set_result(result)
+            return result
+        answer: Any = future.result()
+        if isinstance(answer, _Refusal):
+            raise RpcError(answer.code, answer.message, answer.data)
+        return answer

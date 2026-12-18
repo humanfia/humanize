@@ -5,15 +5,15 @@ description: Look up how an agent is written, which harnesses Humanize drives, w
 
 # Agents and harnesses
 
-Look up agent spec syntax, harness capabilities, effort ladders, sign-in ways, fault classes, and the `AgentConfig` options of the agent layer. For usage guides, see [Coding agents](/user/agents), [Accounts](/user/accounts), and [Agent roles](/builder/agents).
+Look up agent spec syntax, harness capabilities, effort ladders, sign-in ways, fault classes, and the `AgentConfig` options of the agent layer. For usage guides, see [Coding agents](../user/agents.md), [Accounts](../user/accounts.md), and [Agent roles](../builder/agents.md).
 
 ## Agent spec
 
 ![An agent spec is a role, a harness, an optional account, a model and an optional effort; or a role and the name of a virtual nous](/diagrams/reference-agents-1.svg)
 
 ```text
-hmz exec   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
-hmz exec   -a ROLE=NOUS[,...]
+hmz run   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
+hmz run   -a ROLE=NOUS[,...]
 hmz chat start -a CLI[@ACCOUNT]/MODEL[:EFFORT]
 ```
 
@@ -21,12 +21,12 @@ Use the same string in `settings.toml` and the SDK. Omit the role to write a con
 
 | Part | Rule |
 | --- | --- |
-| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz exec`, omitted on `hmz chat`. Giving a role twice is an error. |
+| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz run`, omitted on `hmz chat`. Giving a role twice is an error. |
 | `CLI` | A harness name or alias from the table below, or an added ACP CLI name. |
 | `@ACCOUNT` | The account that runs the turns. If omitted, the agent uses this machine's sign-in. Matches `[A-Za-z0-9][A-Za-z0-9._-]*`. |
 | `MODEL` | The model ID listed by the harness. May contain `/` and `:`. |
 | `:EFFORT` | A rung on the harness's ladder, optionally prefixed with `swarm`. If omitted, empty, or `auto`, the harness uses its default. |
-| `NOUS` | A virtual nous name: a word matching `[A-Za-z][A-Za-z0-9_.-]*` that is not a harness name and contains no `/`. See [Nous](/user/nous). |
+| `NOUS` | A virtual nous name: a word matching `[A-Za-z][A-Za-z0-9_.-]*` that is not a harness name and contains no `/`. See [Nous](../user/nous.md). |
 
 Humanize parses the spec from both ends. Text after the last `:` is parsed as an effort only if it consists of letter words joined by `-`, `_`, or a space. Unknown efforts are rejected when creating the agent, before the first turn.
 
@@ -48,16 +48,16 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 | No model | `missing model; expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]` |
 | `@` with nothing after it | `expected an account after @, as in claude@deepseek/MODEL:EFFORT` |
 | A role that is no identifier | `'NAME' is not a place a flow could declare` |
-| No role on `hmz exec` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
+| No role on `hmz run` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
 | A role given twice | `the role 'NAME' is given twice` |
 | Several specs where `settings.toml` or the SDK takes one | ``expected one agent: a `,` separates several, each read on its own`` |
 | A nous name that is not saved | `'NAME' is no nous written down` |
 
 ## Harnesses
 
-Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](/reference/cli) for flags.
+Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](cli.md) for flags.
 
-Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. A harness of your own is a driver installed with `hmz harness-drivers install` or put in a workspace's `.hmz/harnessdrivers/`, and one under the id of a harness below drives it instead: see [Harness drivers](/builder/harness-drivers). `hmz harness-drivers list` lists every driver there is.
+Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz driver harness install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](../builder/harness-drivers.md).
 
 | Harness | Product | Aliases | Role type | Install |
 | --- | --- | --- | --- | --- |
@@ -76,15 +76,15 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `MiniMaxCodeAgent` | `npm i -g @minimax-ai/code` |
 | `devin` | Devin CLI | `devin-cli` | `DevinAgent` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
-| any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
+| any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](../user/gateways.md). |
 
 Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`), and `litellm` (`hmz[litellm]`). `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
 
 ## Capabilities
 
-A role with capability mixins requires a harness that supports all of them. Append `AgentMixin` to any column name to get the mixin class, such as `SteeringAgentMixin`. In the Fork column, `anywhere` is `ForkAgentMixin` (which includes `ForkInPlaceAgentMixin`) and `in place` is `ForkInPlaceAgentMixin` alone. See [Agent roles](/builder/agents).
+A role with capability mixins requires a harness that supports all of them. Append `AgentMixin` to any column name to get the mixin class, such as `SteeringAgentMixin`. In the Fork column, `anywhere` is `ForkAgentMixin` (which includes `ForkInPlaceAgentMixin`) and `in place` is `ForkInPlaceAgentMixin` alone. See [Agent roles](../builder/agents.md).
 
-The Reflective tools column is not a mixin: it is the modes `REFLECTIVE_MODES` lists for the harness, which a role's `ReflectiveTool`s must be in. See [Tools the agent can call](/builder/tools).
+The Reflective tools column is not a mixin: it is the modes `REFLECTIVE_MODES` lists for the harness, which a role's `ReflectiveTool`s must be in. See [Tools the agent can call](../builder/tools.md).
 
 Three mixins name sets often needed together, and declaring one declares its parts: `SubagentHookAgentMixin` (SubagentStartHook and SubagentStopHook), `InteractiveAgentMixin` (Steering and AskUserHook), and `SupervisedAgentMixin` (Interactive, GoalCommand and PermissionRequestHook).
 
@@ -134,7 +134,7 @@ Three mixins name sets often needed together, and declaring one declares its par
 
 ## Effort ladders
 
-Rungs are listed hardest first, using each harness's own names. Each model supports a subset of its harness's ladder. See [Effort and swarm mode](/user/efforts).
+Rungs are listed hardest first, using each harness's own names. Each model supports a subset of its harness's ladder. See [Effort and swarm mode](../user/efforts.md).
 
 | Harness | Rungs |
 | --- | --- |
@@ -177,7 +177,7 @@ The UI displays each rung with a label:
 
 ## Sign-in ways
 
-An account stores the credentials for one sign-in way of one CLI. Ways that run a command require the terminal interface; ways that only prompt for values also work in the app. See [Accounts](/user/accounts) and [Gateways, LiteLLM and custom CLIs](/user/gateways).
+An account stores the credentials for one sign-in way of one CLI. Ways that run a command require the terminal interface; ways that only prompt for values also work in the app. See [Accounts](../user/accounts.md) and [Gateways, LiteLLM and custom CLIs](../user/gateways.md).
 
 One shared sign-in way applies across harnesses:
 
@@ -204,6 +204,22 @@ One shared sign-in way applies across harnesses:
 | `foundry` | Anthropic's models on a Microsoft Foundry resource of yours |  | `ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_API_KEY` |
 | `aws` | Claude Platform on AWS: Anthropic's API, billed through AWS |  | `ANTHROPIC_AWS_WORKSPACE_ID`, `AWS_REGION`, `ANTHROPIC_AWS_API_KEY` |
 | `google-cloud` | Claude Platform on Google Cloud: Anthropic's API, billed through Google Cloud |  | `ANTHROPIC_GOOGLE_CLOUD_PROJECT`, `ANTHROPIC_GOOGLE_CLOUD_LOCATION`, `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` |
+
+#### Background tasks {#claude-background-tasks}
+
+With Claude Code 2.1.339 or later, set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0` on an `env` account to let Claude keep working in the background. To enable it for a whole daemon, start the daemon with that variable set. An account's value takes precedence. The values `0`, `false`, `no` and `off` work in any letter case. Humanize sets `1` in all other cases and returns as soon as Claude answers, even if a Monitor is running.
+
+With this setting, `Agent.run()` waits for Claude to finish its background work and respond to the results. This covers background Bash commands, Monitors with a deadline and background Agents launched by the session during the turn. It also covers commands Claude moves to the background, new work it starts while handling an earlier completion, and a background Agent that comes back to finish: one the session resumes with `SendMessage`, or one that paused on background work of its own. Work started by a subagent, scheduled wakeups, workflows and MCP tasks do not extend the turn.
+
+Claude Code answers each Monitor event in a turn of its own and does not say which event an answer is for. If a Monitor's events and then its expiry wait while Claude is still writing a reply, Humanize ends the turn on the answer to the first of them.
+
+You can still steer the agent during the wait. Claude receives its own task notifications. Humanize sends no follow-up prompt. Intermediate replies stream as usual and count toward the turn's usage and budget. The last answer is the return value and the one checked against `output_schema`.
+
+Claude Code states a subagent's message in full only in the totals of a later reply, and does not say which messages those totals include. Humanize works that out from what each message's prompt cost. Where more than one set of messages fits, it counts the one with the least output so far and the rest once later totals tell them apart, so a hard budget can act a reply or more later.
+
+Once Humanize holds a reply, a failure ends the turn. Humanize skips automatic retries and model fallback at that point because replaying the prompt could repeat work Claude has already done.
+
+See [Recover from a stalled run](../user/troubleshooting.md#recover-from-a-stalled-run) for the wait limit and how to stop earlier.
 
 ### agy
 
@@ -399,7 +415,7 @@ Under a `key` account, or no account, DeepSeek Harness 0.2 talks to DeepSeek's o
 
 ## Fault classes
 
-When a turn fails, Humanize reads the exit status, then matches the CLI output against an ordered list of signatures, the harness's own first. The first match determines the fault class, retry behavior at the current nous, fallback graph edge, and flow exception. The table lists the classes, not the order in which signatures are tried. See [Nous](/user/nous) and the [Flow API](/reference/flows).
+When a turn fails, Humanize reads the exit status, then matches the CLI output against an ordered list of signatures, the harness's own first. The first match determines the fault class, retry behavior at the current nous, fallback graph edge, and flow exception. The table lists the classes, not the order in which signatures are tried. See [Nous](../user/nous.md) and the [Flow API](flows.md).
 
 | Fault | What happened | At the same nous | Error in a flow |
 | --- | --- | --- | --- |
@@ -449,15 +465,16 @@ print(session("Summarise the README."))
 | `model` | required | Model ID. |
 | `effort` | required | Rung on the harness's ladder. `""` or `"auto"` sends none. |
 | `service_tier` | `"default"` | `"default"` or `"fast"`. `"fast"` requests lower latency at the same reasoning from `claude`, `codex` or `cursor-agent`; any other harness raises `Unserved`. |
-| `machine` | `None` | Where turns run. `None` is this machine. See [Machines and moving sessions](/builder/machines). |
+| `machine` | `None` | Where turns run. `None` is this machine. See [Machines and moving sessions](../builder/machines.md). |
 | `provider` | `""` | Account name. `""` uses this machine's sign-in. |
 | `goals` | `True` | `False` disables the harness's goal feature for the agent: a goal turn raises `RuntimeError`. |
 | `web_search` | `None` | `True` turns the CLI's web search on, `False` turns it off, and `None` leaves the CLI's installed default. On a harness that cannot switch web search, `False` raises `Unserved` and `True` changes nothing. |
 | `fence` | `None` | Sandbox for the agent: the paths it may read and write, and whether it may go online. `None` applies no sandbox and tells the CLI nothing about what it may do. |
 | `budget` | `None` | `Budget` for each turn. `None` sets no cap. |
 | `nous` | `""` | Name of a virtual nous whose fallback the turns walk. `""` uses the concrete nous defined by the other fields. |
+| `memory` | `True` | `False` keeps the memory the CLI keeps across sessions out of every turn, for the CLIs [Memory across sessions](../user/security.md#memory-across-sessions) lists; where a setting that outranks Humanize keeps it on, or Humanize cannot keep it out where the turn runs, the turn fails with an error that says why. `True` leaves it as the CLI is set up, except that `claude` always runs with its auto memory off. |
 
-An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
+An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission, and sets `memory` to `False`; a chat leaves it `True`. You cannot set `service_tier` from a spec or a flow.
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort. An unknown rung raises `Unserved`.
 

@@ -60,11 +60,11 @@ def greeting(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_commands_are_found_by_walking_the_package() -> None:
     found = tree.commands()
 
-    assert "daemons" in found
-    assert [one.name for one in found["daemons"].commands] == [
+    assert "remote" in found
+    assert [one.name for one in found["remote"].commands] == [
         "list",
         "add",
-        "remove",
+        "rm",
         "show",
     ]
     assert found["help"].local
@@ -179,7 +179,7 @@ def test_help_says_everything_a_command_declares(
         "  --loud         Cancel\n"
         "  -t, --to WHO   Search [may be given more than once]\n"
         "  --kind {a,b}   Open [default: a]\n"
-        "  --json         print one JSON document instead of text\n"
+        "  --json         print JSON instead of text\n"
         "  --daemon NAME  ask the daemon named in the daemon list, or this machine's\n"
         "                 daemon\n"
         "  --no-color     print without terminal colours\n"
@@ -191,7 +191,7 @@ def test_help_says_everything_a_command_declares(
         "\n"
         "Output:\n"
         "  Close\n"
-        "  With `--json`, prints one object with these fields:\n"
+        "  The fields of what it prints with `--json`:\n"
         "    greeted  string  Back\n"
         "\n"
         "Exit codes:\n"
@@ -466,9 +466,9 @@ def test_a_name_no_daemon_is_kept_under_is_refused(
         tree.reach("far")
     assert refused.value.code == 404
 
-    assert main(["workspaces", "list", "--daemon", "far"]) == tree.REFUSED
+    assert main(["workspace", "list", "--daemon", "far"]) == tree.REFUSED
     assert capsys.readouterr().err == (
-        "hmz workspaces list: No daemon is kept under the name far.\n"
+        "hmz workspace list: No daemon is kept under the name far.\n"
     )
 
 
@@ -481,7 +481,7 @@ def test_a_daemon_kept_that_cannot_be_reached_ends_as_one_that_cannot(
         mock.Mock(side_effect=ConnectionError("no route")),
     )
 
-    assert main(["workspaces", "list", "--daemon", "gpu", "--json"]) == tree.UNREACHED
+    assert main(["workspace", "list", "--daemon", "gpu", "--json"]) == tree.UNREACHED
     assert json.loads(capsys.readouterr().out) == {
         "error": {"code": 503, "message": "the daemon cannot be reached: no route"}
     }
@@ -497,7 +497,7 @@ def test_a_session_is_opened_when_first_wanted_and_closed_after(
     reach = mock.Mock(return_value=client)
     monkeypatch.setattr(tree, "reach", reach)
 
-    assert main(["workspaces", "list", "--json"]) == 0
+    assert main(["workspace", "list", "--json"]) == 0
 
     assert json.loads(capsys.readouterr().out) == {"workspaces": []}
     reach.assert_called_once_with("")
@@ -548,7 +548,7 @@ def test_a_local_command_says_so_in_its_help_and_its_description() -> None:
         "\n"
         "Options:\n"
         "  --loud      Cancel\n"
-        "  --json      print one JSON document instead of text\n"
+        "  --json      print JSON instead of text\n"
         "  --no-color  print without terminal colours\n"
         "  -h, --help  show this help and exit\n"
         "\n"

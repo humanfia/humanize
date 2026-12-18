@@ -14,30 +14,37 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
 import socket
 import stat
+import struct
+import time
 import traceback
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import machine, state
+from hmz.places import machine, state
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
 
 __all__ = [
     "HOSTS",
+    "INGRESS",
     "LOCK",
     "LOG",
     "RECORD",
     "SOCKET",
+    "UNIT",
+    "NotOurs",
     "alive",
     "at",
     "chat",
+    "configured",
     "connects",
     "earlier_folderless",
     "folderless",
@@ -46,13 +53,16 @@ __all__ = [
     "hosted",
     "hosts",
     "legacy_folderless",
+    "mine",
     "nofolder",
     "now",
     "owned_folderless",
+    "peer",
     "reached",
     "recorded",
     "running",
     "slot",
+    "unit_path",
     "workspace",
     "wrote",
 ]
@@ -64,6 +74,11 @@ HOSTS = "hosts"
 
 #: The socket a frontend reaches the runs through, inside the daemon's directory.
 SOCKET = "daemon.sock"
+
+#: The socket beside it that the network connector carries each client of an untrusted carrier
+#: to: the connector's handshake first, then the client's TLS, which the daemon completes itself.
+#: Nothing that comes over it is trusted.
+INGRESS = "ingress.sock"
 
 #: What is written down about the daemon there: which process, since when, of which protocol.
 RECORD = "daemon.json"
@@ -79,11 +94,71 @@ LOG = "daemon.log"
 #: there is no such thing as one left behind by a machine that was turned off.
 LOCK = "daemon.lock"
 
+#: The systemd user unit that keeps the daemon running at login, as `hmz daemon install` writes
+#: it.
+UNIT = "hmz-daemon.service"
+
+#: What the daemon's directory is called, inside it: made at random by whichever process asks
+#: first, and the same from then on, until the directory goes -- one in the machine's runtime
+#: directory goes as the machine restarts. Each machine's directory names itself, however many
+#: machines mount one home and keep the directory at the same path.
+NAME = "name"
+
 #: The longest a socket may be reached by its whole path. What a Unix socket address holds is
 #: about a hundred bytes -- 108 on Linux, 104 on macOS -- and the shorter of the two is what
 #: is measured against, so that a Humanize which works here works there. A path longer than
 #: this is reached by standing in its directory and naming the socket alone.
 _LONGEST = 100
+
+
+#: How many hexadecimal digits name a daemon (`daemon_id`).
+DAEMON_DIGITS = 12
+
+#: A start's name that names the daemon it was made for: `<daemon>_<the rest>`.
+NAMED_FOR = re.compile(rf"([0-9a-f]{{{DAEMON_DIGITS}}})_[A-Za-z0-9_-]+")
+
+
+def _named(where: Path) -> str:
+    """What the daemon's directory `where` is called (:data:`NAME`), made where it is not yet.
+
+    Made whole beside it and linked into place, which refuses where another process made one
+    meanwhile: every process then reads the one that was first.
+    """
+    import secrets
+
+    named = where / NAME
+    with contextlib.suppress(FileNotFoundError):
+        if said := named.read_text(encoding="ascii").strip():
+            return said
+    beside = where / f".{NAME}.{secrets.token_hex(8)}.new"
+    handle = os.open(beside, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
+    try:
+        with os.fdopen(handle, "w", encoding="ascii") as writing:
+            writing.write(secrets.token_hex(16) + "\n")
+        with contextlib.suppress(FileExistsError):
+            os.link(beside, named)
+    finally:
+        beside.unlink(missing_ok=True)
+    return named.read_text(encoding="ascii").strip()
+
+
+def daemon_id() -> str:
+    """Which daemon this is: its directory, as that directory names itself, and its store.
+
+    The same across its restarts. Another daemon -- on another store, in another directory, or
+    on another machine that mounts the same home and keeps its directory at the same path,
+    since each machine's directory names itself -- cannot have seen what this one took.
+    """
+    from hmz.places import data
+
+    said = f"{_named(at())}\0{data().resolve()}".encode()
+    return hashlib.sha256(said).hexdigest()[:DAEMON_DIGITS]
+
+
+def named_for(attempt: str) -> str:
+    """The daemon a start's name says it was made for, or "" for a name that says none."""
+    found = NAMED_FOR.fullmatch(attempt)
+    return found.group(1) if found else ""
 
 
 def at() -> Path:
@@ -183,7 +258,7 @@ def workspace(where: str | os.PathLike[str] | None = None) -> str:
 
 
 #: What names a host beside a workspace's own: a chat's, `chat:` and a few hex digits, an
-#: Ai-chan conversation's, `ai:` and a few, or one `hmz exec`'s, `exec:` and a few. A
+#: Ai-chan conversation's, `ai:` and a few, or one `hmz run`'s, `exec:` and a few. A
 #: workspace's own host -- the one its flows run in, one at a time -- is the slot "".
 _SLOT = re.compile(r"(?:(?:chat|ai|exec):[0-9a-f]{1,32})?")
 
@@ -197,7 +272,7 @@ def slot(said: object) -> str:
 
     Args:
       said: What was asked for: "" or None for the workspace's own host, `chat:<hex>` for a
-        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz exec`'s.
+        chat's, `ai:<hex>` for an Ai-chan conversation's, `exec:<hex>` for an `hmz run`'s.
 
     Returns:
       The slot.
@@ -217,9 +292,79 @@ def chat(kind: str = "chat") -> str:
     return f"{kind}:{uuid.uuid4().hex[:12]}"
 
 
+#: `struct ucred` as Linux's `SO_PEERCRED` answers it: the pid, then the user and group ids,
+#: which are unsigned -- a user id of 2**31 or more is no negative one.
+_UCRED = struct.Struct("=iII")
+
+#: `LOCAL_PEERCRED` at level `SOL_LOCAL` on a Mac, where `socket` may not name them, and the
+#: `struct xucred` it answers, whole: its version, the user id, and the groups after them.
+_LOCAL_PEERCRED = (
+    getattr(socket, "SOL_LOCAL", 0),
+    getattr(socket, "LOCAL_PEERCRED", 1),
+)
+_XUCRED = struct.Struct("=II")
+_XUCRED_SIZE = 76
+#: The only `xucred` version there is (`XUCRED_VERSION`): one of another is read as nothing.
+_XUCRED_VERSION = 0
+
+
+def peer(one: socket.socket) -> int | None:
+    """The user id of the process at the other end of the connected Unix socket `one`.
+
+    Args:
+      one: The socket.
+
+    Returns:
+      What the system says: `SO_PEERCRED` where it has that (Linux), else `LOCAL_PEERCRED`
+      (a Mac) -- asked of the system, never of `sys.platform`, which says what the
+      interpreter was built for and can be told otherwise; None where it says nothing, or
+      says it in a shape this does not know.
+    """
+    try:
+        if hasattr(socket, "SO_PEERCRED"):
+            said = one.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, _UCRED.size)
+            return int(_UCRED.unpack(said)[1])
+        said = one.getsockopt(*_LOCAL_PEERCRED, _XUCRED_SIZE)
+        if len(said) != _XUCRED_SIZE:
+            return None
+        version, uid = _XUCRED.unpack_from(said)
+        return int(uid) if version == _XUCRED_VERSION else None
+    except (OSError, struct.error):
+        return None
+
+
+class NotOurs(PermissionError):  # noqa: N818 -- what was found, as `FileNotFoundError` says
+    """Another user's listener where this user's own was looked for.
+
+    Or one whose user the system will not name. Refused at once: never taken for one that is
+    absent, never waited out, and never a reason to start one of this user's.
+    """
+
+
+def mine(one: socket.socket, named: object) -> socket.socket:
+    """`one`, just connected to `named`, where what listens there is this user's.
+
+    Args:
+      one: The socket.
+      named: What it was connected to, as a refusal says it.
+
+    Returns:
+      `one`.
+
+    Raises:
+      NotOurs: Where the listener is another user's, or the system names none. `one` is
+        closed, nothing written to it.
+    """
+    if peer(one) == os.getuid():
+        return one
+    with contextlib.suppress(OSError):
+        one.close()
+    raise NotOurs(errno.EPERM, f"{named} is another user's")
+
+
 @contextlib.contextmanager
-def reached(where: Path) -> Generator[str]:
-    """The socket in one daemon's directory, spelled short enough to be a socket address.
+def reached(where: Path, name: str = SOCKET) -> Generator[str]:
+    """A socket in one daemon's directory, spelled short enough to be a socket address.
 
     A Unix socket is reached by a path of about a hundred bytes, whole, and a project under a
     deep home directory is longer than that. Standing in the directory and naming the socket
@@ -227,6 +372,7 @@ def reached(where: Path) -> Generator[str]:
 
     Args:
       where: The daemon's own directory.
+      name: Which of its sockets: :data:`SOCKET`, or :data:`INGRESS`.
 
     Yields:
       The socket, as it is to be bound or connected -- the whole path where that fits, and
@@ -246,7 +392,7 @@ def reached(where: Path) -> Generator[str]:
       the quiet version, a run left standing somewhere it was never asked to run and no line
       anywhere saying so.
     """
-    whole = where / SOCKET
+    whole = where / name
     if len(str(whole).encode()) <= _LONGEST:
         yield str(whole)
         return
@@ -257,7 +403,7 @@ def reached(where: Path) -> Generator[str]:
         # cost is putting a process back where it already is when the move itself failed,
         # which is one syscall and never wrong.
         os.chdir(where)
-        yield SOCKET
+        yield name
     finally:
         try:
             os.chdir(was)
@@ -277,6 +423,7 @@ def connects(where: Path, seconds: float | None = None) -> socket.socket:
       The socket, connected.
 
     Raises:
+      NotOurs: If what listens there is another user's, or the system names nobody.
       OSError: If nothing is listening there.
     """
     one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -287,7 +434,7 @@ def connects(where: Path, seconds: float | None = None) -> socket.socket:
     except OSError:
         one.close()
         raise
-    return one
+    return mine(one, where / SOCKET)
 
 
 def _logged(where: Path, about: str) -> None:
@@ -491,6 +638,49 @@ def running(record: Path) -> bool:
     return False
 
 
+#: How long, in seconds, a flow runner coming up tries for its record's lock: a look at whether
+#: a runner runs (`running`) holds it shared for a moment, which is no runner holding it.
+LOOKED_AT = 0.5
+
+#: How long, in seconds, a runner coming up waits between two tries for its record's lock.
+_TRYING = 0.005
+
+
+def holding(record: Path) -> int | None:
+    """Takes the lock of a flow runner's record, for as long as that runner runs.
+
+    One coming up while its lock is looked at (:func:`running`) tries again for a while
+    (`LOOKED_AT`) rather than take the look for another runner holding it.
+
+    Args:
+      record: The runner's record.
+
+    Returns:
+      The descriptor holding it, which no program the runner starts is handed; None where
+      another runner holds it.
+
+    Raises:
+      OSError: Where the lock cannot be opened, made or taken.
+    """
+    import fcntl
+
+    lock = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    deadline = time.monotonic() + LOOKED_AT
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() < deadline:
+                time.sleep(_TRYING)
+                continue
+            os.close(lock)
+            return None
+        except OSError:
+            os.close(lock)
+            raise
+        return lock
+
+
 def recorded(record: Path) -> dict[str, Any]:
     """What a flow runner's record says, or nothing where it cannot be read.
 
@@ -502,3 +692,38 @@ def recorded(record: Path) -> dict[str, Any]:
     except (OSError, ValueError, UnicodeDecodeError):
         return {}
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+
+
+def unit_path(config: Path) -> Path:
+    """The daemon's unit in a systemd user configuration directory.
+
+    Args:
+      config: The configuration directory, as :func:`configured` finds it.
+    """
+    return config / "systemd" / "user" / UNIT
+
+
+def configured() -> Path:
+    """Where the user's systemd manager looks for its configuration.
+
+    Its own `XDG_CONFIG_HOME`, not this shell's, which a shell's startup files may set and the
+    manager never see; `~/.config` where the manager cannot be asked, names none, or names a
+    relative one, which the XDG Base Directory Specification says to ignore.
+    """
+    import subprocess
+
+    try:
+        ran = subprocess.run(
+            ["systemctl", "--user", "show-environment"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        ran = None
+    if ran is not None and not ran.returncode:
+        for line in ran.stdout.splitlines():
+            name, _, value = line.partition("=")
+            if name == "XDG_CONFIG_HOME" and Path(value).is_absolute():
+                return Path(value)
+    return Path.home() / ".config"

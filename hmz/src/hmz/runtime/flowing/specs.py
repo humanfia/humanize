@@ -1,7 +1,7 @@
 """What a command line says a run is given: its agents and environments.
 
 Two flags, each taking any number of occurrences and each occurrence a comma-separated list,
-split as :func:`hmz.model.flag_items` splits them::
+split as :func:`hmz.model.role_items` splits them, each role given once::
 
     -a coder=claude/opus:high,reviewer=codex@work/gpt-5:medium
     -e repo=ssh@gpu-box/home/me/repo -e scratch=local/tmp/scratch
@@ -14,16 +14,16 @@ is read by :mod:`hmz.model.budget`.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from hmz.model import AgentSpecError, EnvSpecError, flag_items
-from hmz.model.kinds import EnvDriverKind, HarnessKind
+from hmz.model import AgentSpecError, EnvSpecError, role_items
+from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from hmz.model.nous import Nous
     from hmz.runtime.envdriving.known import Kind
 
 __all__ = [
@@ -33,68 +33,7 @@ __all__ = [
     "parse_agents",
     "parse_envs",
     "spelled",
-    "where",
 ]
-
-
-@dataclass(frozen=True, slots=True)
-class AgentSpec:
-    """One agent, as `-a` names it.
-
-    Attributes:
-      role: The role it fills.
-      harness: Which CLI it is; `ACP` for one added by hand.
-      provider: The account its turns run as, or "" for whoever the CLI is logged in as.
-      model: The model.
-      effort: The effort in the CLI's own words, or "" for the CLI's default.
-      cli: The name the CLI is known by: the harness's own, or the name one added by hand
-        was added under.
-      nous: The virtual nous it was named by, or "" for one named by its concrete nous. The
-        rest is then the concrete nous that virtual one starts at.
-    """
-
-    role: str
-    harness: HarnessKind
-    provider: str
-    model: str
-    effort: str
-    cli: str
-    nous: str = ""
-
-    def __str__(self) -> str:
-        """The spec written back as `-a` takes it."""
-        from hmz.model.accounts import AUTO
-
-        if self.nous:
-            return f"{self.role}={self.nous}"
-        account = f"@{self.provider}" if self.provider else ""
-        return f"{self.role}={self.cli}{account}/{self.model}:{self.effort or AUTO}"
-
-
-@dataclass(frozen=True, slots=True)
-class EnvSpec:
-    """One environment, as `-e` names it.
-
-    Attributes:
-      role: The role it fills.
-      driver: Which kind of machine.
-      provider: The runtime saved under this name for that driver; for ssh alone, a host
-        nobody saved, in the brackets `-e` writes one in -- `[me@gpu-box:2222]`; or "" for
-        this machine: a directory here, docker's default here, the swarm this machine
-        manages, this Mac's Apple containers.
-      workdir: The directory there: absolute, or `~/...` under the home of whoever ssh
-        logs in as. A docker one is a directory of the daemon's host, and a swarm one a
-        directory of whichever node its task lands on.
-    """
-
-    role: str
-    driver: EnvDriverKind
-    provider: str
-    workdir: PurePosixPath
-
-    def __str__(self) -> str:
-        """The spec written back as `-e` takes it."""
-        return f"{self.role}={where(self.driver, self.provider, self.workdir)}"
 
 
 #: `-e` read whole: the role, the driver, the provider after an `@` -- a name, or a host in
@@ -119,16 +58,24 @@ def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind
     named = written.strip()
     if named in there:
         return EnvDriverKind(named)
+    from hmz.runtime.envdriving.finding import project
+
+    if sources := project("env-driver", named):
+        raise EnvSpecError(f"-e {said!r}: {sources[0].why}")
     raise EnvSpecError(
         f"-e {said!r}: {written!r} is not a driver; one of {', '.join(there)}"
     )
 
 
-def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
+def parse_agents(
+    values: Sequence[str], *, rules: Mapping[str, Nous] | None = None
+) -> list[AgentSpec]:
     """Reads every `-a`.
 
     Args:
       values: What each `-a` was given.
+      rules: The reading of the nous book (`hmz.coganchor.nous.book`) a virtual nous is read
+        in, which is the one its run walks it through; or None for the book as it now stands.
 
     Returns:
       One spec per agent, in the order they were written.
@@ -142,11 +89,9 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     from .spi import harness_of
 
     specs: list[AgentSpec] = []
-    roles: set[str] = set()
-    for item in flag_items(values, "-a", AgentSpecError):
+    for role, item in role_items(values, "-a", AgentSpecError):
         said = item.strip()
-        role, written, _ = said.partition("=")
-        if not written or not role.strip():
+        if not role:
             raise AgentSpecError(
                 f"-a {said!r}: expected <role>=<harness>[@<provider>]/<model>[:<effort>] "
                 "or <role>=<nous>"
@@ -154,14 +99,11 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
         named = said.partition("=")[2].strip()
         virtual = "/" not in named and nous.virtual(named)
         try:
-            role, profile, model, effort, provider = backends.read(
-                f"{role.strip()}={nous.entry(named)}" if virtual else said
+            _, profile, model, effort, provider = backends.read(
+                f"{role}={nous.entry(named, rules)}" if virtual else said
             )
         except ValueError as error:
             raise AgentSpecError(f"-a {said!r}: {error}") from error
-        if role in roles:
-            raise AgentSpecError(f"-a: the role {role!r} is given twice")
-        roles.add(role)
         harness = harness_of(profile.name)
         specs.append(
             AgentSpec(
@@ -212,11 +154,10 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         role given twice.
     """
     specs: list[EnvSpec] = []
-    roles: set[str] = set()
     from hmz.runtime.envdriving.known import kinds
 
     there = kinds()
-    for item in flag_items(values, "-e", EnvSpecError):
+    for _, item in role_items(values, "-e", EnvSpecError):
         said = item.strip()
         read = _ENV.fullmatch(said)
         if read is None:
@@ -244,9 +185,6 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
                 "for a runtime saved with one"
             )
         workdir = PurePosixPath(at[1:] if at[1:].startswith("~") else at)
-        if role in roles:
-            raise EnvSpecError(f"-e: the role {role!r} is given twice")
-        roles.add(role)
         specs.append(EnvSpec(role, driver, provider, workdir))
     return specs
 
@@ -364,23 +302,6 @@ def _workdir_of(driver: str, provider: str) -> str | None:
     if not saved:
         return None
     return saved if saved.startswith("/") else f"/{saved}"
-
-
-def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
-    """Where an environment is, as `-e` spells it after `<role>=`.
-
-    Args:
-      driver: Which kind of machine.
-      provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
-        machine.
-      workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
-
-    Returns:
-      `<driver>[@<provider>][/<workdir>]`.
-    """
-    named = f"@{provider}" if provider else ""
-    at = str(workdir).lstrip("/")
-    return f"{driver}{named}/{at}" if workdir else f"{driver}{named}"
 
 
 def spelled(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:

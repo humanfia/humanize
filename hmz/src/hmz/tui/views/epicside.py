@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import secrets
-import tempfile
 import time
 import webbrowser
 from dataclasses import dataclass, field
@@ -46,20 +45,12 @@ from textual.widgets.option_list import Option
 from hmz.model.board import FLOW
 from hmz.tui import humanfia
 from hmz.tui.dropdown import Value
-from hmz.tui.monitoring import BoardSeen, Entry, details
-from hmz.tui.pick import (
-    _APART_MARK,
-    _STEPS,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Form,
-    Popup,
-    Question,
-    _popup,
-    _rpc,
-    chatting,
-)
+from hmz.tui.monitoring.sheets import Entry, details
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.form import _STEPS, Form, Question
+from hmz.tui.pick.marks import _APART_MARK, Drop
+from hmz.tui.pick.runs import chatting
+from hmz.tui.pick.sheet import Action, Popup, _popup
 from hmz.tui.shell import View, hinting
 from hmz.words import t
 
@@ -70,6 +61,7 @@ if TYPE_CHECKING:
     from textual.app import App, ComposeResult
 
     from hmz.tui.app import Humanize
+    from hmz.tui.monitoring.model import BoardSeen
 
 __all__ = ["TABS", "VIEWS", "Epic", "Kept", "People", "Side"]
 
@@ -95,8 +87,12 @@ _FAILS = (LookupError, OSError, RuntimeError, ValueError)
 #: What a row of a face is known by, before its hash.
 _FACE = "\x1fface:"
 
-#: The directory faces are written to, to be opened in the browser: one this process made in
-#: the system's temporary directory, its user's alone, as it first wrote a face.
+#: Where in the cache directory the faces of each process are written, to be opened in the
+#: browser.
+_FACES = "faces"
+
+#: The directory faces are written to: one this process made in `faces/` of the cache
+#: directory, its user's alone, as it first wrote a face.
 _faces: Path | None = None
 
 
@@ -106,10 +102,12 @@ def _face_file(html: str) -> Path:
     No more than hexadecimal is ever put in the path, whatever the host said, and the
     directory is this process's own, so that nobody else's file is written through.
     """
+    from hmz.places import cache, scratch
+
     global _faces  # noqa: PLW0603 -- one directory a process, made once
-    temporary = Path(tempfile.gettempdir())
-    if _faces is None or _faces.parent != temporary or not _faces.is_dir():
-        _faces = Path(tempfile.mkdtemp(prefix="hmz.", dir=temporary))
+    held = cache() / _FACES
+    if _faces is None or _faces.parent != held or not _faces.is_dir():
+        _faces = scratch(held)
     at = _faces / f"{hashlib.sha256(html.encode()).hexdigest()}.html"
     at.write_text(html, encoding="utf-8")
     return at
@@ -1035,7 +1033,7 @@ def _made(app: App[None]) -> Side:
             asks=host._asks,
             daemon=daemon,
             workspace=lambda: (
-                host._afar[1] if host._afar is not None else str(host.hmz.workspace)
+                host._afar[1] if host._afar is not None else str(Path.cwd())
             ),
             faces=lambda: list(host._faces.items()) if epic() else [],
             face=lambda hashed: host._link.asked(

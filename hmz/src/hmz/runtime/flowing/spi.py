@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import logging
 import threading
 import time
@@ -65,6 +66,7 @@ from hmz.flows import (
     SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
+from hmz.model.asks import Ask, OutworlderDriver
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
@@ -81,6 +83,7 @@ if TYPE_CHECKING:
         ReflectiveTool,
         Usage,
     )
+    from hmz.model.nous import Nous
 
 __all__ = [
     "AGENT_CAPABILITIES",
@@ -88,6 +91,7 @@ __all__ = [
     "ENV_CAPABILITIES",
     "ENV_TOOLS",
     "HARNESS_CAPABILITIES",
+    "READING",
     "AgentDriver",
     "Ask",
     "BoundHook",
@@ -114,6 +118,14 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
+
+#: The reading of the nous book (`hmz.coganchor.nous.book`) the session being opened or moved
+#: here walks its turns through: the run's, set by the engine around each driver's `open` and
+#: `move`, whichever thread asked for the session; None outside them, and for a run given no
+#: reading, for the book as it stands as each turn begins.
+READING: contextvars.ContextVar[Mapping[str, Nous] | None] = contextvars.ContextVar(
+    "hmz_nous_reading", default=None
+)
 
 # --------------------------------------------------------------------------- capabilities
 
@@ -455,17 +467,31 @@ class UsageSink(Protocol):
 
     The engine's: it rolls usage up to every flow above the turn and checks budgets against
     it. A driver may call `add` any number of times in a turn, from any thread, with what was
-    spent since the last call; everything a session's `usage` counts must have been added
-    through the sink of the turn that spent it, by the time that turn returns or raises.
+    spent since the last call; everything a session's `usage` counts must be added through the
+    sink of the turn that spent it -- by the time that turn returns or raises for all its CLI
+    reported by then, and afterward for what the CLI reports of that turn late, which no
+    later turn's sink is told of.
     """
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
         """Adds what was spent since the last call.
 
         Args:
-          cost: USD.
+          cost: USD; less than nothing where what was added before turns out to have cost
+            less -- tokens counted at one model found to be a cheaper one's. What was spent
+            falls by as much, and a budget it spent stays spent.
           output_tokens: Tokens the agent wrote.
           duration: Seconds of the turn's wall time.
+          complete: Whether `cost` is all of what was spent came to; False where some of it
+            could not be priced, or may go on being spent where nothing counts it, which
+            leaves what every flow above the turn spent not known from then on.
         """
         ...
 
@@ -1177,43 +1203,19 @@ class EnvDriver(Protocol):
         """
         ...
 
+    async def released(self) -> None:
+        """The flow let go of it: what is held open for it alone is let go of.
+
+        It may still be used, and holds again what it needs; its commands go on.
+        """
+        ...
+
     async def close(self) -> None:
         """Lets go of the machine: connections, and processes still running. Idempotent.
 
         Does not remove temporary copies or scratch directories; the engine does that.
         """
         ...
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Ask:
-    """One turn an outworlder is asked to take: the whole of what it is asked, at once.
-
-    The same for whoever answers -- a calling flow's hook, an SDK driver, a person at a
-    frontend -- so a caller sees exactly what a person would. A schema is asked whole, never
-    a field at a time, and the answer is a value of it.
-
-    Attributes:
-      prompt: What is asked.
-      schema: The JSON Schema of the answer, which is `output_schema.model_json_schema()`, or
-        None for text.
-      model: The model the schema is of, where the asker holds it: None on the SDK side,
-        which has only the schema.
-      context: What the person reads before answering, each block in its JSON form.
-      face: The hash of the face the session was opened with, or "" for none.
-      session: The outworlder session asking, as `<role>/<n>`: stable across that session's
-        asks, so a frontend keeps one face mounted for all of them.
-      errors: Why the last try was refused, as `{"path": [...], "message": ...}`, or nothing
-        on a first try.
-    """
-
-    prompt: str
-    schema: dict[str, Any] | None
-    model: type[pydantic.BaseModel] | None = None
-    context: tuple[dict[str, Any], ...] = ()
-    face: str = ""
-    session: str = ""
-    errors: tuple[dict[str, Any], ...] = ()
 
 
 def away_answer(
@@ -1241,44 +1243,3 @@ def away_answer(
         raise OutworlderAway(
             f"nobody is there to answer a {output_schema.__name__}, and it has no default"
         ) from None
-
-
-class OutworlderDriver(Protocol):
-    """Whoever is outside the run, taking turns as an agent of it.
-
-    Asked as one of a run's `Outworlder` roles: the role the run filled, which a flow handing
-    it on to a flow it calls does not change, so that a person answering several of them can
-    be away from one and here for another.
-
-    Two members are optional, and the engine reaches for them only where a driver has them:
-    `show(context, session, role)`, which pushes context nobody answers and must not block,
-    and `mount(face)`, which is handed a face -- an object with `html`, `title` and `hash` --
-    before any ask names it by its hash. A driver with neither ignores both, as one with no
-    person behind it should.
-    """
-
-    def away_for(self, role: str) -> bool:
-        """Whether nobody is there to answer as one role. It may change at any time."""
-        ...
-
-    async def run(
-        self, ask: Ask, role: str
-    ) -> str | pydantic.BaseModel | Mapping[str, Any]:
-        """Asks, and waits for the answer.
-
-        The engine answers for an away outworlder itself and does not call this while it is
-        away.
-
-        Args:
-          ask: What is asked.
-          role: The `Outworlder` role asking.
-
-        Returns:
-          The answer: text for a text ask, and for a schema an instance of `ask.model` or a
-          mapping the engine validates against it.
-
-        Raises:
-          OutworlderAway: If it went away while this was waiting. The engine answers as an
-            away outworlder would.
-        """
-        ...

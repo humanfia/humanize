@@ -1,8 +1,8 @@
 """The two worked examples of `docs/builder/env-drivers.md`, installed and run for real.
 
-Each driver under `e2e/envdrivers/` is installed with `hmz env-drivers install` as a user would,
+Each driver under `e2e/envdrivers/` is installed with `hmz driver env install` as a user would,
 and a flow of the test's own -- an environment role and, for `dexec`, a pool role -- is run on
-it with `hmz exec`: a command, a file written and read back, a scratch directory, and two
+it with `hmz run`: a command, a file written and read back, a scratch directory, and two
 acquires at once. No agent runs, so nothing is paid for.
 
 - `dexec` brings a container up on docker and is reached through `docker exec -i`, an
@@ -125,7 +125,7 @@ def _loops_installed() -> None:
 
 @pytest.fixture
 def here(tmp_path: Path) -> Hmz:
-    """Humanize, with both examples installed for this user, as `hmz env-drivers install` does."""
+    """Humanize, with both examples installed for this user, as `hmz driver env install` does."""
     hmz = Hmz(tmp_path / "ws")
     flow = tmp_path / "ws" / ".hmz" / "flows" / "probe"
     flow.mkdir(parents=True)
@@ -139,7 +139,15 @@ def here(tmp_path: Path) -> Hmz:
 def _exec(hmz: Hmz, entry: str, env: str) -> str:
     return str(
         hmz.exec(
-            ["-f", f"probe:{entry}", "-e", env, "-p", "budget.duration=600", "check it"]
+            [
+                "-f",
+                f"@local/probe:{entry}",
+                "-e",
+                env,
+                "-p",
+                "budget.duration=600",
+                "check it",
+            ]
         )
     )
 

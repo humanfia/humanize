@@ -10,16 +10,21 @@ from __future__ import annotations
 
 import re
 import socket
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import data, where
+from hmz import where
+from hmz.daemon import reach
+from hmz.model.verses import OFFICIAL
+from hmz.places import data
 from hmz.reach import local
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
-from hmz.runtime.epic import every
-from tests.integration.doubles_core import AGENT, declare, install
+from hmz.runtime.epic import Epic, every, read
+from hmz.runtime.flowing.index import kept
+from tests.integration.doubles_core import AGENT, install, write_flow
 from tests.integration.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
@@ -72,17 +77,14 @@ def workspace(
     at = install(tmp_path, monkeypatch)
     other = tmp_path / "other"
     other.mkdir()
-    flow = tmp_path / "fakes" / "ai_chan"
-    flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_AI_CHAN)
-    declare(flow, _AI_CHAN)
+    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
     custom = tmp_path / "custom"
     custom.mkdir()
     (custom / "sitecustomize.py").write_text(
         "import sys\n"
         "if 'hmz.daemon.detached' in sys.orig_argv:\n"
         "    from hmz.daemon import reach\n"
-        f"    reach.FLOW = {str(flow)!r}\n"
+        f"    reach.FLOW = {flow!r}\n"
     )
     monkeypatch.setenv("PYTHONPATH", str(custom))
     with hosting():
@@ -118,6 +120,46 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     """How many epics each workspace listed has, by its path."""
     listed = peer.call("workspaces.list", {}, timeout=30)["workspaces"]
     return {one["path"]: one["epics"] for one in listed}
+
+
+@pytest.mark.usefixtures("daemon")
+def test_ai_chans_epic_is_hidden_before_her_host_knows_its_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
+    monkeypatch.setattr(reach, "FLOW", flow)
+    began, release = threading.Event(), threading.Event()
+    enter = Epic.__enter__
+    task = "look around"
+
+    def pause(epic: Epic) -> Epic:
+        entered = enter(epic)
+        ran = read(epic.path)
+        if ran is not None and ran.task == task:
+            began.set()
+            release.wait()
+        return entered
+
+    monkeypatch.setattr(Epic, "__enter__", pause)
+    user = _session(where.at() / where.SOCKET)
+    try:
+        user.call(
+            "aichan.create",
+            {
+                "scope": "workspace",
+                "workspace": str(project),
+                "nous": AGENT,
+                "task": task,
+            },
+            timeout=60,
+        )
+        assert began.wait(30)
+        assert len(every()) == 1
+        assert (_epics(user), _workspaces(user)) == (set(), {})
+    finally:
+        release.set()
+        user.close()
 
 
 def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
@@ -297,6 +339,69 @@ async def marks(task, *, agents, envs, params, ctx):
 """
 
 
+def _conversation(user: Peer, project: Path, preset: str) -> tuple[Peer, Path]:
+    """Ai-chan's session of a new conversation of the project, and its scratch directory."""
+    said = user.call(
+        "aichan.create",
+        {
+            "scope": "workspace",
+            "workspace": str(project),
+            "nous": AGENT,
+            "preset": preset,
+            "task": "hi",
+        },
+        timeout=60,
+    )
+    link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
+    assert until(link.exists)
+    (machine,) = (data() / "ai").iterdir()
+    return _session(link, "ai-chan"), machine / str(said["id"])
+
+
+def test_a_bare_name_and_a_read_only_ai_chan_never_import_the_project_copy(
+    workspace: tuple[Path, Path],
+) -> None:
+    project, other = workspace
+    installed, copied = other / "installed", other / "project"
+    write_flow(kept(OFFICIAL), "marks", _MARKS.format(marker=str(installed)))
+    write_flow(project / ".hmz" / "flows", "marks", _MARKS.format(marker=str(copied)))
+    local.start()
+    user = _session(where.at() / where.SOCKET)
+    ai, _ = _conversation(user, project, "read-only")
+    here = {"workspace": str(project)}
+    try:
+        specs = ai.call(
+            "flows.parse", {**here, "agents": [f"coder={AGENT}"]}, timeout=30
+        )
+        assert specs["agents"][0]["role"] == "coder"
+        assert not installed.exists()
+        assert not copied.exists()
+        assert (
+            ai.call("flows.get", {**here, "name": "marks"}, timeout=30)["ref"]
+            == "marks:marks"
+        )
+        assert installed.exists()
+        assert not copied.exists()
+        checked = ai.call(
+            "flows.check", {**here, "flow": "marks", "budget": {"cost": 1}}, timeout=30
+        )
+        assert checked["ref"] == "marks:marks"
+        assert ai.call("flows.params", {**here, "flow": "marks"}, timeout=30) == {
+            "params": {}
+        }
+        assert not copied.exists()
+        _refused(ai, "flows.get", {**here, "name": "@local/marks"})
+        _refused(ai, "flows.check", {**here, "flow": " @local/marks:marks "})
+        _refused(ai, "flows.params", {**here, "flow": "@local/marks", "params": {}})
+        assert not copied.exists()
+
+        user.call("flows.get", {**here, "name": "@local/marks"}, timeout=30)
+        assert copied.exists()
+    finally:
+        ai.close()
+        user.close()
+
+
 def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     workspace: tuple[Path, Path], tmp_path: Path
 ) -> None:
@@ -304,27 +409,9 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     local.start()
     user = _session(where.at() / where.SOCKET)
 
-    def made(preset: str) -> tuple[Peer, Path]:
-        """Ai-chan's session of a new conversation of the project, and its scratch directory."""
-        said = user.call(
-            "aichan.create",
-            {
-                "scope": "workspace",
-                "workspace": str(project),
-                "nous": AGENT,
-                "preset": preset,
-                "task": "hi",
-            },
-            timeout=60,
-        )
-        link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
-        assert until(link.exists)
-        (machine,) = (data() / "ai").iterdir()
-        return _session(link, "ai-chan"), machine / str(said["id"])
-
     # Her scratch directory is hers to write, whatever her preset: a flow she wrote there is
     # not loaded, which would run it as the daemon, outside her confinement.
-    ai, scratch = made("read-only")
+    ai, scratch = _conversation(user, project, "read-only")
     marker = other / "loaded-by"
     written(scratch, "marks", _MARKS.format(marker=str(marker)))
     at = str(scratch / "marks")
@@ -337,10 +424,12 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
         f"\t{at}:marks",
         f" git+file://{at}",
     ):
-        assert (
-            _refused(ai, "flows.check", {"workspace": str(project), "flow": flow})
-            == "Ai-chan is read-only, and flows.check changes things."
-        )
+        for method, field in (
+            ("flows.get", "name"),
+            ("flows.check", "flow"),
+            ("flows.params", "flow"),
+        ):
+            _refused(ai, method, {"workspace": str(project), field: flow})
     assert not marker.exists()
     # A flow by its name is found only among those on offer, and is still checked.
     with pytest.raises(RpcError) as none:
@@ -349,7 +438,7 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
     assert not marker.exists()
 
     # One who may change her workspace may start an epic of that flow there, and so check it.
-    full, _ = made("danger-full-access")
+    full, _ = _conversation(user, project, "danger-full-access")
     with pytest.raises(RpcError) as checked:
         full.call(
             "flows.check",

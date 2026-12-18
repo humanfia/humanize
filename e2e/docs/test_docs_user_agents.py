@@ -21,7 +21,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.pick import Agent, Catalogue, Clis
+from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from tests.integration.doubles_tui import on, onto, opens, shows, typed
 
 if TYPE_CHECKING:
@@ -183,7 +183,7 @@ def test_an_agent_is_named_on_a_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",
@@ -201,7 +201,7 @@ def test_a_misspelled_agent_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "goal",
             "-a",

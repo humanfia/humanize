@@ -19,14 +19,15 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent, CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from tests.integration.doubles_agents import standins
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Question
+    from hmz.coganchor.agents import Occasion, Question, Usage
 
 #: A Codex whose thread runs turns of its own around every requested one: before its start
 #: response, between its items, after it completes, and replays of turns already over.
@@ -96,12 +97,17 @@ for line in sys.stdin:
 """
 
 #: A Claude that runs a turn of its own before the first prompt, under a name hmz never gave.
+#: It writes its totals down as it ends and goes on from them when it resumes, as 2.1.345 does.
 CLAUDE = r"""
 note()
-session = flags["--session-id"]
+session = flags.get("--session-id") or flags["--resume"]
 model = flags["--model"]
+kept = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "here" / f"{session}.jsonl"
 out({"type": "system", "subtype": "init", "session_id": session, "model": model})
 inputs = outputs = requests = 0
+if "--resume" in flags:
+    saved = json.loads(kept.read_text().splitlines()[-1])["modelUsage"][model]
+    inputs, outputs = saved["inputTokens"], saved["outputTokens"]
 
 
 def lifecycle(ticket, state="started"):
@@ -133,6 +139,10 @@ for line in sys.stdin:
     lifecycle(ticket)
     lifecycle("background", "completed")
     answer(f"OWN {requests}", 7)
+kept.parent.mkdir(parents=True, exist_ok=True)
+with kept.open("a") as written:
+    usage = {model: {"inputTokens": inputs, "outputTokens": outputs}}
+    written.write(json.dumps({"type": "cost-state", "modelUsage": usage}) + "\n")
 """
 
 
@@ -152,6 +162,20 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
     cli.install("codex", CODEX)
     agent = CodexAgent(CodexAgentConfig(model="test", effort=""))
     session = agent.new()
+    charged: list[dict[str, float]] = []
+
+    def opened(agent: object) -> Callable[[Mapping[str, Usage], bool], None]:
+        del agent
+        mine: dict[str, float] = {}
+        charged.append(mine)
+
+        def bill(told: Mapping[str, Usage], _exact: bool) -> None:
+            mine.clear()
+            mine.update({model: usage.output for model, usage in told.items()})
+
+        return bill
+
+    session.bills(opened)
     try:
         first = list(session.stream(prompt))[-1]
         second = list(session.stream(prompt))[-1]
@@ -162,6 +186,9 @@ def test_codex_answers_and_charges_a_turn_only_with_what_its_own_turn_did(
         # stale total read late neither rewinds the count nor is counted twice.
         assert _settles(lambda: session.spent().output, 55) == 55
         assert agent.spent().output == 55
+        # And charged to it, each at the model the thread was started on, as it was read.
+        assert _settles(lambda: sum(sum(one.values()) for one in charged), 55) == 55
+        assert {model for one in charged for model in one} == {"test"}
     finally:
         agent.stop()
 
@@ -210,6 +237,27 @@ def test_a_prompt_claude_merges_into_a_turn_of_its_own_is_retried_as_contended(
     try:
         assert session("merge") == "OWN 2"
         assert cli.said() == ["merge", "merge"]
+    finally:
+        session.close()
+        agent.stop()
+
+
+def test_a_prompt_tried_again_in_the_process_that_merged_it_counts_only_its_own_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cli = standins(tmp_path, monkeypatch)
+    cli.install("claude", CLAUDE)
+    agent = ClaudeCodeAgent(ClaudeCodeAgentConfig(model="test", effort=""))
+    session = agent.new()
+    try:
+        session("owned")
+        session.effort = "low"  # a process resuming the conversation, from its totals
+        # Which merges the prompt into a turn of its own, newer than those totals, and is
+        # asked again: the retry is charged its own turn and no more.
+        result = list(session.stream("merge"))[-1]
+        assert result.text == "OWN 2"
+        assert (result.spent.input, result.spent.output) == (1, 7)
+        assert (session.spent().input, session.spent().output) == (4, 20)
     finally:
         session.close()
         agent.stop()

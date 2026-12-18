@@ -9,21 +9,18 @@ from unittest import mock
 import pytest
 from textual.content import Content
 
-import hmz.tui.pick
+import hmz.tui.pick.flowsetup
 from hmz.model.board import ANYONE, FLOW
 from hmz.model.flows import EnvRole
 from hmz.model.watching import Shape, Under
-from hmz.tui.monitoring import (
+from hmz.tui.monitoring.model import (
     OUTWORLDER,
     BoardSeen,
     Drawn,
-    Entry,
     Line,
     Placed,
-    chatting,
     columns,
     declared_places,
-    details,
     diagram,
     elsewhere,
     fleet,
@@ -35,6 +32,7 @@ from hmz.tui.monitoring import (
     place_row,
     session_row,
 )
+from hmz.tui.monitoring.sheets import Entry, details
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -123,10 +121,10 @@ def _drawn(flow: str) -> tuple[EnvRole, ...]:
 
 @pytest.fixture
 def daemon() -> Iterator[None]:
-    hmz.tui.pick.forget_declared()
+    hmz.tui.pick.flowsetup.forget_declared()
     with mock.patch("hmz.reach.local.start"), mock.patch("hmz.where.at"):
         yield
-    hmz.tui.pick.forget_declared()
+    hmz.tui.pick.flowsetup.forget_declared()
 
 
 @pytest.mark.usefixtures("daemon")
@@ -581,19 +579,3 @@ def test_the_flows_an_epic_called_are_said_under_it() -> None:
         for _, value in rows
     ]
     assert [one.split("   ")[0] for one in flows] == ["outer", "  ▸ inner"]
-
-
-@pytest.mark.parametrize(
-    ("epic", "chat"),
-    [
-        ({"kind": "chat", "flow": "", "ref": ""}, True),
-        ({"epic_kind": "chat", "flow": ""}, True),
-        ({"kind": "flow", "flow": "chat"}, False),
-        # Started by an hmz that ran a chat as the flow `chat`, and so saying no kind.
-        ({"flow": "chat"}, True),
-        ({"ref": "chat:chat"}, True),
-        ({"flow": "ralph"}, False),
-    ],
-)
-def test_a_chat_is_known_by_its_kind(epic: dict[str, str], chat: bool) -> None:
-    assert chatting(epic) is chat

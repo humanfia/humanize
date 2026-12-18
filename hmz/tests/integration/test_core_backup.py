@@ -1,7 +1,7 @@
 """Epics backed up to a git repository on this machine, as their targets' policies say, and back.
 
 Each target here is a bare repository in the test's own directory, reached by the git on this
-machine as any remote is; each run is the stand-in `claude` driven by a real `hmz exec`, or by
+machine as any remote is; each run is the stand-in `claude` driven by a real `hmz run`, or by
 the runtime in this process where what is waited on has to be held.
 """
 
@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config
 from hmz.cli import main
+from hmz.places import config
 from hmz.runtime import backing
 from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz
 from tests.homes import QUIET, rehome
-from tests.integration.doubles_core import AGENT, hmz_exec, install, write_flow
+from tests.integration.doubles_core import AGENT, hmz_run, install, write_flow
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -95,8 +95,8 @@ def _show(bare: Path, path: str) -> str:
 
 
 def _exec(*argv: str) -> subprocess.CompletedProcess[str]:
-    """`hmz exec`, once the epic's host -- this process, the test's daemon's -- backed it up."""
-    ran = hmz_exec(*argv)
+    """`hmz run`, once the epic's host -- this process, the test's daemon's -- backed it up."""
+    ran = hmz_run(*argv)
     assert backing.wait(60)
     return ran
 
@@ -192,7 +192,7 @@ def test_an_exec_waits_on_no_target_its_epic_is_backed_up_to_by_hand_only(
 ) -> None:
     _targets({"name": "t", "url": str(bare)}, defaults=("t",))
     began = time.monotonic()
-    ran = hmz_exec("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi")
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "hi")
     assert ran.returncode == 0, ran.stderr
     assert time.monotonic() - began < 30
     assert "backing the epic up" not in ran.stderr

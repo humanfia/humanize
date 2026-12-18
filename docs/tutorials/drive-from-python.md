@@ -5,7 +5,7 @@ description: Run a flow from a Python script with the SDK, follow its events, an
 
 # Drive Humanize from Python
 
-Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz exec` do.
+Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz run` do.
 
 ![Your script asks the daemon to run a flow and follows it; the daemon holds the epic, and Humanize Desktop shows the same epic](/diagrams/tutorials-drive-from-python-1.svg)
 
@@ -13,13 +13,13 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 
 ## What you need
 
-- Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project, or `pip install hmz` in a virtual environment.
-- One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](/user/agents).
+- Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project whose `requires-python` is `>=3.13`, or `pip install hmz` in a virtual environment.
+- One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](../user/agents.md).
 - A project folder. This tutorial uses `~/shop`.
 
 ## 1. Add a flow to the project
 
-Save this flow as `.hmz/flows/ship/__init__.py` in your project, and describe it in `.hmz/flows/ship/hmz.toml` beside it. Humanize names a project flow by the `id` there: `ship`.
+Save this flow as `.hmz/flows/ship/__init__.py` in your project, and describe it in `.hmz/flows/ship/hmz.toml` beside it. Prefix the manifest's `id` with `@local/` to run this project flow as `@local/ship`.
 
 ```toml
 format = "0"
@@ -82,7 +82,7 @@ async def ship(
     return decision.action
 ```
 
-The flow defines two roles: `coder` is an agent that does the task, and `human` is an `Outworlder` representing the person outside the run. The flow asks that person one question and returns the answer's `action`. See [Write your first flow](/tutorials/first-flow) and [Build a flow that asks you](/tutorials/ask-the-person) for a line-by-line explanation.
+The flow defines two roles: `coder` is an agent that does the task, and `human` is an `Outworlder` representing the person outside the run. The flow asks that person one question and returns the answer's `action`. See [Write your first flow](first-flow.md) and [Build a flow that asks you](ask-the-person.md) for a line-by-line explanation.
 
 ## 2. Run it from a script
 
@@ -92,7 +92,7 @@ Save this script as `drive.py` in the project directory:
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "ship",
+    "@local/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -133,7 +133,7 @@ run.wait()
 print(f"result: {run.result!r}, raised: {run.raised!r}")
 ```
 
-Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz exec --json`. Keep callbacks short because they run on another thread.
+Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz run --json`. Keep callbacks short because they run on another thread.
 
 `start()` returns once the epic has started, and `wait()` blocks until the epic ends. Afterward, `run.result` holds the return value and `run.raised` holds any exception.
 
@@ -216,7 +216,7 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 
 ## Next
 
-- [The Python SDK](/builder/sdk): everything else `Hmz` and `Run` can do.
-- [The person as an agent](/builder/outworlder): how a flow asks questions and handles away status.
-- [Test a flow](/builder/testing): run a flow with scripted agents and zero tokens.
-- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz exec`.
+- [The Python SDK](../builder/sdk.md): everything else `Hmz` and `Run` can do.
+- [The person as an agent](../builder/outworlder.md): how a flow asks questions and handles away status.
+- [Test a flow](../builder/testing.md): run a flow with scripted agents and zero tokens.
+- [Run a flow every night in CI](nightly-in-ci.md): run the same job with `hmz run`.

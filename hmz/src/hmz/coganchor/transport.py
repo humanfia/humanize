@@ -17,26 +17,22 @@ the coganchor controller dials; nothing is run on the far side of it.
 
 Putting `coganchor` on a target is the coganchor controller's, which reaches every target
 itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
-container's own tools. An `ssh` reaches a host once and every later command rides the
-connection the first one opened.
+container's own tools. An ``ssh://`` target's line is `hmz.reach.ssh`'s, the one a client's
+route to a daemon is dialled over too.
 """
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
 import os
 import re
 import shlex
-import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
-
-from hmz.coganchor.unix import sockets
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -47,8 +43,6 @@ __all__ = [
     "Road",
     "Target",
     "idling",
-    "reused",
-    "ssh_flags",
 ]
 
 log = logging.getLogger(__name__)
@@ -84,25 +78,6 @@ _EXEC_OPTIONS = ("argv", "cache", "mirrors", "quote", "owned")
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
 #: with; and `exec`, a word of the wrapper each is run under, in the order they are written.
 _DOCKER_OPTIONS = ("user", "env", "exec")
-
-#: What every `ssh` this reaches for carries. `-T` because the far side is a pipe rather than a
-#: terminal, and the keepalive so that a session held open across a long turn is not dropped by
-#: something counting idle seconds.
-_SSH_OPTIONS = ("-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30")
-
-#: And what makes the second command to a host cost nothing: the first one leaves a master
-#: connection behind, and every later one rides it rather than paying for a TCP handshake, a
-#: key exchange and an authentication of its own. A turn against a remote target opens several
-#: -- ship the program, start the serving half, and whatever the harness itself needs -- so
-#: this is most of the difference between an anchored turn starting now and starting in a
-#: second. It is on unless the setting `ssh_reuse` is `false`, which is for a machine whose sshd
-#: refuses multiplexing.
-_SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
-
-#: What a control socket's path spends after its directory: `%C`, ssh's 40-digit digest, the
-#: `-<8 digits>` of a target's own options, and the `.<16 digits>` ssh binds it under first
-#: and then renames it from.
-_CONTROL = 40 + 9 + 17
 
 
 def idling() -> list[str]:
@@ -279,9 +254,10 @@ def _ssh_shim(options: Sequence[tuple[str, str]]) -> str:
     Raises:
       OSError: If it cannot be written.
     """
-    from hmz import machine
+    from hmz.places import machine
+    from hmz.reach import ssh
 
-    flags = " ".join(shlex.quote(flag) for flag in ssh_flags(options))
+    flags = " ".join(shlex.quote(flag) for flag in ssh.flags(options))
     at = machine() / "docker-ssh" / hashlib.sha256(flags.encode()).hexdigest()[:16]
     if str(at) in _SHIMS and _touched(at / "ssh"):
         return str(at)
@@ -600,26 +576,6 @@ def _python_option(query: str, spec: str) -> str:
     return pairs[0][1]
 
 
-def ssh_flags(options: Sequence[tuple[str, str]]) -> tuple[str, ...]:
-    """What `ssh` is told for a target's options, in the order they were written.
-
-    Args:
-      options: `(KEYWORD, VALUE)` pairs, as :attr:`Target.options` holds them.
-
-    Returns:
-      `-F FILE` for the config file, and `-o KEYWORD=VALUE` for each of the rest -- the value
-      in double quotes where it has a space in it, which ssh would otherwise read as two.
-    """
-    flags: list[str] = []
-    for key, value in options:
-        if key == "F":
-            flags += ["-F", value]
-        else:
-            said = f'"{value}"' if any(one.isspace() for one in value) else value
-            flags += ["-o", f"{key}={said}"]
-    return tuple(flags)
-
-
 @dataclass(frozen=True, slots=True)
 class Road:
     """How a command is run on the machine a target names.
@@ -667,19 +623,11 @@ class Road:
                 quotes=("quote", "1") in target.options,
             )
         if target.scheme == "ssh":
-            port = ("-p", str(target.port)) if target.port else ()
-            # The target's own options first: ssh keeps the first value it is given for a
-            # setting, so what somebody wrote for this host wins over what Humanize assumes.
+            from hmz.reach import ssh
+
             return cls(
                 target,
-                (
-                    "ssh",
-                    *ssh_flags(target.options),
-                    *_SSH_OPTIONS,
-                    *_reuse(target.options),
-                    *port,
-                    target.host,
-                ),
+                ssh.prefix(target.host, target.port, target.options),
                 quotes=True,
             )
         if target.scheme == "docker":
@@ -740,22 +688,15 @@ class Road:
         """
         if not self.quotes:
             return [*self.prefix, *argv]
-        # One string for ssh, which hands it to the login shell there before anything runs.
-        # Quoted whole, so that shell passes the words on rather than acting on them -- and
-        # `exec` in front, so the shell becomes the command instead of waiting on it.
-        line = shlex.join(["exec", *argv])
-        if self.target.scheme == "ssh" and (
-            "\n" in line or "!" in line or any(word.startswith("=") for word in argv)
-        ):
-            # csh expands history and rejects quoted newlines. zsh expands =program.
-            # Fill all three octal digits after \0 so printf %b leaves the next byte alone.
-            escaped = (
-                line.replace("\\", "\\\\").replace("\n", "\\n").replace("!", "\\0041")
-            )
-            line = shlex.join(
-                ["exec", "/bin/sh", "-c", 'eval "$(printf %b "$0")"', escaped]
-            )
-        return [*self.prefix, line]
+        if self.target.scheme == "ssh":
+            from hmz.reach import ssh
+
+            # One string for ssh, which hands it to the login shell there before anything runs.
+            return [*self.prefix, ssh.remote(argv)]
+        # One string for a far side that reads it through a shell: quoted whole, so that shell
+        # passes the words on rather than acting on them -- and `exec` in front, so the shell
+        # becomes the command instead of waiting on it.
+        return [*self.prefix, shlex.join(["exec", *argv])]
 
     def run(
         self, argv: Sequence[str], feeding: bytes = b"", timeout: float | None = None
@@ -780,60 +721,3 @@ class Road:
             check=False,
             timeout=timeout,
         )
-
-
-#: The ssh options that make one connection serve every command, worked out once. Making the
-#: directory they name is a syscall per command otherwise, for an answer that cannot change.
-_reusing_held: tuple[str, ...] | None = None
-
-
-def reused() -> bool:
-    """Whether ssh connections are shared: the setting `ssh_reuse`, on unless it is `false`."""
-    from hmz.coganchor import settings
-
-    return settings.switch("ssh_reuse", otherwise=True)
-
-
-def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
-    """The options that let the second `ssh` to a host ride the first one's connection.
-
-    The socket lives under this user's runtime directory where there is one and in the
-    temporary directory otherwise, named by `%C` -- ssh's own digest of host, port and user,
-    which is short, which matters: a unix socket path has about a hundred bytes to live in,
-    and a Mac's temporary directory spends half of them. Where what is left is too few, it
-    lives under `/tmp` instead, and is shared there only where the directory is this user's
-    alone.
-
-    Args:
-      options: The target's own options. A digest of them joins the name where there are
-        any, so that two targets at one host and user told different things -- another key,
-        another jump host, another config -- do not ride one connection.
-    """
-    global _reusing_held  # noqa: PLW0603 -- one answer per process, for a question with one
-    if _reusing_held is None:
-        _reusing_held = ()
-        if reused():
-            name = f"hmz-ssh-{os.getuid()}"
-            under = sockets(
-                len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", "")
-            )
-            control = os.path.join(under, name)
-            with contextlib.suppress(OSError):
-                os.mkdir(control, mode=0o700)
-            try:
-                found = os.lstat(control)
-            except OSError:
-                pass
-            else:
-                # Under `/tmp` a directory of this name may be anybody's, made first, and a
-                # socket in it one they could take this user's connections over.
-                if (
-                    stat.S_ISDIR(found.st_mode)
-                    and found.st_uid == os.getuid()
-                    and not found.st_mode & 0o077
-                ):
-                    _reusing_held = (*_SSH_REUSE, "-o", f"ControlPath={control}/%C")
-    if not options or not _reusing_held:
-        return _reusing_held
-    told = hashlib.sha256(repr(tuple(options)).encode()).hexdigest()[:8]
-    return (*_reusing_held[:-1], f"{_reusing_held[-1]}-{told}")

@@ -15,7 +15,7 @@ from hmz.runtime import Hmz
 from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
 from hmz.tui.asking import Asks
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     MODEL,

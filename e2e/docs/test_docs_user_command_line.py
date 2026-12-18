@@ -1,4 +1,4 @@
-"""The pictures of `docs/user/command-line.md`: `hmz exec` and `hmz chat` as a script runs them.
+"""The pictures of `docs/user/command-line.md`: `hmz run` and `hmz chat` as a script runs them.
 
 Each picture is a command line and what a terminal showed of it: a flow run to its end, the
 same run with its two streams sent apart, its events read with `jq`, a line refused before
@@ -28,7 +28,7 @@ _TASK = "Add a discount code to checkout"
 _ANSWER = "Checkout takes a discount code now: WELCOME10 is 10% off. All 6 tests pass."
 
 #: The line the page runs, without its task.
-_EXEC = f"hmz exec -f goal -a worker={AGENT} -p budget.output_tokens=20000"
+_EXEC = f"hmz run -f goal -a worker={AGENT} -p budget.output_tokens=20000"
 
 _ASK = "What does charge() do with an empty cart?"
 
@@ -102,7 +102,7 @@ def test_a_line_with_no_budget_is_refused(world: World) -> None:
         [
             "sh",
             "-c",
-            f'hmz exec -f goal -a worker={AGENT} "{_TASK}"; echo "exit status $?"',
+            f'hmz run -f goal -a worker={AGENT} "{_TASK}"; echo "exit status $?"',
         ],
         f"{_PAGE}-refused",
     )

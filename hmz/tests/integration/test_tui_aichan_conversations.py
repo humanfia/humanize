@@ -16,7 +16,8 @@ from textual.widgets import OptionList
 from hmz.daemon import reach
 from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
-from hmz.tui.pick import Acts, AiChanNew, AiChans, AiForgets
+from hmz.tui.pick.aichan import AiChanNew, AiChans, AiForgets
+from hmz.tui.pick.sheet import Acts
 from tests.integration.doubles_core import declare
 from tests.integration.doubles_tui import (
     MODEL,
@@ -170,7 +171,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
         "id": 1,
         "title": "hello there",
         "scope": "workspace",
-        "workspace": str(app.hmz.workspace),
+        "workspace": str(workspace),
         "epic": "",
         "nous": RUNS,
         "preset": "read-only",

@@ -81,7 +81,7 @@ _FAIL = {"fail": "the provider closed the connection"}
 
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/second_try",
     "-a",

@@ -115,7 +115,7 @@ def _own(world: World, source: str) -> None:
 def _exec() -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/shipped:shipped",
         "-a",

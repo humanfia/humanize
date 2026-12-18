@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
     from hmz.sdk.running import Opened
 
-__all__ = ["Out", "Shown", "colours", "terminal", "unreached"]
+__all__ = ["Out", "Shown", "colours", "terminal", "unclocking", "unreached"]
 
 
 #: The bullet a thing an agent said is set on, and the star a turn is closed with. The same
@@ -62,11 +62,15 @@ _MILLION = 1000 * 1000
 #: watched over ssh is not a run being drawn over ssh.
 _FRAMES = 10
 
+#: What takes a clock off a terminal without its console: back to the start of the line it may
+#: be drawn on, the line wiped, and the cursor it hid shown again.
+_UNCLOCKED = b"\r\x1b[2K\x1b[?25h"
+
 
 def unreached(error: OSError) -> str:
     """What a command says of a daemon it could not reach, or one of another version.
 
-    Here because `hmz exec` and `hmz chat` say it in the same words.
+    Here because `hmz run` and `hmz chat` say it in the same words.
 
     Args:
       error: Why it could not be reached; `EADDRINUSE` for a daemon of another version,
@@ -121,6 +125,39 @@ def colours(stream: IO[str] | None = None) -> bool:
     if forced and forced != "0":
         return True
     return terminal(stream)
+
+
+def _clocked() -> bool:
+    """Whether a clock is drawn at the foot of a run, as :meth:`Out.spins` says.
+
+    Never where stderr is closed, which leaves `sys.stderr` None: that is no terminal, though
+    :func:`terminal` asks stdout of None.
+    """
+    return sys.stderr is not None and terminal(sys.stderr) and colours(sys.stderr)
+
+
+def unclocking() -> Callable[[], None]:
+    """What takes a clock off the foot of stderr without its console, from a signal's handler.
+
+    A process ended from a signal's handler runs no `finally` to take its clock down, and the
+    console cannot be asked to there: the signal may have come part-way through a frame, and
+    taking the clock down waits on the console's locks and on the thread that redraws it. So
+    stderr's descriptor is found now, and what is answered only writes to it, which takes no
+    lock and asks no stream anything: the line a clock may be drawn on wiped, and the cursor
+    it hid shown again. Where no clock can be drawn, it writes nothing. A clock a narrow
+    terminal wrapped over more than one line leaves the lines above.
+    """
+    found = None
+    if _clocked():
+        with contextlib.suppress(AttributeError, OSError, ValueError):
+            found = sys.stderr.fileno()
+
+    def unclocks() -> None:
+        if found is not None:
+            with contextlib.suppress(OSError):
+                os.write(found, _UNCLOCKED)
+
+    return unclocks
 
 
 def _counted(tokens: float) -> str:
@@ -194,6 +231,11 @@ class Out:
         """Whether a program is reading this, rather than a person."""
         return self._json
 
+    @property
+    def clocked(self) -> bool:
+        """Whether a clock is drawn at the foot of the run, until :meth:`spins` takes it down."""
+        return self._region is not None
+
     def __enter__(self) -> Self:
         """Takes stdout for the objects, where a program is reading."""
         self._held = contextlib.ExitStack()
@@ -257,7 +299,10 @@ class Out:
         Args:
           said: The line.
         """
-        print(said, file=sys.stderr)
+        # Under the lock the clock is taken down under: what is printed while a clock is
+        # drawn is printed with it, which would draw it again once it was taken down.
+        with self._lock:
+            print(said, file=sys.stderr)
 
     @property
     def console(self) -> Console:
@@ -343,9 +388,7 @@ class Out:
                     with contextlib.suppress(Exception):
                         region.stop()
                 return
-            if self._region is not None or not (
-                terminal(sys.stderr) and colours(sys.stderr)
-            ):
+            if self._region is not None or not _clocked():
                 return
             from rich.live import Live
 
@@ -508,7 +551,7 @@ class Shown:
             self._footer(said)
             if self._echoes and text:
                 # Where the backend's own command line would have put it, and where every
-                # script written against `hmz exec` before this reads it. Nothing for a turn
+                # script written against `hmz run` before this reads it. Nothing for a turn
                 # that answered nothing: a blank line is not an answer, and a script reading
                 # this stream would have to know to drop it.
                 self._out.answer(text)

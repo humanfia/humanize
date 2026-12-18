@@ -137,6 +137,18 @@ def test_stopping_the_host_tells_every_frontend_why(held: local.Daemon) -> None:
         link.close()
 
 
+def test_a_terminate_closes_the_host_and_leaves_nothing_held(
+    held: local.Daemon,
+) -> None:
+    import os
+    import signal
+
+    os.kill(held.pid, signal.SIGTERM)
+
+    assert until(lambda: not held.alive)
+    assert local.running() is None
+
+
 def test_killing_the_host_leaves_nothing_held(held: local.Daemon) -> None:
     assert held.kill()
     assert local.running() is None
@@ -176,7 +188,7 @@ def test_one_daemon_holds_every_workspace_and_each_run_writes_its_own_epic(
 
     for task, seen in heard.items():
         assert [one["text"] for one in seen.of("printed")] == [f"{task} printed"]
-    from hmz import data
+    from hmz.places import data
 
     def logs() -> list[str]:
         return sorted(one.read_text() for one in (data() / "epics").rglob("host.log"))

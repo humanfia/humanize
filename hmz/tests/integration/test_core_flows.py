@@ -1,7 +1,7 @@
 """Flows named by a `git+` ref, fetched by the git on this machine out of a repository on it.
 
 Each repository here is one in the test's own directory, reached by a `file://` URL as any
-remote is; each run is a real `hmz exec`, or the runtime in this process where something has
+remote is; each run is a real `hmz run`, or the runtime in this process where something has
 to happen at a given moment of its fetch.
 """
 
@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from hmz import machine
+from hmz.places import machine
 from hmz.runtime import Holding
 from hmz.runtime.flowing import FakeOutworlder
 from hmz.sdk import Hmz, Refused
-from tests.integration.doubles_core import hmz_exec, install, write_flow
+from tests.integration.doubles_core import hmz_run, install, write_flow
 from tests.integration.doubles_daemon import hosting
 
 #: A flow that needs no agent, and adds the task it was given to a list in the workspace.
@@ -79,7 +79,7 @@ def _commit(repository: Path) -> str:
 def test_two_runs_fetching_one_git_flow_at_once_both_get_it(
     repository: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Two processes: an epic run here, and `hmz exec`'s, held by this machine's daemon.
+    # Two processes: an epic run here, and `hmz run`'s, held by this machine's daemon.
     ref = f"git+file://{repository}#fetched"
     renames = os.rename
     first: list[subprocess.CompletedProcess[str]] = []
@@ -93,7 +93,7 @@ def test_two_runs_fetching_one_git_flow_at_once_both_get_it(
         clone = Path(old)
         cloned = clone.name.startswith(".") and clone.parent.parent.name == "pinned"
         if cloned and not first:
-            first.append(hmz_exec("-f", ref, "-p", "budget.cost=1", "first"))
+            first.append(hmz_run("-f", ref, "-p", "budget.cost=1", "first"))
         renames(old, new, **fds)
 
     monkeypatch.setattr(os, "rename", second_to_land)

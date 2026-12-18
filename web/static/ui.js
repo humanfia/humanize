@@ -9,8 +9,9 @@ import { h, icon } from './dom.js'
 import { HOLD } from './hold.js'
 import { t } from './i18n.js'
 import { chain, closed, opened, tipping } from './layers.js'
-import { EDGE, GAP, enter, place } from './shell.js'
+import { EDGE, FLOOR, GAP, enter, place } from './shell.js'
 import { manages } from './swipe.js'
+import { visibleBox } from './viewport.js'
 
 /** What each thing right-clicked offers, made as it is clicked. */
 const menus = new WeakMap()
@@ -191,10 +192,11 @@ function open(items, { x = 0, y = 0, kind = '', anchor = null, of = null, back =
   } else {
     // Its corner where the pointer is, as a desktop app's menu: moved in from an edge it would
     // cross, never thrown across the pointer, and no taller than the window, where it scrolls.
-    menu.style.setProperty('--room', `${innerHeight - 2 * EDGE}px`)
+    const vp = visibleBox()
+    menu.style.setProperty('--room', `${Math.max(FLOOR, vp.height - 2 * EDGE)}px`)
     const { width, height } = menu.getBoundingClientRect()
-    menu.style.left = `${Math.max(EDGE, Math.min(x, innerWidth - width - EDGE))}px`
-    menu.style.top = `${Math.max(EDGE, Math.min(y, innerHeight - height - EDGE))}px`
+    menu.style.left = `${Math.max(vp.left + EDGE, Math.min(x, vp.right - width - EDGE))}px`
+    menu.style.top = `${Math.max(vp.top + EDGE, Math.min(y, vp.bottom - height - EDGE))}px`
   }
   enter(menu, keyed)
   return true

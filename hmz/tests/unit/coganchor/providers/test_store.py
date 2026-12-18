@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-from hmz import data
 from hmz.coganchor import backends, providers
 from hmz.coganchor.providers import (
     ENV,
@@ -30,6 +29,7 @@ from hmz.coganchor.providers import (
     where,
 )
 from hmz.model.accounts import Provider
+from hmz.places import data
 
 
 def humanize() -> Path:
@@ -61,6 +61,47 @@ def test_a_backend_that_is_not_one_is_refused() -> None:
 
 
 # --------------------------------------------------------------------------- add / find
+
+
+@pytest.mark.parametrize("cli", ["opencode", "mimo"])
+def test_account_grants_follow_the_contents_of_the_shared_provider_file(
+    cli: str,
+) -> None:
+    account = add(cli, "work")
+    auth = at(account) / "home/auth.json"
+    mcp = auth.with_name("mcp-auth.json")
+    mcp.write_text("{}")
+    entries = {"refresh": {"type": "api", "key": "example-refreshToken"}}
+    auth.write_text(json.dumps(entries))
+    assert providers.grants(account) == ([auth], [mcp])
+
+    entries["second"] = {"type": "oauth", "refresh": "example"}
+    auth.write_text(json.dumps(entries))
+    read, write = providers.grants(account)
+    assert not read
+    assert set(write) == {auth, mcp}
+
+
+def test_grok_external_renewal_does_not_grant_the_settings_directory() -> None:
+    account = add("grok", "work")
+    auth = at(account) / "home/auth.json"
+    auth.write_text('{"auth_mode":"external","access_token":"example"}')
+    assert providers.grants(account) == ([], [auth])
+
+    mcp = auth.with_name("mcp_credentials.json")
+    mcp.write_text('{"refresh_token":"example"}')
+    read, write = providers.grants(account)
+    assert not read
+    assert set(write) == {auth, mcp}
+
+
+def test_a_refreshable_file_grants_its_parent_for_replacement() -> None:
+    account = add("devin", "work")
+    auth = at(account) / "home/credentials.toml"
+    auth.write_text('api_key = "example"')
+    assert providers.grants(account) == ([auth], [])
+    auth.write_text('refresh_token = "example"')
+    assert providers.grants(account) == ([], [auth.parent])
 
 
 def test_a_provider_is_read_back_as_it_was_written_down() -> None:

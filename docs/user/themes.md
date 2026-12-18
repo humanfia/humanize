@@ -140,4 +140,4 @@ The CLI is in English only.
 - When your system requests reduced motion, animated pictures pause on their first frame.
 - Preset names translate with the page language, while custom theme names stay as you typed them.
 - Humanize Desktop's native menus, launch window and update window are always in English and follow your system's light or dark mode rather than your theme.
-- See [Settings](/user/settings) for all other settings.
+- See [Settings](settings.md) for all other settings.

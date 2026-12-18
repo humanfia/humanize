@@ -7,11 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
+from hmz.places import config
 from hmz.runtime.flowing import index
 from hmz.tui import Humanize
-from hmz.tui.flows import Flows, Shelf
-from hmz.tui.pick import Agent, Clis
+from hmz.tui.flows.menu import Flows
+from hmz.tui.flows.shelf import Shelf
+from hmz.tui.pick.agents import Agent, Clis
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,

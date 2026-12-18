@@ -21,7 +21,7 @@ In ten minutes, you install `hmz`, chat with a coding agent, install a flow, and
 Install `hmz`:
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
 Verify the installation:
@@ -41,7 +41,7 @@ npm i -g @anthropic-ai/claude-code
 claude auth login
 ```
 
-Skip this step if you already have a coding agent CLI on this machine. See [Coding agents](/user/agents) for other harnesses.
+Skip this step if you already have a coding agent CLI on this machine. See [Coding agents](../user/agents.md) for other harnesses.
 
 ## 3. Open hmz in your project
 
@@ -151,7 +151,7 @@ Press <kbd>esc</kbd> to back out of each page. Type `/exit` to leave `hmz`.
 
 ## Next
 
-- [Find and install flows](/user/flows): browse other flows, update them, and add your own.
-- [Budgets](/user/budgets): learn about all limit types and what happens when a run hits one.
-- [Watch a run](/user/watch-a-run): see everything the monitor shows.
-- [Leave a long task running overnight](/tutorials/overnight-run): close the terminal and return later.
+- [Find and install flows](../user/flows.md): browse other flows, update them, and add your own.
+- [Budgets](../user/budgets.md): learn about all limit types and what happens when a run hits one.
+- [Watch a run](../user/watch-a-run.md): see everything the monitor shows.
+- [Leave a long task running overnight](overnight-run.md): close the terminal and return later.

@@ -145,7 +145,7 @@ def test_a_role_with_no_network_reaches_no_host(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/offline",
             "-a",

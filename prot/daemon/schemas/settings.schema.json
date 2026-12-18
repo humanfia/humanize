@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:humanize:settings",
   "title": "settings.toml",
-  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; after 30 s without it, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor. The daemon neither reads nor writes `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a runtime's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
+  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; after 30 s without it, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, strict_cost_caps, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor. The daemon neither reads nor writes `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a runtime's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -70,7 +70,7 @@
       }
     },
     "daemons": {
-      "description": "The daemons of other machines the terminal interface, `hmz exec` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
+      "description": "The daemons of other machines the terminal interface, `hmz run` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/daemon"
@@ -83,7 +83,7 @@
       "const": 2
     },
     "listen": {
-      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, the daemon of this machine opens beside its socket while it holds a secret. Empty: the socket alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
+      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, that the network connector of `hmz daemon serve` opens beside those of its `--listen`, each only while the daemon's secrets file holds a secret, opening and closing them as this changes. The daemon itself opens none, and a daemon started on demand runs no network connector. Empty: those of `--listen` alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
       "type": "array",
       "default": [],
       "items": {
@@ -216,6 +216,11 @@
       ],
       "default": "https://openllmprices.com/data/prices.json"
     },
+    "strict_cost_caps": {
+      "description": "Whether finite cost limits are held strictly; only true turns it on. Read once by each run, as it is checked or started and before the epic it would resume is checked, and kept by that run for its whole life: a check and the start after it each read it. On: a run whose budget has a finite cost is refused before it starts where a route any turn of one of its agents can be taken at has no price in the price list the run reads for the input and output tokens it is charged, or runs a harness that cannot report what each model it runs spends (flows.check, epic.start); a turn under any finite cost limit that spends what cannot be counted is stopped at once whatever its grace, as is every turn under way under that limit, no turn under it starts again, and the turn raises CostUnknown (prot/flow): an epic whose own cost is finite then ends refused, as does any epic such a CostUnknown ends, while one raised under a tighter limit alone is the flow's to catch; and under a finite cost a resume of an epic whose line `cost_accounting` does not certify (prot/daemon/schemas/epic-record.schema.json) is refused. Off: a run with a route nobody prices starts, and is said once to have a cost limit that cannot stop what it spends. A price list giving a price that is not a finite number refuses a run either way.",
+      "type": "boolean",
+      "default": false
+    },
     "scan_harnesses": {
       "description": "Whether the daemon scans its installed harnesses as it starts. Only false turns the scan off.",
       "type": "boolean",
@@ -252,7 +257,7 @@
       }
     },
     "nous": {
-      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored.",
+      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored. A flow run reads it once, as it starts, and keeps that reading for every turn until it ends; a resumed run reads it again, and a chat reads it at each turn.",
       "type": "object",
       "default": {},
       "propertyNames": {

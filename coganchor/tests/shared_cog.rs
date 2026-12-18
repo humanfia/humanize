@@ -317,8 +317,8 @@ fn turns_on_a_terminal_and_with_a_directory_of_their_own() {
 #[test]
 fn turns_held_to_different_fences_run_side_by_side() {
     #[cfg(target_os = "linux")]
-    if coganchor::fence::landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     #[cfg(target_os = "macos")]
@@ -358,6 +358,117 @@ fn turns_held_to_different_fences_run_side_by_side() {
     assert_eq!(a.ended("none").0, "x\ny\n");
     assert!(x.join("a").exists() && !y.join("a").exists());
     assert!(y.join("b").exists() && !x.join("b").exists());
+    a.close();
+}
+
+/// A fenced turn's mapped credentials, answered through a link leading out of its fence or into
+/// procfs, are given it from nowhere but what its fence lets it read itself; the one it may read
+/// is answered from a staged copy. Under Landlock, whose walls the supervisor puts up itself.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_fenced_turn_is_answered_nothing_from_beyond_its_fence() {
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    answered_nothing_from_beyond_its_fence("landlock");
+}
+
+/// The same under bubblewrap, inside whose wall the supervision is a plain cog of its own.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_turn_bubblewrap_fences_is_answered_nothing_from_beyond_its_fence() {
+    let able = Command::new(BIN)
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .output()
+        .unwrap();
+    let able: Value = serde_json::from_slice(&able.stdout).unwrap();
+    if able["fs"] != true {
+        eprintln!("skipped: bubblewrap cannot hold paths here");
+        return;
+    }
+    answered_nothing_from_beyond_its_fence("bwrap");
+}
+
+/// A fenced turn's mapped credentials are answered from nowhere beyond its fence, the fence put
+/// up by `sandbox`.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn answered_nothing_from_beyond_its_fence(sandbox: &str) {
+    use coganchor::fence::policy::{LINUX_DEVICES, LINUX_SYSTEM};
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (account, outside) = (root.join("account"), root.join("outside"));
+    std::fs::create_dir(&account).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(account.join("auth.json"), "own\n").unwrap();
+    std::fs::write(outside.join("auth.json"), "outside\n").unwrap();
+    std::os::unix::fs::symlink(&outside, account.join("away")).unwrap();
+    std::os::unix::fs::symlink("/proc/self", account.join("process")).unwrap();
+    let mut write: Vec<String> = LINUX_DEVICES.iter().map(|one| (*one).into()).collect();
+    write.push(account.display().to_string());
+    let fence = json!({
+        "read": LINUX_SYSTEM, "write": write, "online": true,
+        "hosts": [], "tmp": "", "drawn": [[account, "write"]], "listen": [],
+    });
+    let named = ["own", "away", "comm"].map(|name| root.join(name).display().to_string());
+    let answered = ["auth.json", "away/auth.json", "process/comm"];
+    let map: Vec<String> = named
+        .iter()
+        .zip(answered)
+        .map(|(one, to)| format!("{one}={}", account.join(to).display()))
+        .collect();
+    let mut a = machine.attach(Path::new(BIN), "600");
+    let reading = format!("stat -c %i {}; cat {}", named[0], named.join(" "));
+    a.plain(
+        "fenced",
+        &["sh", "-c", &reading],
+        json!({"fence": fence, "map": map, "sandbox": sandbox}),
+    );
+
+    let (out, exited) = a.ended("fenced");
+    let (inode, read) = out.split_once('\n').unwrap_or_default();
+    assert_eq!(read, "own\ncat\n", "{exited}");
+    let original = std::fs::metadata(account.join("auth.json")).unwrap();
+    let original = std::os::unix::fs::MetadataExt::ino(&original);
+    assert!(inode.parse::<u64>().is_ok(), "{out:?}");
+    assert_ne!(
+        inode,
+        original.to_string(),
+        "the permitted read was not answered from a staged copy"
+    );
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1);
+    a.close();
+}
+
+/// A turn walled in by nothing is answered nothing of the cog's own either: a mapped name
+/// leading into procfs is the turn's own to read.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn an_unfenced_turn_is_answered_nothing_of_the_cogs_own() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::os::unix::fs::symlink("/proc/self", root.join("process")).unwrap();
+    let named = root.join("comm").display().to_string();
+    let map = [format!("{named}={}", root.join("process/comm").display())];
+    let mut a = machine.attach(Path::new(BIN), "600");
+    a.plain("unfenced", &["cat", &named], json!({"map": map}));
+
+    let (out, exited) = a.ended("unfenced");
+    assert_eq!(out, "cat\n", "{exited}");
     a.close();
 }
 

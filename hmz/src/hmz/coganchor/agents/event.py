@@ -51,9 +51,10 @@ class Usage(Mapping[str, float]):
         for five minutes, where the backend says. Beside the kinds rather than among them:
         it is part of `cache_write`, not a kind of its own, and only its price differs.
       tiered: Which of the tokens were spent by requests whose prompt was past the model's
-        long-context line, as `hmz.coganchor.prices.tiered` names them, where the backend
-        says what each request cost. Beside the kinds for the same reason: they are counted
-        in them, and only their price differs.
+        long-context line, or that were served at a dearer service tier, as
+        `hmz.coganchor.prices.tiered` names them, where the backend says what each request
+        cost. Beside the kinds for the same reason: they are counted in them, and only their
+        price differs.
     """
 
     __slots__ = ("_kinds", "hour", "tiered")
@@ -72,7 +73,8 @@ class Usage(Mapping[str, float]):
         Args:
           kinds: What was spent, by kind.
           hour: How many of the `cache_write` tokens went to a one-hour cache.
-          tiered: Which of the tokens went on requests past a long-context line.
+          tiered: Which of the tokens went on requests past a long-context line, or served
+            at a dearer service tier.
           named: The same, for the kinds that can be written as words.
         """
         self._kinds: dict[str, float] = {**(kinds or {}), **named}
@@ -349,15 +351,18 @@ class Event:
         at once: the backend's own id for a subagent, so that the one that started and the
         one that ended read as one agent. Empty for everything else, a turn having one of
         each of those.
-      tokens: What the turn cost, as tokens spent per model. Only a `result` carries it, and
-        only from a backend that says.
+      tokens: What the turn cost, as tokens spent per model. Only a `result` carries it, or a
+        `failed` event ending a turn in its place, and only from a backend that says.
       spent: The same cost, by the kind of token it went on rather than by model -- what a
-        rate is read off. Only a `result` carries it, and its `total` is what `tokens` comes
-        to: the two are the same spending counted two ways.
+        rate is read off. Only those carry it, and its `total` is what `tokens` comes to: the
+        two are the same spending counted two ways.
       cut: On a `result`, why the backend cut the turn short of its own accord -- a response
         that reached the model's maximum of output tokens -- or "" for a turn that ended as
         it meant to. A turn so cut is cut off the way a budget cuts one off and is not taken
         again; its `text` is what the agent had said by then.
+      models: The same cost model by model and kind by kind, from a backend that tells the
+        two apart: what each model of `tokens` spent, which `spent` adds up. Only those
+        carry it.
     """
 
     kind: str
@@ -366,6 +371,7 @@ class Event:
     tokens: Mapping[str, int] = field(default_factory=dict[str, int])
     spent: Usage = field(default_factory=Usage)
     cut: str = ""
+    models: Mapping[str, Usage] = field(default_factory=dict[str, Usage])
 
 
 @dataclass(frozen=True, slots=True)

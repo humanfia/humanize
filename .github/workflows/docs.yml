@@ -1,0 +1,79 @@
+# The documentation site: built and deployed from `main`. Every check of the site lives in
+# suite.yml's `docs` job.
+
+name: docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/docs.yml
+      - docs/**
+      # The workspace docs/ is installed from.
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
+      # The package's metadata, which the site reads during the build.
+      - hmz/pyproject.toml
+  workflow_dispatch:
+
+permissions: {}
+
+# One at a time on `main`, so the site deployed last is the newest commit's, and a newer push
+# waiting replaces an older one waiting.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `lastUpdated` reads each page's last commit, and a shallow clone has none.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The version is the one package.json's `packageManager` names.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # The site's packages alone, out of the workspace's lockfile.
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter humanize-docs
+
+      - name: Build
+        run: pnpm build
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: docs/.vitepress/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

@@ -52,8 +52,8 @@ pub struct Hosted {
     /// Whether the orphans handed to this process are collected as it goes: a cog's, the
     /// subreaper of what its turns started.
     pub reaps: bool,
-    /// Whether a connection's first line says what it is (a cog's): a control channel's is its
-    /// `node.hello` call, and a connection whose first line is anything else is closed.
+    /// Whether a connection must open with its control channel's `node.hello` call (a cog's),
+    /// and is closed where its first line is anything else ([`Many::serve_greeted`]).
     pub greeted: bool,
 }
 
