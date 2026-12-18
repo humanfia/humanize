@@ -97,6 +97,25 @@ async def waits(task, *, agents, envs, params, ctx):
         await asyncio.sleep(0.05)
 """
 
+#: Reports how far along it is, and runs until the file `go` beside it is there.
+PROGRESS = """
+import asyncio
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow(agents=AgentCollection, envs=Envs, params=FlowParams, name="measures")
+async def measures(task, *, agents, envs, params, ctx):
+    ctx.progress(7, 10)
+    while not Path("go").exists():
+        await asyncio.sleep(0.02)
+"""
+
 #: Shows the reviewer where it stands, asks for a `Review` whole beside a diff, and writes it down.
 REVIEWS = """
 from pathlib import Path

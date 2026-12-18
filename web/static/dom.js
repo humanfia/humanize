@@ -255,6 +255,17 @@ export function lasting(seconds) {
   return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`
 }
 
+/**
+ * How far along a running call says it is, as its row of the running tree says it: `7/10` where
+ * a total is known, `7` where it is not, and nothing where the call has said nothing (a host of
+ * an older protocol sends neither).
+ */
+export function progressOf(call) {
+  const { done, total } = call
+  if (done == null) return total == null ? '' : `/${total}`
+  return total == null ? `${done}` : `${done}/${total}`
+}
+
 /** Waits until nothing new has been asked for a moment, then does the last thing asked. */
 export function settled(act, ms = 200) {
   let timer

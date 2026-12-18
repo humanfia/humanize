@@ -1004,6 +1004,7 @@ class Call:
         "deadline",
         "default",
         "depth",
+        "done",
         "ended",
         "equivalent",
         "impl",
@@ -1022,6 +1023,7 @@ class Call:
         "state",
         "task",
         "tokens",
+        "total",
     )
 
     def __init__(
@@ -1056,6 +1058,10 @@ class Call:
         self.jid = 0
         self.old = 0
         self.resumed = False
+        #: How far along its flow says it is, and how much work it says there is
+        #: (:meth:`progress`): live state of the running call, kept nowhere.
+        self.done: float | None = None
+        self.total: float | None = None
         self.state: FlowStateImpl | None = None
         self.clock: _Clock | None = None
         self.res: dict[int, Releasable] | None = None
@@ -1150,6 +1156,18 @@ class Call:
             cost_accounted=counting >= Counting.ACCOUNTED and finite,
             api_equivalent=api_part(equivalent, cost),
         )
+
+    def progress(self, done: float, total: float | None = None) -> None:
+        """How far along this call is, shown beside it while it runs.
+
+        `done` and `total` are in units the flow picks. The pair is live state of the
+        running call: it is kept nowhere, a resumed call reports afresh, and it says
+        nothing about what a call costs or when it will end. `None` for `total` keeps
+        the total last reported (initially `None`, an unknown denominator).
+        """
+        self.done = done
+        if total is not None:
+            self.total = total
 
     # --------------------------------------------------------------- what views ask
 
@@ -1402,7 +1420,12 @@ class Call:
                 else parent.record(),
                 task=self.task,
                 resumable=impl is not None and impl.resumable,
+                done=self.done,
+                total=self.total,
             )
+        else:
+            # The progress a flow reports is live: the record carries the latest.
+            record.done, record.total = self.done, self.total
         return record
 
 
@@ -1560,7 +1583,7 @@ def _whole(recorder: Recorder) -> Recorder:
     return cast("Recorder", _Whole(recorder))
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class LiveCall:
     """One flow call, as the running tree and a recorder show it.
 
@@ -1573,6 +1596,8 @@ class LiveCall:
       parent: The call that made it, or None for the one the run was started with.
       task: What it was called to do.
       resumable: Whether its flow says it can be picked up again.
+      done: How far along its flow says it is, or None where it says nothing.
+      total: How much work its flow says there is, or None where it says nothing.
     """
 
     ref: str
@@ -1583,6 +1608,8 @@ class LiveCall:
     parent: LiveCall | None
     task: str = ""
     resumable: bool = False
+    done: float | None = None
+    total: float | None = None
 
 
 def held_by(recorder: object) -> Run | None:

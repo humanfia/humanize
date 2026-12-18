@@ -395,6 +395,37 @@ async def stateless(
     return ctx.state
 
 
+@flow(agents=AgentCollection, envs=NoEnvs, params=Nothing)
+async def measures(
+    task: str,
+    *,
+    agents: AgentCollection,
+    envs: NoEnvs,
+    params: Nothing,
+    ctx: FlowContext,
+) -> list[tuple[float | None, float | None]]:
+    """Reports each `[done, total]` its task gives, then what every call going is at."""
+    del agents, envs, params
+    for done, total in json.loads(task or "[]"):
+        ctx.progress(done, total)
+    return [(one.done, one.total) for one in running()]
+
+
+@flow(agents=AgentCollection, envs=NoEnvs, params=Nothing)
+async def measures_under(
+    task: str,
+    *,
+    agents: AgentCollection,
+    envs: NoEnvs,
+    params: Nothing,
+    ctx: FlowContext,
+) -> list[tuple[float | None, float | None]]:
+    """Reports 1 of 2 of its own and calls `measures`, each call's progress its own."""
+    del envs, params
+    ctx.progress(1, 2)
+    return await load(":measures")(task, agents=agents, envs={}, params=Nothing())
+
+
 # --------------------------------------------------------------------------- running
 
 
@@ -599,6 +630,25 @@ async def test_a_recorder_hears_every_call() -> None:
         ("out", "child", 2, None),
         ("out", "parent", 1, None),
     ]
+
+
+# ------------------------------------------------------------------------- progress
+
+
+async def test_a_call_reports_how_far_along_it_is() -> None:
+    assert await run_fake(measures, "[[7, 10], [8, null], [9, 3]]") == [(9.0, 3.0)]
+
+
+async def test_a_report_without_a_total_keeps_the_total_last_reported() -> None:
+    assert await run_fake(measures, "[[7, 10], [8, null]]") == [(8.0, 10.0)]
+
+
+async def test_a_call_that_reports_nothing_says_nothing() -> None:
+    assert await run_fake(measures, "") == [(None, None)]
+
+
+async def test_each_call_reports_its_own_progress() -> None:
+    assert await run_fake(measures_under, "[[5, 20]]") == [(1.0, 2.0), (5.0, 20.0)]
 
 
 # -------------------------------------------------------------------------- budgets

@@ -156,6 +156,7 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 | `attempt` | `str` | What the start of the epic this call is part of is called; a resume is a start of its own. |
 | `state` | `FlowState` or `None` | State kept across runs, or `None` if the flow is not resumable. |
 | `usage` | `Usage` | Total usage of this call and its child calls so far. |
+| `progress(done, total=None)` | method | Reports how far along this call is: `done` of `total`, in units the flow picks, shown beside the call while it runs. Omitting `total` keeps the total last reported; nothing is kept. |
 
 ### FlowState
 

@@ -112,6 +112,14 @@ class FlowContext(Protocol):
         """The flow being called."""
         ...
 
+    def progress(self, done: float, total: float | None = None) -> None:
+        """Reports how far along this call is, shown beside it while it runs.
+
+        Live state of the running call: not kept, and a resumed call reports afresh.
+        Omitting `total` keeps the total last reported (initially `None`).
+        """
+        ...
+
     @property
     def resumed(self) -> bool:
         """Whether this call picks up one an earlier run of it left off."""

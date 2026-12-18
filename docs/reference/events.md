@@ -122,7 +122,7 @@ The host keeps the latest snapshot of each kind and sends a new one whenever it 
 | `away` | `all` (a boolean) and `of` (`{role: boolean}`). |
 | `run` | `state` (`idle` at first), the keys of `started` for the epic going or the last, `stopping`, `epic`, `chat`, `slot`, and for a chat `turn`. |
 | `sessions` | `run`, `open` (the keys still open), `working` (the keys with a turn open). |
-| `calls` | `calls`: one `{ref, name, depth, since, id, parent}` per flow call going. |
+| `calls` | `calls`: one `{ref, name, depth, since, id, parent, done, total}` per flow call going, `done` and `total` how far along it reports it is (`null` where it reports nothing). |
 | `waiting` | `queued` and `given`: lines said and not yet taken. |
 | `pending` | `pending`: the questions not yet answered, each with the keys of its `asked`, `run` and `owner`. |
 | `usage` | `run`, `usage`, `budget`, and `cost_complete`: whether `usage.cost` is all the epic has spent, `null` with `usage`. Sent at most once a second. |

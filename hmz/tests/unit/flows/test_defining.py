@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import math
 from typing import TYPE_CHECKING, Any
 
@@ -188,3 +189,14 @@ def test_a_new_outworlder_is_the_runtimes(engine: mock.Mock) -> None:
 
     assert made is engine.new_outworlder.return_value
     engine.new_outworlder.assert_called_once_with()
+
+
+# ----------------------------------------------------------------------- FlowContext
+
+
+def test_the_flow_context_says_how_far_along_its_call_is() -> None:
+    said = inspect.signature(FlowContext.progress)
+
+    assert [*said.parameters] == ["self", "done", "total"]
+    assert said.parameters["done"].default is inspect.Parameter.empty
+    assert said.parameters["total"].default is None

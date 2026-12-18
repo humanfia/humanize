@@ -23,6 +23,7 @@ Read `ctx` to inspect the current `FlowContext`. Each flow call gets its own con
 | `ctx.resumed` | `bool` | `True` if this call resumes an earlier run. |
 | `ctx.attempt` | `str` | What the start of this epic is called, the same in every call of it: the starter's `Run.attempt`, or one Humanize made. A resumed epic has an attempt of its own. |
 | `ctx.state` | `FlowState` or `None` | State kept across runs for a resumable flow, or `None` if the flow is not resumable. |
+| `ctx.progress` | method | A method to report how far along this call is, shown beside it while it runs: `done` of `total`, in units the flow picks. |
 
 `ctx.budget` holds the total limits, not the remaining budget. Subtract `ctx.usage` to find the cost or tokens that remain:
 
@@ -31,6 +32,62 @@ left = ctx.budget.cost - ctx.usage.cost if ctx.budget.cost is not None else None
 ```
 
 Hooks receive the same context at `params.ctx`. See [Budgets in a flow](budgets.md) for budgets and [Resumable flows](resumable.md) for `ctx.state`.
+
+## Report progress
+
+Report how far along this call is with `ctx.progress(done, total)`. It is live state of the running call, shown beside it in the monitor and on the web page while it runs, in units the flow picks. Omitting `total` keeps the total last reported. Nothing is kept, so a resumed call reports afresh, and progress says nothing about cost or when the call ends.
+
+This flow reports each round as it goes:
+
+::: code-group
+
+```python [.hmz/flows/in_rounds/__init__.py]
+from hmz.flows import (
+    Agent,
+    AgentCollection,
+    EnvCollection,
+    FlowContext,
+    FlowParams,
+    LocalEnv,
+    flow,
+)
+
+
+class Agents(AgentCollection):
+    coder: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+class Params(FlowParams):
+    rounds: int = 4
+
+
+@flow(agents=Agents, envs=Envs, params=Params)
+async def in_rounds(
+    task: str, *, agents: Agents, envs: Envs, params: Params, ctx: FlowContext
+) -> int:
+    """Work on the task in rounds, reporting each one as it goes."""
+    coder = agents["coder"]
+    for n in range(1, params.rounds + 1):
+        ctx.progress(n, params.rounds)
+        await coder.run(f"{task}\n\nThis is round {n} of {params.rounds}.")
+    return params.rounds
+```
+
+```toml [.hmz/flows/in_rounds/hmz.toml]
+format = "0"
+type = "flow"
+id = "in_rounds"
+name = "In rounds"
+
+[entries.in_rounds]
+function = "__init__:in_rounds"
+```
+
+:::
 
 ## Catch an error
 

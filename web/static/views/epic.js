@@ -27,7 +27,7 @@ import { settle } from '../asking/card.js'
 import { call, daemon, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
-import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, secondsOf, when } from '../dom.js'
+import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, progressOf, secondsOf, when } from '../dom.js'
 import { agentLabel } from '../chips/agent.js'
 import { envSaid, environmentChip } from '../chips/environment.js'
 import { modelFact } from '../chips/model.js'
@@ -1059,7 +1059,19 @@ export function mount(root, { parts, query }) {
     if (!chat && run && calls.length) {
       const offset = run.offset
       // The flow the epic was started with is the first deep: on the text's edge, what it called a step in.
-      parts.push(section(t('Running flows'), h('ul', { class: 'tree' }, calls.map((call) => h('li', { style: { marginLeft: `calc(${call.depth - 1} * var(--indent))` } }, h('b', {}, call.name), ' ', h('span', { class: 'dim' }, offset === null ? '' : lasting(Date.now() / 1000 - (call.since + offset))))))))
+      parts.push(
+        section(
+          t('Running flows'),
+          h(
+            'ul',
+            { class: 'tree' },
+            calls.map((call) => {
+              const said = progressOf(call)
+              return h('li', { style: { marginLeft: `calc(${call.depth - 1} * var(--indent))` } }, h('b', {}, call.name), said ? ` ${said}` : '', ' ', h('span', { class: 'dim' }, offset === null ? '' : lasting(Date.now() / 1000 - (call.since + offset))))
+            }),
+          ),
+        ),
+      )
     } else if (!chat && detail.calls.length) {
       parts.push(section(t('Called flows'), tree(detail.calls)))
     }

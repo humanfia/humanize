@@ -154,6 +154,8 @@ Below the graph, the monitor shows run details:
 | `Tokens` | A line per model: tokens, money and output tokens per second |
 | `Kinds` | Tokens by kind |
 
+Where a flow reports how far along it is, each call's row of the running flows shows it beside the call's name (`3/10`, or `3` where the flow gives no total).
+
 The prompt remains at the bottom of the monitor. When you type, keys go to the prompt instead of the monitor, except <kbd>ctrl+t</kbd>.
 
 A person's role appears as a node above the agents, and a board has a node per line. See [Answer a flow's questions](questions.md) and [Talk to a running flow](steering.md).

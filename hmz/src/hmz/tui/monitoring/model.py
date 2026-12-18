@@ -133,6 +133,18 @@ _ENV = "▤"
 _LIMITS = {"cost": "cost", "output": "output tokens", "time": "time"}
 
 
+def _progress(one: Mapping[str, Any]) -> str:
+    """How far along a call says it, as its row appends it to its name: `` where it says nothing.
+
+    `done` of `total` where it gave a total, `done` alone where it gave none, and neither
+    from a host of a protocol before 4.14 -- which sends no such fields to read.
+    """
+    done, total = one.get("done"), one.get("total")
+    if done is None:
+        return "" if total is None else f" /{total:g}"
+    return f" {done:g}" if total is None else f" {done:g}/{total:g}"
+
+
 def _flowing(started: str, calls: Sequence[Mapping[str, Any]]) -> list[str]:
     """Which flow is running, and inside which, for the row that names one.
 
@@ -146,14 +158,14 @@ def _flowing(started: str, calls: Sequence[Mapping[str, Any]]) -> list[str]:
 
     Returns:
       One line apiece, the one that was started first and whatever it called under it, each
-      with how long it has been going; and just the one that is set up to run where nothing
-      is running.
+      with how far along it says it is and how long it has been going; and just the one that
+      is set up to run where nothing is running.
     """
     if not calls:
         return [escape(started)]
     return [
         f"{'  ' * (one['depth'] - 1)}{'▸ ' if one['depth'] > 1 else ''}"
-        f"{escape(named_as(one['ref']))}"
+        f"{escape(named_as(one['ref']))}{_progress(one)}"
         f"   [$text-muted]{time.monotonic() - one['since']:.0f}s[/]"
         for one in calls
     ]
