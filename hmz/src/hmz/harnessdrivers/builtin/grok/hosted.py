@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import pathlib
 import re
 import sqlite3
@@ -40,6 +41,8 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    opened,
+    reached,
     summarize,
     text_of,
     title_of,
@@ -172,9 +175,13 @@ def worked(meta: dict[str, Any]) -> str:
 
 
 def _json(path: pathlib.Path) -> dict[str, Any]:
-    """A JSON object read off a file, or an empty one for a file that holds none."""
+    """A JSON object read off a file, or an empty one for a file that holds none.
+
+    Read through no link: a link left among a session's files is none of them.
+    """
     try:
-        loaded: object = json.loads(path.read_text(encoding="utf-8"))
+        with os.fdopen(opened(path), encoding="utf-8") as said:
+            loaded: object = json.loads(said.read())
     except (OSError, ValueError):
         return {}
     return mapping(loaded)
@@ -186,8 +193,12 @@ def _blobs(path: pathlib.Path) -> dict[str, bytes]:
     A store the daemon holds open has its write-ahead log beside it, and is opened read-only
     so that what is in that log is read too. One with none has nothing to wait for -- the
     daemon checkpoints it as it lets go -- and is opened as immutable, which reads it without
-    making the files a read-only open of a write-ahead store would make beside it.
+    making the files a read-only open of a write-ahead store would make beside it. Nothing at
+    all from one that is no regular file reached through no link: a link left there is no
+    session's store.
     """
+    if not reached(path):
+        return {}
     held = path.with_name(f"{path.name}-wal").exists()
     for query in ("mode=ro", "immutable=1") if held else ("immutable=1",):
         try:

@@ -250,7 +250,7 @@ Times are epoch seconds. Each entry in `threads` contains the thread ID, start t
 
 ## Readers per harness {#readers}
 
-Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. To change home paths, see [Environment variables](environment.md).
+Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. It reads only regular files reached through no link below each directory: an agent's fence may write there, and a link left there is not followed. A database is checked this way just before SQLite opens it by its name. To change home paths, see [Environment variables](environment.md).
 
 Each reader is its harness driver's `CanReadTraces` capability, in the driver's package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`). A [harness driver](../builder/harness-drivers.md) of your own reads its harness's logs the same way, by implementing `collect`.
 

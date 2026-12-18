@@ -14,6 +14,7 @@ counting the same tokens, and whichever has seen more is what has been spent.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections import Counter
@@ -22,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends, prices
+from hmz.coganchor import backends, beneath, prices
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -377,8 +378,9 @@ class Tally:
             if profile is None:
                 continue
             # Where this session's logs are, which is the run's own directory for them rather
-            # than the CLI's home wherever its turns keep them there.
-            home = Path(seen.kept) if seen.kept else profile.directory()
+            # than the CLI's home wherever its turns keep them there: as its own links lead,
+            # and read below through none (:meth:`_take`).
+            home = (Path(seen.kept) if seen.kept else profile.directory()).resolve()
             # Every name the backend has given this session, which it does as the turn starts
             # rather than when the turn lands -- and a session let go of keeps its names, its
             # last rows being still worth reading.
@@ -433,7 +435,8 @@ class Tally:
         """
         reading = self._read.setdefault(path, _Reading())
         try:
-            with path.open("rb") as stream:
+            # Through no link: a link an agent left among the logs is no log of the session's.
+            with os.fdopen(beneath.opened(path), "rb") as stream:
                 stream.seek(reading.at)
                 written = stream.read()
         except OSError:

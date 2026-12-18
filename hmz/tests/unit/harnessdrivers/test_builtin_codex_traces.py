@@ -360,16 +360,17 @@ def test_only_rollouts_that_could_be_asked_for_are_opened(
     child = named("11-00-00", "child-1", parent_thread_id=asked)
     named("12-00-00", "later-1")
     opened: list[str] = []
-    reads: Any = Path.open
+    reads: Any = codex.opened
 
-    def counted(self: Path, *args: Any, **kwargs: Any) -> Any:
-        opened.append(self.name)
-        return reads(self, *args, **kwargs)
+    def counted(path: Path) -> Any:
+        opened.append(path.name)
+        return reads(path)
 
-    monkeypatch.setattr(Path, "open", counted)
+    monkeypatch.setattr(codex, "opened", counted)
 
     found = codex.collect(tmp_path, None, ("asked",), ALL)
     assert {s.key for s in found} == {f"codex:{asked}", f"codex:{child}"}
+    assert [name for name in opened if asked in name]
     # Nothing started before the thread asked for is opened to ask whose it is.
     assert not [name for name in opened if "older-1" in name]
 

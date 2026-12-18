@@ -132,7 +132,11 @@ class CanReadTraces(Protocol):
         """The sessions asked for, read off the CLI's home.
 
         Args:
-          home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it.
+          home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it, its own
+            links followed. An agent's fence may write there, so a file under it is read on a
+            descriptor opened through no link (:func:`hmz.runtime.tracing.session.records`,
+            :func:`hmz.coganchor.beneath.opened`), and a database opened by its name is
+            checked first (:func:`hmz.coganchor.beneath.reached`).
           workspace: The workspace whose sessions are wanted, absolute, or None for every one.
           sessions: The ids to keep, as `<harness>:<id>` keys, or None for every session.
           window: The epoch seconds a record must fall within, both ends included.

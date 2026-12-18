@@ -109,9 +109,12 @@ class CanReadTraces(Protocol):
     ) -> list[Any]:
         """The sessions asked for, read off the CLI's home `home`, as trace sessions.
 
-        `workspace` narrows them to one workspace (None: every one), `sessions` to the
-        `<harness>:<id>` keys listed (None: every session), `window` to the records within
-        those epoch seconds, both ends included.
+        `home` is given with its own links followed, and an agent's fence may write there: a
+        file under it is read on a descriptor opened through no link (the engine's `records`
+        and `opened`), and a database opened by its name is checked with `reached` first, which
+        says only what stands there as it is asked. `workspace` narrows them to one workspace
+        (None: every one), `sessions` to the `<harness>:<id>` keys listed (None: every
+        session), `window` to the records within those epoch seconds, both ends included.
         """
 
 @runtime_checkable
