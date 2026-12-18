@@ -95,7 +95,7 @@ class Agent:
 
     fence: Fence | None
     epic: object = None
-    config: Any = None
+    config: Any = field(default_factory=lambda: SimpleNamespace(fence_backend=""))
     effort: str = ""
 
     def fenced(self) -> Fence | None:
@@ -160,6 +160,7 @@ class Driver:
     capabilities: frozenset[type] = frozenset({AskUserHookAgentMixin})
     refuses_carrying: Exception | None = None
     fence: Fence | None = None
+    fence_backend: str = ""
     sessions: list[Session] = field(default_factory=list[Session])
     opened: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     closes: int = 0
@@ -179,7 +180,11 @@ class Driver:
             f"s{len(self.sessions) + 1}",
             carried,
             said["hooks"],
-            None if self.fence is None else Agent(self.fence),
+            None
+            if self.fence is None
+            else Agent(
+                self.fence, config=SimpleNamespace(fence_backend=self.fence_backend)
+            ),
         )
         self.sessions.append(session)
         return session
@@ -240,6 +245,7 @@ class Wired:
     specs: list[AgentSpec] = field(default_factory=list["AgentSpec"])
     #: Whether each assistant opened keeps its CLI's own memory, as it was opened.
     memories: list[bool] = field(default_factory=list[bool])
+    fence_backends: list[str] = field(default_factory=list[str])
     accounts: set[str] = field(default_factory=set[str])
     #: Where each local environment was asked for.
     placed: list[Path] = field(default_factory=list[Path])
@@ -251,9 +257,16 @@ def wired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Wired:
     workspace.mkdir()
     made = Wired(Driver(), Env(workspace.resolve()), workspace)
 
-    def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> Driver:
+    def open_agent(
+        spec: AgentSpec,
+        name: str = "",
+        *,
+        memory: bool = False,
+        fence_backend: str = "",
+    ) -> Driver:
         made.specs.append(spec)
         made.memories.append(memory)
+        made.fence_backends.append(fence_backend)
         return made.driver
 
     def local_env(at: Path) -> Env:
@@ -559,6 +572,7 @@ def test_a_bang_line_is_held_to_the_assistants_fence(
 ) -> None:
     wired.driver.catalog = [BANG]
     wired.driver.fence = Fence(open=False)
+    wired.driver.fence_backend = "bwrap"
 
     held: list[dict[str, Any]] = []
 
@@ -582,9 +596,9 @@ def test_a_bang_line_is_held_to_the_assistants_fence(
         def send_signal(self, sig: int) -> None:
             del sig
 
-    def inside(argv: list[str], fence: object) -> Launch:
+    def inside(argv: list[str], fence: object, *, sandbox: str = "") -> Launch:
         del fence
-        return Launch(argv, fence={"held": True})
+        return Launch(argv, fence={"held": True, "sandbox": sandbox})
 
     monkeypatch.setattr(hmz.coganchor.controller.shared(), "start_turn", Ran)
     monkeypatch.setattr(hmz.coganchor.fence, "inside", inside)
@@ -594,7 +608,7 @@ def test_a_bang_line_is_held_to_the_assistants_fence(
     assert wired.env.ran == []
     ((asked,),) = [held]
     assert asked["argv"] == ["bash", "-c", "rm -rf /"]
-    assert asked["fence"] == {"held": True}
+    assert asked["fence"] == {"held": True, "sandbox": "bwrap"}
 
 
 def test_a_bang_line_that_cannot_be_fenced_is_not_run(
@@ -603,7 +617,7 @@ def test_a_bang_line_that_cannot_be_fenced_is_not_run(
     wired.driver.catalog = [BANG]
     wired.driver.fence = Fence(open=False)
 
-    def nothing(argv: list[str], fence: object) -> Launch:
+    def nothing(argv: list[str], fence: object, *, sandbox: str = "") -> Launch:
         raise FileNotFoundError("no coganchor for this machine")
 
     monkeypatch.setattr(hmz.coganchor.fence, "inside", nothing)
@@ -1399,7 +1413,7 @@ def test_a_model_or_effort_changed_in_a_chat_is_its_agent_from_then_on(
         if request.native and session.agent is not None:
             session.agent.config = SimpleNamespace(model="opus")
             return "model: opus"
-        if session.agent is not None and session.agent.config is None:
+        if session.agent is not None and not hasattr(session.agent.config, "model"):
             session.agent.config, session.agent.effort = (
                 SimpleNamespace(model="haiku"),
                 "low",
@@ -1709,6 +1723,7 @@ def _role(workdir: Path, closed: list[int] | None = None) -> Role:
         briefing="You are her.",
         tools=(ReflectiveTool("look", "Looks.", lambda: "seen"),),
         close=None if closed is None else (lambda: closed.append(1)),
+        fence_backend="bwrap",
     )
 
 
@@ -1736,6 +1751,8 @@ def test_a_chat_with_a_role_works_where_it_says_held_to_it_and_briefed_once(
     assert [one.name for one in opened["tools"]] == ["look"]
     assert opened["clis"] == ()
     assert closed == [1]
+    # Its harness's fence is put up with what the role names, whatever this machine chooses.
+    assert wired.fence_backends == ["bwrap"]
 
 
 def test_a_chat_with_a_role_carried_on_with_nothing_said_waits_and_is_not_briefed_again(

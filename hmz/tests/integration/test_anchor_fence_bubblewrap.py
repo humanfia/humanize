@@ -266,7 +266,14 @@ def test_a_written_root_keeps_its_devices_under_bwrap(tmp_path: Path) -> None:
             "--",
             "sh",
             "-c",
-            "echo x >/dev/null && head -c 4 /dev/urandom | wc -c",
+            'echo x >/dev/null && head -c 4 /dev/urandom | wc -c && "$0" -I -c "$1"',
+            sys.executable,
+            # A pseudo-terminal of its own, which is one of this machine's here, a line carried
+            # across it.
+            (
+                "import os; m, s = os.openpty(); os.write(s, b'carried\\n'); "
+                "print(os.read(m, 64).decode().strip())"
+            ),
         ],
         capture_output=True,
         text=True,
@@ -277,7 +284,69 @@ def test_a_written_root_keeps_its_devices_under_bwrap(tmp_path: Path) -> None:
     )
 
     assert done.returncode == 0, done.stderr
-    assert done.stdout.strip() == "4", done.stderr
+    assert done.stdout.split() == ["4", "carried"], done.stderr
+
+
+#: What the program inside does with pseudo-terminals: opens the one it is given the name of,
+#: then one of its own, carrying a line across it. Each says what came of it, or the error it
+#: met.
+_TERMINALS = r"""
+import errno, os, sys
+def tried(act):
+    try:
+        return act()
+    except OSError as e:
+        return errno.errorcode[e.errno]
+def named():
+    os.close(os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK))
+    return "opened"
+def own():
+    master, slave = os.openpty()
+    os.write(slave, b"carried\n")
+    return "carried" if b"carried" in os.read(master, 64) else "lost"
+print(tried(named), tried(own))
+"""
+
+
+def test_the_pseudo_terminals_under_bwrap_are_the_ones_its_program_opens(
+    tmp_path: Path,
+) -> None:
+    _fenced_here(net=False)
+    fence = Fence.of(
+        rules=[(".", WRITE)], online=True, workdir=tmp_path, home=tmp_path / "nobody"
+    )
+    master, slave = os.openpty()
+    try:
+        done = subprocess.run(
+            [
+                str(binary.here()),
+                "internal",
+                "fence",
+                f"--policy={fence.dumps()}",
+                "--sandbox=bwrap",
+                "--",
+                sys.executable,
+                "-I",
+                "-c",
+                _TERMINALS,
+                os.ttyname(slave),
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            cwd=tmp_path,
+            start_new_session=True,
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+
+    assert done.returncode == 0, done.stderr
+    named, own = done.stdout.split()
+    assert named != "opened"
+    assert own == "carried"
 
 
 def test_a_carve_out_that_is_not_there_is_refused_under_bwrap(tmp_path: Path) -> None:

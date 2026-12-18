@@ -56,6 +56,7 @@ mod linux {
         } else {
             paths();
             reads();
+            terminals();
             scopes(actual);
         }
         if actual < 4 {
@@ -109,6 +110,48 @@ mod linux {
             .output()
             .expect("the read check runs");
         passed("read", &done);
+    }
+
+    /// A kernel that lends no user namespace -- this matrix's kernels have none -- leaves a
+    /// Landlock fence no pseudo-terminal of its own: one that writes the pseudo-terminal
+    /// devices is held with none, and `internal able` says so.
+    fn terminals() {
+        // SAFETY: the child only asks for a user namespace and leaves with `_exit`.
+        let pid = unsafe { libc::fork() };
+        if pid == 0 {
+            // SAFETY: integer arguments only; leaving the forked child at once.
+            unsafe { libc::_exit(i32::from(libc::unshare(libc::CLONE_NEWUSER) == 0)) };
+        }
+        let mut status = 0;
+        // SAFETY: `status` is a valid out-pointer.
+        assert_eq!(unsafe { libc::waitpid(pid, &mut status, 0) }, pid);
+        assert_eq!(
+            libc::WEXITSTATUS(status),
+            0,
+            "this kernel lends a user namespace, which the matrix's kernels do not"
+        );
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let policy = json!({
+            "read": ["/"],
+            "write": [root.path(), "/dev/pts", "/dev/ptmx"],
+            "online": true,
+        })
+        .to_string();
+        let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+            .args(["internal", "able", "--sandbox=landlock"])
+            .arg(format!("--policy={policy}"))
+            .output()
+            .expect("the capability check runs");
+        let said: serde_json::Value =
+            serde_json::from_slice(&able.stdout).expect("what this machine can fence");
+        assert_eq!(said["backend"], "landlock", "{said}");
+        assert_eq!(said["terminals"], false, "{said}");
+        let done = fenced(&policy)
+            .args(["true"])
+            .output()
+            .expect("the fence runs");
+        passed("terminals", &done);
+        println!("landlock kernel matrix: no pseudo-terminals without a user namespace");
     }
 
     /// What cannot keep a file that may only be read from being truncated is not said to hold

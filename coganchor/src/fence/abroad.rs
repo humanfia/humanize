@@ -89,16 +89,31 @@ fn workdirs(exports: &ExportTable) -> Vec<String> {
         .collect()
 }
 
-/// Forecast the workdir at session start using this target's paths and
-/// backends. There is no turn yet, so never create a requested scratch path.
-pub(crate) fn readonly(policy: &Map<String, Value>, exports: &ExportTable) -> Option<Value> {
-    let mut held = drawn(policy, &workdirs(exports), &wrap::home(), &[], &[]).ok()?;
+/// Forecast the workdir at session start using this target's paths and backends: each
+/// requested write Landlock withdraws (`readonly`), and `terminals` false where the fence's
+/// program can open no pseudo-terminal here. There is no turn yet, so never create a requested
+/// scratch path.
+pub(crate) fn forecast(policy: &Map<String, Value>, exports: &ExportTable) -> Map<String, Value> {
+    let mut said = Map::new();
+    let Ok(mut held) = drawn(policy, &workdirs(exports), &wrap::home(), &[], &[]) else {
+        return said;
+    };
     if held.open() {
-        return None;
+        return said;
     }
     held.tmp.clear();
-    let withdrawn = held.prepared(super::Sandbox::Auto).ok()?.2;
-    (!withdrawn.is_empty()).then(|| serde_json::json!(withdrawn))
+    let Ok((backend, held, withdrawn)) = held.prepared(super::Sandbox::Auto) else {
+        return said;
+    };
+    if !withdrawn.is_empty() {
+        said.insert("readonly".into(), serde_json::json!(withdrawn));
+    }
+    if let super::Prepared::Landlock(_, terminals) = backend
+        && terminals.withheld_from(&held)
+    {
+        said.insert("terminals".into(), false.into());
+    }
+    said
 }
 
 /// A list of strings out of what was said, or a refusal of one that is not.

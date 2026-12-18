@@ -400,15 +400,17 @@ impl AnchorOps {
             return Err(refuse(409, format!("There is a scope {scope} already.")));
         }
         let served = scopes.get(&scope).flatten();
-        let mut answer = json!({
-            "exports": served.as_ref().map_or_else(|| json!([]), |table| table.hello()),
-        });
-        if let (Some(table), Some(policy)) = (served, fence)
-            && let Some(store) = crate::fence::abroad::readonly(policy, &table)
-        {
-            answer["readonly"] = store;
+        let mut answer = Map::new();
+        answer.insert(
+            "exports".into(),
+            served
+                .as_ref()
+                .map_or_else(|| json!([]), |table| table.hello()),
+        );
+        if let (Some(table), Some(policy)) = (served, fence) {
+            answer.extend(crate::fence::abroad::forecast(policy, &table));
         }
-        Ok(answer)
+        Ok(Value::Object(answer))
     }
 
     /// `scope.close {scope}` -> `{}`: the scope closed, and what was started in it ended.

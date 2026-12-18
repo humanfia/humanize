@@ -93,7 +93,8 @@ class Far:
       stdin_fails: Whether typing to a command fails, as a session gone would.
       denied: Every path whose reading or listing is refused, as a permission is.
       asked: Every path read or listed, in order, a listing's with a `/` after it.
-      failing: What each method named here (`fs.stat`, ...) fails with, whatever it is asked.
+      failing: What each method named here (`fs.stat`, ..., `session.hello` too) fails with,
+        whatever it is asked.
       calls: Every call made, as `(method, params)`, `session.hello` left out.
       peers: Every session opened.
     """
@@ -158,6 +159,8 @@ class FakePeer:
             raise ConnectionResetError("closed")
         said = dict(params or {})
         if method == "session.hello":
+            if (refused := self.far.failing.get(method)) is not None:
+                raise refused
             return {"version": "coganchor 0", "protocol": controller.PROTOCOL, "pid": 7}
         self.far.calls.append((method, said))
         failure = self.far.failing.get(method)

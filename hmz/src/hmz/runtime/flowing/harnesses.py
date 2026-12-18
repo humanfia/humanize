@@ -324,7 +324,9 @@ _STARTING: Final = frozenset(
 HOOK_TIMEOUT: float = 900.0
 
 
-def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> FlowHarness:
+def open_agent(
+    spec: AgentSpec, name: str = "", *, memory: bool = False, fence_backend: str = ""
+) -> FlowHarness:
     """Makes the driver for one `-a`.
 
     Starts nothing and looks for nothing: the CLI is reached when the first session opens,
@@ -338,6 +340,9 @@ def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> Flow
       memory: Whether its sessions keep the CLI's own memory across sessions as its user set
         it up, which a chat's do; False, for a flow's, keeps it out of every turn
         (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`).
+      fence_backend: What puts its fence up on Linux, `landlock` or `bwrap`, in place of what
+        this machine's settings choose; "" for that
+        (:attr:`~hmz.coganchor.agents.config.AgentConfig.fence_backend`).
 
     Returns:
       A driver of `spec.harness` whose capabilities are exactly that harness's in
@@ -365,6 +370,7 @@ def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> Flow
             provider=spec.provider,
             nous=spec.nous,
             memory=memory,
+            fence_backend=fence_backend,
             **identifying(made, spec.cli),
         )
         # Built once and let go, which is where coganchor refuses an effort or a tier the

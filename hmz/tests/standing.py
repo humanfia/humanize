@@ -68,13 +68,13 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(fence, "unheld", held)
 
-    def protection(
-        policy: fence.Fence, *, supervised: bool = False
-    ) -> tuple[fence.Fence, dict[str, str]]:
-        del supervised
-        return policy, {}
+    def forecast(
+        policy: fence.Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[fence.Fence, dict[str, str], bool]:
+        del supervised, sandbox
+        return policy, {}, False
 
-    monkeypatch.setattr(fence.Fence, "protection", protection)
+    monkeypatch.setattr(fence, "forecast", forecast)
 
 
 def turns_are_processes(monkeypatch: pytest.MonkeyPatch) -> None:

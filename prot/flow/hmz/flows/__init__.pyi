@@ -1074,10 +1074,14 @@ class Permission:
 
     A network cut or path restriction also fences Full access. Linux `auto`
     prefers bubblewrap when a requested write (including `.`, `~` or `/`) would
-    be withdrawn or Landlock cannot list a required directory. If bubblewrap
-    cannot hold the fence or Landlock is pinned, hmz names lost writes and their
-    stores once per session and suggests a narrower rule, a different workdir
-    or bubblewrap. An unlistable directory then causes refusal with its path.
+    be withdrawn, Landlock cannot list a required directory, or Landlock cannot
+    give the session pseudo-terminals of its own. If bubblewrap cannot hold the
+    fence or Landlock is pinned, hmz names lost writes and their stores once per
+    session and suggests a narrower rule, a different workdir or bubblewrap, and
+    says once per session where Landlock itself withholds the session's
+    pseudo-terminals, suggesting bubblewrap or unprivileged user namespaces; a
+    session left without them by an enclosing Landlock fence gets no such
+    notice. An unlistable directory then causes refusal with its path.
 
     Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
     each write grant containing a protected path, including a temporary directory

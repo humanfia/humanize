@@ -8,7 +8,9 @@
 //! agent runs: [`Walls::told`], the fence's rules, for the target to draw it again around its
 //! own paths. What the fence carves out is held by Landlock as the mirror stands when the wall
 //! is drawn ([`crate::fence::wrap::expanded`]): what is fetched into a directory taken apart
-//! after that stays out of the agent's reach, failing closed.
+//! after that stays out of the agent's reach, failing closed. Its pseudo-terminals are as every
+//! Landlock fence's ([`crate::fence::wrap::walled`]): where they are a `devpts` of its own, the
+//! agent's child mounts it in a user and mount namespace of its own as it walls itself in.
 
 use std::ffi::OsString;
 use std::io;
@@ -18,10 +20,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fence::landlock::Ruleset;
+use crate::fence::landlock::{Devpts, Ruleset};
 use crate::fence::proxy::Proxy;
-use crate::fence::wrap::{Expansion, expanded};
-use crate::fence::{Fence, Outside};
+use crate::fence::wrap::{Expansion, walled};
+use crate::fence::{Fence, Outside, Terminals};
 
 /// The variables every common HTTP client reads its proxy from (`wrap.PROXIES`).
 pub const PROXIES: [&str; 6] = [
@@ -83,7 +85,7 @@ impl Walls {
     ///
     /// # Errors
     /// `PermissionDenied` where Landlock here cannot put the wall up; `InvalidInput` where the
-    /// fence was drawn path by path; what [`expanded`] (a carve-out that cannot be held),
+    /// fence was drawn path by path; what [`walled`] (a carve-out that cannot be held),
     /// [`Fence::ready`] and [`Proxy::start`] fail with.
     pub fn ready(fence: &Fence) -> io::Result<Walls> {
         let able = crate::fence::landlock::able();
@@ -102,12 +104,17 @@ impl Walls {
             ));
         }
         let fence = fence.protected(crate::fence::Backend::Landlock)?;
-        Self::from_grants(&fence, expanded(&fence)?)
+        let (grants, terminals) = walled(&fence)?;
+        Self::from_grants(&fence, grants, terminals)
     }
 
     /// A plain supervised turn already computed these grants when it
     /// selected Landlock. Only the writable descriptors remain to be opened.
-    pub(super) fn from_grants(fence: &Fence, (read, written): Expansion) -> io::Result<Walls> {
+    pub(super) fn from_grants(
+        fence: &Fence,
+        (read, written): Expansion,
+        terminals: Terminals,
+    ) -> io::Result<Walls> {
         let (tmp, made) = if fence.tmp.is_empty() {
             let made = scratch()?;
             (made.clone(), Some(Scratch(made)))
@@ -153,6 +160,7 @@ impl Walls {
                 None => Vec::new(),
             },
             net: port.is_some(),
+            devpts: (terminals == Terminals::Own).then(Devpts::of_user),
         };
         Ok(Walls {
             ruleset,

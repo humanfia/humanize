@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.anchor import AnchorConfig
     from hmz.coganchor.controller import Controller
 
-__all__ = ["Opened", "Running", "TargetError"]
+__all__ = ["Opened", "Running", "TargetError", "checked"]
 
 #: What the processes reaching the controller through here are to it.
 _KIND = "worker"
@@ -349,3 +349,29 @@ class Opened:
             return Running(controller, None)
         controller.listen(str(said["sub"]), told)
         return Running(controller, str(said["exec"]))
+
+
+def checked(config: AnchorConfig, fence: Mapping[str, Any]) -> dict[str, Any]:
+    """What the target a session's work lands on says of itself, and of a fence held there.
+
+    Its `targets.check` answer, as :meth:`Opened.check` gives it, with the session's workspace
+    served for the length of the call and no anchor left open; and what `fence` -- the rules
+    and whether it is `online`, which the target draws on its own paths -- withholds there
+    (`readonly`, `terminals`).
+
+    Raises:
+      ValueError: If the target cannot be read.
+      TargetError: If the target answered with a failure, or the controller would not take the
+        session (another Humanize's, refusing this one's protocol).
+      ConnectionError: If the target, or the controller, cannot be reached.
+    """
+    from hmz.coganchor import controller
+
+    target, workspace, real = config.exported()
+    with _translated(), contextlib.closing(controller.connect(_KIND)) as held:
+        return held.targets_check(
+            target.describe(),
+            exports=[{"virtual": workspace, "real": real}],
+            token=config.token,
+            fence=dict(fence),
+        )

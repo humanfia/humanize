@@ -1640,6 +1640,7 @@ def agent_drivers(
     name: str = "",
     *,
     memory: bool = False,
+    fence_backend: str = "",
 ) -> dict[str, AgentDriver]:
     """A driver per agent role, made for each role given a spec.
 
@@ -1649,6 +1650,8 @@ def agent_drivers(
         wrote down, or "" for a codename apiece.
       memory: Whether an agent made here keeps its CLI's own memory across sessions, which a
         chat's does and a flow's does not: see :func:`~hmz.runtime.flowing.harnesses.open_agent`.
+      fence_backend: What puts the fence of an agent made here up on Linux, `landlock` or
+        `bwrap`, in place of what this machine's settings choose; "" for that.
 
     Returns:
       A driver per role, which has started nothing.
@@ -1663,7 +1666,7 @@ def agent_drivers(
     try:
         return {
             role: (
-                open_agent(said, name, memory=memory)
+                open_agent(said, name, memory=memory, fence_backend=fence_backend)
                 if isinstance(said, AgentSpec)
                 else said
             )

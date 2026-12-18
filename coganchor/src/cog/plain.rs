@@ -318,7 +318,9 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         .map(|fence| fence.prepared(plain.sandbox))
     {
         None => None,
-        Some(Ok((Prepared::Landlock(grants), held, _))) => Some((held, grants)),
+        Some(Ok((Prepared::Landlock(grants, terminals), held, _))) => {
+            Some((held, grants, terminals))
+        }
         // A wall this process cannot put up around a child it traces: the supervision is
         // a plain cog of its own, inside it.
         Some(Ok((_, fence, _))) => {
@@ -366,7 +368,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         return Ended::Code(exit::NOT_INSTALLED);
     };
     let walls = match prepared
-        .map(|(fence, grants)| Walls::from_grants(&fence, grants))
+        .map(|(fence, grants, terminals)| Walls::from_grants(&fence, grants, terminals))
         .transpose()
     {
         Ok(walls) => walls,

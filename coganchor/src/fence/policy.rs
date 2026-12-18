@@ -95,6 +95,47 @@ const XCODE_SELECT: &str = "/private/var/db/xcode_select_link";
 /// Programs can name their threads through procfs. Bubblewrap mounts its own here.
 pub(super) const PROC: &str = "/proc";
 
+/// Where Linux keeps the pseudo-terminals, and the device a program opens one with.
+pub(super) const PTS: &str = "/dev/pts";
+pub(super) const PTMX: &str = "/dev/ptmx";
+
+/// Where the devices are.
+pub(super) const DEV: &str = "/dev";
+
+/// Where each filesystem of type `fstype` that `mountinfo` (`/proc/self/mountinfo`) lists is
+/// mounted, in its order: its fifth field, after the separator the type. Escapes are decoded
+/// backslash last, so that a literal escape stays literal.
+pub(super) fn mount_points(mountinfo: &str, fstype: &str) -> io::Result<Vec<String>> {
+    let mut found = Vec::new();
+    for line in mountinfo.lines() {
+        let (fields, fs) = line.split_once(" - ").ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "missing mountinfo separator")
+        })?;
+        if fs.split(' ').next() != Some(fstype) {
+            continue;
+        }
+        let path = fields
+            .split(' ')
+            .nth(4)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing mount point"))?;
+        found.push(
+            path.replace(r"\040", " ")
+                .replace(r"\011", "\t")
+                .replace(r"\012", "\n")
+                .replace(r"\134", "\\"),
+        );
+    }
+    Ok(found)
+}
+
+/// Whether a fence that writes `written` (each where it leads) and reads `read` keeps this
+/// machine's `/dev`, its devices and pseudo-terminals as they are: it writes `/`, or grants
+/// `/dev` itself. Both Linux backends hold such a fence so.
+pub(super) fn machine_dev<'a>(written: impl IntoIterator<Item = &'a str>, read: &[String]) -> bool {
+    written.into_iter().any(|at| at == "/" || at == DEV)
+        || read.iter().any(|one| one == DEV && realpath(one) == *one)
+}
+
 /// What any program needs to write to run at all (`LINUX_DEVICES`).
 pub const LINUX_DEVICES: &[&str] = &[
     "/dev/null",
@@ -103,8 +144,8 @@ pub const LINUX_DEVICES: &[&str] = &[
     "/dev/random",
     "/dev/urandom",
     "/dev/tty",
-    "/dev/pts",
-    "/dev/ptmx",
+    PTS,
+    PTMX,
     "/dev/shm",
     PROC,
 ];
@@ -116,7 +157,7 @@ pub const DARWIN_DEVICES: &[&str] = &[
     "/dev/random",
     "/dev/urandom",
     "/dev/tty",
-    "/dev/ptmx",
+    PTMX,
     "/dev/fd",
     "/dev/dtracehelper",
 ];
@@ -626,6 +667,39 @@ impl Fence {
     /// out of it (`Fence.allows`).
     pub fn allows(&self, path: &str, write: bool) -> bool {
         rank(self.level(path)).unwrap_or(0) >= if write { 2 } else { 1 }
+    }
+
+    /// Whether this fence keeps this machine's `/dev` ([`machine_dev`]), its writes taken
+    /// where they lead.
+    pub(super) fn keeps_machine_dev(&self) -> bool {
+        let led: Vec<String> = self.write.iter().map(|one| realpath(one)).collect();
+        machine_dev(led.iter().map(String::as_str), &self.read)
+    }
+
+    /// This fence with each of `paths` carved out of every grant: nothing granted at or beneath
+    /// one, and each denied, so that a wall that grants a directory with all beneath it grants
+    /// what is around it instead ([`crate::fence::wrap::expanded`]).
+    pub(super) fn withholding(&self, paths: &[&str]) -> Fence {
+        let kept = |granted: &[String]| -> Vec<String> {
+            granted
+                .iter()
+                .filter(|one| !paths.iter().any(|path| under(one, path)))
+                .cloned()
+                .collect()
+        };
+        Fence {
+            read: kept(&self.read),
+            write: kept(&self.write),
+            deny: self
+                .deny
+                .iter()
+                .cloned()
+                .chain(paths.iter().map(|one| (*one).to_owned()))
+                .collect(),
+            ..self.clone()
+        }
+        .settled()
+        .expect("a fence carved keeps its rules")
     }
 
     /// Opens every directory the fence lets be written -- or `paths` in its place, the entries
