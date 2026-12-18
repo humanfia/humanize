@@ -4,7 +4,7 @@
   "devDependencies": {
     "@hmz/web": "workspace:*",
     "@resvg/resvg-js": "^2.6.2",
-    "@tauri-apps/cli": "^2.12.6"
+    "@tauri-apps/cli": "^2.13.0"
   },
   "scripts": {
     "dev": "tauri dev",
