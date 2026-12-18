@@ -37,7 +37,8 @@ names, and what each is for, are:
   `writable` judges, and copies the user's files only through `copied` (a directory copied
   for an agent through no link, of it what a judge lets the agent read), and makes a
   directory among them only through `unlinked` (a directory reached from `/` through no
-  link, one missing on the way made where a judge lets it).
+  link, one missing on the way made where a judge lets it). `open_everywhere` says whether a
+  fence holds nothing on any machine it is drawn on, rather than on this one alone.
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -237,6 +238,7 @@ __all__ = [
     "models",
     "named",
     "natives",
+    "open_everywhere",
     "popen",
     "prices",
     "program",
