@@ -28,6 +28,7 @@ import pytest
 from hmz.coganchor import binary
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
 from hmz.places import data
+from tests.integration.doubles_anchor import GATED, LOADER, helper
 
 
 def _free() -> int:
@@ -144,6 +145,55 @@ def test_bubblewrap_shows_only_its_own_processes_and_closes_mount_fds(
     *fds, namespace = done.stdout.splitlines()
     assert fds == ["0", "1", "2"]
     assert namespace != str(Path("/proc/self/ns/pid").readlink())
+
+
+def test_bwrap_starts_from_the_root_with_no_environment_and_its_program_as_before(
+    tmp_path: Path,
+) -> None:
+    """`bwrap` starts from `/` with no environment, and its program as before.
+
+    `bwrap` runs outside the fence, while the program inside finds its own environment and
+    directory, as it always did, with `PWD` as bubblewrap set it.
+    """
+    _fenced_here(net=False)
+    work, gate = tmp_path / "work", tmp_path / "gate"
+    work.mkdir()
+    gate.mkdir()
+    fence = Fence(read=("/",), write=(str(gate),))
+    held = subprocess.Popen(
+        [
+            str(binary.here()),
+            "internal",
+            "fence",
+            f"--policy={fence.dumps()}",
+            "--sandbox=bwrap",
+            "--",
+            sys.executable,
+            "-I",
+            "-c",
+            GATED,
+            str(gate),
+        ],
+        cwd=work,
+        env={**os.environ, **LOADER, "ONLY_FOR_THE_PROGRAM": "yes"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        own, at = helper(held.pid, "bwrap", gate, alive=lambda: held.poll() is None)
+    finally:
+        (gate / "go").touch()
+        out, err = held.communicate(timeout=60)
+
+    if own:  # names alone, never values, in what a failure says
+        pytest.fail(f"bwrap was started with {sorted(own)}")
+    assert at == "/"
+    assert held.returncode == 0, err
+    said = json.loads(out)
+    assert said["cwd"] == said["env"]["PWD"] == str(work.resolve())
+    assert {name: said["env"].get(name) for name in LOADER} == LOADER
+    assert said["env"]["ONLY_FOR_THE_PROGRAM"] == "yes"
 
 
 #: What the program inside tries, and says it could: each path it reads and writes, and a

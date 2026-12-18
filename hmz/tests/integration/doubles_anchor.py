@@ -8,6 +8,9 @@ own, so the anchor's whole road (shipping `coganchor`, serve, protocol) is exerc
 
 And a client of a real `coganchor controller`, on the Unix socket it serves JSON-RPC 2.0 on, one
 message a line: the only door the daemon side has to cogs and anchors.
+
+And a program that waits to be let go (:data:`GATED`), for a look at the helpers that started
+it while it runs (:func:`helper`).
 """
 
 from __future__ import annotations
@@ -747,6 +750,89 @@ def packed(data: bytes) -> str:
 def unpacked(data: str) -> bytes:
     """Bytes the controller's API carried as base64."""
     return base64.b64decode(data)
+
+
+#: A program to run as `python -I -c GATED <gate>`: it says it has started (`<gate>/ready`),
+#: waits for `<gate>/go`, a minute at most, then writes its environment and its directory as
+#: one JSON object, `{"env": ..., "cwd": ...}`.
+GATED = r"""
+import json, os, pathlib, sys, time
+gate = pathlib.Path(sys.argv[1])
+(gate / "ready").touch()
+until = time.monotonic() + 60
+while not (gate / "go").exists() and time.monotonic() < until:
+    time.sleep(0.05)
+print(json.dumps({"env": dict(os.environ), "cwd": os.getcwd()}))
+"""
+
+#: Variables only a dynamic loader reads, for a program's environment, none of which loads
+#: anything: a library directory that is not there, and binding at start.
+LOADER = {"LD_LIBRARY_PATH": "/nonexistent/lib", "LD_BIND_NOW": "1"}
+
+
+def _beneath(ancestor: int) -> list[int]:
+    """Every process beneath `ancestor`, by the parents `/proc` says."""
+    parents: dict[int, int] = {}
+    for entry in Path("/proc").iterdir():
+        if entry.name.isdigit():
+            with contextlib.suppress(OSError):
+                said = (entry / "stat").read_bytes()
+                parents[int(entry.name)] = int(said.rsplit(b")", 1)[1].split()[1])
+    found: list[int] = []
+    under = [ancestor]
+    while under:
+        one = under.pop()
+        children = [pid for pid, parent in parents.items() if parent == one]
+        found.extend(children)
+        under.extend(children)
+    return found
+
+
+def helper(
+    ancestor: int,
+    name: str,
+    gate: Path,
+    *,
+    alive: Callable[[], bool],
+    word: str | None = None,
+) -> tuple[dict[str, str], str]:
+    """The environment a process beneath `ancestor` was started with, and where it is.
+
+    Looked at once the program run as :data:`GATED` with `gate` says it has started, and
+    before it is let go: the process is `name`, as `/proc/<pid>/comm` says it, and has `word`
+    on its command line where several share the name.
+
+    Args:
+      ancestor: What started it, however deep.
+      name: Its name.
+      gate: The program's gate.
+      alive: Whether what runs the program runs still: one that has ended never will.
+      word: A word of its command line, where given.
+
+    Returns:
+      Its environment, as `/proc/<pid>/environ` keeps it, and its working directory.
+    """
+    until = time.monotonic() + 60
+    while not (gate / "ready").exists():
+        assert alive(), "what runs the program ended before the program started"
+        assert time.monotonic() < until, "the program never started"
+        time.sleep(0.05)
+    for pid in _beneath(ancestor):
+        proc = Path(f"/proc/{pid}")
+        try:
+            called = (proc / "comm").read_bytes().strip()
+            line = (proc / "cmdline").read_bytes().split(b"\0")
+        except OSError:  # gone since
+            continue
+        if called != name.encode() or (word is not None and word.encode() not in line):
+            continue
+        said = (proc / "environ").read_bytes().decode(errors="surrogateescape")
+        env: dict[str, str] = {}
+        for one in filter(None, said.split("\0")):
+            variable, _, value = one.partition("=")
+            env[variable] = value
+        return env, str((proc / "cwd").readlink())
+    raise AssertionError(f"there is no {name} beneath {ancestor}")
 
 
 def _gone(pid: int, within: float) -> bool:

@@ -18,10 +18,14 @@
 //! cog makes is called of that session as `callbacks.call` ([`Called`]).
 //!
 //! `procs.run` runs its program under a plain cog of its own, `coganchor cog --plain`, or as
-//! itself where nothing holds it.
+//! itself where nothing holds it. The cog runs outside every fence, so it is started from `/`
+//! with no environment, and handed the program's environment and directory on a pipe of its
+//! own ([`seated`]).
 
 use std::ffi::OsString;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -503,8 +507,8 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["argv", "cred", "fence", "cwd", "env", "input", "timeout"])?;
     let input = p.opt_bytes("input")?;
     let timeout = p.opt_seconds("timeout")?;
-    let line = planned(p)?;
-    let mut child = spawned(&line, p, input.is_some())?;
+    let (cog, argv) = planned(p)?;
+    let mut child = spawned(cog, argv, p, input.is_some()).await?;
     let raw = child.id().map_or(0, |pid| pid as i32);
     let group = Pid::from_raw(raw);
     locked(&session.procs).insert(raw);
@@ -655,9 +659,10 @@ fn merge(options: &mut Map<String, Value>, key: &str, items: Vec<String>) {
     options.insert(key.into(), Value::Array(all));
 }
 
-/// The command line a call's `argv`, `cred` and `fence` say to run here: the program under a
-/// plain cog of its own, or the program itself where nothing holds it.
-fn planned(p: &Params) -> Result<Vec<OsString>, Fault> {
+/// What a call's `argv`, `cred` and `fence` say to run here: the plain cog of its own that
+/// holds the program, as its command line up to the program -- nothing where nothing holds it
+/// -- and the program.
+fn planned(p: &Params) -> Result<(Vec<OsString>, Vec<OsString>), Fault> {
     let argv = p.texts("argv")?;
     if argv.is_empty() {
         return Err(Fault::params(format!(
@@ -668,26 +673,24 @@ fn planned(p: &Params) -> Result<Vec<OsString>, Fault> {
     let held = held(p)?;
     // A plain cog that holds its program to nothing is the program itself, which spawning it
     // directly says without a process in between: one that is not there is refused now.
-    let mut line = Vec::new();
+    let mut cog = Vec::new();
     if !held.is_empty() {
-        line = cog_here()?;
-        line.extend(["cog", "--plain"].map(OsString::from));
+        cog = cog_here()?;
+        cog.extend(["cog", "--plain"].map(OsString::from));
         if let Some(policy) = &held.policy {
-            line.push(format!("--fence={policy}").into());
+            cog.push(format!("--fence={policy}").into());
         }
         if let Some(sandbox) = &held.sandbox {
-            line.push(format!("--sandbox={sandbox}").into());
+            cog.push(format!("--sandbox={sandbox}").into());
         }
-        line.extend(held.maps.iter().map(|map| format!("--map={map}").into()));
-        line.extend(
+        cog.extend(held.maps.iter().map(|map| format!("--map={map}").into()));
+        cog.extend(
             held.keeps
                 .iter()
                 .map(|keep| format!("--redirect={keep}").into()),
         );
-        line.push("--".into());
     }
-    line.extend(argv.into_iter().map(OsString::from));
-    Ok(line)
+    Ok((cog, argv.into_iter().map(OsString::from).collect()))
 }
 
 /// A turn beside a cog: an anchor on the cog's target serving its workspace, a channel to the
@@ -989,15 +992,93 @@ fn not_started(line: &[OsString], error: &std::io::Error) -> Fault {
     Fault::remote(&said)
 }
 
-/// Starts a line in a process group of its own, its streams piped (stdin only where `input`).
-fn spawned(line: &[OsString], p: &Params, input: bool) -> Result<Child, Fault> {
-    let mut command = command(line, p)?;
+/// A plain cog's command for `argv`, `cog` its command line up to the program: the cog
+/// started from `/` ([`crate::fence::seat::rooted`]) with no environment, and handed the
+/// program's whole environment -- the call's `env`, or the controller's -- and its directory
+/// `cwd` on a pipe of its own (`--seat`), that end the cog's alone; the cog takes what it reads
+/// of its own environment from that (`crate::cog::plain`). The cog runs outside every fence, and
+/// nothing meant for the program, a loader's variable among it, reaches it. It is started in
+/// `cwd` first, so that a directory the program cannot start in is refused as it always was, and
+/// the directory it is refused or entered as is the one handed over. The command, its whole
+/// line, and the pipe's end to close once it is started.
+fn seated(
+    mut line: Vec<OsString>,
+    argv: Vec<OsString>,
+    p: &Params,
+    cwd: PathBuf,
+) -> Result<(Command, Vec<OsString>, OwnedFd), Fault> {
+    use crate::fence::seat;
+
+    let env: Vec<(OsString, OsString)> = match p.opt_env("env")? {
+        Some(env) => env
+            .into_iter()
+            .map(|(name, value)| (name.into(), value.into()))
+            .collect(),
+        None => std::env::vars_os().collect(),
+    };
+    let (theirs, ours) = seat::pipe().map_err(Fault::internal)?;
+    let fd = theirs.as_raw_fd();
+    line.push(format!("--seat={fd}").into());
+    line.push("--".into());
+    line.extend(argv);
+    seat::hand(ours, &env, &cwd).map_err(|e| not_started(&line, &e))?;
+    let mut command = Command::new(&line[0]);
+    command
+        .args(&line[1..])
+        .kill_on_drop(false)
+        .env_clear()
+        .current_dir(&cwd);
+    // SAFETY: chdir and fcntl are async-signal-safe, on a literal path and a descriptor this
+    // process holds open until the cog is started.
+    unsafe {
+        command.pre_exec(seat::rooted);
+        command.pre_exec(move || {
+            // The cog alone inherits its end of the pipe.
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok((command, line, theirs))
+}
+
+/// Starts the program, or the plain cog `cog` that holds it ([`seated`]), in a process group of
+/// its own, its streams piped (stdin only where `input`).
+async fn spawned(
+    cog: Vec<OsString>,
+    argv: Vec<OsString>,
+    p: &Params,
+    input: bool,
+) -> Result<Child, Fault> {
+    let (mut command, line, seat) = if cog.is_empty() {
+        (command(&argv, p)?, argv, None)
+    } else {
+        let asked = p.opt_text("cwd")?;
+        // The program's directory as the kernel names it here -- `cwd` taken against the
+        // controller's own, or the controller's -- a link in it, or the name of one of this
+        // process's own, resolved once, by this process. A lookup a filesystem may keep waiting:
+        // made apart from the runtime.
+        let cwd = blocking(move || {
+            let at = match &asked {
+                Some(cwd) => std::path::absolute(cwd).unwrap_or_else(|_| PathBuf::from(cwd)),
+                None => std::env::current_dir().map_err(Fault::internal)?,
+            };
+            Ok(std::fs::canonicalize(&at).unwrap_or(at))
+        })
+        .await?;
+        let (command, line, seat) = seated(cog, argv, p, cwd)?;
+        (command, line, Some(seat))
+    };
     command
         .stdin(if input { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0);
-    command.spawn().map_err(|e| not_started(line, &e))
+    let spawned = command.spawn().map_err(|e| not_started(&line, &e));
+    // The cog's end of the pipe its seat is handed on is the cog's alone from here.
+    drop(seat);
+    spawned
 }
 
 #[cfg(test)]

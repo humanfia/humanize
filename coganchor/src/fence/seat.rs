@@ -13,14 +13,19 @@
 //! the thread doing so ([`hold`], [`var_os`], [`current_dir`]). And descriptors a turn makes
 //! without close-on-exec in the same call are made apart from any fork ([`making`],
 //! [`forking`]), so that no program another turn starts meanwhile holds one.
+//!
+//! A helper started outside every fence for a program -- `cog --plain` for `procs.run`, and
+//! `bwrap` -- starts from `/` ([`rooted`]) with an environment of its own, and the program's
+//! environment and directory go to what starts the program on a pipe ([`hand`], [`handed`]),
+//! so that nothing meant for the program reaches the helper.
 
 use std::cell::RefCell;
 use std::ffi::{CString, OsStr, OsString};
-use std::io;
-use std::os::fd::{BorrowedFd, RawFd};
+use std::io::{self, Read, Write};
+use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -181,6 +186,212 @@ pub fn making() -> RwLockReadGuard<'static, ()> {
 /// Held while a turn's program is forked.
 pub fn forking() -> RwLockWriteGuard<'static, ()> {
     FDS.write().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The most bytes a pipe handing a seat may say ([`handed`]): more than any environment a
+/// program can be started with.
+const HANDED_MOST: u64 = 64 << 20;
+
+/// How long the writing end of a pipe handing a seat waits for its reader to take more before
+/// it gives up ([`hand`]).
+const HANDING: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A close-on-exec pipe to hand a helper its program's seat on ([`hand`]): the end the helper
+/// alone is to inherit (`--seat FD`), and the end to hand it on. Made atomically close-on-exec
+/// where the system can; elsewhere apart from any fork that holds [`forking`].
+///
+/// # Errors
+/// Where no pipe can be had.
+pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(target_os = "linux")]
+    {
+        nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC).map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _making = making();
+        crate::detach::pipe(false)
+    }
+}
+
+/// Hands a helper, on `to`, the environment `env` and the directory `cwd` of the program it
+/// starts: the helper, which runs outside every fence, then starts with an environment and a
+/// directory of its own, and nothing meant for the program -- a loader's variable among it --
+/// reaches the helper.
+///
+/// Eight bytes, big-endian, say how many follow: the directory, absolute, then each
+/// `NAME=VALUE`, each ended by a NUL, a name given twice -- the name being what comes before the
+/// first `=` -- once, with its last value. A thread of its own writes them and closes `to`, so
+/// that the pipe never fills while nothing reads; the helper takes exactly as many as were said
+/// ([`handed`]), never waiting for the pipe to end, which a copy of `to` that another fork took
+/// meanwhile would keep from ending. The thread gives up once the reader has taken nothing for
+/// [`HANDING`], so that a helper gone before it read leaves no thread behind, even where a copy
+/// of the reading end another fork took meanwhile keeps the pipe open.
+///
+/// # Errors
+/// Where a name, a value or the directory holds a NUL, as starting a program with it fails,
+/// or no thread can be had.
+pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result<()> {
+    /// A name as the reader takes it: what comes before the first `=` of `NAME=VALUE`.
+    fn named(name: &OsStr) -> &[u8] {
+        let name = name.as_bytes();
+        &name[..name
+            .iter()
+            .position(|byte| *byte == b'=')
+            .unwrap_or(name.len())]
+    }
+    let last: std::collections::HashMap<&[u8], usize> = env
+        .iter()
+        .enumerate()
+        .map(|(at, (name, _))| (named(name), at))
+        .collect();
+    // Every name and value checked, those a later one replaces too, as starting a program with
+    // them all would check them.
+    let given = std::iter::once(cwd.as_os_str()).chain(
+        env.iter()
+            .flat_map(|(name, value)| [name.as_os_str(), value.as_os_str()]),
+    );
+    for one in given {
+        if one.as_bytes().contains(&0) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nul byte found in provided data",
+            ));
+        }
+    }
+    let words = std::iter::once(cwd.as_os_str().as_bytes().to_vec()).chain(
+        env.iter()
+            .enumerate()
+            .filter(|(at, (name, _))| last.get(named(name)) == Some(at))
+            .map(|(_, (name, value))| [name.as_bytes(), b"=", value.as_bytes()].concat()),
+    );
+    let mut said = Vec::new();
+    for word in words {
+        said.extend_from_slice(&word);
+        said.push(0);
+    }
+    let mut framed = (said.len() as u64).to_be_bytes().to_vec();
+    framed.extend_from_slice(&said);
+    std::thread::Builder::new()
+        .name("hmz-seat".into())
+        .spawn(move || written(to, &framed))?;
+    Ok(())
+}
+
+/// Writes `said` on `to`, giving up once its reader has taken nothing for [`HANDING`], or is
+/// gone: either is no error here, the helper saying so itself.
+fn written(to: OwnedFd, said: &[u8]) {
+    use nix::errno::Errno;
+    use nix::fcntl::{FcntlArg, OFlag, fcntl};
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use std::os::fd::AsFd;
+    use std::time::Instant;
+
+    if fcntl(&to, FcntlArg::F_SETFL(OFlag::O_NONBLOCK)).is_err() {
+        return;
+    }
+    let mut file = std::fs::File::from(to);
+    let mut at = 0;
+    let mut until = Instant::now() + HANDING;
+    while at < said.len() {
+        match file.write(&said[at..]) {
+            Ok(0) => return,
+            Ok(wrote) => {
+                at += wrote;
+                until = Instant::now() + HANDING;
+            }
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
+            Err(why) if why.kind() == io::ErrorKind::WouldBlock => {
+                let left = until.saturating_duration_since(Instant::now());
+                let Ok(left) = PollTimeout::try_from(left) else {
+                    return;
+                };
+                let mut ready = [PollFd::new(file.as_fd(), PollFlags::POLLOUT)];
+                match poll(&mut ready, left) {
+                    Ok(0) => return,
+                    Ok(_) | Err(Errno::EINTR) => {}
+                    Err(_) => return,
+                }
+            }
+            Err(_) => return,
+        }
+    }
+}
+
+/// The environment and the directory a pipe handed this process ([`hand`]) on `fd`, which
+/// it holds above its standard streams: read, and the pipe closed. The environment's `PATH`
+/// is kept as every mode keeps its own ([`crate::cog::statepaths::kept_absolute`]), the
+/// environment standing for the one the helper would otherwise have passed on.
+///
+/// # Errors
+/// Where `fd` is no such pipe, or what it says is not what [`hand`] writes.
+pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
+    let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat only writes what it says of the descriptor into `held`.
+    let piped = fd > libc::STDERR_FILENO
+        && unsafe { libc::fstat(fd, held.as_mut_ptr()) } == 0
+        // SAFETY: fstat said it, filling `held` in.
+        && unsafe { held.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFIFO;
+    if !piped {
+        return Err(io::Error::other(format!(
+            "--seat {fd} is not a pipe this process holds"
+        )));
+    }
+    // SAFETY: an open pipe handed to this process for this alone, owned from here on.
+    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let unlike = || io::Error::new(io::ErrorKind::InvalidData, "what --seat says is no seat");
+    let mut length = [0u8; 8];
+    file.read_exact(&mut length)?;
+    let length = u64::from_be_bytes(length);
+    if length > HANDED_MOST {
+        return Err(unlike());
+    }
+    let mut said = vec![0u8; usize::try_from(length).map_err(|_| unlike())?];
+    file.read_exact(&mut said)?;
+    let said = said.strip_suffix(&[0]).ok_or_else(unlike)?;
+    let mut words = said.split(|byte| *byte == 0);
+    let cwd = words
+        .next()
+        .map(|cwd| PathBuf::from(OsStr::from_bytes(cwd)))
+        .filter(|cwd| cwd.is_absolute())
+        .ok_or_else(unlike)?;
+    let mut env: Vec<(OsString, OsString)> = Vec::new();
+    let mut named = std::collections::HashSet::new();
+    for word in words {
+        let at = word
+            .iter()
+            .position(|byte| *byte == b'=')
+            .ok_or_else(unlike)?;
+        let name = OsStr::from_bytes(&word[..at]);
+        // One value a name: which of two a program would see is not for a reader to choose.
+        if !named.insert(name) {
+            return Err(unlike());
+        }
+        env.push((
+            name.to_owned(),
+            OsStr::from_bytes(&word[at + 1..]).to_owned(),
+        ));
+    }
+    let kept = crate::cog::statepaths::kept_absolute;
+    match env.iter_mut().find(|(name, _)| name == "PATH") {
+        Some(slot) => slot.1 = kept(&slot.1),
+        None => env.push(("PATH".into(), kept(OsStr::new("")))),
+    }
+    Ok((env, cwd))
+}
+
+/// Run in a helper's child last, as the helper is started: from `/`, leaving the directory it
+/// was started in -- the program's, entered first, so that a directory the program cannot
+/// start in is refused as it always was.
+///
+/// # Errors
+/// Where `/` cannot be entered.
+pub fn rooted() -> io::Result<()> {
+    // SAFETY: chdir is async-signal-safe, and the path is a literal.
+    if unsafe { libc::chdir(c"/".as_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Where a program runs.

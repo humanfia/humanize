@@ -1,7 +1,5 @@
 //! `coganchor`: the command line, routed to the part of a session it names.
 
-use std::ffi::{OsStr, OsString};
-
 use clap::Parser;
 use coganchor::cli::{Attach, Cli, Internal, Mode};
 
@@ -58,49 +56,14 @@ fn kept_from_cores() {
 
 /// Drops the empty and relative entries of this process's `PATH`, which name the working
 /// directory or a directory relative to it, so that neither this process nor a program that
-/// inherits its `PATH` looks a program up by name through one ([`absolute`]); a `PATH` that is
-/// unset is taken as empty.
+/// inherits its `PATH` looks a program up by name through one
+/// ([`coganchor::cog::statepaths::kept_absolute`]); a `PATH` that is unset is taken as empty.
 fn path_kept_absolute() {
     let given = std::env::var_os("PATH");
-    let kept = absolute(given.as_deref().unwrap_or_default());
+    let kept = coganchor::cog::statepaths::kept_absolute(given.as_deref().unwrap_or_default());
     if given.as_ref() != Some(&kept) {
         // SAFETY: the first thing this process does: no other thread reads or writes its
         // environment yet.
         unsafe { std::env::set_var("PATH", kept) };
-    }
-}
-
-/// The absolute entries of a `PATH`, in their order; the system's standard search path where
-/// there is none, rather than nothing, which a program may take for a default of its own that
-/// holds the working directory.
-fn absolute(path: &OsStr) -> OsString {
-    let kept: Vec<_> = std::env::split_paths(path)
-        .filter(|one| one.is_absolute())
-        .collect();
-    match std::env::join_paths(kept) {
-        Ok(kept) if !kept.is_empty() => kept,
-        _ => coganchor::cog::statepaths::default_path().into(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A `PATH` keeps its absolute entries, in their order, and loses its empty and relative
-    /// ones; one left with none is the system's standard search path, never an empty one.
-    #[test]
-    fn a_path_keeps_only_its_absolute_entries_in_their_order() {
-        let kept = absolute(OsStr::new(":/usr/bin:bin:./x::/opt/a b:../y:/bin:"));
-        assert_eq!(kept, OsString::from("/usr/bin:/opt/a b:/bin"));
-        assert_eq!(absolute(OsStr::new("/usr/bin:/bin")), "/usr/bin:/bin");
-        for none in ["", ".:bin:"] {
-            let standard = absolute(OsStr::new(none));
-            let entries: Vec<_> = std::env::split_paths(&standard).collect();
-            assert!(
-                !entries.is_empty() && entries.iter().all(|one| one.is_absolute()),
-                "{none:?} became {standard:?}"
-            );
-        }
     }
 }
