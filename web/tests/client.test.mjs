@@ -222,9 +222,10 @@ test('a drop is tried again after 1 second, and calls made meanwhile wait for th
   const served = daemon()
   const client = connect(entry(), [provider(served)])
   await client.call('echo', {})
+  // From the drop, which is when the second starts counting: not from after the poll that sees it.
+  const t0 = Date.now()
   drop(served)
   await until(() => client.state.state === 'connecting')
-  const t0 = Date.now()
   assert.deepEqual(await client.call('echo', { back: true }), { back: true })
   const waited = Date.now() - t0
   assert.ok(waited >= 900 && waited < 2000, `waited ${waited} ms`)
