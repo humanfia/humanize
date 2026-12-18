@@ -160,9 +160,10 @@ class Billing(enum.Enum):
     Attributes:
       METERED: Per use, at the backend's rates: the figure is a list-price estimate of what is
         billed.
-      SUBSCRIBED: Under a subscription sign-in whose plan includes its use -- so far, a ChatGPT
-        plan -- that Humanize verified: the figure is API-equivalent, the same use priced at list
-        rates, a convention for budgeting rather than what the subscription charges.
+      SUBSCRIBED: Under a subscription sign-in whose plan includes its use -- a ChatGPT plan,
+        or a claude.ai plan that includes Claude Code's use -- that Humanize verified: the
+        figure is API-equivalent, the same use priced at list rates, a convention for budgeting
+        rather than what the subscription charges.
     """
 
     METERED = enum.auto()

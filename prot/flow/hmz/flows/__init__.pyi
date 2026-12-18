@@ -2147,7 +2147,8 @@ class Usage(pydantic.BaseModel):
     its `cost_complete` says; one given `cost_complete` true and `cost_accounted` false is
     refused (`pydantic.ValidationError`).
     `api_equivalent` is what of `cost` was spent under a subscription sign-in hmz verified
-    for the session, on a plan that includes its use -- so far, a ChatGPT plan --
+    for the session, on a plan that includes its use -- a ChatGPT plan, or a claude.ai plan
+    that includes Claude Code's use --
     priced at list rates as though it were billed: a convention for budgeting, not what the
     subscription charges, which can bill use past its allowance, or nothing more. A cost
     limit holds it as any other spending. Never below 0 nor above `cost`, and a value given

@@ -54,7 +54,8 @@ CLAUDE = r"""
 note()
 session = flags.get("--session-id") or flags.get("--resume") or "s-none"
 model = flags["--model"]
-out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+out({"type": "system", "subtype": "init", "session_id": session, "model": model,
+     "served_by_anthropic": True, "apiKeySource": "none"})
 for line in sys.stdin:
     held = json.loads(line)
     if held.get("type") == "control_request":

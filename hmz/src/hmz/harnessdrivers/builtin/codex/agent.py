@@ -350,6 +350,8 @@ class CodexSession(SessionBase):
         #: Why this conversation's thread, as it was last opened or picked up on an accounted
         #: server, cannot be accounted, or "" (:meth:`_thread`).
         self._unaccounted = ""
+        #: Whether the sign-in read for the call under way is a plan that includes its use.
+        self._included = False
 
     @property
     def model(self) -> str:
@@ -636,7 +638,7 @@ class CodexSession(SessionBase):
                 self._running.on = server
                 self._running.thread = thread
                 self._running.strictly_capped = self.strictly_capped
-                included = self._signs(server)
+                included = self._included = self._signs(server)
                 if server.ledger is not None and (
                     why := server.refused or self._unaccounted
                 ):
@@ -648,9 +650,11 @@ class CodexSession(SessionBase):
                 # This try's, at the turn's model, which nothing the server says names.
                 self._running.landed = functools.partial(self._checks, landed=True)
                 self._running.attempt = self._attempting()
-                if included:
+                if included and served.method == "turn/start":
                     # A ChatGPT plan that includes its use, as read just now: what this try
-                    # spends is API-equivalent, its use priced at list rates.
+                    # spends is API-equivalent, its use priced at list rates. Said of a turn
+                    # alone, past every refusal: a review or a compaction is refused before
+                    # anything is sent under a strict cap, and its attempt told nothing.
                     self._running.attempt.subscribed()
                 self._running.model = self.model
                 said = ""
@@ -799,14 +803,20 @@ class CodexSession(SessionBase):
                 if server.ledger is not None:
                     self._unaccountable(server, _REVIEWED)
                 self._attempting().inexact()
+                if self._included:
+                    # Admitted, past every refusal: what it spends is a plan's included use.
+                    self._attempting().subscribed()
                 yield from server.turn(params, self._running, served.method)
             case "thread/name/set":
                 server.call(served.method, params)
                 yield Event(kind="result", text=f"renamed to {served.params['name']}")
             case _:
                 if server.ledger is not None and served.method != "thread/shellCommand":
-                    # A shell command reaches no model; a compaction asked for does.
+                    # A shell command reaches no model; a compaction asked for does, and
+                    # admitted, past every refusal, it spends a plan's included use.
                     self._unaccountable(server, _COMPACTED)
+                    if self._included:
+                        self._attempting().subscribed()
                 spent_in = (self._attempting(), self.model)
                 yield from server.operate(served.method, params, spent_in)
 
@@ -1099,9 +1109,11 @@ class CodexSession(SessionBase):
     def _unaccountable(self, server: _AppServer, why: str) -> None:
         """What a call about to be made here does where it cannot be accounted.
 
-        What it spends is not known from the start; and where a strict cost cap holds the
-        turn (:attr:`~hmz.coganchor.agents.SessionBase.strictly_capped`), it is refused before
-        anything of it is sent, rather than sent to be stopped once it had begun to spend.
+        Where a strict cost cap holds the turn
+        (:attr:`~hmz.coganchor.agents.SessionBase.strictly_capped`), it is refused before
+        anything of it is sent, rather than sent to be stopped once it had begun to spend, and
+        the attempt is told nothing: it spent nothing, and a charge not known would answer for
+        it in place of the refusal. Otherwise what it spends is not known from the start.
 
         Args:
           server: The server it would have been made on.
@@ -1110,10 +1122,10 @@ class CodexSession(SessionBase):
         Raises:
           Unrecoverable: Where a strict cost cap holds the turn.
         """
-        self._attempting().inexact()
         if self.strictly_capped:
             said = f"codex: what this turn spends cannot be accounted: {why}"
             raise Unrecoverable(1, server._argv, "", said)
+        self._attempting().inexact()
 
     def _steps(self, server: _AppServer) -> None:
         """Says, once for the agent, that this machine's Codex will not run it as it wants.

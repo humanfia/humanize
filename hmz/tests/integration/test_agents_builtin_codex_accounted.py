@@ -349,7 +349,8 @@ def test_only_a_chatgpt_sign_in_codex_manages_is_accounted_as_its_plan_bills_it(
         with pytest.raises(Unrecoverable, match=why):
             session("hi")
         assert not server.called("turn/start")
-        assert charges[-1][1:] == (Counting.UNKNOWN, Billing.METERED)
+        # Nothing was sent, so the attempt is told nothing, not known least of all.
+        assert all(counting is not Counting.UNKNOWN for _, counting, _ in charges)
         return
     assert session("hi") == "done"
     (proc,) = _servers(spawner)
@@ -375,10 +376,12 @@ def test_a_sign_in_is_read_again_before_each_turn_of_its_thread(
     assert session("hi") == "done"
     # Signed in again elsewhere into the same home, with a key, while the thread stays open.
     server.auth["authMethod"] = "apikey"
+    told = len(charges)
     with pytest.raises(Unrecoverable, match="signs in as 'apikey'"):
         session("again")
     assert len(server.called("turn/start")) == 1
-    assert charges[-1][1:] == (Counting.UNKNOWN, Billing.METERED)
+    # Refused before anything was sent: the refused attempt is told nothing.
+    assert len(charges) == told
 
 
 @pytest.mark.parametrize("capped", [True, False])
@@ -394,9 +397,11 @@ def test_a_thread_codex_will_not_run_as_launched_is_refused_before_a_capped_turn
         with pytest.raises(Unrecoverable, match="web_search is 'live'"):
             session("hi")
         assert not server.called("turn/start")
+        # Nothing was sent, so the attempt is told nothing, not known least of all.
+        assert all(counting is not Counting.UNKNOWN for _, counting, _ in charges)
     else:
         assert session("hi") == "done"
-    assert charges[-1][1] is Counting.UNKNOWN
+        assert charges[-1][1] is Counting.UNKNOWN
 
 
 def test_a_response_completed_without_its_usage_leaves_the_turn_not_known(
@@ -450,3 +455,32 @@ def test_a_word_put_into_an_accounted_turn_is_refused_where_a_strict_cap_holds_i
     )
     assert [one.kind for one in stream][-1] == "result"
     assert charges[-1][1] is (Counting.ACCOUNTED if capped else Counting.UNKNOWN)
+
+
+def test_a_compaction_a_strict_cap_refuses_tells_its_attempt_nothing(
+    server: _Accounted, tmp_path: Path
+) -> None:
+    server.signs_in("chatgpt", "plus")
+    server.turns = [_responded(server.rollout, {"input": 300, "output": 20})]
+    session = _agent(provider="me").new(tmp_path)
+    assert session("hi") == "done"
+    charges = _charges(session)
+    session.strictly_capped = True
+    with pytest.raises(Unrecoverable, match="cannot be accounted"):
+        list(session.stream("/compact", native=True))
+    assert not server.called("thread/compact/start")
+    # Refused before anything was sent: not even as a plan's API-equivalent use.
+    assert charges == []
+
+
+def test_a_compaction_a_plan_includes_is_its_included_use_where_nothing_caps_it(
+    server: _Accounted, tmp_path: Path
+) -> None:
+    server.signs_in("chatgpt", "plus")
+    server.turns = [_responded(server.rollout, {"input": 300, "output": 20})]
+    session = _agent(provider="me").new(tmp_path)
+    assert session("hi") == "done"
+    charges = _charges(session)
+    list(session.stream("/compact", native=True))
+    assert server.called("thread/compact/start")
+    assert charges[-1][1:] == (Counting.UNKNOWN, Billing.SUBSCRIBED)

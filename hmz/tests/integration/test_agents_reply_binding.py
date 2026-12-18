@@ -104,7 +104,8 @@ note()
 session = flags.get("--session-id") or flags["--resume"]
 model = flags["--model"]
 kept = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "here" / f"{session}.jsonl"
-out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+out({"type": "system", "subtype": "init", "session_id": session, "model": model,
+     "served_by_anthropic": True, "apiKeySource": "none"})
 inputs = outputs = requests = 0
 if "--resume" in flags:
     saved = json.loads(kept.read_text().splitlines()[-1])["modelUsage"][model]
@@ -280,6 +281,7 @@ def test_what_a_turn_of_claudes_own_spends_counts_against_the_budget(
 import time
 note()
 out({"type": "system", "subtype": "init", "session_id": flags["--session-id"],
+     "served_by_anthropic": True, "apiKeySource": "none",
      "model": flags["--model"]})
 for line in sys.stdin:
     form = json.loads(line)["message"]["content"][0]["text"]

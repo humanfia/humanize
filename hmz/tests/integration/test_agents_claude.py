@@ -80,6 +80,7 @@ if "--resume" in flags and "--fork-session" not in flags and (beside / "strict")
 if not ((beside / "mute").exists() and (beside / "drops").exists()
         and int((beside / "drops").read_text())):
     out({"type": "system", "subtype": "init", "session_id": session, "model": model,
+         "served_by_anthropic": True, "apiKeySource": "none",
          "permissionMode": flags.get("--permission-mode", "default"),
          "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
 
@@ -1933,7 +1934,7 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "managed"
     folder.mkdir()
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.claude.claude_agent.MANAGED", (folder,)
+        "hmz.harnessdrivers.builtin.claude.claude_settings.MANAGED", (folder,)
     )
     return folder / "managed-settings.json"
 

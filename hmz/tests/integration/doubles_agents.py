@@ -49,6 +49,14 @@ LOG = pathlib.Path({log!r})
 WATCHED = {watched!r}
 argv = sys.argv[1:]
 flags = dict(zip(argv, argv[1:]))
+if argv[-3:] == ["auth", "status", "--json"]:
+    # What Claude Code's `auth status` says: a sign-in to a plan that includes its use, unless
+    # an `auth.json` beside the stand-in says otherwise. Not a call a test counts.
+    answer = pathlib.Path(sys.argv[0]).parent / "auth.json"
+    print(answer.read_text() if answer.exists() else json.dumps(
+        {{"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty",
+          "subscriptionType": "max"}}), flush=True)
+    sys.exit(0)
 
 
 def note(said=""):
@@ -178,7 +186,20 @@ def standins(
     monkeypatch.setenv("PATH", os.pathsep.join((str(binaries), "/usr/bin", "/bin")))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("HMZ_TEST_INHERITED", "from-the-flow")
+    unbilled(monkeypatch)
     return Standins(binaries, tmp_path / "calls.jsonl", (*WATCHED, *watched))
+
+
+def unbilled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unsets every variable that decides how a Claude Code process is billed.
+
+    Whoever runs the suite may have a key, a gateway or a geography of their own set; a
+    stand-in Claude is billed by what its test says, never by that.
+    """
+    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
+
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def kinds(events: list[Any]) -> list[str]:

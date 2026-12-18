@@ -103,9 +103,10 @@ attempt's counting only ever falls (`Attempt.counting`); its charge is told it -
 takes the `Counting` beside what was charged -- and a strict finite cap takes an accounted
 charge only under strict cost caps that take what is accounted, and one not known never. A
 driver that verified, for the session an attempt is taken in, that its backend serves it under
-a subscription sign-in whose plan includes its use -- so far, a ChatGPT plan -- rather
-than billing it per use, calls `Attempt.subscribed()`, for good and never from the way an
-account was made alone: all the attempt is charged is then API-equivalent
+a subscription sign-in whose plan includes its use -- a ChatGPT plan, or a claude.ai plan
+that includes Claude Code's use -- rather than billing it per use, calls
+`Attempt.subscribed()`, for good and never from the way an account was made alone: all the
+attempt is charged is then API-equivalent
 (`hmz.flows.Usage.api_equivalent`), its use priced at list rates, no less exact or accounted
 for that (metered until then; a `Charge` takes that after the `Counting`). The
 engine leaves an attempt not known for a try left -- failed, cut off, or its reader gone --
@@ -138,9 +139,10 @@ it is exact, and for all it cost where what is accounted counts too
 `SessionBase.strictly_capped` says whether the turn about to be taken is held to a finite cost
 limit under strict cost caps, as whatever drives the flow sets it before each turn or goal, and
 the engine tells a stand-in taking that turn. A driver that finds, before it sends anything,
-that it cannot count the turn as the run's strictness takes calls `Attempt.inexact()` and,
-where the turn is so capped, raises `Unrecoverable` rather than send what would only be
-stopped once it had begun to spend; a turn no such limit holds goes on, not known.
+that it cannot count the turn as the run's strictness takes raises `Unrecoverable`, where the
+turn is so capped, rather than send what would only be stopped once it had begun to spend, and
+tells the attempt nothing, since it spent nothing; a turn no such limit holds goes on, its
+attempt told `Attempt.inexact()`, not known.
 """
 
 from typing import Any
