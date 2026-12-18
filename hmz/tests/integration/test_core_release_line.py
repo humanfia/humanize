@@ -377,6 +377,12 @@ def _on_pypi(line: Repository) -> str:
     return "PyPI has hmz 0.6.0rc1 already"
 
 
+def _pypi_empty(line: Repository) -> str:
+    assert line.pypi is not None
+    line.pypi["0.6.0rc1"] = []
+    return "PyPI has hmz 0.6.0rc1 already"
+
+
 def _pypi_down(line: Repository) -> str:
     line.pypi = None
     return "PyPI did not say"
@@ -424,6 +430,7 @@ def _notes(text: str | None, laid_out: str = "file") -> Any:
         pytest.param(_wrong_ref, id="dispatched on main, not its line"),
         pytest.param(_tagged, id="its tag exists"),
         pytest.param(_on_pypi, id="PyPI has it"),
+        pytest.param(_pypi_empty, id="PyPI has it, with no file"),
         pytest.param(_pypi_down, id="PyPI does not answer"),
         pytest.param(_pypi_broken("truncated"), id="PyPI's answer cut short"),
         pytest.param(_pypi_broken("transfer"), id="PyPI's transfer failing"),
