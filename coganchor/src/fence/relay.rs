@@ -641,15 +641,6 @@ mod tests {
         port
     }
 
-    #[cfg(target_os = "linux")]
-    fn free() -> u16 {
-        TcpListener::bind(("127.0.0.1", 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-
     fn echoed(mut stream: Stream) -> Vec<u8> {
         stream.write_all(b"ping").unwrap();
         stream.shutdown(Shutdown::Write);
@@ -686,12 +677,28 @@ mod tests {
         let through = dir.path().to_string_lossy().into_owned();
         let target = echo();
         // The outside's half of the proxy, standing in: its socket, passed on to the echo.
-        let out = free();
-        let outer = Bridge::start(
-            unix(&format!("{through}/out-{out}.sock")).unwrap(),
-            Far::Tcp(target),
-        );
-        let bridges = inside(&through).unwrap();
+        // `inside` binds the port that socket's name says, one free a moment ago: where
+        // another process has taken it since, another is tried.
+        let (out, outer, bridges) = (0..20)
+            .find_map(|_| {
+                let out = TcpListener::bind(("127.0.0.1", 0))
+                    .unwrap()
+                    .local_addr()
+                    .unwrap()
+                    .port();
+                let name = format!("{through}/out-{out}.sock");
+                let outer = Bridge::start(unix(&name).unwrap(), Far::Tcp(target));
+                match inside(&through) {
+                    Ok(bridges) => Some((out, outer, bridges)),
+                    Err(why) if why.kind() == io::ErrorKind::AddrInUse => {
+                        outer.stop();
+                        std::fs::remove_file(name).unwrap();
+                        None
+                    }
+                    Err(why) => panic!("{why}"),
+                }
+            })
+            .expect("a free port");
         // The relay's end of the channel, and a connection handed over it for a port the
         // program inside listens on: here the echo itself.
         let (inward, relay) = channel().unwrap();
