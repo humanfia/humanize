@@ -17,7 +17,8 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 
 import pytest
 from pydantic import BaseModel
@@ -57,19 +58,21 @@ from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.rpc.errors import Code, RpcError
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import (
+    Run,
     Scripted,
     Steered,
     Turns,
     answering,
     heard,
 )
-from tests.unit.coganchor.agents.doubles_u5 import afar, carried
+from tests.unit.coganchor.agents.doubles_u5 import afar, carried, spawning
 from tests.unit.coganchor.doubles_controller import controlled
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
+    from hmz.coganchor.controller import Turn
     from hmz.coganchor.launch import Launch
 
 
@@ -1182,9 +1185,19 @@ class _Run:
     def keeps(self) -> Path:
         return self.at
 
-    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-        del agent
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
+        del agent, holder
         self.said.append((session, parent))
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        del agent, session, holder
 
 
 @pytest.fixture
@@ -1844,9 +1857,21 @@ def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:
         def keeps(self) -> Path:
             return tmp_path
 
-        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-            del agent
+        def opened(
+            self,
+            agent: AgentBase,
+            session: str,
+            parent: str = "",
+            *,
+            holder: Mapping[str, Any] | None = None,
+        ) -> None:
+            del agent, holder
             self.said.append((session, parent))
+
+        def held(
+            self, agent: AgentBase, session: str, holder: Mapping[str, Any]
+        ) -> None:
+            del agent, session, holder
 
     journal = Journal()
     agent = Scripted(backend="claude", script=_forking())
@@ -1876,9 +1901,21 @@ def test_a_session_is_written_into_its_run_as_soon_as_its_backend_names_it(
         def keeps(self) -> Path:
             return tmp_path
 
-        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-            del agent
+        def opened(
+            self,
+            agent: AgentBase,
+            session: str,
+            parent: str = "",
+            *,
+            holder: Mapping[str, Any] | None = None,
+        ) -> None:
+            del agent, holder
             said.append((session, parent))
+
+        def held(
+            self, agent: AgentBase, session: str, holder: Mapping[str, Any]
+        ) -> None:
+            del agent, session, holder
 
     def script(session: Turns, prompt: str) -> Iterable[Event]:
         del prompt
@@ -1910,9 +1947,21 @@ def test_a_turn_whose_session_the_run_cannot_write_down_fails_unopened(
         def keeps(self) -> Path:
             return tmp_path
 
-        def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-            del agent, session, parent
+        def opened(
+            self,
+            agent: AgentBase,
+            session: str,
+            parent: str = "",
+            *,
+            holder: Mapping[str, Any] | None = None,
+        ) -> None:
+            del agent, session, parent, holder
             raise OSError(28, "No space left on device")
+
+        def held(
+            self, agent: AgentBase, session: str, holder: Mapping[str, Any]
+        ) -> None:
+            del agent, session, holder
 
     def script(session: Turns, prompt: str) -> Iterable[Event]:
         del prompt
@@ -1931,6 +1980,69 @@ def test_a_turn_whose_session_the_run_cannot_write_down_fails_unopened(
     assert agent.opened == []
     with pytest.raises(RuntimeError, match="has not run a turn"):
         _ = session.id
+
+
+def test_a_native_cli_whose_target_never_said_its_fence_leaves_what_held_its_session(
+    tmp_path: Path,
+) -> None:
+    from hmz.coganchor.fence import Holder
+    from hmz.coganchor.holding import Holding
+    from hmz.coganchor.launch import Launch
+
+    # What the target said of the fence around the CLI it ran each turn: that its drawing
+    # held nothing; then nothing at all, its CLI failing before any fence went up there.
+    said = iter([(("open", False),), ()])
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        launch = Launch(["cli"], holding=Holding(Holder.FENCE, online=True, away=True))
+        assert launch.holding is not None
+        launch.holding.started(
+            cast("Turn", SimpleNamespace(backend="", fenced=next(said)))
+        )
+        session.runs_in(launch)
+        session.tells("s-1")
+        return [Event(kind="result", text="done")]
+
+    agent = Scripted(script=script)
+    agent.epic = run = Run(tmp_path)
+    session = agent.new()
+
+    session("one")
+    session("two")
+
+    # Held by nothing, as the first turn's target said; the second claims no fence its target
+    # was never seen to put up.
+    assert run.holders == [("s-1", {"kind": "none", "limitations": []})]
+
+
+def test_a_session_in_a_process_never_said_to_it_is_written_down_held_by_what_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.coganchor.launch import popen
+
+    class Native(Scripted):
+        def natively(self, fence: Fence) -> Fence:
+            # The CLI's own sandbox holding all of it, as Codex's does under `sandbox.native`.
+            return fence.without(filesystem=True, network=True)
+
+    spawning(monkeypatch)
+
+    def script(session: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        # Started by the driver itself, outside the session bases, and never said to it.
+        popen(agent.spawned(["cli"])).wait()
+        session.tells("s-1")
+        return [Event(kind="result", text="done")]
+
+    config = AgentConfig(model="m", effort="", fence=Fence(online=False))
+    agent = Native(config, script=script)
+    agent.epic = run = Run(tmp_path)
+
+    agent.new()("one")
+
+    # Not known: never the agent's own sandbox holding a CLI that runs nothing.
+    assert run.holders == [("s-1", None)]
 
 
 # -- asking the person -----------------------------------------------------------------

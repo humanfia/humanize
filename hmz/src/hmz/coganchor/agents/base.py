@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.fence import Fence
+    from hmz.coganchor.fence import Fence, Holder
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
@@ -98,8 +98,23 @@ class Journal(Protocol):
         """Where the run keeps the sessions its agents open, a directory per backend inside."""
         ...
 
-    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
-        """Writes down a session one of the agents has just opened, and what it came from."""
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Writes down a session one of the agents has just opened, and what it came from.
+
+        With what held it as it was opened, as the session's record says it, where that is
+        known.
+        """
+        ...
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        """Writes down that what holds a session it opened is now `holder`."""
         ...
 
 
@@ -2428,6 +2443,9 @@ class AgentBase(ABC):
           Unfenced: If the agent is fenced, its turns land on another machine, and that
             machine cannot fence the commands run on it.
         """
+        from hmz.coganchor.fence import Holder
+        from hmz.coganchor.launch import Launch
+
         fence = self.fenced()
         if fence is not None and home is not None:
             # Its own virtual home, and none of the agent's others: not one another of its
@@ -2435,13 +2453,23 @@ class AgentBase(ABC):
             fence = fence.granting(write=[home.at])
         if fence is not None and self._config.machine is not None:
             # Held by the anchor rather than around it, on both machines: see `_abroad`.
-            return self._calling(self._wrapped(argv, cwd, fence, home, virtual))
+            launch = Launch.of(
+                self._calling(self._wrapped(argv, cwd, fence, home, virtual))
+            )
+            if fence.open:
+                return self._holds_launch(launch, Holder.NONE, fence)
+            # As the anchor it was built for drives it: the target's own CLI is fenced there;
+            # one run here is walled in here, supervised, and what it runs there fenced there.
+            native = launch.cog is not None and launch.cog.get("native") is True
+            kind = Holder.FENCE if native else Holder.SUPERVISED
+            return self._holds_launch(launch, kind, fence, away=native)
         wrapped = self._wrapped(argv, cwd, home=home, virtual=virtual)
         if fence is None:
-            return self._calling(wrapped)
+            return self._holds_launch(self._calling(wrapped), Holder.NONE, fence)
         rest = self.natively(fence)
         if rest.open:
-            return self._calling(wrapped)
+            kind = Holder.NONE if fence.open else Holder.NATIVE
+            return self._holds_launch(self._calling(wrapped), kind, fence)
         from hmz.coganchor import binary
         from hmz.coganchor.fence import inside
 
@@ -2452,11 +2480,68 @@ class AgentBase(ABC):
             # The supervisor, which is `coganchor` again and is started inside the wall: a
             # fence that reads less than `/` has to let it be read as the CLI's programs are.
             read.append(str(supervisor))
-        return self._calling(
+        launch = self._calling(
             inside(
                 wrapped, rest.granting(read=read), sandbox=self._config.fence_backend
             )
         )
+        return self._holds_launch(launch, Holder.FENCE, fence)
+
+    def _holds_launch(
+        self, launch: Launch, kind: Holder, fence: Fence | None, *, away: bool = False
+    ) -> Launch:
+        """A launch :meth:`spawned` built, carrying what holds its process to the fence.
+
+        The holding (:class:`~hmz.coganchor.holding.Holding`) its turn tells what went up,
+        which is what a session's record says holds it wherever a session's turns run in
+        that process (:meth:`SessionBase._runs_in`), and nowhere else: a command run once to
+        its end beside a session's turns holds no session.
+
+        Args:
+          launch: The launch.
+          kind: The holder decided on.
+          fence: The fence, or None for none.
+          away: Whether a fence holding it is put up on the machine its CLI runs on there.
+
+        Returns:
+          The launch.
+        """
+        from hmz.coganchor.holding import Holding
+        from hmz.coganchor.launch import Launch
+
+        # A plain command too, which coganchor holds under nothing: still a launch of this
+        # agent's, whose holding says that nothing holds it.
+        launch = Launch.of(launch)
+        launch.holding = Holding(kind, online=fence is None or fence.online, away=away)
+        return launch
+
+    def holder(self) -> dict[str, Any] | None:
+        """What holds a session of this agent whose turns run in no process, as its record says.
+
+        Of an agent whose driver says its turns work in no environment (`environment = false`
+        in its `hmz.toml`: a model called from this process), and so start no process for a
+        fence to be put up around (:meth:`SessionBase._runs_in`): nothing for a fence that
+        holds nothing, else the agent itself where what it does holds all of it. Of any other
+        agent, a session no process of which was said to it is held by what is not known.
+
+        Returns:
+          `{kind, limitations}`, or None where that is not known.
+        """
+        from hmz.coganchor import harnessed
+        from hmz.coganchor.fence import Holder
+
+        try:
+            said = harnessed.find(self.backend)
+        except Exception:  # noqa: BLE001 -- no registry: no harness is known to start nothing
+            said = None
+        if said is None or said.environment:
+            return None
+        fence = self._config.fence
+        if fence is None or fence.open:
+            return {"kind": str(Holder.NONE), "limitations": []}
+        if self.natively(fence).open:
+            return {"kind": str(Holder.NATIVE), "limitations": []}
+        return None
 
     def _calling(self, launch: Launch) -> Launch:
         """A launch, its callbacks answered here where its turn makes any.

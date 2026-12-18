@@ -27,11 +27,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
     from typing import IO
 
     from hmz.coganchor.controller import Turn
     from hmz.coganchor.fence import Fence
+    from hmz.coganchor.holding import Holding
 
 __all__ = [
     "Carried",
@@ -61,12 +62,16 @@ class Launch(list[str]):
       callbacks: Where the callbacks of a program under it are answered, as the controller's
         `turns.start` takes them: `{"callbacks": <handle>, "clis": [...], "preload": <var>}`;
         None for a program that makes none.
+      holding: What holds its process to its agent's fence, as the agent decided it and its
+        turn says it went up (:mod:`hmz.coganchor.holding`); None for a launch no agent
+        built. Not `held`, which says whether the controller runs it.
     """
 
     cog: dict[str, Any] | None
     cred: dict[str, list[list[str]]] | None
     fence: dict[str, Any] | None
     callbacks: dict[str, Any] | None
+    holding: Holding | None
 
     def __init__(
         self,
@@ -76,12 +81,14 @@ class Launch(list[str]):
         cred: Mapping[str, list[list[str]]] | None = None,
         fence: Mapping[str, Any] | None = None,
         callbacks: Mapping[str, Any] | None = None,
+        holding: Holding | None = None,
     ) -> None:
         super().__init__(argv)
         self.cog = dict(cog) if cog is not None else None
         self.cred = dict(cred) if cred is not None else None
         self.fence = dict(fence) if fence is not None else None
         self.callbacks = dict(callbacks) if callbacks is not None else None
+        self.holding = holding
 
     @classmethod
     def of(cls, argv: Iterable[str]) -> Launch:
@@ -115,13 +122,23 @@ class Launch(list[str]):
         if backend != AUTO:
             wrap["sandbox"] = backend
         return Launch(
-            self, cog=self.cog, cred=self.cred, fence=wrap, callbacks=self.callbacks
+            self,
+            cog=self.cog,
+            cred=self.cred,
+            fence=wrap,
+            callbacks=self.callbacks,
+            holding=self.holding,
         )
 
     def calling(self, callbacks: Mapping[str, Any] | None) -> Launch:
         """This launch, its callbacks answered where `callbacks` says, or by none."""
         return Launch(
-            self, cog=self.cog, cred=self.cred, fence=self.fence, callbacks=callbacks
+            self,
+            cog=self.cog,
+            cred=self.cred,
+            fence=self.fence,
+            callbacks=callbacks,
+            holding=self.holding,
         )
 
     def spec(self) -> dict[str, Any]:
@@ -153,12 +170,16 @@ def spawnable(argv: Sequence[str]) -> list[str]:
 
     Returns:
       The command: `argv` itself where coganchor holds it under nothing. A cog's secret is
-      named by the file it is kept in (:func:`hmz.coganchor.argv.kept`).
+      named by the file it is kept in (:func:`hmz.coganchor.argv.kept`). For a launch an
+      agent built, the spawned process reports what its turn says of its fence into a file
+      its holding made and reads (:meth:`~hmz.coganchor.holding.Holding.reporting`).
     """
     launch = Launch.of(argv)
     if not launch.held:
         return list(launch)
     spec = launch.spec()
+    if launch.holding is not None:
+        spec["report"] = launch.holding.reporting()
     if spec["cog"] is not None and spec["cog"].get("token") is not None:
         from hmz.coganchor.argv import kept
 
@@ -323,6 +344,7 @@ def carried(
     input: bytes | None = None,  # noqa: A002 -- as `subprocess.run` names it
     env: Mapping[str, str] | None = None,
     cwd: str | os.PathLike[str] | None = None,
+    report: Mapping[str, Any] | None = None,
 ) -> int:
     """Runs a launch with this process's own three streams, and waits for it.
 
@@ -338,6 +360,10 @@ def carried(
       input: What its standard input reads in place of this process's own, then its end.
       env: Its whole environment, or None for this process's own.
       cwd: Where it starts, or None for here.
+      report: The file to write what a held one's turn says of its fence into, as the
+        process that spawned this one made it (:func:`spawnable`): the backend of its start,
+        then each fence put up for it elsewhere, each a line written before anything it wrote
+        after it is passed on (:class:`~hmz.coganchor.holding.Reporter`).
 
     Returns:
       Its exit status, or 128 plus the signal that ended it.
@@ -346,6 +372,7 @@ def carried(
     started: subprocess.Popen[Any]
     pumps: list[threading.Thread] = []
     done = threading.Event()
+    told = None
     if not launch.held:
         started = subprocess.Popen(
             list(launch),
@@ -359,10 +386,13 @@ def carried(
             with contextlib.suppress(OSError):
                 started.stdin.close()
     else:
-        started = Carried(
-            _started(launch, env, cwd), list(launch), stdin=subprocess.PIPE
-        )
-        pumps, done = _pumped(started, input)
+        turn = _started(launch, env, cwd)
+        if report is not None:
+            from hmz.coganchor.holding import Reporter
+
+            told = Reporter.into(report, turn)
+        started = Carried(turn, list(launch), stdin=subprocess.PIPE)
+        pumps, done = _pumped(started, input, told)
     was: dict[int, Any] = {}
 
     def passed(signum: int, _frame: object) -> None:
@@ -387,6 +417,9 @@ def carried(
     done.set()
     for pump in pumps:
         pump.join(timeout=_DRAINING)
+    if told is not None:
+        told()
+        told.close()
     return _SIGNALLED - status if status < 0 else status
 
 
@@ -590,14 +623,15 @@ def _started(
     """Asks the controller for a held launch, in this process's environment where none is said.
 
     The controller is a process of its own, whose environment is not this one's: what a turn
-    inherits is said to it in full.
+    inherits is said to it in full. The launch's holding hears the turn, whose answers say
+    what fence went up for it.
     """
     from hmz.coganchor import controller
 
     # A turn with no cog to anchor it is a program of the controller's own machine, under
     # the cred or the fence it is held to.
     with _refused():
-        return controller.shared().start_turn(
+        turn = controller.shared().start_turn(
             launch.cog,
             list(launch),
             cred=launch.cred,
@@ -608,6 +642,9 @@ def _started(
             if cwd is not None
             else (None if launch.cog else str(Path.cwd())),
         )
+    if launch.holding is not None:
+        launch.holding.started(turn)
+    return turn
 
 
 @contextlib.contextmanager
@@ -626,9 +663,17 @@ def _refused() -> Generator[None]:
 
 
 def _pumped(
-    started: subprocess.Popen[Any], fed: bytes | None
+    started: subprocess.Popen[Any],
+    fed: bytes | None,
+    told: Callable[[], None] | None = None,
 ) -> tuple[list[threading.Thread], threading.Event]:
     """Copies this process's three streams to and from a turn, each on a thread of its own.
+
+    Args:
+      started: The turn.
+      fed: What its standard input reads, then its end; None for this process's own.
+      told: Asked before each piece of its output is passed on, so that whatever is to be
+        said ahead of that output is.
 
     Returns:
       The pumps of its output, to wait for once it has exited, and what tells the one of its
@@ -658,6 +703,8 @@ def _pumped(
                 )
                 if not chunk:
                     break
+                if told is not None and sink in (1, 2):
+                    told()
                 if isinstance(sink, int):
                     os.write(sink, chunk)
                 elif sink is not None:
@@ -712,7 +759,11 @@ def main(argv: Sequence[str]) -> int:
         fence=said.get("fence"),
         callbacks=said.get("callbacks"),
     )
-    return carried(launch)
+    report = said.get("report")
+    return carried(
+        launch,
+        report=cast("dict[str, Any]", report) if isinstance(report, dict) else None,
+    )
 
 
 if __name__ == "__main__":

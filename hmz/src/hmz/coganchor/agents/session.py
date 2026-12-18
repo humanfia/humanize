@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         Iterable,
         Iterator,
         Mapping,
+        Sequence,
     )
     from pathlib import Path
 
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.coganchor import AnchorConfig
+    from hmz.coganchor.holding import Holding
     from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer, Run
@@ -545,6 +547,15 @@ class SessionBase(ABC):
         #: The backend's name for this conversation that the run was told of, once it has been:
         #: as the backend says it, which is before the turn naming it lands.
         self._recorded_as: str | None = None
+        #: What holds the process this session's turns now run in (:meth:`_runs_in`): its
+        #: own, or the server's its turns run on; None while they have run in none.
+        self._held_by: Holding | None = None
+        #: What fenced the commands its processes ran on another machine, as its record says
+        #: it: each once, in the order first said, whichever of them said it.
+        self._fenced_there: list[str] = []
+        #: What the run last wrote down as holding this session (:meth:`_holder`), against
+        #: which the end of each try at a turn tells whether that has changed.
+        self._holder_said: dict[str, Any] | None = None
         #: What the attempt now opening this conversation, or the last one, goes by: the name
         #: its backend gave it. Nothing for an attempt yet to be given one -- each attempt at
         #: a conversation not opened opens one of its own.
@@ -2060,6 +2071,9 @@ class SessionBase(ABC):
                     # reported settled by no end, whatever an earlier answer's end settled:
                     # what its last requests spent, nothing will say.
                     trying.inexact()
+                # What held the session as this try went, which a try in a process held
+                # otherwise, or commands fenced there by a backend not yet said, changed.
+                self._reheld()
             self._faulted = answer.fault
             # How many goes this failure is worth here, which the place and the failure
             # both have a say in: the place asks for as many as it asks for, the failure
@@ -2904,8 +2918,13 @@ class SessionBase(ABC):
             self._named_as = session_id
             if epic is None or session_id == self._recorded_as:
                 return
+            # What held it as the turn that named it went: that turn's process, or the
+            # server its turns run on, as coganchor said its fence went up.
+            holder = self._holder()
             try:
-                epic.opened(self._agent, session_id, self._forked_from or "")
+                epic.opened(
+                    self._agent, session_id, self._forked_from or "", holder=holder
+                )
             except OSError as why:
                 if strictly:
                     raise Unrecoverable(
@@ -2916,6 +2935,63 @@ class SessionBase(ABC):
                     ) from why
                 return
             self._recorded_as = session_id
+            self._holder_said = holder
+
+    def _reheld(self) -> None:
+        """Writes down what holds this session now, as a try at a turn of it ends, where changed.
+
+        A later try may run in a process held otherwise -- a server started again under a
+        permission hook that takes a CLI's own sandbox away, an agent configured anew -- and a
+        supervised session's commands say what fenced each as they run. Written as `held`,
+        once the session is written down at all; a write that fails is tried again as the
+        next try ends. Where what holds it cannot be said yet -- a native CLI on another
+        machine that has not said its fence there went up -- what was said last stands.
+        """
+        epic, named = self._agent.epic, self._recorded_as
+        if epic is None or named is None:
+            return
+        with self._recording:
+            holder = self._holder()
+            if holder is None or holder == self._holder_said:
+                return
+            with contextlib.suppress(OSError):
+                epic.held(self._agent, named, holder)
+                self._holder_said = holder
+
+    def _runs_in(self, launch: Sequence[str]) -> None:
+        """Takes the process `launch` started as the one this session's turns run in from now.
+
+        What holds that process -- its launch's holding, as :meth:`AgentBase.spawned` decided
+        it and the process's turn said its fence went up -- is what this session's record says
+        holds it (:meth:`_holder`). Told by whatever starts or takes a process for a turn of
+        this session, once that process is up: its own, or the server its turns run on. Never
+        of a command run once beside them, which holds no session.
+
+        Args:
+          launch: What the process was started from (:meth:`AgentBase.spawned`).
+        """
+        from hmz.coganchor.launch import Launch
+
+        if (holding := Launch.of(launch).holding) is not None:
+            self._held_by = holding
+
+    def _holder(self) -> dict[str, Any] | None:
+        """What holds this session now, as its record says it.
+
+        What holds the process its turns run in (:meth:`_runs_in`), with what fenced their
+        commands there as every process it ran in said it; for a session no process was said
+        to, the agent's own where its turns run in none, and not known otherwise
+        (:meth:`AgentBase.holder`). Asked under :attr:`_recording`.
+
+        Returns:
+          `{kind, backend?, there?, limitations}`, or None where that cannot be said.
+        """
+        if self._held_by is None:
+            return self._agent.holder()
+        said = self._held_by.record(self._fenced_there)
+        if said is not None and "there" in said:
+            self._fenced_there = list(said["there"])
+        return said
 
     @property
     def forks(self) -> bool:
@@ -3320,6 +3396,7 @@ class SessionBase(ABC):
                 return ""
             finally:
                 self._pursuing = False
+                self._reheld()
 
     def _pursue(self, objective: str) -> str:
         """Runs the session under a goal, which each backend reaches for its own way.

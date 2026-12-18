@@ -263,6 +263,7 @@ Events in `chat.jsonl`:
 | `began` | The chat begins. Once, first. | `task` (the first message), `workspace`, `agents` (one entry, whose `agent` is `assistant`). Where they apply: `backup`, `prefer` (`native` or `flow`), `permission` (`read-only` or `danger-full-access`), `workdir` (the worktree it works in), `env` (the environment it began in, in place of `workdir`), `title`, `forked` (the chat it is a fork of), `adopted` (`<harness>:<id>`, the CLI session it was made from). |
 | `set` | The preference, agent, permission, environment or title changes, a title is generated, or the chat is archived or put back. | Any of `prefer`, `agents`, `permission`, `env`, `title`, `auto_title` (the title its agent wrote from the first message), `archived`. |
 | `opened` | A session's CLI gave it an id. | As in an epic record. |
+| `held` | What holds a session to its permission changed after its `opened`. | As in an epic record. |
 | `reopened` | You send a message to a chat that had ended. | `task`, that message. |
 | `usage` | The chat ends, or is made from another's conversation, which spent nothing. | As in an epic record. What a chat spent is the sum of its `usage` events: not known where one lacks `cost`, or a time it was opened has none. |
 | `backed` | A backup of the chat finished or failed. | As in an epic record. |
@@ -279,7 +280,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 ## The machine directory
 
-Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owned by you, must not be writable by anyone else, and must not be symbolic links; Humanize refuses to use them otherwise. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty it; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` or `native/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
+Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`. Each must be owned by you, must not be writable by anyone else, and must not be a symbolic link; Humanize refuses one that is not. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty `<mdir>`; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` or `native/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
 
 | Path | Holds | Removed |
 | --- | --- | --- |
@@ -317,6 +318,7 @@ Humanize creates `<mdir>` and `homes/` in it with mode `0700`. Both must be owne
 | `homes/hmz.<random>/unpacked/` | What a dsh runtime of one agent's unpacks to load: its native modules. Mode `0700`. That agent's sandbox may write it, and no other agent's reaches it. | With the agent's directory |
 | `sdk/hmz.<random>/` | The machine directory of the private daemons of one Python process. Its home is in [the cache directory](#the-cache-directory). Mode `0700`. | When the last of them closes |
 | `told/hmz.<random>/` | A file for each running turn of one agent that runs the target's own CLI, naming where that turn put the CLI's home on the target. Mode `0700`. | Each file when its turn ends; the directory with its agent |
+| `reported/hmz.<random>` | What the turn of a process another program spawns for an agent (a dsh runtime) said of its fence, a JSON line each: the backend of the turn's start, then each fence put up for it on another machine. Made for that process before it starts and read through the file held open where it was made; the process opens it by its name only where that is still the file made, never through a link. Mode `0600`. | As that process opens it; one no process opened, when the session it was made for lets go of it, or, where Humanize was killed before that, when the temporary directory is cleaned |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
 | `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
 

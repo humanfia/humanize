@@ -625,6 +625,8 @@ class CodexSession(SessionBase):
                 )
             try:
                 self._on = server
+                # This turn runs on it: what holds the server holds the session.
+                self._runs_in(server._argv)
                 # Cleared first, so that a thread kept from a failed go that cannot be picked
                 # back up is let go of like one whose turn was never taken.
                 self._running.answered = False
@@ -1185,6 +1187,7 @@ class CodexSession(SessionBase):
             server = self._agent._taken(self._on)
             try:
                 self._on = server
+                self._runs_in(server._argv)  # as for a turn
                 thread = self._thread(server)
                 self._steps(server)
                 if self._id is None:

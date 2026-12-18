@@ -230,6 +230,9 @@ class _Turned:
     def __init__(self, proc: Any) -> None:
         self.proc = proc
         self.pid: int | None = getattr(proc, "pid", None)
+        # Fenced nowhere: the controller says no backend for it, here or anywhere else.
+        self.backend = ""
+        self.fenced: tuple[tuple[str, bool], ...] = ()
         self.stdout: Any = io.BufferedReader(_Out(proc.stdout))
         self.stderr: Any = io.BufferedReader(_Out(getattr(proc, "stderr", None)))
         self.stdin: Any = (

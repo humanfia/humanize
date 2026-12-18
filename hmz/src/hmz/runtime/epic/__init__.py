@@ -123,7 +123,7 @@ from .replay import HEADER, framed, replayable, replayed
 from .spend import figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -956,20 +956,30 @@ class Epic:
         self.write("called", flow=flow, task=task, epic=record)
         return Sub(self, record, flow, task, resumable=resumable)
 
-    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
         """Writes down a session one of the agents has just opened.
 
         Which agent it was, which CLI took its turns and which account they were taken as:
         the backend's own log says none of those, and two agents at one configuration are one
         agent to anything reading the logs alone. And which conversation it was cut from,
         where it was cut from one: a fork's log opens on an agent that already knows things,
-        and nothing but the run can say where it knew them from.
+        and nothing but the run can say where it knew them from. And what held it to its
+        fence, which no log says either.
 
         Args:
           agent: Whose session it is.
           session: The backend's id for it, which is what a trace of the run is gathered by.
           parent: The id of the conversation it was forked from, or "" for one that
             started from nothing.
+          holder: What held it as it was opened, as the session's record says it, or None where
+            that is not known.
         """
         machine = agent.config.machine
         self.session(
@@ -980,6 +990,24 @@ class Epic:
             parent,
             agent.kept(),
             harness=harnessed(machine) if machine is not None else "",
+            holder=holder,
+        )
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        """Writes down that what holds a session one of the agents opened is now `holder`.
+
+        Keyed as its `opened` is, by its name. A reader takes a session's holder from its
+        last `held`, else from its `opened`.
+
+        Args:
+          agent: Whose session it is.
+          session: The backend's id for it.
+          holder: What holds it now, as the session's record says it.
+        """
+        self.write(
+            "held",
+            name=called(agent.id, agent.backend, _provider(agent), session),
+            holder=dict(holder),
         )
 
     def session(
@@ -992,6 +1020,7 @@ class Epic:
         where: Path | None = None,
         *,
         harness: str = "",
+        holder: Mapping[str, Any] | None = None,
     ) -> None:
         """Writes down a session, as :meth:`opened` does, for one no coganchor agent opened.
 
@@ -1005,6 +1034,8 @@ class Epic:
             None for this run's own directory for that CLI.
           harness: Where its harness ran, for a session whose work was on another machine,
             or "" for one whose work was here.
+          holder: What held it to its fence as it was opened, or None where that is not
+            known.
         """
         at = where if where is not None else self.keeps / backend
         self.write(
@@ -1022,6 +1053,7 @@ class Epic:
             # Said only where there is one, so that the ordinary line stays the line it was.
             **({"parent": parent} if parent else {}),
             **({"harness": harness} if harness else {}),
+            **({"holder": dict(holder)} if holder is not None else {}),
         )
 
     def write(self, event: str, **said: Any) -> None:
@@ -1237,8 +1269,9 @@ def forked(chat: Path) -> Path:
     """A new chat that goes on from a copy of the conversation one chat has kept so far.
 
     The sessions the chat keeps are copied whole, and the new chat's record says it began
-    as that one stands, opened those sessions, and rests: carried on, it goes on from the
-    copy, and the chat it was forked from is as it was.
+    as that one stands, opened those sessions -- held as that one's record says they were
+    held -- and rests: carried on, it goes on from the copy, and the chat it was forked from
+    is as it was.
 
     Args:
       chat: The chat's directory.
@@ -1285,13 +1318,9 @@ def forked(chat: Path) -> Path:
             **({"workdir": ran.workdir} if ran.workdir else {}),
             **({"env": ran.env} if ran.env else {}),
         },
-        # Each session it kept, as it was opened: what carrying the copy on goes on from.
-        *(
-            one
-            for one in _events(chat)
-            if one.get("event") == "opened"
-            and not Path(str(one.get("where") or "")).is_absolute()
-        ),
+        # Each session it kept, as it was opened and held: what carrying the copy on goes
+        # on from.
+        *_kept(_events(chat)),
         _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
@@ -1299,6 +1328,22 @@ def forked(chat: Path) -> Path:
         "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
     )
     return at
+
+
+def _kept(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The `opened` of each session a chat keeps, with every `held` of it, in their order."""
+    kept: list[dict[str, Any]] = []
+    names: set[object] = set()
+    for one in events:
+        if (
+            one.get("event") == "opened"
+            and not Path(str(one.get("where") or "")).is_absolute()
+        ):
+            names.add(one.get("name"))
+            kept.append(one)
+        elif one.get("event") == "held" and one.get("name") in names:
+            kept.append(one)
+    return kept
 
 
 def _unspent() -> dict[str, Any]:

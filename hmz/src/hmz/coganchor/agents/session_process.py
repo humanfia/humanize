@@ -292,6 +292,8 @@ class CommandSessionBase(SessionBase):
                     # opened at another; an anchored turn is put there by the anchor instead.
                     cwd=None if self._agent.anchor is not None else where,
                 )
+                # This turn runs in it: what holds it holds the session.
+                self._runs_in(argv)
                 try:
                     assert proc.stdout is not None  # noqa: S101
                     assert proc.stderr is not None  # noqa: S101
@@ -796,6 +798,8 @@ class StreamSessionBase(SessionBase):
             if home is not None:
                 home.drop()
             raise
+        # The session's turns run in it from here: what holds it holds the session.
+        self._runs_in(argv)
         # Dropped with the process: as the session lets go of it, or as it is collected.
         if self._unhoming is not None:
             self._unhoming()

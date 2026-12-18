@@ -65,6 +65,14 @@ filesystem:
     - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the same
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
+    - ${XDG_RUNTIME_DIR}/hmz/reported/  # used by hmz's built-in dsh driver, through the engine's spawnable: whether the directory its runtime's report is made in is this user's alone, not followed
+    - ${TMPDIR}/hmz-{uid}/reported/
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: what its runtime's turn said of its fence, read through the file held open since it was made
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   write:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
@@ -74,6 +82,10 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**  # the same, where the machine directory is there
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**  # the same, in the machine directory of an SDK's private daemon
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: what its runtime's turn says of its fence, written by the process the SDK spawns
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   create:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
@@ -84,6 +96,14 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
     - "{harness:home}/v2/sqlite/"  # used by hmz's built-in mcode driver: where its databases are, made where the virtual home's v2 link led (the real home, or where an epic keeps its sessions) before that link is replaced, so a first turn's land there
+    - ${XDG_RUNTIME_DIR}/hmz/reported/  # used by hmz's built-in dsh driver, through the engine's spawnable: the directory a runtime's report is made in, mode 0700
+    - ${TMPDIR}/hmz-{uid}/reported/
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: a runtime's report, mode 0600, made empty and of no other name
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   delete:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
@@ -109,6 +129,10 @@ filesystem:
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/mcp.json"
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2"
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2/migration/migration.lock*"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: a runtime's report, its name taken away as the process the SDK spawns opens it, or with the session it was made for
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session
 
 network:

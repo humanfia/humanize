@@ -8,7 +8,7 @@ import sys
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Self, cast
 
 import pytest
 import yaml
@@ -23,6 +23,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.holding import Reporter
 from hmz.harnessdrivers.builtin.dsh.agent import (
     DshAgent,
     DshAgentConfig,
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from hmz.coganchor.agents.event import Event
+    from hmz.coganchor.controller import Turn
 
 
 @pytest.fixture(autouse=True)
@@ -163,6 +165,8 @@ class _Harness:
 
     def start(self) -> None:
         self.started = True
+        if self.runtime.carrying is not None:
+            self.runtime.carrying(self)
 
     def close(self) -> None:
         self.closed = True
@@ -173,8 +177,12 @@ class _Harness:
         self.runtime.resumed.append((self, session_id))
 
 
+#: The module a runtime the controller holds is carried by, in a process the SDK spawns.
+_CARRIER = "hmz.coganchor.launch"
+
+
 def _option(argv: tuple[str, ...], flag: str) -> str:
-    if argv[1:3] == ("-Pm", "hmz.coganchor.launch"):
+    if argv[1:3] == ("-Pm", _CARRIER):
         # A runtime the controller holds, carried by a process the SDK spawns.
         argv = tuple(json.loads(argv[3])["argv"])
     return argv[argv.index(flag) + 1]
@@ -194,6 +202,8 @@ class _Runtime:
     prompts: list[tuple[str, list[dict[str, Any]]]] = field(
         default_factory=list[tuple[str, list[dict[str, Any]]]]
     )
+    #: What the process the SDK spawns for a runtime does as it starts, where a test says.
+    carrying: Callable[[_Harness], None] | None = None
 
 
 @pytest.fixture
@@ -527,6 +537,39 @@ def test_a_fenced_runtime_loads_and_unpacks_only_in_its_agents_own_directories(
     (harness,) = runtime.harnesses
     assert harness.made["env"]["PKG_NATIVE_CACHE_PATH"] == str(agent.unpacked())
     assert Path(_option(harness.launch, "--patch")).is_relative_to(agent.given())
+
+
+def test_a_session_is_written_down_as_each_runtime_it_ran_in_reported_its_fence(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    backends = iter(["landlock", "bwrap"])
+
+    def carried(harness: _Harness) -> None:
+        # As `hmz.coganchor.launch` carries the runtime's turn: the fence it was answered
+        # with, reported as the report's name is taken away, and then nothing more.
+        spec = json.loads(harness.launch[harness.launch.index(_CARRIER) + 1])
+        turn = types.SimpleNamespace(backend=next(backends), fenced=())
+        told = Reporter.into(spec["report"], cast("Turn", turn))
+        assert told is not None
+        told.close()
+
+    runtime.carrying = carried
+    agent = made(fence=Fence(online=False))
+    agent.epic = run = Run(tmp_path)
+    session = agent.new(tmp_path)
+
+    _turn(session)
+    session.effort = "high"  # which a runtime of its own takes the next turn at
+    _turn(session)
+
+    assert [(holder or {}).get("backend") for _, holder in run.holders] == [
+        "landlock",
+        "bwrap",
+    ]
 
 
 def test_an_agent_no_fence_holds_keeps_its_homes_own_preset(

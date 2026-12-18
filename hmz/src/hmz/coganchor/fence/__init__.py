@@ -54,6 +54,7 @@ import os
 import stat
 import sys
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Self, cast
 
@@ -78,6 +79,7 @@ __all__ = [
     "TEMPORARY",
     "WRITE",
     "Fence",
+    "Holder",
     "able",
     "bubblewrap_needs",
     "chosen",
@@ -105,6 +107,25 @@ _PRIVATE: Final[dict[str, list[str]]] = json.loads(
 AUTO: Final = "auto"
 LANDLOCK: Final = "landlock"
 BWRAP: Final = "bwrap"
+
+
+class Holder(StrEnum):
+    """What held a session to its fence: the one holder an agent held to a fence has.
+
+    Each said in the words a session's record says it in.
+    """
+
+    #: Nothing: the fence holds nothing, and nothing is put up.
+    NONE = "none"
+    #: The CLI itself: what is left once its own sandbox holds its part is open
+    #: (:meth:`hmz.coganchor.agents.AgentBase.natively`).
+    NATIVE = "native"
+    #: A fence put up around the CLI where it runs: here, or on the machine it runs on.
+    FENCE = "fence"
+    #: A CLI here walled in by this machine, the commands it runs on another machine held by
+    #: that machine's fence.
+    SUPERVISED = "supervised"
+
 
 #: How much of a path a fence grants, ordered narrowest first: nothing, to read it, to change
 #: it. The same three words the flow API's `Access` is spelled with, so that a rule's access
