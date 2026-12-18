@@ -99,6 +99,7 @@ def _said(ran: subprocess.CompletedProcess[str]) -> str:
     return ran.stdout.strip().splitlines()[-1]
 
 
+@pytest.mark.usefixtures("walled_in")
 def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

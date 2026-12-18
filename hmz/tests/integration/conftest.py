@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 #: The stand-in loops, one directory apiece.
 FLOWS = Path(__file__).parent / "flows"
@@ -115,30 +115,32 @@ def end_controllers(under: Path) -> None:
             break
 
 
-def _supervises() -> bool:
-    """Whether a turn can be supervised here: Linux, and a controller that says so.
+def _asked_apart[T](ask: Callable[[], T]) -> T:
+    """What `ask` answers, asked under a machine directory of its own, whose controller is ended.
 
-    Asked under a machine directory of its own, whose controller is ended at once: one left
-    in the test's would be the one the test went on to use, with the environment it was asked
-    in -- before the test put its stand-ins on `PATH`.
+    One left in the test's would be the one the test went on to use, with the environment it
+    was asked in -- before the test put its stand-ins on `PATH`.
     """
     import tempfile
 
-    from hmz.coganchor.providers import redirect
-
-    if sys.platform != "linux":
-        return False
     asking = Path(tempfile.mkdtemp(prefix="ask-"))
     was = os.environ.get("XDG_RUNTIME_DIR")
     os.environ["XDG_RUNTIME_DIR"] = str(asking)
     try:
-        return redirect.supervises()
+        return ask()
     finally:
         if was is None:
             del os.environ["XDG_RUNTIME_DIR"]
         else:
             os.environ["XDG_RUNTIME_DIR"] = was
         end_controllers(asking)
+
+
+def _supervises() -> bool:
+    """Whether a turn can be supervised here: Linux, and a controller that says so."""
+    from hmz.coganchor.providers import redirect
+
+    return sys.platform == "linux" and _asked_apart(redirect.supervises)
 
 
 @pytest.fixture
@@ -151,6 +153,24 @@ def supervised(_machine_temp: None) -> None:
     """
     if not _supervises():
         pytest.skip("this machine cannot supervise a turn")
+
+
+@pytest.fixture
+def walled_in(supervised: None) -> None:
+    """Skips a test of an agent supervised here for work elsewhere that Landlock cannot hold.
+
+    A supervised agent is held to its permission by Landlock whatever `sandbox.backend` says
+    (`Agent.unsupervised`), so a host whose kernel has none of what that needs (ABI 3 and
+    seccomp, Linux 6.2 or later) refuses the turn, and the test says why it was skipped. Asked
+    as `supervised` is, and of the controller itself: a controller that cannot be asked fails
+    the test rather than skipping it.
+    """
+    from hmz.coganchor import fence
+
+    if not _asked_apart(lambda: fence.able(fence.LANDLOCK)[0]):
+        pytest.skip(
+            "this machine has no Landlock (ABI 3 and seccomp) to wall in a supervised agent"
+        )
 
 
 @pytest.fixture

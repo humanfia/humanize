@@ -7,6 +7,7 @@ a daemon: L0 carries bytes and knows nothing of what they say.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import socket
 import sys
@@ -82,7 +83,14 @@ def unix_echo() -> Iterator[Path]:
     yield path
     listening.close()
     path.unlink(missing_ok=True)
-    where.rmdir()
+    try:
+        where.rmdir()
+    except OSError as why:
+        # On NFS a file removed while something still has it open stays, as `.nfs*`, until it
+        # is closed: that is not a leftover of the test, whatever else is.
+        left = [one.name for one in where.iterdir() if not one.name.startswith(".nfs")]
+        if why.errno != errno.ENOTEMPTY or left:
+            raise
 
 
 def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:
