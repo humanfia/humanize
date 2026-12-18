@@ -689,9 +689,42 @@ mod tests {
         assert!(!src.exists());
     }
 
+    /// Whether the filesystem `dir` is on has `RENAME_NOREPLACE`: NFS has not, and the kernel
+    /// then answers `EINVAL` to what the anchor passes on as it is. Asked of the kernel, by
+    /// renaming a file to a name that is free.
+    #[cfg(target_os = "linux")]
+    fn renames_without_replacing(dir: &Path) -> bool {
+        let (one, other) = (dir.join("probe-one"), dir.join("probe-other"));
+        fs::write(&one, b"").unwrap();
+        let (from, to) = (
+            CString::new(one.as_os_str().as_bytes()).unwrap(),
+            CString::new(other.as_os_str().as_bytes()).unwrap(),
+        );
+        let status = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from.as_ptr(),
+                libc::AT_FDCWD,
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        let supported = status == 0;
+        let _ = fs::remove_file(one);
+        let _ = fs::remove_file(other);
+        supported
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn renames_without_replacing(_: &Path) -> bool {
+        true
+    }
+
     #[test]
     fn short_operations() {
         let dir = tempfile::tempdir().unwrap();
+        let replace = !renames_without_replacing(dir.path());
         let t = table(dir.path());
         let go = |op, v: Value| run(op, &req(v), &t);
         go(
@@ -724,7 +757,7 @@ mod tests {
         );
         go(
             Op::Rename,
-            serde_json::json!({"src": "/w/f", "dst": "/w/g", "replace": false}),
+            serde_json::json!({"src": "/w/f", "dst": "/w/g", "replace": replace}),
         )
         .unwrap();
         go(Op::Link, serde_json::json!({"src": "/w/g", "dst": "/w/h"})).unwrap();
