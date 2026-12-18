@@ -42,6 +42,9 @@ class Background:
         #: And what each model spent, by kind, over the results held open so far.
         self.models: dict[str, Counter[str]] = {}
         self.overdue = False
+        #: Whether the last result read left nothing outstanding, and came before the deadline
+        #: did: the turn's answer.
+        self.answer_in = False
         self.quiet = contextlib.ExitStack()
         self._calls: dict[str, str] = {}
         self._starts: dict[str, str] = {}
@@ -97,6 +100,26 @@ class Background:
     def outstanding(self) -> bool:
         """Whether work is running or Claude still owes an answer to its end."""
         return bool(self._live or self._pending or self._paused)
+
+    @property
+    def unfinished(self) -> bool:
+        """Whether the turn is to fail for what it has not got.
+
+        A deadline that passed, or work and answers still owed; not once its answer is in
+        (:attr:`settled`): a deadline that lapsed between the answer's being read and the
+        attempt's ending cut the process, and nothing the turn still needed.
+        """
+        return (self.overdue or self.outstanding) and not self.settled
+
+    @property
+    def settled(self) -> bool:
+        """Whether the turn's answer is in and nothing has been started since.
+
+        A deadline then is of nothing. Derived, so that work started after the answer
+        unsettles it as it starts: the answer is read as the last result left nothing
+        outstanding (`answer_in`, set with it).
+        """
+        return self.answer_in and not self.outstanding
 
     @property
     def waiting(self) -> bool:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -28,6 +29,7 @@ from hmz.flows import (
 from hmz.flows.hooks import StopHookParams, StopHookResult
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.harnessdrivers.builtin.claude import claude_reading
+from hmz.harnessdrivers.builtin.claude.background import Background
 from hmz.model.accounts import Provider
 from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
@@ -928,6 +930,67 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
     assert claude.said() == ["version", prompt, "stop a"] + (
         ["stop b"] if prompt == "timeout" else []
     )
+
+
+def _turn_with(claude: Standins) -> tuple[driver.ClaudeCodeSession, Background]:
+    """A session with a turn's work open, as its reader has it, and no process."""
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    work = Background({})
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._ours = True  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    return session, work
+
+
+@pytest.mark.parametrize(
+    ("outstanding", "overdue"),
+    [(False, False), (True, False), (False, True)],
+    ids=["answer", "work-left", "answer-after-the-deadline"],
+)
+def test_a_result_settles_the_turn_only_where_it_leaves_nothing_outstanding_in_time(
+    claude: Standins, outstanding: bool, overdue: bool
+) -> None:
+    session, work = _turn_with(claude)
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    line = json.dumps({"type": "result", "subtype": "success", "result": "hi"})
+
+    list(session._read(line))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.settled is not (outstanding or overdue)
+    if work.timer is not None:
+        work.timer.cancel()
+
+
+@pytest.mark.parametrize(
+    ("answer_in", "outstanding", "overdue", "fails"),
+    [
+        (False, False, False, False),
+        (False, False, True, True),
+        (False, True, False, True),
+        (True, True, False, True),
+        (True, False, False, False),
+        (True, False, True, False),
+    ],
+    ids=[
+        "nothing-yet",
+        "overdue",
+        "owed",
+        "answer-in-work-started-since",
+        "answer-in",
+        "answer-in-and-a-lapse-after",
+    ],
+)
+def test_a_turn_fails_for_what_is_owed_or_a_deadline_only_until_its_answer_is_in(
+    claude: Standins, answer_in: bool, outstanding: bool, overdue: bool, fails: bool
+) -> None:
+    _, work = _turn_with(claude)
+    work.answer_in = answer_in
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.unfinished is fails
 
 
 def test_a_stop_hook_does_not_restart_the_wait(
