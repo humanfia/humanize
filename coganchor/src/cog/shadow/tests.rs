@@ -1073,8 +1073,16 @@ fn turns_starting_in_one_mirror_at_once_are_none_refused() {
         .collect();
     let refused: usize = workers.into_iter().map(|one| one.join().unwrap()).sum();
     assert_eq!(refused, 0);
-    // The record alone: nothing written beside it is left there.
-    assert_eq!(fs::read_dir(registry_in(&tmp)).unwrap().count(), 1);
+    // The record alone: no half-written copy is left beside it. (A `.nfs*` file is not one:
+    // NFS keeps a file renamed over while another thread still has it open under that name
+    // until it is closed.)
+    let names: Vec<String> = fs::read_dir(registry_in(&tmp))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.starts_with(".nfs"))
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert!(names[0].ends_with(".json"), "{names:?}");
 }
 
 #[test]
