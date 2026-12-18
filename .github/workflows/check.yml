@@ -2,8 +2,9 @@
 # by hand on any branch (`gh workflow run check.yml --ref <it>`), and on a push to a `release/**`
 # branch. Not on a merge: the merge queue already ran the Linux checks a change could alter on the
 # very commit that lands, and what only the full matrix catches is fixed forward on `main`. A
-# release tagged on its `release/X.Y` branch needs the run a push to that branch started on the
-# tagged commit (publish.yml's gate). One full run at a time with publish.yml, the others waiting
+# release tagged on `main`, an alpha or a first beta, needs a run there on the tagged commit; one
+# tagged on its `release/X.Y` branch, the run a push to that branch started on the tagged commit
+# (publish.yml's gate). One full run at a time with publish.yml, the others waiting
 # their turn: a full run asks for several macOS jobs, and macOS runners are the scarcest. Its runs
 # on `main` write the caches pull requests read.
 # docs/maintainer/ci.md has the rest.

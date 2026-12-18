@@ -29,6 +29,14 @@ For version control:
 - MUST adhere to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 - MUST delete local branches or worktrees and remote branches once merged.
 
+For releases ([Releasing](docs/maintainer/releasing.md) has the steps):
+
+- Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a major version for an incompatible change, a minor version for new behaviour that stays compatible (while the major version is 0, a minor version may also break compatibility), and a patch for fixes alone.
+- Every alpha of `X.Y.0`, and its first beta, are tagged on `main`. The first beta freezes `X.Y`: `release/X.Y` starts at its commit, and every later version of `X.Y` (later betas, release candidates, `X.Y.0` and each patch `X.Y.Z`) is tagged on `release/X.Y`.
+- `release/X.Y` takes only commits already merged on `main`, picked with `git cherry-pick -x`, in a pull request against it, and only fixes and the docs, tests and CI that go with them: the types `fix`, `docs`, `test`, `ci` and `revert`, never marked `!` or `BREAKING CHANGE`. No `feat`, `refactor`, `perf`, `style`, `build` or `chore`, so no dependency upgrade, unless it fixes a vulnerability, as a `fix(deps)` commit.
+- A release tag is `vX.Y.0-alpha.N`, `vX.Y.0-beta.N`, `vX.Y.Z-rc.N` or `vX.Y.Z`, and gives the version on PyPI in PEP 440: `v0.5.0-alpha.1` is `0.5.0a1`, `v0.5.0-beta.1` is `0.5.0b1`, `v0.5.0-rc.1` is `0.5.0rc1`, and `v0.5.0` is `0.5.0`.
+- `publish.yml`'s gate refuses a tag off its branch, or one that carries more than fixes since the line's previous release; the `release-line` check refuses a pull request into `release/X.Y` that brings anything else.
+
 For docs:
 
 - MUST update docs once any impl changes to avoid misalignment between code and docs.

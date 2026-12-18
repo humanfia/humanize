@@ -2,10 +2,11 @@
 # releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
 # version where it builds. It first waits for the gate: the tag is annotated, its message exactly
 # its name, signed by an administrator of the repository with a signature GitHub verifies, and the
-# tagged commit holds the release's notes, `.github/release-notes/X.Y.Z.md`; and `check.yml`, the
-# full matrix, has passed on the tagged commit, pushed to its `release/X.Y` branch (a tag on any
-# other commit is refused), which the release keeps as its baseline. Then it runs every check
-# suite.yml holds on that commit, builds the package,
+# tagged commit holds the release's notes, `.github/release-notes/X.Y.Z.md`; the tagged commit is on
+# the branch its version goes on -- `main` for an alpha or the first beta of X.Y.0, `release/X.Y`
+# for any other -- and `check.yml`, the full matrix, has passed on it there, which the release
+# keeps as its baseline; and a version on `release/X.Y` carries only fixes since the line's
+# previous release. Then it runs every check suite.yml holds on that commit, builds the package,
 # carrying coganchor built for each platform, and the desktop app -- the macOS disk
 # image, the Windows installer, and the signed updates the installed apps fetch through the
 # release's `latest.json` -- publishes the package to PyPI, then creates the GitHub release,
@@ -33,9 +34,11 @@ concurrency:
 jobs:
   # The tag must be one an administrator made, annotated, its message exactly its name, signed,
   # and the tagged commit must hold the release's notes. check.yml, the full matrix, must have
-  # passed on the commit the release rests on, its baseline. A tag `vX.Y.*` on a commit of its
-  # line's branch `release/X.Y` rests on that commit: the newest run a push to the branch started on
-  # it decides, whatever `main` is. Any other tag is refused. Whatever is missing, running,
+  # passed on the commit the release rests on, its baseline: the tagged commit, on the branch its
+  # version goes on -- an alpha or the first beta of X.Y.0 on `main`, where its newest run decides,
+  # nightly or by hand; any other version of X.Y on `release/X.Y`, where the newest run a push
+  # to the branch started decides. Any other tag is refused, and so is a version on `release/X.Y`
+  # that carries more than fixes since the line's previous release. Whatever is missing, running,
   # cancelled or failed stops the release before anything is built. The jobs that publish ask
   # again about the tag, which must still be the tag object the gate admitted, and about the
   # baseline, right before they act.
@@ -50,8 +53,10 @@ jobs:
       baseline: ${{ steps.gate.outputs.baseline }}
       tag: ${{ steps.gate.outputs.tag }}
     steps:
+      # Every commit and tag, without their files: the line's previous release and what came since.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           sparse-checkout: |
             .github/scripts
             .github/release-notes
@@ -62,6 +67,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-gate.sh admit
+
+      - name: Only fixes since the line's previous release
+        if: startsWith(steps.gate.outputs.branch, 'release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-line.sh tag
 
   # Everything suite.yml holds, on every system, on the commit the tag names, before anything is
   # built: a tag publishes nothing that fails it.
