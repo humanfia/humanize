@@ -38,6 +38,10 @@ class _Host:
     async def close(self, box: Sandbox) -> None:
         self.closed.append(box)
 
+    def unfenced(self, config: dict[str, Any]) -> bool | None:
+        del config
+        return None
+
 
 def _machine(
     monkeypatch: pytest.MonkeyPatch, box: Sandbox, workdir: str = "/srv/x"

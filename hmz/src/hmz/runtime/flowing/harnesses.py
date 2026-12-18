@@ -206,8 +206,9 @@ class Prediction(StrEnum):
     #: Nothing could: the CLI refuses the grant wherever it runs.
     REFUSED = "refused"
     #: The check cannot tell: the session may work on another machine, which could change
-    #: what holds it. The start may refuse the role already; what remains is found as the
-    #: session is placed and opens, or as its route is first used.
+    #: what holds it -- unless every runtime there says its machines cannot fence, which
+    #: leaves it to this machine (START). The start may refuse the role already; what
+    #: remains is found as the session is placed and opens, or as its route is first used.
     PLACEMENT = "placement"
     #: The check cannot tell, since it asks this machine nothing. The start may refuse the
     #: role already; what remains is found as the session opens, or as its route is first
@@ -717,6 +718,7 @@ class FlowHarness:
         dirs: Sequence[PurePosixPath],
         *,
         elsewhere: bool,
+        fenceless: bool = False,
         probing: bool = True,
     ) -> str:
         """Why nothing could hold a session of this agent to `permission`, known before it opens.
@@ -735,10 +737,11 @@ class FlowHarness:
           directory of `dirs`; and nothing here holds the agent to it, nor to the narrowest
           grant a flow could narrow it to (:data:`~.harnessing.NARROWEST`)
           (:meth:`~hmz.coganchor.agents.AgentBase.unenforceable`). On another machine
-          (`elsewhere`): only a harness that must stay here is known now -- one whose memory a
-          turn there could not keep out, supervised from here -- and this machine cannot
-          supervise it (:meth:`~hmz.coganchor.agents.AgentBase.unsupervised`). A harness whose
-          turns work nowhere works only here.
+          (`elsewhere`): where every place there says it cannot fence (`fenceless`); else only
+          a harness that must stay here is known now -- one whose memory a turn there could not
+          keep out, supervised from here -- and this machine cannot supervise it
+          (:meth:`~hmz.coganchor.agents.AgentBase.unsupervised`). A harness whose turns work
+          nowhere works only here.
 
         Humanize's own drivers hold a fence natively in full or not at all, whatever paths it
         was drawn around, short of what it carves out -- and the narrowest grant carves nothing
@@ -754,6 +757,10 @@ class FlowHarness:
             the workspace first, for a flow; none, for one in a directory made later, which is
             never `/` -- and `/` where it may work here wherever an env driver chooses.
           elsewhere: Whether a session of it may work on another machine.
+          fenceless: Whether every place on another machine it may work says it cannot fence
+            (:class:`~hmz.envdrivers.CanDeclareUnfenced`), where no way there holds it: a CLI
+            driven natively there needs that machine's fence, and so do the commands of one
+            supervised from here.
           probing: Whether this machine may be asked what it can fence, and a CLI whether its
             own sandbox starts here; without, only the CLI's own refusal is said.
 
@@ -775,10 +782,14 @@ class FlowHarness:
             return ""
         unsupervised = ""
         if elsewhere and not nowhere(self.harness):
-            if not self._stays(config):
+            if fenceless:
+                unsupervised = (
+                    f"{type(asked).__name__} cannot be held to its permission elsewhere: "
+                    "every runtime it may be put on says its machines cannot fence"
+                )
+            elif not self._stays(config):
                 return ""  # driven natively there, or not: as it is placed
-            unsupervised = asked.unsupervised(fence)
-            if not unsupervised:
+            elif not (unsupervised := asked.unsupervised(fence)):
                 return ""
         try:
             confined = harnessing.confined(permission, home=home)
@@ -799,6 +810,7 @@ class FlowHarness:
         dirs: Sequence[PurePosixPath],
         *,
         elsewhere: bool,
+        fenceless: bool = False,
         nous: str = "",
     ) -> tuple[Prediction, str] | None:
         """What would hold a session of this agent to `permission`, as a check can tell it.
@@ -812,14 +824,17 @@ class FlowHarness:
         the turn is of a harness whose turns work nowhere and whose own sandbox holds all of
         it, and a built-in driver drives it -- what a CLI that works somewhere holds is never
         asked here, since asking may start it, nor what another driver's says --; but the
-        placement first, where the session may work on another machine, which this agent's
-        own harness decides and every agent taking its turns inherits; and else this machine.
+        placement first, where the session may work on another machine but not where every
+        place there says it cannot fence (`fenceless`), which this agent's own harness decides
+        and every agent taking its turns inherits; and else this machine.
         The check tells neither of those two: :class:`Prediction` says what remains.
 
         Args:
           permission: What it would be held to: what its role declares.
           dirs: As :meth:`unheld` takes them.
           elsewhere: Whether a session of it may work on another machine.
+          fenceless: Whether every place there says it cannot fence, which leaves this
+            machine's answer, the start's, to decide it.
           nous: The concrete nous a turn is taken at, or "" for this agent's own.
 
         Returns:
@@ -840,7 +855,7 @@ class FlowHarness:
         # Where the session may work elsewhere, every agent taking its turns works there --
         # a stand-in of another harness inherits its machine -- so the placement may change
         # what holds any of them.
-        if elsewhere and not nowhere(self.harness):
+        if elsewhere and not fenceless and not nowhere(self.harness):
             return Prediction.PLACEMENT, ""
         # The agent taking the turn decides what holds it, whichever harness the role's is:
         # a stand-in of another harness is asked as itself, and only where one of Humanize's
@@ -890,6 +905,88 @@ class FlowHarness:
 
         here = Placement(EnvDriverKind.LOCAL, "", at)
         return self._configured(permission, here, frozenset(), None)
+
+    def unfenced_at(
+        self, permission: Permission, workdir: PurePosixPath | None, where: str
+    ) -> str:
+        """Why a session cannot work at `workdir` on a runtime that says it cannot fence.
+
+        As :meth:`landing` refuses it, asked before the machine is up: of a harness that
+        works somewhere, whose fence drawn at `workdir` holds something -- drawn at `/` where
+        that may be `/` there (:func:`~.environments.rooted`), where a fence holds least, and
+        so left to its placement where it holds nothing there --; or, for a directory made
+        there later, which is never `/`, whose fence holds something wherever it is drawn but
+        at `/` (:func:`~.harnessing.confined`).
+
+        Args:
+          permission: What it would be held to.
+          workdir: Where it would work, or None for a directory made there later.
+          where: The runtime, as `-e` spells it.
+
+        Returns:
+          The refusal, in words; "" where it would not be refused for it.
+        """
+        from .environments import rooted
+
+        if nowhere(self.harness):
+            return ""
+        if workdir is None:
+            home = os.path.expanduser("~")  # noqa: PTH111
+            held = harnessing.confined(permission, home=home)
+        else:
+            at = PurePosixPath("/") if rooted(workdir) else workdir
+            try:
+                fence = self._drawn(permission, at).fence
+            except (HarnessError, ValueError):
+                return ""
+            held = fence is not None and not fence.open
+        return self._fenceless_at(where) if held else ""
+
+    def unfenced_on(self, permission: Permission, placement: Placement) -> str:
+        """Why a session cannot work where it is placed, on a runtime that says it cannot fence.
+
+        What :meth:`landing` refuses (:meth:`_fenceless`), asked of a placement known before
+        the session opens -- a chat standing by on a machine that is up -- of what its agent
+        would be configured with there.
+
+        Args:
+          permission: What it would be held to.
+          placement: Where it works.
+
+        Returns:
+          The refusal, in words; "" where it would not be refused for it.
+        """
+        try:
+            config = self._configured(
+                permission, placement, frozenset(), placement.machine
+            )
+        except (HarnessError, ValueError):
+            return ""
+        return self._fenceless(placement, config.fence)
+
+    def _fenceless(self, placement: Placement, fence: Fence | None) -> str:
+        """The refusal of a session held to `fence` on a runtime that says it cannot fence.
+
+        Of a harness that works somewhere, whose fence holds something, placed where its
+        runtime says so (:attr:`~.spi.Placement.unfenced`): no way there holds it -- a CLI
+        driven natively there needs that machine's fence, and so do the commands of one
+        supervised from here --, so nothing is asked of that machine. "" otherwise.
+        """
+        if (
+            nowhere(self.harness)
+            or placement.unfenced is not True
+            or fence is None
+            or fence.open
+        ):
+            return ""
+        return self._fenceless_at(spelled(placement.driver, placement.provider))
+
+    def _fenceless_at(self, where: str) -> str:
+        """A refusal of this agent's session on a runtime that says it cannot fence."""
+        return (
+            f"{where}: {self._named()} cannot be held to its permission there: that "
+            "runtime says its machines cannot fence"
+        )
 
     def _own(self) -> bool:
         """Whether one of Humanize's own drivers drives this CLI.
@@ -1064,7 +1161,9 @@ class FlowHarness:
 
         Raises:
           HarnessNotInstalled: If `env` is asked and the CLI is not installed there.
-          HarnessSandboxed: If the harness is asked where the session's fence cannot be held.
+          HarnessSandboxed: If the harness is asked where the session's fence cannot be held,
+            or the session is held to a fence on a machine whose runtime says its machines
+            cannot fence (:attr:`~.spi.Placement.unfenced`).
           HarnessUnrecoverable: If the environment's machine cannot be asked.
           UnsupportedOperation: If `env` is asked and a hook gates the session's tools;
             another machine is asked for work on this one; anything is asked of a harness
@@ -1092,6 +1191,8 @@ class FlowHarness:
                     ),
                 )
             return machine
+        if why := self._fenceless(placement, config.fence):
+            raise HarnessSandboxed(why)
         was = None if parent is None else parent.agent.config.machine
         stays = self._stays(config)
         if stays and (

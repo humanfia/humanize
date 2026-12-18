@@ -1,6 +1,6 @@
 # mypy synthesizes no `__type_params__` for a PEP 695 generic class of a stub, while the
 # runtime class has one.
-hmz\.envdrivers\.(EnvDriver|CanSweep|CanDiscover|CanAddress)\.__type_params__
+hmz\.envdrivers\.(EnvDriver|CanSweep|CanDiscover|CanAddress|CanDeclareUnfenced)\.__type_params__
 # The bridge is a program run as `python -m`, not a module a driver imports: its
 # interface is hmz-envdriver-bridge(1), beside the stubs.
 hmz\.envdrivers\.bridge(\..*)?

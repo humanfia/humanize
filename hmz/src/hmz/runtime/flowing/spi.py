@@ -342,6 +342,9 @@ class Placement:
         handed down -- which is what tells two places on one machine apart to whoever
         watches.
       harness: Where the session's harness runs, as the turn's flow asked.
+      unfenced: What the runtime of a machine other than this one declares of it: True, it
+        cannot fence what an agent runs there (:class:`~hmz.envdrivers.CanDeclareUnfenced`);
+        False, it can; None, nothing is declared, as for this machine.
     """
 
     driver: EnvDriverKind
@@ -350,6 +353,7 @@ class Placement:
     machine: MachineConfig | None = None
     env: str = ""
     harness: Harnessing = Harnessing()
+    unfenced: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

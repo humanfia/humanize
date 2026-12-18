@@ -21,7 +21,7 @@ here::
 The object is an :class:`EnvDriver`: an instance of a class that has its methods, or a class
 whose instance made with no arguments is one. Humanize imports it into each of its processes
 that opens environments of it -- the daemon, a run, a worker -- after Humanize on the module
-path, makes one of it there, and calls every method of that one on a loop of its own
+path, makes one of it there, and calls every method of that one but `unfenced` on a loop of its own
 (:mod:`hmz.runtime.envdriving.hosting`). What crosses between them -- every argument and every
 result below but a callback -- is a pydantic model that reads back from its JSON as itself:
 a sandbox is read again from what its driver set alone, and its handle is all the bridge an
@@ -73,6 +73,7 @@ from hmz.flows import (
 __all__ = [
     "NEEDS",
     "CanAddress",
+    "CanDeclareUnfenced",
     "CanDiscover",
     "CanExec",
     "CanSweep",
@@ -425,6 +426,42 @@ class CanAddress[C: Config](Protocol):
 
         Raises:
           EnvUnavailable: If it is not an address of this driver.
+        """
+        ...
+
+
+@runtime_checkable
+class CanDeclareUnfenced[C: Config](Protocol):
+    """A driver that can say that a runtime's machines cannot fence.
+
+    What an agent held to a permission runs on another machine is held there by a fence that
+    machine puts up: around its CLI where the CLI runs there, around the commands it runs
+    where it is supervised from here. A runtime none of whose machines can put one up -- a
+    platform that gives no process what a fence is made of -- says so here, so that Humanize
+    refuses such an agent there before that machine is asked anything: a chat before its
+    machine is brought up where that can be told then (a machine named in brackets, and a
+    workdir that may be `/`, are told as the chat is placed there), a session as it is
+    placed there, and an epic as it starts where no place elsewhere can hold the agent and
+    nor can this machine.
+    """
+
+    def unfenced(self, config: C) -> bool | None:
+        """Whether no machine of a runtime can fence what an agent runs there.
+
+        Asked of a runtime whose machines are not this one, before any of them is up where
+        the runtime is written down, and as each session is placed on one -- for a machine
+        named in brackets only then, of the config `address` read it as. Answering True or
+        False promises that no sandbox of it answers `local`, and a driver whose sandboxes may
+        answer `local` answers None. It reads nothing but `config`: no I/O, nothing that
+        blocks, and it is not a coroutine; it may be asked from any thread. An exception, or
+        anything but True, False or None, is read as None.
+
+        Args:
+          config: The runtime.
+
+        Returns:
+          True where no machine of it can; False where every one can; None where it is not
+          known.
         """
         ...
 

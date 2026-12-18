@@ -217,10 +217,11 @@ class Predicted:
       route: The route, `<nous> (via <role>[=<given>])`: the concrete nous a turn is taken at
         and the role whose agent takes it.
       holder: As `flows.check` says it: `none`, `native` or `refused`; or what the check
-        cannot tell, `placement` (the session may work on another machine) or `start` (the
-        daemon's machine decides, which the check asks nothing): the start may refuse the
-        role already, and what remains is found as the session is placed and opens, or as
-        its route is first used.
+        cannot tell, `placement` (the session may work on another machine, unless every
+        runtime there says its machines cannot fence) or `start` (the daemon's machine
+        decides, which the check asks nothing): the start may refuse the role already, and
+        what remains is found as the session is placed and opens, or as its route is first
+        used.
       why: Why nothing could hold it, for `refused`; "" otherwise.
     """
 

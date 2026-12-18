@@ -125,17 +125,21 @@ def loaded(driver: Driver, *, prepare: bool = True) -> object:
         return found
 
 
-def made(driver: Driver) -> EnvDriver[Any]:
+def made(driver: Driver, *, prepare: bool = True) -> EnvDriver[Any]:
     """An env driver to call: what its `hmz.toml` names, made where it is a class.
 
     A class is made afresh at each call, so that what one maker held of the driver -- the
     machines it was opening -- is nothing to another; an object is the one there is.
 
+    Args:
+      driver: The driver found.
+      prepare: Whether to install what it depends on where that is not installed yet.
+
     Raises:
       ValueError: If it cannot be imported or made, or what it names is no env driver.
-      OSError: If what it depends on cannot be installed.
+      OSError: If what it depends on cannot be installed, or with `prepare` False, is not.
     """
-    found = loaded(driver)
+    found = loaded(driver, prepare=prepare)
     if isinstance(found, type):
         try:
             found = cast("object", found())

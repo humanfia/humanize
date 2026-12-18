@@ -890,7 +890,8 @@ class Runner:
         the grant the role declares, which holds wherever it works; and that nothing could hold
         it at any place its sessions can work: this machine's directories the run knows of, and
         -- where an environment may be elsewhere (:meth:`_here`) -- another machine, which is
-        known now only for a harness that must stay here and so be supervised from here.
+        known now only for a harness that must stay here and so be supervised from here, and
+        where every runtime there says its machines cannot fence (:meth:`_fenceless`).
         Anywhere else, a session is decided as it is placed, and one refused for its paths -- a
         carve-out, a store -- as it opens, as it always was. Only a role a driver of Humanize's
         own fills is asked: any other driver holds its own sessions. A role is refused whether
@@ -934,7 +935,7 @@ class Runner:
         from hmz.model.nous import spec
         from hmz.runtime.flowing.harnesses import FlowHarness
 
-        dirs, elsewhere = self._dirs()
+        dirs, elsewhere, fenceless = self._dirs()
         routes = self._routes()
         said: dict[str, list[tuple[str, Prediction, str]]] = {}
         for role, root in self._roots.items():
@@ -958,7 +959,11 @@ class Runner:
             ]
             for route, at in asked:
                 predicted = driver.predicted(
-                    declared.permission, dirs, elsewhere=elsewhere, nous=at
+                    declared.permission,
+                    dirs,
+                    elsewhere=elsewhere,
+                    fenceless=fenceless,
+                    nous=at,
                 )
                 if predicted is not None:
                     said.setdefault(role, []).append((route, *predicted))
@@ -968,27 +973,32 @@ class Runner:
         """Why each agent role of the run could be held nowhere it works, "" for none."""
         from hmz.runtime.flowing.harnesses import FlowHarness
 
-        dirs, elsewhere = self._dirs()
+        dirs, elsewhere, fenceless = self._dirs()
         said: list[str] = []
         for role, driver in self._agents.items():
             declared = self._declared.agent(role)
             if not isinstance(driver, FlowHarness) or declared is None:
                 continue
             why = driver.unheld(
-                declared.permission, dirs, elsewhere=elsewhere, probing=probing
+                declared.permission,
+                dirs,
+                elsewhere=elsewhere,
+                fenceless=fenceless,
+                probing=probing,
             )
             if why:
                 said.append(f"{self._named}: {role!r}: {why}")
         return "; ".join(said)
 
-    def _dirs(self) -> tuple[list[PurePosixPath], bool]:
-        """The directories a session's fence may be drawn around, and whether it may be elsewhere.
+    def _dirs(self) -> tuple[list[PurePosixPath], bool, bool]:
+        """The directories a session's fence may be drawn around, and where else it may work.
 
         Every directory known now -- the workspace, and each environment role's given an `-e`
         of this machine, whatever the others are given; and `/`, where a session may work at
         `/` anywhere (:meth:`_rooted`) -- since a grant may come to another fence around another
-        one: what a rule says of `.` is said of wherever that is. And whether a session may
-        work on another machine (:meth:`_here`).
+        one: what a rule says of `.` is said of wherever that is. Then whether a session may
+        work on another machine (:meth:`_here`), and whether every place there says it cannot
+        fence (:meth:`_fenceless`).
         """
         from hmz.runtime.flowing.environments import here
 
@@ -1001,7 +1011,48 @@ class Runner:
             ),
             *((PurePosixPath("/"),) if self._rooted() else ()),
         ]
-        return dirs, not self._here()
+        elsewhere = not self._here()
+        return dirs, elsewhere, elsewhere and self._fenceless()
+
+    def _given(self) -> list[tuple[EnvSpec | EnvSource | None, EnvRole | None]]:
+        """What each environment role and pool was given, beside what it is declared as.
+
+        An `-e`, a pool's source, or None for a role given a driver; and the role -- a pool's
+        environments as the role they are -- or None where the flow declares none.
+        """
+        return [
+            *(
+                (self._asked.get(role), self._declared.env(role))
+                for role in self._places
+                if role not in self._pooled
+            ),
+            *(
+                (spec, pool.env if (pool := self._declared.pool(role)) else None)
+                for role, spec in self._pooled.items()
+            ),
+        ]
+
+    def _fenceless(self) -> bool:
+        """Whether every place on another machine a session may work says it cannot fence.
+
+        Every runtime each environment role and pool not given this machine's directory may
+        be brought up on (:func:`~hmz.runtime.flowing.environments.candidates`) declares that
+        none of its machines can fence what runs there
+        (:func:`~hmz.runtime.flowing.environments.unfenced`). One given a driver says nothing.
+        """
+        from hmz.runtime.flowing.environments import candidates, here, unfenced
+        from hmz.runtime.flowing.specs import EnvSpec
+
+        afar = [
+            (spec, role)
+            for spec, role in self._given()
+            if not (isinstance(spec, EnvSpec) and here(spec))
+        ]
+        return bool(afar) and all(
+            isinstance(spec, EnvSpec)
+            and all(unfenced(one) is True for one in candidates(spec, role))
+            for spec, role in afar
+        )
 
     def _here(self) -> bool:
         """Whether every place the run can hand a session is this machine, known before any is.
@@ -1014,13 +1065,8 @@ class Runner:
         from hmz.runtime.flowing.environments import here
         from hmz.runtime.flowing.specs import EnvSpec
 
-        pools = all(
-            isinstance(spec, EnvSpec) and here(spec) for spec in self._pooled.values()
-        )
-        return pools and all(
-            (spec := self._asked.get(role)) is not None and here(spec)
-            for role in self._places
-            if role not in self._pooled
+        return all(
+            isinstance(spec, EnvSpec) and here(spec) for spec, _ in self._given()
         )
 
     def _rooted(self) -> bool:
@@ -1029,29 +1075,20 @@ class Runner:
         A session's fence is drawn around its workdir, and `/` is where a grant may hold
         nothing at all. Where an environment role or a pool is given a driver, or an `-e`
         naming neither this machine's directory (:func:`~hmz.runtime.flowing.environments.here`)
-        nor a place on another machine (:func:`~hmz.runtime.flowing.environments.afar`) -- a
+        nor places on other machines only (:func:`~hmz.runtime.flowing.environments.afar`) -- a
         driver not Humanize's own may put a session anywhere --; and where an `-e` on another
         machine, or a runtime it falls back to, works at `/`.
         """
-        from hmz.runtime.flowing.environments import afar, here
-        from hmz.runtime.flowing.specs import EnvSpec, fallbacks
+        from hmz.runtime.flowing.environments import afar, candidates, here, rooted
+        from hmz.runtime.flowing.specs import EnvSpec
 
-        root = PurePosixPath("/")
-        given = [
-            *(
-                self._asked.get(role)
-                for role in self._places
-                if role not in self._pooled
-            ),
-            *self._pooled.values(),
-        ]
-        for spec in given:
+        for spec, role in self._given():
             if not isinstance(spec, EnvSpec):
                 return True
             if here(spec):
                 continue
-            if not afar(spec) or any(
-                PurePosixPath(one.workdir) == root for one in (spec, *fallbacks(spec))
+            if not afar(spec, role) or any(
+                rooted(one.workdir) for one in candidates(spec, role)
             ):
                 return True
         return False
