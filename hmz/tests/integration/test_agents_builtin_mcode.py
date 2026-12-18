@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import os
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +13,7 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-from hmz.coganchor import fence, models
+from hmz.coganchor import backends, fence, homes, models
 from hmz.coganchor.agents import (
     Failed,
     ReflectiveTool,
@@ -498,6 +501,69 @@ def test_a_turn_that_keeps_memory_out_says_it_off_in_a_copy_of_the_config(
         },
     }
     assert (real / "config.yaml").read_text() == said
+
+
+def test_a_home_copies_in_nothing_through_a_link_to_what_its_agent_may_not_read(
+    tmp_path: Path,
+) -> None:
+    """What the CLI's state links to, from where it writes that state, is taken in as judged.
+
+    A migration record, and the session a turn carries on, each made a link to what the
+    agent's fence keeps it from: the home is refused, as no try could build it. A day's
+    directory made one: not listed. The directory of databases, not there where the agent may
+    not write: not made, and the home refused.
+    """
+    denied = tmp_path / "denied"
+    (denied / "12" / "10").mkdir(parents=True)
+    (denied / "key").write_text("not the agent's\n")
+    off_limits = os.path.realpath(denied)
+
+    def readable(path: str) -> bool:
+        return path != off_limits and not path.startswith(f"{off_limits}/")
+
+    profile = backends.named("mcode")
+    assert profile is not None
+    made = homes.virtual(profile)
+    assert made is not None
+    spec = replace(
+        made,
+        merges=(
+            (
+                "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+                json.dumps({"session": "s1"}),
+            ),
+        ),
+    )
+    folder = "session_" + base64.urlsafe_b64encode(b"s1").decode().rstrip("=")
+    for case, linked in (
+        ("migration", "migration"),
+        ("carried", f"sessions/2026/12/10/00-00-00-000-{folder}"),
+        ("year", "sessions/2026"),
+    ):
+        real = tmp_path / case / ".minimax"
+        (real / "v2" / linked).parent.mkdir(parents=True, exist_ok=True)
+        (real / "v2" / linked).symlink_to(denied)
+        under = tmp_path / case / "homes"
+        under.mkdir()
+        environ = {"HOME": str(tmp_path / case), "MINIMAX_DATA_DIR": str(real)}
+        if case == "year":
+            built = homes.build(spec, environ, under=under, readable=readable)
+            assert not (built.at / "v2" / "sessions" / "2026").exists()
+            built.drop()
+            continue
+        with pytest.raises(Unrecoverable, match="cannot be taken in"):
+            homes.build(spec, environ, under=under, readable=readable)
+    real = tmp_path / "databases" / ".minimax"
+    (real / "v2").mkdir(parents=True)
+    under = tmp_path / "databases" / "homes"
+    under.mkdir()
+    environ = {"HOME": str(tmp_path / "databases"), "MINIMAX_DATA_DIR": str(real)}
+    kept_from = os.path.realpath(real)
+    with pytest.raises(Unrecoverable, match="cannot be taken in"):
+        homes.build(
+            spec, environ, under=under, writable=lambda path: kept_from not in path
+        )
+    assert not (real / "v2" / "sqlite").exists()
 
 
 def test_new_opens_a_minimax_session(tmp_path: Path) -> None:

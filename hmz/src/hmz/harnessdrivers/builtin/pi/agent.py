@@ -58,7 +58,7 @@ from hmz.harnessdrivers.engine import (
 from hmz.places import machine
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -272,7 +272,12 @@ def _gateway(said: Mapping[str, str]) -> tuple[str, dict[str, Any]] | None:
 
 
 @merger
-def _declare(home: Path, given: dict[str, Any]) -> None:
+def _declare(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Adds one provider to a virtual home's copy of pi's `models.json`, and nothing else.
 
     Everything the file already holds is kept: it is where whoever uses pi here declares their
@@ -282,6 +287,8 @@ def _declare(home: Path, given: dict[str, Any]) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       given: `named`, what the provider is called, and `declared`, what it is.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       ValueError: If the file is there but is not JSON this can read -- pi takes comments in
@@ -289,6 +296,7 @@ def _declare(home: Path, given: dict[str, Any]) -> None:
         Refused rather than run against half of somebody's own configuration.
       OSError: If it cannot be read, or written.
     """
+    del readable, writable
     at, named, declared = home / "models.json", given["named"], given["declared"]
     try:
         said: object = json.loads(at.read_text(encoding="utf-8"))

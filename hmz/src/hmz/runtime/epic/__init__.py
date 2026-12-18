@@ -74,7 +74,7 @@ import shutil
 import threading
 import uuid
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from hmz.atomic import appended
@@ -137,7 +137,7 @@ from .replay import HEADER, LOST, VERSION, Past, framed, replayable, replayed
 from .spend import ACCOUNTED_COST, figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -1406,6 +1406,10 @@ def adopted(
     its home, and the chat's record says it began as that session stands, opened it, and
     rests: carried on, it goes on from the copy, and the files copied are as they were.
 
+    Each copied through no link (:func:`~hmz.coganchor.beneath.brought`), only where it lies
+    under the CLI's home, as that home's own links lead, and only into the chat's directory;
+    a link there is never followed.
+
     Args:
       workspace: The workspace the chat is of.
       agent: The chat's assistant, of the harness whose session it is.
@@ -1419,6 +1423,8 @@ def adopted(
     Raises:
       ValueError: Where a file of the session cannot be copied.
     """
+    from hmz.coganchor.beneath import brought
+
     at = (
         data()
         / "chats"
@@ -1426,10 +1432,19 @@ def adopted(
         / f"{_stamp()}-{uuid.uuid4().hex[:6]}"
     )
     kept = at / SESSIONS / agent.backend
+
+    def within(root: str) -> Callable[[str], bool]:
+        return lambda path: path == root or path.startswith(f"{root}/")
+
+    try:
+        at.mkdir(parents=True)
+    except OSError as why:
+        raise ValueError(f"{session} cannot be continued: {why}") from why
+    chat = os.path.realpath(at)
     try:
         for under, source in files.items():
-            (kept / under).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, kept / under)
+            home = os.path.realpath(source.parents[len(PurePosixPath(under).parts) - 1])
+            brought(source, kept / under, within(home), within(chat))
     except OSError as why:
         shutil.rmtree(at, ignore_errors=True)
         raise ValueError(f"{session} cannot be continued: {why}") from why

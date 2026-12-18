@@ -1103,6 +1103,8 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
         "hmz.harnessdrivers.builtin.pi.agent:_declare",
         &tmp.path,
         &said,
+        &|_| true,
+        &|_| true,
     )
     .expect_err("refused");
 
@@ -1121,6 +1123,8 @@ fn a_pi_models_file_that_is_not_plain_json_is_refused() {
         "hmz.harnessdrivers.builtin.pi.agent:_declare",
         &tmp.path,
         &said,
+        &|_| true,
+        &|_| true,
     )
     .expect_err("refused");
     assert!(error.to_string().contains("holds no providers by name"));
@@ -1139,6 +1143,8 @@ fn a_qwen_settings_file_that_is_not_an_object_is_refused() {
             "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
             &tmp.path,
             &said,
+            &|_| true,
+            &|_| true,
         )
         .expect_err("refused");
         assert!(error.to_string().contains(wanted), "{error}");
@@ -1158,6 +1164,8 @@ fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
         "hmz.harnessdrivers.builtin.codex.agent:_ruled",
         &tmp.path.join("home"),
         &json!(["hmz-git"]),
+        &|_| true,
+        &|_| true,
     )
     .expect("merged");
 

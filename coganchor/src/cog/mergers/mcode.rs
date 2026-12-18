@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use super::pyjson::{self, Layout};
 use super::{refused, said_field};
-use crate::cog::homes::paths::copytree;
+use crate::cog::homes::paths::copied;
 use crate::cog::homes::realpath;
 
 /// `mcode._COMMAND`, which its refusals start with.
@@ -41,18 +41,23 @@ fn folder(ident: &str) -> String {
     format!("session_{}", URL_SAFE_NO_PAD.encode(ident.as_bytes()))
 }
 
-/// `mcode._subdirectories(at)`: the directories directly in `at`, links to directories among
-/// them, by name.
+/// `mcode._subdirectories(at)`: the directories directly in `at`, by name: each a directory
+/// there, never a link to one.
 fn subdirectories(at: &Path) -> io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(at)? {
         let path = entry?.path();
-        if path.is_dir() {
+        if is_directory(&path) {
             found.push(path);
         }
     }
     found.sort();
     Ok(found)
+}
+
+/// `at.is_dir(follow_symlinks=False)`: a directory, not a link to one.
+fn is_directory(at: &Path) -> bool {
+    fs::symlink_metadata(at).is_ok_and(|one| one.is_dir())
 }
 
 /// Every entry directly in `at`, by name.
@@ -68,28 +73,82 @@ fn name(at: &Path) -> &std::ffi::OsStr {
     at.file_name().unwrap_or_default()
 }
 
-/// `_unlinked(home, given)`: `v2` made a directory of the home's own where it is a link --
-/// its database linked, its migrations copied in without their locks, its sessions a
-/// directory a day with every session linked but `given["session"]`'s, which is copied in.
+/// `_unlinked(home, given, readable, writable)`: `v2` made a directory of the home's own where
+/// it is a link -- its database linked, its migrations copied in without their locks, its
+/// sessions a directory a day with every session linked but `given["session"]`'s, which is
+/// copied in. As the agent may read and write, outside its fence: only where it may read where
+/// the link leads; what is copied in, through no link and only what it may read ([`copied`]);
+/// the directories a day only where each is one, not a link; and the directory of databases,
+/// where nothing is there yet, made where the link leads only where it may write, through no
+/// link.
 ///
 /// Returns `v2`, whose files are still the user's, where it was a link; nothing otherwise.
-pub fn unlinked(home: &Path, given: &Value) -> io::Result<Vec<String>> {
+///
+/// # Errors
+///
+/// [`refused`] -- Python's `Unrecoverable` -- where the agent may not read where the link leads
+/// or a directory to be copied in, the directory of databases is not there and may not be made,
+/// or anything else stopped it.
+pub fn unlinked(
+    home: &Path,
+    given: &Value,
+    readable: &dyn Fn(&str) -> bool,
+    writable: &dyn Fn(&str) -> bool,
+) -> io::Result<Vec<String>> {
     let state = home.join(STATE);
     if !fs::symlink_metadata(&state).is_ok_and(|one| one.file_type().is_symlink()) {
         return Ok(Vec::new());
     }
     let theirs = realpath(&state);
-    fs::create_dir_all(theirs.join(DATABASES))?;
-    fs::remove_file(&state)?;
-    fs::create_dir(&state)?;
-    for entry in entries(&theirs)? {
+    taken_in(&state, &theirs, given, readable, writable).map_err(|error| {
+        refused(format!(
+            "{COMMAND}: the state its home links to cannot be taken in as the agent may read \
+             and write it ({error})"
+        ))
+    })?;
+    Ok(vec![STATE.to_owned()])
+}
+
+/// What [`unlinked`] does once `state`, the home's `v2`, is a link to `theirs`.
+fn taken_in(
+    state: &Path,
+    theirs: &Path,
+    given: &Value,
+    readable: &dyn Fn(&str) -> bool,
+    writable: &dyn Fn(&str) -> bool,
+) -> io::Result<()> {
+    if !readable(&theirs.to_string_lossy()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("the agent may not read {}", theirs.display()),
+        ));
+    }
+    let databases = theirs.join(DATABASES);
+    if fs::symlink_metadata(&databases).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+    {
+        let made = databases.to_string_lossy().into_owned();
+        if !writable(&made) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("the agent may not make {made}"),
+            ));
+        }
+        crate::beneath::unlinked(&databases, &|at, _| at == made && writable(at))?;
+    }
+    fs::remove_file(state)?;
+    fs::create_dir(state)?;
+    for entry in entries(theirs)? {
         let named = name(&entry);
         if named != MIGRATED && named != SESSIONS {
             symlink(&entry, state.join(named))?;
         }
     }
     if theirs.join(MIGRATED).is_dir() {
-        copytree(&theirs.join(MIGRATED), &state.join(MIGRATED))?;
+        copied(
+            &realpath(&theirs.join(MIGRATED)),
+            &state.join(MIGRATED),
+            readable,
+        )?;
         for lock in LOCKS {
             match fs::remove_file(state.join(MIGRATED).join(lock)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
@@ -103,8 +162,8 @@ pub fn unlinked(home: &Path, given: &Value) -> io::Result<Vec<String>> {
         Some(Value::String(one)) if !one.is_empty() => Some(format!("-{}", folder(one))),
         _ => None,
     };
-    if !kept.is_dir() {
-        return Ok(vec![STATE.to_owned()]);
+    if !is_directory(&kept) {
+        return Ok(());
     }
     for year in subdirectories(&kept)? {
         for month in subdirectories(&year)? {
@@ -121,7 +180,7 @@ pub fn unlinked(home: &Path, given: &Value) -> io::Result<Vec<String>> {
                         .as_deref()
                         .is_some_and(|suffix| named.to_string_lossy().ends_with(suffix));
                     if theirs_carried {
-                        copytree(&one, &into.join(named))?;
+                        copied(&realpath(&one), &into.join(named), readable)?;
                     } else {
                         symlink(&one, into.join(named))?;
                     }
@@ -129,7 +188,7 @@ pub fn unlinked(home: &Path, given: &Value) -> io::Result<Vec<String>> {
             }
         }
     }
-    Ok(vec![STATE.to_owned()])
+    Ok(())
 }
 
 /// `_plugged(home, given)`: `given["servers"]` merged over the `mcpServers` of the home's copy
@@ -196,7 +255,9 @@ mod tests {
     fn a_home_whose_state_is_its_own_already_is_left_alone() {
         let home = tempfile::tempdir().expect("a directory");
         fs::create_dir(home.path().join(STATE)).expect("v2");
-        let kept = unlinked(home.path(), &json!({"session": null})).expect("merged");
+        let anything = |_: &str| true;
+        let kept =
+            unlinked(home.path(), &json!({"session": null}), &anything, &anything).expect("merged");
         assert!(kept.is_empty());
     }
 
@@ -215,7 +276,9 @@ mod tests {
         let home = root.path().join("home");
         fs::create_dir(&home).expect("home");
         symlink(&theirs, home.join(STATE)).expect("linked");
-        let kept = unlinked(&home, &json!({"session": "s1"})).expect("merged");
+        let anything = |_: &str| true;
+        let kept =
+            unlinked(&home, &json!({"session": "s1"}), &anything, &anything).expect("merged");
         assert_eq!(kept, vec![STATE.to_owned()]);
         let state = home.join(STATE);
         let is_link = |at: &Path| {
@@ -238,6 +301,47 @@ mod tests {
             "{}\n"
         );
         assert!(is_link(&mirrored.join("00-00-01-000-session_other")));
+    }
+
+    /// A migration record and the session a turn carries on, each a link an agent made where
+    /// its CLI writes its state, to a directory its fence keeps it from: refused, and nothing of
+    /// that directory is copied into the home; nor is a day's directory listed through a link.
+    #[test]
+    fn nothing_is_copied_in_through_a_link_to_what_the_agent_may_not_read() {
+        let made = tempfile::tempdir().expect("a directory");
+        let root = realpath(made.path());
+        let denied = root.join("denied");
+        fs::create_dir_all(denied.join("12/10")).expect("denied");
+        fs::write(denied.join("key"), "not the agent's").expect("key");
+        let off_limits = denied.to_string_lossy().into_owned();
+        let readable =
+            move |at: &str| at != off_limits && !at.starts_with(&format!("{off_limits}/"));
+        let anything = |_: &str| true;
+        let carried = format!("sessions/2026/12/10/00-00-00-000-{}", folder("s1"));
+        for (case, linked) in [("migration", "migration"), ("carried", carried.as_str())] {
+            let theirs = root.join(case).join("v2");
+            fs::create_dir_all(theirs.join("sessions/2026/12/10")).expect("state");
+            symlink(&denied, theirs.join(linked)).expect("linked");
+            let home = root.join(case).join("home");
+            fs::create_dir(&home).expect("home");
+            symlink(&theirs, home.join(STATE)).expect("linked");
+            let refused = unlinked(&home, &json!({"session": "s1"}), &readable, &anything)
+                .expect_err("refused");
+            assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{case}");
+            assert!(
+                !home.join(STATE).join(linked).join("key").exists(),
+                "{case}"
+            );
+        }
+        // A year that is a link to that directory: never listed, so nothing of it is linked in.
+        let theirs = root.join("year/v2");
+        fs::create_dir_all(theirs.join("sessions")).expect("state");
+        symlink(&denied, theirs.join("sessions/2026")).expect("linked");
+        let home = root.join("year/home");
+        fs::create_dir(&home).expect("home");
+        symlink(&theirs, home.join(STATE)).expect("linked");
+        unlinked(&home, &json!({"session": "s1"}), &readable, &anything).expect("merged");
+        assert!(!home.join(STATE).join("sessions/2026").exists());
     }
 
     #[test]

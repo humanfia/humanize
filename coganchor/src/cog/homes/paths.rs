@@ -345,6 +345,117 @@ pub fn move_to(source: &Path, into: &Path) -> io::Result<()> {
     fs::remove_file(source)
 }
 
+/// `beneath.copied(source, into, may)`: the directory at `source`, its links already followed
+/// where they are the user's ([`realpath`]), copied to `into`, which is not there yet, for an
+/// agent outside its fence. Each directory, file and link in it is reached through no link and
+/// copied only where `readable` lets the agent read it, a link as a link; what it may not read
+/// is left out. A file is read while its name holds the file judged, keeping its mode and
+/// times; a directory keeps its mode, with its owner's bits added. Walked one directory at a
+/// time, each opened again through no link when its turn comes, however wide or deep. Each
+/// path is judged as it is spelled, where it leads being `readable`'s to follow; unlike
+/// Python's, nothing here tells a store by its device and inode, as no judge the anchor is
+/// given keeps one out.
+///
+/// # Errors
+///
+/// `PermissionDenied` where `readable` keeps the agent from `source` itself, `InvalidInput`
+/// where something in it is neither a directory, a regular file nor a link, and whatever else
+/// the system said: `ENOTDIR` or `ELOOP` where `source` is no directory reached through no link.
+// `mode_t` is narrower than `u32` on some systems.
+#[allow(clippy::unnecessary_cast)]
+pub(crate) fn copied(
+    source: &Path,
+    into: &Path,
+    readable: &dyn Fn(&str) -> bool,
+) -> io::Result<()> {
+    use std::io::Write;
+    use std::os::fd::{AsFd, OwnedFd};
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+    use nix::fcntl::{AtFlags, OFlag, openat, readlinkat};
+    use nix::sys::stat::{FileStat, Mode, fstat, fstatat, futimens};
+    use nix::sys::time::TimeSpec;
+
+    use crate::beneath::{entries, unlinked};
+
+    let mut top: Option<OwnedFd> = Some(unlinked(source, &|_, _| false)?);
+    if !readable(&source.to_string_lossy()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{}: the agent may not read it", source.display()),
+        ));
+    }
+    let kind = |seen: &FileStat| seen.st_mode & libc::S_IFMT;
+    // Each directory still to copy, and where to: held open only while it is listed.
+    let mut pending: Vec<(PathBuf, PathBuf)> = vec![(source.to_path_buf(), into.to_path_buf())];
+    while let Some((at, to)) = pending.pop() {
+        let dir = match top.take() {
+            Some(first) => first,
+            None => unlinked(&at, &|_, _| false)?,
+        };
+        let mode = fstat(dir.as_fd())?.st_mode & 0o7777;
+        fs::create_dir(&to)?;
+        fs::set_permissions(&to, fs::Permissions::from_mode(mode as u32 | 0o700))?;
+        let mut names: Vec<OsString> = entries(&dir)?.collect::<io::Result<_>>()?;
+        names.sort();
+        for name in names {
+            let from = at.join(&name);
+            let there = from.to_string_lossy().into_owned();
+            let seen = fstatat(&dir, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW)?;
+            match kind(&seen) {
+                libc::S_IFDIR => {
+                    if readable(&there) {
+                        pending.push((from, to.join(&name)));
+                    }
+                }
+                libc::S_IFLNK => {
+                    if readable(&there) {
+                        let target = readlinkat(&dir, name.as_os_str())?;
+                        std::os::unix::fs::symlink(target, to.join(&name))?;
+                    }
+                }
+                libc::S_IFREG => {
+                    if !readable(&there) {
+                        continue;
+                    }
+                    let flags =
+                        OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+                    let held: fs::File =
+                        openat(&dir, name.as_os_str(), flags, Mode::empty())?.into();
+                    let now = fstat(held.as_fd())?;
+                    if (now.st_dev, now.st_ino) != (seen.st_dev, seen.st_ino) {
+                        return Err(io::Error::from_raw_os_error(libc::ELOOP));
+                    }
+                    let mut made = fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .custom_flags(libc::O_NOFOLLOW)
+                        .mode(0o600)
+                        .open(to.join(&name))?;
+                    io::copy(&mut &held, &mut made)?;
+                    made.flush()?;
+                    made.set_permissions(fs::Permissions::from_mode(
+                        (now.st_mode & 0o7777) as u32,
+                    ))?;
+                    // As it was before it was read, which the reading may have changed.
+                    futimens(
+                        made.as_fd(),
+                        &TimeSpec::new(now.st_atime, now.st_atime_nsec),
+                        &TimeSpec::new(now.st_mtime, now.st_mtime_nsec),
+                    )?;
+                }
+                _ => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{there}: neither a directory, a regular file nor a link"),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `shutil.copytree(source, into, symlinks=True)`.
 pub(crate) fn copytree(source: &Path, into: &Path) -> io::Result<()> {
     fs::create_dir(into)?;
