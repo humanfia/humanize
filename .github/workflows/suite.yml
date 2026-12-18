@@ -1,10 +1,10 @@
 # Every check of the repository, in one place, called by the workflows that decide how much of
 # it a commit gets:
 #
-# - pr.yml, on a pull request and in the merge queue: on Linux alone, and only what the change
-#   could alter, so a pull request merges in minutes;
-# - check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of it,
-#   on every system, one full run at a time;
+# - pr-check.yml, on a pull request: on Linux alone, and only what the change could alter, so a
+#   pull request merges in minutes;
+# - full-check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of
+#   it, on every system;
 # - publish.yml, on a tag: all of it again, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
@@ -16,7 +16,7 @@
 # the organisation runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents,
 # and the web page in real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
-# Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
+# Caches: a run on `main` writes them, and every pull request and tag reads them,
 # as GitHub scopes a cache to the branch that wrote it and the default branch. Each is keyed by
 # what it is built from, so a run that hits one writes nothing.
 
@@ -46,6 +46,7 @@ jobs:
       pull-requests: read
     outputs:
       tests: ${{ steps.run.outputs.tests }}
+      coganchor_debug: ${{ steps.run.outputs.coganchor_debug }}
       packages: ${{ steps.run.outputs.packages }}
       systems: ${{ steps.run.outputs.systems }}
       jobs: ${{ steps.run.outputs.jobs }}
@@ -58,10 +59,6 @@ jobs:
         id: filter
         if: ${{ !inputs.full }}
         with:
-          # A pull request against its base. A merge queue entry against `main`, rather than the
-          # entry ahead of it, which the action would take: an entry's passing run can merge the
-          # entries ahead of it with it, so that run answers for what each of them changed.
-          base: ${{ github.event.merge_group.base_ref }}
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
@@ -264,19 +261,25 @@ jobs:
               - pnpm-lock.yaml
               - Cargo.toml
               - Cargo.lock
+            # The documentation site: checked here, deployed from main by docs.yml.
+            docs:
+              - docs/**
+              - package.json
+              - pnpm-workspace.yaml
+              - pnpm-lock.yaml
+              # The package's metadata, which the site's words are checked against.
+              - hmz/pyproject.toml
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
-            # A step of the `tests` job kept apart: it runs every shard, as a change to the job does.
+            # A step of `coganchor-debug` and `tests` kept apart: it runs every shard, as a change to the job does.
             tests:
               - .github/actions/coganchor-debug/**
 
       # A change to this file runs a job only where it changed what that job runs: the job's own
       # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
       # filters, a job's `if` and the job that only decides what runs change no job's result. A
-      # base this cannot read runs everything. A merge queue entry's base is the commit the filter
-      # compared it with, where it leaves `main` as the filter fetched it: `main` itself may have
-      # moved on since, as the queue merges. A pull request of 3,000 files or more reaches
+      # base this cannot read runs everything. A pull request of 3,000 files or more reaches
       # the most the API the filter reads lists, so it may be cut short: it runs every fast-path
       # Linux job, and not what only `full` runs.
       #
@@ -285,15 +288,16 @@ jobs:
       # package `hmz/tests/unit/<package>/` the filter `unit-<package>`. Without one, a new suite
       # would never be selected.
       #
-      # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
-      # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
-      # the other jobs that run.
+      # Out of it: `tests`, the shards to run, a system and the suites in one by one;
+      # `coganchor_debug`, the systems whose non-unit shards need a debug coganchor prebuilt;
+      # `packages`, the unit packages its `unit` suite runs; `systems`, where `coganchor` runs;
+      # and `jobs`, the other jobs that run.
       - name: What runs
         id: run
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_ref || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
@@ -315,15 +319,13 @@ jobs:
           if [[ $FULL == true ]] || (( ${PR_FILES:-0} >= 3000 )); then
             changed+=('*')
           elif [[ $WORKFLOW == true ]]; then
-            if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
-              BASE=$(git merge-base "refs/remotes/origin/${BASE#refs/heads/}" HEAD) || BASE=""
-            fi
             if [[ -n $BASE ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
               same '.env' && same '.permissions' && same '.on' || changed+=('*')
-              for job in tests js vendor coganchor; do
+              for job in tests js vendor coganchor docs; do
                 same ".jobs.\"$job\" | del(.if)" || changed+=("$job")
               done
+              same '.jobs."coganchor-debug" | del(.if)' || changed+=(tests)
             else
               changed+=('*')
             fi
@@ -345,12 +347,14 @@ jobs:
              | ($suites - ($macos | flatten)) as $lost
              | if $lost != [] then error("in no shard of `macos`: \($lost | join(", "))") else . end
              | (if $full then ["ubuntu-latest", "macos-latest"] else ["ubuntu-latest"] end) as $systems
-             | "tests=\([$systems[] as $os | (if $os == "macos-latest" then $macos else $shards end)[]
+             | ([$systems[] as $os | (if $os == "macos-latest" then $macos else $shards end)[]
                  | map(select(. as $s | $suites | index($s))) | select(. != [])
-                 | {os: $os, suites: join(" ")}] | tojson)",
+                 | {os: $os, suites: join(" ")}]) as $tests
+             | "tests=\($tests | tojson)",
+               "coganchor_debug=\([$tests[] | select(.suites != "unit") | .os] | unique | tojson)",
                "packages=\($packages | join(" "))",
                "systems=\($systems | tojson)",
-               "jobs=\(["static"] + [("js", "vendor", "coganchor") | select(hit(.))]
+               "jobs=\(["static"] + [("js", "vendor", "coganchor", "docs") | select(hit(.))]
                  + (if $full then ["landlock", "desktop", "desktop-windows"] else [] end) | tojson)"' \
             --args ${changed[@]+"${changed[@]}"} | tee -a "$GITHUB_OUTPUT"
 
@@ -432,18 +436,37 @@ jobs:
 
       - name: The wheel carries the daemon's OpenRPC document
         if: ${{ !cancelled() }}
-        run: unzip -Z1 dist/*.whl | grep -qx "hmz/rpc/openrpc.json"
+        run: grep -qx "hmz/rpc/openrpc.json" < <(unzip -Z1 dist/*.whl)
 
       - name: PyPI will render the description
         if: ${{ !cancelled() }}
         run: uvx twine@7.0.0 check --strict dist/*
 
+  # The debug coganchor the integration tests run: built once per system before the test shards
+  # start, so a cache miss compiles it once rather than in every shard.
+  coganchor-debug:
+    name: coganchor-debug (${{ matrix.os }})
+    needs: plan
+    if: ${{ needs.plan.outputs.coganchor_debug != '[]' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.coganchor_debug) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/coganchor-debug
+
   # A shard: its suites one by one, `unit` a package at a time, each as it would run in a job
   # of its own; the log folds each into a group.
   tests:
     name: tests (${{ matrix.os }}, ${{ matrix.suites }})
-    needs: plan
-    if: ${{ needs.plan.outputs.tests != '[]' }}
+    needs: [plan, coganchor-debug]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && (needs.coganchor-debug.result == 'success' || needs.coganchor-debug.result == 'skipped') && needs.plan.outputs.tests != '[]' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -571,6 +594,61 @@ jobs:
           git diff --exit-code --stat static/vendor \
             || { echo "::error::web/static/vendor is not what web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in web/, and commit what it wrote."; exit 1; }
 
+  # The documentation site: checked here (pictures, words, VitePress build, anchors, and phone
+  # layout), and deployed from `main` by docs.yml.
+  docs:
+    needs: plan
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'docs') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # `lastUpdated` reads each page's last commit, and a shallow clone has none.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The version is the one package.json's `packageManager` names.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      # The site's packages alone, out of the workspace's lockfile.
+      - name: Install
+        run: pnpm install --frozen-lockfile --filter humanize-docs
+
+      - name: Every picture is an SVG, light and dark, and nothing plays
+        run: pnpm check:pictures
+
+      - name: The home page's banner is the repository's description, and its words keep to their rules
+        run: pnpm check:words
+
+      - name: Build
+        run: pnpm build
+
+      - name: Every #fragment resolves
+        run: pnpm check:anchors
+
+      # The browser, kept by the lockfile that pins Playwright; its system libraries are
+      # installed every run.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: No page scrolls sideways on a phone
+        run: pnpm check:phone
+
   # The anchor's own program in coganchor/: held to rustfmt and clippy, and tested, on
   # Linux, where its ptrace, seccomp and Landlock halves build, and on macOS, where the
   # controller and the anchor do. On Linux also built static, as the wheel carries it, OpenSSL
@@ -616,7 +694,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
           cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
-          file target/x86_64-unknown-linux-musl/release/coganchor | grep -Eq 'static(ally|-pie) linked'
+          grep -Eq 'static(ally|-pie) linked' < <(file target/x86_64-unknown-linux-musl/release/coganchor)
 
   # The kernel's Landlock ABI, not the runner image's, decides what a fence can hold. QEMU
   # runs software emulation: these jobs check syscalls and security policy, never speed.

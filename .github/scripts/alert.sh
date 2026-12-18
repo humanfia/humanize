@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# alert.yml's step: whether `main` is red, said in an issue. Whichever `check.yml` run on `main`
+# alert.yml's step: whether `main` is red, said in an issue. Whichever `full-check.yml` run on `main`
 # ended, this looks at the newest one, nightly or by hand, at its newest attempt, and does nothing
 # while that one is still running or waiting its turn. Once it has ended in failure, cancellation,
 # timeout or startup failure, it opens the issue, or comments on the one that is open, once for that
@@ -21,14 +21,14 @@ set -euo pipefail
 LC_ALL=C
 
 # The issue: the one open under this title that this workflow's token opened.
-TITLE="main is red: check.yml did not pass"
+TITLE="main is red: full-check.yml did not pass"
 AUTHOR="github-actions[bot]"
 # GitHub's conclusions of a run.
 CONCLUSIONS="success|failure|cancelled|timed_out|startup_failure|action_required|neutral|skipped|stale"
 
 # Ends the job before anything is posted: the newest run gives its $1 as something other than $2.
 refuse() {
-  echo "::error::The newest check.yml run on main gives its $1 as something other than $2: nothing is posted."
+  echo "::error::The newest full-check.yml run on main gives its $1 as something other than $2: nothing is posted."
   exit 1
 }
 
@@ -72,7 +72,7 @@ rerun() {
 }
 
 # The newest run on main, nightly or by hand, at its newest attempt.
-run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?branch=main&per_page=1" \
+run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/full-check.yml/runs?branch=main&per_page=1" \
   --jq '.workflow_runs[0] // empty')"
 [[ -n "$run" ]] || exit 0
 # The run's field $1 as JSON, which keeps a string's quotes and spells out every character in it,
@@ -120,7 +120,7 @@ if [[ "$conclusion" == success ]]; then
   # A close that failed after its comment is tried again, without the comment.
   if [[ "$said" != *"$told"* ]]; then
     gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --silent \
-      -f body="The newest check.yml run on main, on commit $sha, passed $told: $url"
+      -f body="The newest full-check.yml run on main, on commit $sha, passed $told: $url"
   fi
   gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$issue" --silent -f state=closed
   exit 0
@@ -129,16 +129,16 @@ fi
 [[ "$said" != *"$told"* ]] || exit 0
 # A first attempt not told yet, whose every unsuccessful job no runner took, is rerun instead.
 if [[ "$attempt" == 1 ]] && runnerless "$id" && rerun "$id"; then
-  note="No runner took the jobs that did not pass in the first attempt of the newest check.yml run on"
+  note="No runner took the jobs that did not pass in the first attempt of the newest full-check.yml run on"
   note+=" main, on commit $sha, which ended with the conclusion $conclusion (run $id attempt 1):"
   note+=" they are rerun, as attempt 2: $url"
   echo "$note"
   echo "$note" >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
-text="The newest check.yml run on main, on commit $sha, ended with the conclusion $conclusion $told: $url"
+text="The newest full-check.yml run on main, on commit $sha, ended with the conclusion $conclusion $told: $url"
 text+=$'\n\n'"Which jobs did not pass, and why, is on the run's page, where a job that no runner took can be rerun."
-text+=" This issue is closed once the newest check.yml run on main passes."
+text+=" This issue is closed once the newest full-check.yml run on main passes."
 if [[ -n "$issue" ]]; then
   gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$issue/comments" --silent -f body="$text"
 else

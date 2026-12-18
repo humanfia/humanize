@@ -2,10 +2,10 @@
 
 The gate asks GitHub through `gh api`. A stand-in for `gh` answers from a world each test makes up
 and may change between two runs of the gate: the pushed tag, its object and its tagger's account,
-each branch's commits, the runs of `check.yml`, and the jobs of each run's first attempt. It passes
-each answer through the gate's own `--jq`, which `jq` evaluates as `gh` would, and notes every path
-it is asked for. A path that holds one of the world's `fails` gets an HTTP error, and one that
-holds a key of its `answers` that answer instead. The gate runs in a tree that holds the tagged
+each branch's commits, the runs of `full-check.yml`, and the jobs of each run's first attempt. It
+passes each answer through the gate's own `--jq`, which `jq` evaluates as `gh` would, and notes
+every path it is asked for. A path that holds one of the world's `fails` gets an HTTP error, and one
+that holds a key of its `answers` that answer instead. The gate runs in a tree that holds the tagged
 commit's release notes, or not.
 """
 
@@ -97,7 +97,7 @@ elif compare and compare[2] in branches:
     body = {"status": "identical" if compare[1] == commits[0] else
             "ahead" if compare[1] in commits else
             "behind" if commits[0] in below else "diverged"}
-elif route == "actions/workflows/check.yml/runs":
+elif route == "actions/workflows/full-check.yml/runs":
     runs = [run for run in world["runs"] if run["head_sha"] == asks["head_sha"]]
     body = {"total_count": len(runs), "workflow_runs": runs}
 elif jobs:
@@ -122,7 +122,10 @@ def run(
     status: str = "completed",
     conclusion: str | None = "success",
 ) -> dict[str, Any]:
-    """A run of `check.yml` as GitHub lists it, at its newest attempt; its id is 100 + `number`."""
+    """A run of `full-check.yml` as GitHub lists it, at its newest attempt.
+
+    Its id is 100 + `number`.
+    """
     return {
         "id": 100 + number,
         "run_number": number,
@@ -348,7 +351,7 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
     said = github.gate("admit")
 
     assert said.status == 0, said.printed
-    assert "check.yml run 101 for the tagged commit" in said.printed
+    assert "full-check.yml run 101 for the tagged commit" in said.printed
     assert said.outputs == {"branch": LINE, "baseline": TAGGED, "tag": TAG_OBJECT}
     assert not said.asked_main(), said.asked
 
@@ -356,12 +359,12 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
 @pytest.mark.parametrize(
     ("runs", "jobs", "fails", "names"),
     [
-        pytest.param([], {}, [], "No check.yml run has started", id="no run"),
+        pytest.param([], {}, [], "No full-check.yml run has started", id="no run"),
         pytest.param(
             [run(1, event="workflow_dispatch")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="only a run by hand passed",
         ),
         pytest.param(
@@ -375,14 +378,14 @@ def test_a_tag_on_its_release_branch_rests_on_its_push_run_there(
             [run(1, "main", event="schedule")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="green only on main",
         ),
         pytest.param(
             [run(1, "release/0.3")],
             {},
             [],
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="green on another line",
         ),
         pytest.param(
@@ -668,7 +671,7 @@ def test_a_version_goes_on_main_until_its_first_beta_and_on_its_line_after(
             {"main": [MAIN, TAGGED], LINE: [TAGGED]},
             [run(1)],
             False,
-            "No check.yml run has started",
+            "No full-check.yml run has started",
             id="it passed only on a release branch",
         ),
         pytest.param(

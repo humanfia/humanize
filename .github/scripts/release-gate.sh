@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What a release waits for: a tag an administrator made, and a `check.yml` run, the full matrix, that
+# What a release waits for: a tag an administrator made, and a `full-check.yml` run, the full matrix, that
 # passed on the commit the release rests on, its baseline.
 #
 # The tag `vX.Y.Z` must be annotated; signed, with a signature GitHub verifies; its message exactly
@@ -43,7 +43,7 @@ set -euo pipefail
 # whose trigger GitHub does not name.
 passed() {
   local runs id attempt status conclusion counts
-  runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/check.yml/runs?head_sha=$1&per_page=100" \
+  runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/full-check.yml/runs?head_sha=$1&per_page=100" \
     --jq ".workflow_runs[] | ((.head_branch | type) != \"string\" or .head_branch == \"\") as \$nameless
       | select(\$nameless or .head_branch == \"$2\")
       | [.run_number, .id, .run_attempt, .status, .conclusion // \"none\",
@@ -54,20 +54,20 @@ passed() {
   while IFS=$'\t' read -r _ id attempt status conclusion counts; do
     [[ -n "$id" && "$counts" != other ]] || continue
     if [[ "$counts" != counts ]]; then
-      echo "::error::GitHub does not say which branch or trigger check.yml run $id for $3 has."
+      echo "::error::GitHub does not say which branch or trigger full-check.yml run $id for $3 has."
       return 1
     fi
     if [[ "$attempt" == 1 && "$status" =~ ^(requested|pending|queued)$ ]] && ! started "$id"; then
       continue
     fi
     if [[ "$status" != completed || "$conclusion" != success ]]; then
-      echo "::error::check.yml run $id for $3 is $status, $conclusion: a release waits for one that passed."
+      echo "::error::full-check.yml run $id for $3 is $status, $conclusion: a release waits for one that passed."
       return 1
     fi
-    echo "check.yml run $id for $3 passed."
+    echo "full-check.yml run $id for $3 passed."
     return 0
   done <<< "$runs"
-  echo "::error::No check.yml run has started for $3: a release waits for one that passed. $4"
+  echo "::error::No full-check.yml run has started for $3: a release waits for one that passed. $4"
   return 1
 }
 
@@ -158,10 +158,10 @@ case "${1:-}" in
       exit 1
     fi
     if [[ "$pre" == alpha || ("$pre" == beta && "$number" == 1) ]]; then
-      branch=main hint="Tag a commit of main whose check.yml run passed, nightly or by hand."
+      branch=main hint="Tag a commit of main whose full-check.yml run passed, nightly or by hand."
     else
       branch="release/$line"
-      hint="Tag the commit a push to $branch ran check.yml on, once that run passed."
+      hint="Tag the commit a push to $branch ran full-check.yml on, once that run passed."
     fi
     ref="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$branch" --jq "if type != \"array\" then \"unknown\"
       elif (all(.[]; type == \"object\" and (.ref | type) == \"string\"

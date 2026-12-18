@@ -9,7 +9,7 @@ import { defineConfig, type SiteConfig } from 'vitepress'
 import { chromeFor, loadChrome } from './humanfia/chrome'
 import { SIDEBAR } from './sidebar'
 
-// Deployed to https://humanfia.ai/humanize/ by .github/workflows/build-docs.yml.
+// Deployed to https://humanfia.ai/humanize/ by .github/workflows/docs.yml.
 // The domain belongs to the organisation's own Pages site (humanfia/humanfia.github.io, which is
 // humanfia.ai), so this repository is a project page served under a subdirectory of it, and
 // this site is Humanize's page on humanfia.ai as well as its documentation: the organisation's

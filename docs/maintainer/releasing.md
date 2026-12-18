@@ -31,7 +31,7 @@ of the title or the base) asks that the title and each commit be a `fix`, `docs`
 or `revert` commit, never marked `!` or with a `BREAKING CHANGE` footer, and that each commit's
 last `(cherry picked from commit ...)` line name a commit on `main` of those types too. Only
 administrators can push to the branch: they land a pull request whose `merge-ready` and
-`release-line` passed as a fast-forward. A release tag goes on a commit once its `check.yml` run
+`release-line` passed as a fast-forward. A release tag goes on a commit once its `full-check.yml` run
 has passed, and the commit must contain the gate below. Only administrators can create, move or
 delete a `v*` tag, and `release/0.1`, `0.2` and `0.3`, which publish from their own old
 workflows, take no pushes.
@@ -47,7 +47,7 @@ message, less its signature, exactly the tag's name; GitHub must verify its sign
 account GitHub names as its tagger must have the admin permission on the repository; and the
 tagged commit must hold `.github/release-notes/X.Y.Z.md`, a regular file of 1 to 125,000 bytes
 (GitHub's limit on a release's notes is 125,000 characters). Then the tagged commit must be on
-the branch its version goes on, its tip or behind it, and `check.yml` (the full matrix) must have
+the branch its version goes on, its tip or behind it, and `full-check.yml` (the full matrix) must have
 passed on it there, which the gate keeps as the release's **baseline**: on `main`, the commit's
 newest run, nightly or by hand; on `release/X.Y`, the newest run a push to the branch started on
 it (a run by hand there does not count, and a rerun of the push's run stays one). Any other tag
@@ -60,7 +60,7 @@ newest attempt, passing over a first attempt still requested, pending or queued 
 started, such as one waiting behind the release: a run that is missing, still running, being
 rerun, cancelled or failed stops the release. Once the gate has admitted the tag, the workflow
 runs every
-check of `suite.yml` on every system, as `check.yml` does, and stops there if one fails. Then it writes the tag's version where it
+check of `suite.yml` on every system, as `full-check.yml` does, and stops there if one fails. Then it writes the tag's version where it
 builds; builds `coganchor` for Linux and macOS on x86-64 and arm64, a wheel carrying all four,
 and an sdist; runs `twine check --strict`; publishes to [PyPI](https://pypi.org/project/hmz/)
 by trusted publishing, from the `pypi` environment, with attestations; builds and attests
@@ -97,15 +97,15 @@ without one is.
 ## Cut a release
 
 1. **Choose the commit you mean to release.** An alpha, or the first beta, is a commit of
-   `main` whose `check.yml` run passed, nightly or by hand: the newest one, or the command says
-   there is none; then start one (`gh workflow run check.yml --ref main`) and take its commit
+   `main` whose `full-check.yml` run passed, nightly or by hand: the newest one, or the command says
+   there is none; then start one (`gh workflow run full-check.yml --ref main`) and take its commit
    once it passes. Go on with step 3:
 
    ```sh
    git fetch origin &&
-     sha="$(gh run list --workflow check.yml --branch main --status success --json event,headSha \
+     sha="$(gh run list --workflow full-check.yml --branch main --status success --json event,headSha \
        --jq 'map(select(.event == "schedule" or .event == "workflow_dispatch"))[0].headSha
-         // error("no nightly or by-hand check.yml run passed on main")')"
+         // error("no nightly or by-hand full-check.yml run passed on main")')"
    ```
 
    Once PyPI has the first beta, cut its line at the same commit. The push never moves a branch
@@ -139,13 +139,13 @@ without one is.
    sha="$(git rev-parse pick/0.5.1)" && git push origin "$sha:refs/heads/release/0.5"
    ```
 
-2. **Wait for that push's full matrix.** The push to `release/X.Y` runs `check.yml` on that
+2. **Wait for that push's full matrix.** The push to `release/X.Y` runs `full-check.yml` on that
    commit, and the gate asks for that run. It shows up a few seconds after the push. A job that
    never got a runner: `gh run rerun "$run" --failed`, which keeps it the push's run. A failure:
    fix it on `main`, cherry-pick the fix, and wait for the new tip's run.
 
    ```sh
-   run="$(gh run list --workflow check.yml --branch release/0.5 --commit "$sha" --event push \
+   run="$(gh run list --workflow full-check.yml --branch release/0.5 --commit "$sha" --event push \
      --limit 1 --json databaseId --jq '.[0].databaseId // error("no run yet: try again")')" &&
      gh run watch "$run" --exit-status
    ```
@@ -214,7 +214,7 @@ next version.
 
 | The run fails with | Do |
 | --- | --- |
-| `gate` | nothing was published, and the log says why. Where the tag does not pass (a lightweight tag, a message other than its name, a signature GitHub does not verify, a tagger without the admin permission) or its commit's notes file is missing or not a regular file of 1 to 125,000 bytes, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), take the fixed notes onto the branch if they were the cause (steps 1 and 2), and tag again as step 4 says. Where the tag is no release tag, its branch does not exist, or its commit is not on its branch (`main` for an alpha or the first beta, `release/X.Y` for every other version; the tip or behind it), delete the tag the same way and tag a commit of that branch (steps 1 to 4). Where the version follows no published release of its line, release the line's first beta from `main` first; where that beta is on PyPI but GitHub has no release of it (a desktop build failed after the upload), create its release from its tag and notes (`gh release create vX.Y.0-beta.1 --verify-tag --prerelease --title vX.Y.0-beta.1 --notes-file .github/release-notes/X.Y.0-beta.1.md`) and rerun the gate. Where a commit since the line's previous release is not a fix (the log names each), delete the tag: the line must not hold that commit, and what is not a fix ships in the next minor version, from `main`. Where GitHub did not answer, or left out what the gate needs (a lookup of the tag's branch, a comparison, the list of runs or their jobs, or a run's branch or trigger), rerun the gate once it does: `gh run rerun <run-id> --failed`. Where the newest run that counts is still running or red, wait for it, or rerun it, then rerun the gate the same way. Where none has started: a tag on a commit of `release/X.Y` that no push to it ran `check.yml` on, such as one below the tip of a push of several, has none, so delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`) and take steps 2 to 4 again with the commit a push ran on. If the commit must not be released, delete the tag |
+| `gate` | nothing was published, and the log says why. Where the tag does not pass (a lightweight tag, a message other than its name, a signature GitHub does not verify, a tagger without the admin permission) or its commit's notes file is missing or not a regular file of 1 to 125,000 bytes, delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`), take the fixed notes onto the branch if they were the cause (steps 1 and 2), and tag again as step 4 says. Where the tag is no release tag, its branch does not exist, or its commit is not on its branch (`main` for an alpha or the first beta, `release/X.Y` for every other version; the tip or behind it), delete the tag the same way and tag a commit of that branch (steps 1 to 4). Where the version follows no published release of its line, release the line's first beta from `main` first; where that beta is on PyPI but GitHub has no release of it (a desktop build failed after the upload), create its release from its tag and notes (`gh release create vX.Y.0-beta.1 --verify-tag --prerelease --title vX.Y.0-beta.1 --notes-file .github/release-notes/X.Y.0-beta.1.md`) and rerun the gate. Where a commit since the line's previous release is not a fix (the log names each), delete the tag: the line must not hold that commit, and what is not a fix ships in the next minor version, from `main`. Where GitHub did not answer, or left out what the gate needs (a lookup of the tag's branch, a comparison, the list of runs or their jobs, or a run's branch or trigger), rerun the gate once it does: `gh run rerun <run-id> --failed`. Where the newest run that counts is still running or red, wait for it, or rerun it, then rerun the gate the same way. Where none has started: a tag on a commit of `release/X.Y` that no push to it ran `full-check.yml` on, such as one below the tip of a push of several, has none, so delete the tag (`git push origin :refs/tags/vX.Y.Z && git tag -d vX.Y.Z`) and take steps 2 to 4 again with the commit a push ran on. If the commit must not be released, delete the tag |
 | the check in `publish to PyPI` or `publish the release` | the tag is no longer the tag object the gate admitted, or no longer passes; or the baseline's newest run is no longer one that passed: a rerun or a newer run of that commit is running or red. For the baseline, wait for it, or rerun it, then `gh run rerun <run-id> --failed`: it reruns only what did not finish. Before PyPI has the version you may instead delete the tag and release again; once PyPI has it, never delete or move the tag, and where it no longer names the tag object the gate admitted, stop and find out who changed it and why before anything else |
 | `invalid-publisher` in `publish to PyPI` | PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`; then `gh run rerun <run-id> --failed` |
 | `File already exists` | PyPI has this version: tag the next one |
