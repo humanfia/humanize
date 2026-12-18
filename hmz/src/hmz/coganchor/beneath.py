@@ -2,14 +2,15 @@
 
 What Humanize reads or writes for an agent outside its fence -- the copies a virtual home is
 built with and what is written back from it (:mod:`hmz.coganchor.homes`), a file a client
-reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`) -- is judged where its links
-lead, as the agent's fence reaches it. Then it is reached only through directories held open
-from `/` one name at a time, none of them a link (:func:`unlinked`), and a file is used only
-while its name there still holds the one judged (:meth:`Resolved.reopened`). So a link put in
-its way after the judgement -- by a program in a directory it may write -- fails the walk
-rather than leading it elsewhere. Nothing on procfs is acted on: its entries are those of the
-process that reads them, never the agent's. Nor is anything under a Mac's `/dev/fd` or `/.vol`
-(:data:`_OWN`), each told by its device and inode however a path spells it.
+reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`), a directory copied for its CLI
+to load (:func:`copied`) -- is judged where its links lead, as the agent's fence reaches it.
+Then it is reached only through directories held open from `/` one name at a time, none of them
+a link (:func:`unlinked`), and a file is used only while its name there still holds the one
+judged (:meth:`Resolved.reopened`). So a link put in its way after the judgement -- by a program
+in a directory it may write -- fails the walk rather than leading it elsewhere. Nothing on
+procfs is acted on: its entries are those of the process that reads them, never the agent's.
+Nor is anything under a Mac's `/dev/fd` or `/.vol` (:data:`_OWN`), each told by its device and
+inode however a path spells it.
 
 Nor is one of Humanize's own stores reached under a name other than its own: in another case
 or another Unicode form on a volume that folds them, as a Mac's does, or through a hard link
@@ -28,6 +29,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,7 +38,7 @@ from typing import TYPE_CHECKING, Final, Self
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-__all__ = ["Resolved", "unlinked"]
+__all__ = ["Resolved", "copied", "unlinked"]
 
 #: What a file or a directory is, whatever names it: its device and its inode.
 type _Identity = tuple[int, int]
@@ -243,6 +245,115 @@ class Resolved:
             os.close(fd)
             raise OSError(errno.ELOOP, "it was replaced since it was judged", self.at)
         return fd
+
+
+def copied(source: str, into: Path, may: Callable[[str], bool]) -> None:
+    """Copies the directory at `source` to `into`, which is not there yet, for an agent.
+
+    Each directory, file and link in it is reached through no link, judged as
+    :meth:`Resolved.allowed` judges it, and copied only where `may` lets the agent read it:
+    nothing on procfs, and none of Humanize's stores where `may` keeps the agent from them,
+    as the judge of a protected fence does. A file is read while its name still holds what was
+    judged; a link is copied as a link, never followed by the copy, where `may` lets the agent
+    read what it leads to. So a link put in the way, before or while it is copied, leads the
+    copy nowhere the agent could not read itself. A file keeps
+    its mode and times; a directory its mode, with its owner's bits added, so that this user
+    can read, change and take away the copy. Walked one directory at a time, however deep.
+
+    Args:
+      source: The directory: absolute, with no `..`, its links followed where they are the
+        user's (`os.path.realpath`).
+      into: Where the copy goes, in a directory no fenced program changes.
+      may: What the agent's fence lets be read, judging a path where its links lead.
+
+    Raises:
+      PermissionError: Where `may` keeps the agent from `source` itself.
+      OSError: `ENOTDIR` where `source` is no directory, `EINVAL` where something in it is
+        neither a directory, a regular file nor a link, such as a named pipe, and whatever else
+        the system said where it cannot be reached through no link or a file in it cannot be
+        read or written.
+    """
+
+    def held(at: str, kind: int) -> tuple[int, os.stat_result] | None:
+        # What is at `at` opened to be read where it is of `kind` and may be read: None else.
+        with Resolved.of(at) as found:
+            seen = found.entry()
+            if seen is None or stat.S_IFMT(seen.st_mode) != kind:
+                return None
+            if not found.allowed(may, seen):
+                return None
+            return found.reopened(seen), seen
+
+    def linked(at: str) -> str | None:
+        # Where the link at `at` points, where it is still a link and may be read: None else.
+        with Resolved.of(at) as found:
+            seen = found.entry()
+            if seen is None or not stat.S_ISLNK(seen.st_mode):
+                return None
+            if not found.allowed(may, seen):
+                return None
+            return os.readlink(found.name, dir_fd=found.dir)
+
+    def file(to: Path, fd: int, seen: os.stat_result) -> None:
+        with os.fdopen(fd, "rb") as reading:
+            made = os.open(
+                to,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+            )
+            with os.fdopen(made, "wb") as writing:
+                for chunk in iter(lambda: reading.read(1 << 20), b""):
+                    writing.write(chunk)
+                writing.flush()
+                os.fchmod(made, stat.S_IMODE(seen.st_mode))
+                os.utime(made, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+    with Resolved.of(source) as found:
+        seen = found.entry()
+        if seen is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), source)
+        if not stat.S_ISDIR(seen.st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), source)
+        if not found.allowed(may, seen):
+            raise PermissionError(
+                errno.EACCES, "its fence keeps the agent from it", source
+            )
+        first = found.reopened(seen), seen
+    # Each directory still to copy, and where to; held open only while it is listed.
+    pending: list[tuple[str, Path, tuple[int, os.stat_result] | None]] = [
+        (source, into, first)
+    ]
+    while pending:
+        at, to, opened = pending.pop()
+        if opened is None and (opened := held(at, stat.S_IFDIR)) is None:
+            continue  # what the agent may not read, or changed since, is left out
+        fd, mode = opened[0], stat.S_IMODE(opened[1].st_mode)
+        try:
+            to.mkdir(mode=0o700)
+            to.chmod(mode | stat.S_IRWXU)
+            names = sorted(os.listdir(fd))  # noqa: PTH208 -- by descriptor, not by path
+            kinds = [
+                stat.S_IFMT(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)
+                for name in names
+            ]
+        finally:
+            os.close(fd)
+        for name, kind in zip(names, kinds, strict=True):
+            there = f"{at}/{name}"
+            if kind == stat.S_IFDIR:
+                pending.append((there, to / name, None))
+            elif kind == stat.S_IFLNK:
+                if (target := linked(there)) is not None:
+                    (to / name).symlink_to(target)
+            elif kind == stat.S_IFREG:
+                if (inner := held(there, kind)) is not None:
+                    file(to / name, *inner)
+            else:
+                raise OSError(
+                    errno.EINVAL,
+                    "neither a directory, a regular file nor a link",
+                    there,
+                )
 
 
 def _identity(seen: os.stat_result) -> _Identity:

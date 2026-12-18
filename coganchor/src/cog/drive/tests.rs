@@ -286,7 +286,7 @@ fn turned(
         let started_in = settled(config, &command).unwrap();
         // As `drive` has it: the first look for sign-ins to lend fails the turn where it cannot
         // read what is projected.
-        refreshing(&config.projects).and_then(|refreshing| {
+        refreshing(&config.projects, here(config.fence.as_ref()).as_ref()).and_then(|refreshing| {
             driven(
                 fake,
                 config,
@@ -880,11 +880,11 @@ fn the_first_look_for_sign_ins_fails_where_a_directory_cannot_be_listed() {
     symlink(held.join("auth.json"), held.join("linked.json")).unwrap();
     let projects = vec![("CODEX_HOME".to_owned(), held.to_str().unwrap().to_owned())];
     assert_eq!(
-        refreshing(&projects).unwrap(),
+        refreshing(&projects, None).unwrap(),
         BTreeSet::from([held.join("auth.json")])
     );
     fs::set_permissions(&held, fs::Permissions::from_mode(0o300)).unwrap();
-    let said = refreshing(&projects).map_err(|why| why.to_string());
+    let said = refreshing(&projects, None).map_err(|why| why.to_string());
     fs::set_permissions(&held, fs::Permissions::from_mode(0o700)).unwrap();
     let said = said.unwrap_err();
     assert!(
@@ -1299,7 +1299,11 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         .map(|one| one.as_str().unwrap())
         .collect();
     let environ = meta(fixture["environ"].clone());
-    let refreshing: BTreeSet<PathBuf> = refreshing(&config.projects).unwrap();
+    let refreshing: BTreeSet<PathBuf> = refreshing(
+        &config.projects,
+        super::here(config.fence.as_ref()).as_ref(),
+    )
+    .unwrap();
     let (read, write) = nix::unistd::pipe().unwrap();
     nix::unistd::write(&write, b"from stdin\n").unwrap();
     drop(write);
@@ -1678,4 +1682,53 @@ fn target_paths_are_passed_to_find_program_and_read_only_under_fence() {
     let write = fence["write"].as_array().unwrap();
     assert!(!write.contains(&json!("/home/u/bin")));
     assert!(!write.contains(&json!("/opt/tools/bin")));
+}
+
+#[test]
+fn a_native_turn_carries_nothing_through_a_link_in_what_its_rules_write_here() {
+    // Not under a temporary directory, which every fence counts as written.
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(root.join("work/flow/skills")).unwrap();
+    fs::create_dir_all(root.join("secret")).unwrap();
+    let skill = root.join("work/flow/skills/notes");
+    symlink(root.join("secret"), &skill).unwrap();
+    let named = skill.to_str().unwrap();
+    // As an agent sends its fence for a native turn: the writes its rules ask for, such as its
+    // workdir here, apart from the writes it adds, which are what the target is told.
+    let fence = Fence {
+        write: vec![root.join("state").to_string_lossy().into_owned()],
+        requested: vec![root.join("work").to_string_lossy().into_owned()],
+        ..Fence::default()
+    };
+    let refuses = |named: &str, fence: &Fence| {
+        local::Source::at(named, Some(fence))
+            .is_err_and(|why| crate::fence::policy::errno_of(&why) == Some(libc::ELOOP))
+    };
+    assert!(!refuses(named, &fence));
+    assert!(refuses(named, &here(Some(&fence)).unwrap()));
+    // A rule writing the home writes all a user may change, a flow elsewhere among it.
+    fs::create_dir_all(root.join("flows/flow/skills")).unwrap();
+    let elsewhere = root.join("flows/flow/skills/notes");
+    symlink(root.join("secret"), &elsewhere).unwrap();
+    let homed = Fence {
+        drawn: vec![("~".into(), "write".into())],
+        ..fence
+    };
+    let named = elsewhere.to_str().unwrap();
+    assert!(!refuses(named, &homed));
+    if nix::unistd::geteuid().as_raw() != 0 {
+        assert!(refuses(named, &here(Some(&homed)).unwrap()));
+        // However the rule spells the home, and only where the last rule holding it writes it.
+        let spelled = Fence {
+            drawn: vec![(super::home(), "write".into())],
+            ..homed.clone()
+        };
+        assert!(refuses(named, &here(Some(&spelled)).unwrap()));
+        let taken_back = Fence {
+            drawn: vec![("~".into(), "write".into()), ("~".into(), "read".into())],
+            ..homed
+        };
+        assert!(!refuses(named, &here(Some(&taken_back)).unwrap()));
+    }
 }

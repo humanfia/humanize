@@ -504,12 +504,15 @@ def _listed(roots: Iterable[tuple[str, Path]]) -> Iterable[str]:
     return (str(root / name) for kind, root in roots for name in _PRIVATE.get(kind, ()))
 
 
+@functools.cache
 def _ours() -> tuple[str, ...]:
     """Where the Python running Humanize is, and Humanize itself.
 
     Read inside every fence, because Humanize's own supervisors run inside it: a turn under a
     provider is a plain cog supervising the CLI. An interpreter uv installed lives
     under the user's home, and a checkout installed in place is wherever it was checked out.
+    Resolved once, for the first fence this process draws, which is before any agent of it
+    has run: a link an agent changes later, in a directory it may write, leads nowhere new.
     """
     executable = Path(sys.executable).resolve()
     return (

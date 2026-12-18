@@ -64,7 +64,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
-from .base import AgentBase, SessionBase
+from .base import AgentBase, SessionBase, _within
 from .config import AgentConfig, Unfenced
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
@@ -76,7 +76,6 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.fence import Fence
 
 #: The version of the protocol this speaks, as an integer. Sent on the way in and read back
 #: out of the answer: an agent answers with the version it will actually speak, which is the
@@ -956,34 +955,13 @@ class AcpSession(SessionBase):
         with contextlib.suppress(_Stopped):
             link.reply(at, ended)
 
-    def _fence(self) -> Fence | None:
-        """The fence this agent is held to, as the files it names lie on disk.
-
-        Each path it grants with its links followed, because this client is not inside the
-        wall and follows them itself where it opens a file: a link in the workdir to a file
-        in the home is a file the fence keeps the agent from, and Landlock, holding the file
-        a path leads to rather than the path, would say so too.
-
-        Returns:
-          The fence, or None where there is none or it fences nothing.
-        """
-        fence = self._agent.fenced()
-        if fence is None or fence.open:
-            return None
-        from hmz.coganchor.fence import Fence
-
-        # With its scratch, which the wall lets be written beside the paths it names; and what
-        # it carves out, as named and as it lies, which can only keep the agent from more.
-        writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
-        return Fence(
-            read=tuple(os.path.realpath(one) for one in fence.read),
-            write=tuple(os.path.realpath(one) for one in writes),
-            keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
-            deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
-        )
-
     def _outside(self, path: str | os.PathLike[str], *, write: bool) -> bool:
         """Whether the fence keeps the agent from a path this client was asked to touch.
+
+        Judged as Humanize judges what it reads or writes for an agent outside its fence
+        (:func:`~hmz.coganchor.agents.base._within`): this client is not inside the wall and
+        follows links itself where it opens a file, so the path with its links followed, and
+        each root of the fence where it leads through no link the agent could have made.
 
         Args:
           path: The path, as the agent named it.
@@ -992,10 +970,10 @@ class AcpSession(SessionBase):
         Returns:
           Whether it is out of reach, which is never for an agent held to no fence.
         """
-        fence = self._fence()
-        return fence is not None and not fence.allows(
-            os.path.realpath(path), write=write
-        )
+        fence = self._agent.fenced()
+        if fence is None or fence.open:
+            return False
+        return not _within(fence, write=write)(os.fspath(path))
 
     def _walled(self, argv: list[str], named: dict[str, str]) -> list[str]:
         """A command this client runs for the agent, inside the fence the agent is in.
