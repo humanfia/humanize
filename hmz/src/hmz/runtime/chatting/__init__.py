@@ -214,7 +214,8 @@ class Chat:
       or says why it cannot and goes on in a new one.
     - A chat carried on with nothing said (`spec.resume` and no `spec.task`) holds its
       workspace and waits, between turns, for the first thing said: nothing is opened and
-      nothing written into its record until then, and an empty message ends it as it was.
+      nothing written into its record until then but a `set` of what it is set to meanwhile,
+      and an empty message ends it as it was.
     - The chat's record says `prefer` where this chat has its own, `permission` where it is
       not `workspace-write`, and `workdir` where its assistant works in a worktree.
     - The assistant is held to the chat's permission, a preset with the web besides. One set
@@ -249,7 +250,7 @@ class Chat:
         self._ended = False
         self._talk: _Talk | None = None
         #: The chat carried on with nothing said yet, and its workspace: held, with nothing
-        #: written of it, until something is said.
+        #: written of it but what it is set to, until something is said.
         self._stood: tuple[Path, HeldWorkspace] | None = None
         #: The env the assistant works in now, every env opened for the chat, which are
         #: closed as it ends, and what its record says of where it works, "" for nothing.
@@ -284,8 +285,9 @@ class Chat:
     def prefers(self, prefer: Prefer) -> None:
         """Sets this chat's own preference, recorded in the chat.
 
-        Written as a `set` of its record once the chat is under way, and in its `began` where it
-        is set before then, so that a chat carried on goes on preferring what it did.
+        Written as a `set` of its record once the chat is under way or carried on with nothing
+        said, and in its `began` where it is set before then, so that a chat carried on goes on
+        preferring what it did.
 
         Args:
           prefer: What `$<name>` means here where it names both.
@@ -293,6 +295,8 @@ class Chat:
         Raises:
           ValueError: For a preference that is neither `native` nor `flow`.
         """
+        from hmz.runtime.epic import note
+
         if prefer not in ("native", "flow"):
             raise ValueError(f"a chat prefers native or flow, not {prefer!r}")
         with self._lock:
@@ -301,6 +305,10 @@ class Chat:
             # its preference again as it is opened.
             if self._epic is not None and not self._ended:
                 self._epic.write("set", prefer=prefer)
+            elif self._epic is None and self._stood is not None and not self._ended:
+                # Carried on with nothing said: its record is not open, and says so itself,
+                # so that one that folds before anything is said goes on preferring it.
+                note(self._stood[0], "set", prefer=prefer)
 
     @property
     def permission(self) -> str | None:
@@ -317,6 +325,8 @@ class Chat:
           ValueError: For anything else, and for a chat whose assistant plays a role, which
             is held to its role's.
         """
+        from hmz.runtime.epic import note
+
         if self.spec.role is not None:
             raise ValueError("this chat keeps the permission it was made with")
         permission = preset(permission)
@@ -327,6 +337,10 @@ class Chat:
             self._permission = permission
             if self._epic is not None and not self._ended:
                 self._epic.write("set", permission=permission)
+            elif self._epic is None and self._stood is not None and not self._ended:
+                # Carried on with nothing said: its record is not open, and says so itself,
+                # so that one that folds before anything is said is carried on held to it.
+                note(self._stood[0], "set", permission=permission)
 
     def admits(self, permission: str) -> None:
         """Refuses a preset nothing could hold the assistant to where the chat works now.
@@ -706,7 +720,8 @@ class Chat:
                     )
             here = spec.role.workdir if spec.role else Path(workdir or workspace)
             # Carried on with nothing said, it only stands by, running nothing and writing
-            # nothing, and its permission may yet be set: decided as something is said.
+            # nothing but what it is set to, and its permission may yet be set: decided as
+            # something is said.
             standing = carried is not None and not spec.task and spec.role is None
             if not standing:
                 # Before anything is opened for it: an assistant nothing could hold where it
@@ -748,7 +763,8 @@ class Chat:
         try:
             if standing and carried is not None:
                 # Carried on with nothing said: its workspace is held, and nothing of it is
-                # opened or written down, until something is said, which carries it on.
+                # opened or written down but what it is set to, until something is said, which
+                # carries it on.
                 self._stood = carried, HeldWorkspace(local, asyncio.get_running_loop())
                 said_next = await self.person.next("")
                 if not said_next:

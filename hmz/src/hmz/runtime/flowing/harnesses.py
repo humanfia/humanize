@@ -267,6 +267,11 @@ _HAS: Final = 'command -v -- "$1" >/dev/null 2>&1 || command -v -- "$2" >/dev/nu
 #: Python to serve a turn -- a machine that could not be asked is not one without the CLI.
 _NOT_FOUND: Final = 69
 
+#: Where a session's fence is drawn, before it opens, where no directory it may work in but
+#: `/` is known -- one made later, which never is `/`, in a home that is `/`: any directory
+#: but `/` stands for it, since what is asked of a fence drawn there reads no path.
+_SOMEWHERE: Final = PurePosixPath("/somewhere")
+
 #: How long a machine is given to say whether it has a CLI: long enough to put Humanize there
 #: the first time, which is most of what asking costs.
 _ASKING: Final = 300.0
@@ -875,10 +880,10 @@ class FlowHarness:
 
         Configured as :meth:`build` configures it on this machine, at the first directory
         other than `/` among `dirs` and the home -- where a grant that needs a fence anywhere
-        has one, `/` being one a grant may write itself -- or at `/` where there is none, with
-        no hook hung, and built with no fence, so that building it asks nothing of the fence and
-        puts nothing up; at another concrete nous, the stand-in its step would make there,
-        nothing installed for it.
+        has one, `/` being one a grant may write itself -- or at a directory standing for
+        one where there is none (:data:`_SOMEWHERE`), with no hook hung, and built with no
+        fence, so that building it asks nothing of the fence and puts nothing up; at another
+        concrete nous, the stand-in its step would make there, nothing installed for it.
 
         Returns:
           The directory, the config, and the agent; None where no agent takes a turn at
@@ -888,7 +893,7 @@ class FlowHarness:
         """
         root = PurePosixPath("/")
         home = PurePosixPath(os.path.expanduser("~"))  # noqa: PTH111
-        at = next((one for one in (*dirs, home) if one != root), root)
+        at = next((one for one in (*dirs, home) if one != root), _SOMEWHERE)
         try:
             config = self._drawn(permission, at)
             made = self._kind(dataclasses.replace(config, fence=None), name=self._name)

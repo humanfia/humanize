@@ -2577,3 +2577,21 @@ async def test_a_session_asked_for_another_harness_before_its_first_turn_is_buil
 
     assert _cli(session).config.machine == SHADOW
     assert session.placement.harness == HERE
+
+
+def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_root(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return False
+
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    monkeypatch.setenv("HOME", "/")
+    grant = Permission(preset="workspace-write", network=True)
+    harness = open_agent(_spec())
+
+    # A worktree is made later and is never `/`: decided as any directory but `/` is.
+    assert harness.unheld(grant, [], elsewhere=False)
+    # At `/` the grant holds nothing.
+    assert harness.unheld(grant, [PurePosixPath("/")], elsewhere=False) == ""

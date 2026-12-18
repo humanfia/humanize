@@ -629,8 +629,10 @@ class Chats(_Attached):
         """Says the next line of a chat where it is held; an empty line ends it there.
 
         Raises:
-          hmz.sdk.Refused: 400 for a line the frontend serves, 404 where no host holds the
-            slot, 409 where the chat has folded away.
+          hmz.sdk.Refused: 400 for a line the frontend serves, and for the first line said
+            in a chat standing by where nothing could hold its assistant to the permission
+            it is carried on with (it stands by as it was); 404 where no host holds the slot,
+            409 where the chat has folded away.
         """
         self._call("chat.say", workspace=workspace, slot=slot, text=text, idem=idem)
 
