@@ -1414,7 +1414,12 @@ class _Running:
         read: dict[str, Any] = {}
 
         def reads(name: str, stream: IO[Any]) -> None:
-            read[name] = stream.read()
+            try:
+                read[name] = stream.read()
+            finally:
+                # Read to its end, and so done with, as `Popen.communicate` leaves its pipes.
+                with contextlib.suppress(OSError, ValueError):
+                    stream.close()
 
         readers = [
             threading.Thread(target=reads, args=(name, stream), daemon=True)

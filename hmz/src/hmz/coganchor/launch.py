@@ -552,6 +552,9 @@ class Carried(subprocess.Popen[Any]):
                 reading = getattr(stream, "read1", None) or stream.read
                 while chunk := reading(65536):
                     said[name].append(chunk)
+            # Read to its end, and so done with, as `Popen.communicate` leaves its pipes.
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
 
         def whole(name: str) -> Any:
             if name not in said:
@@ -602,6 +605,8 @@ class _Merged(io.RawIOBase):
             reading = getattr(stream, "read1", None) or stream.read
             while chunk := reading(65536):
                 self._chunks.put(chunk)
+        with contextlib.suppress(OSError, ValueError):
+            stream.close()
         self._chunks.put(b"")
 
     def readable(self) -> bool:
