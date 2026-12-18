@@ -103,7 +103,7 @@ impl Walls {
                 ),
             ));
         }
-        let fence = fence.protected(crate::fence::Backend::Landlock)?;
+        let fence = fence.landlocked()?;
         let (grants, terminals) = walled(&fence)?;
         Self::from_grants(&fence, grants, terminals)
     }

@@ -37,6 +37,8 @@ def test_a_scoped_link_is_made_and_reached_under_a_long_machine_directory(
     deep = tmp_path / ("x" * 60) / ("y" * 60)
     deep.mkdir(parents=True)
     monkeypatch.setenv("TMPDIR", str(deep))
+    # The machine directory in it, there being no runtime directory.
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     monkeypatch.setattr(tempfile, "tempdir", str(deep))
     admitted = threading.Event()
 

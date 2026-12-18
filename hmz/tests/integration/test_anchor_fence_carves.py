@@ -716,11 +716,11 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
 def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, runtime: bool
 ) -> None:
-    import tempfile
     from dataclasses import replace
     from pathlib import Path
 
     from hmz.coganchor import fence as fencing
+    from hmz.coganchor.agents.config import Unfenced
     from hmz.coganchor.providers import redirect
     from hmz.flows import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
@@ -730,34 +730,33 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
     if not redirect.supervises():
         pytest.skip("this machine cannot redirect credentials")
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
-    if runtime:
-        # A runtime directory of the test's own, the suite running with none: the machine
-        # directory in it, which a wall masks. Under the test's `TMPDIR`, where what the
-        # controller started there is ended with the test.
-        held = Path(tempfile.gettempdir()) / "runtime"
-        held.mkdir(mode=0o700)
-        monkeypatch.setenv("XDG_RUNTIME_DIR", str(held))
-    else:
-        # The machine directory then in the temporary directory, which a wall makes the
-        # scratch: never what a cog inside one chooses for itself.
+    if not runtime:
+        # The machine directory then in the temporary directory the fence writes, which a wall
+        # that masks it makes the scratch: never what a cog inside one chooses for itself.
         monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     home, account = _signed_in(tmp_path, monkeypatch)
     work = tmp_path / "work"
     work.mkdir()
-    mine = CodexAgent(
-        CodexAgentConfig(
-            model="m",
-            effort="",
-            provider=account,
-            fence=fenced(
-                Permission("workspace-write"),
-                workdir=str(work),
-                home=str(home.parent),
-                profile=None,
-                environ={},
-            ),
-        )
+    config = CodexAgentConfig(
+        model="m",
+        effort="",
+        provider=account,
+        fence=fenced(
+            Permission("workspace-write"),
+            workdir=str(work),
+            home=str(home.parent),
+            profile=None,
+            environ={},
+        ),
     )
+    # Landlock alone -- pinned, or with no bubblewrap to mask it -- would take that temporary
+    # directory's write to keep the machine directory out: the agent is refused as it is made,
+    # naming the machine directory, rather than run with its temporary directory read-only.
+    if not runtime and (backend == LANDLOCK or not able(BWRAP)[0]):
+        with pytest.raises(Unfenced, match="machine directory"):
+            CodexAgent(config)
+        return
+    mine = CodexAgent(config)
     try:
         full = mine.fenced()
         assert full is not None

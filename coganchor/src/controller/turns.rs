@@ -225,19 +225,21 @@ struct Again {
     argv: Vec<String>,
 }
 
-/// `fence.able {policy?, sandbox?}`: what this machine can fence.
+/// `fence.able {policy?, sandbox?, supervised?}`: what this machine can fence.
 pub async fn able(p: &Params) -> Result<Value, Fault> {
-    p.only(&["policy", "sandbox"])?;
+    p.only(&["policy", "sandbox", "supervised"])?;
     let policy = match p.get("policy") {
         None => None,
         Some(object @ Value::Object(_)) => Some(object.to_string()),
         Some(_) => return Err(Fault::params("fence.able takes policy as an object.")),
     };
     let sandbox = p.opt_text("sandbox")?;
+    let supervised = p.opt_bool("supervised")?.unwrap_or(false);
     blocking(move || {
         Ok(crate::fence::said(
             policy.as_deref(),
             crate::fence::Sandbox::of(sandbox.as_deref()),
+            supervised,
         ))
     })
     .await

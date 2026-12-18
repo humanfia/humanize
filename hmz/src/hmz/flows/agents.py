@@ -293,12 +293,15 @@ class Permission:
     run records and cache from broad grants. The selected sign-in and this session's
     own paths remain available. Landlock withdraws writes above protected stores while
     keeping private scratch and independent deeper writes. Linux `auto` prefers
-    bubblewrap when needed to keep a requested write, when Landlock cannot list
-    an ancestor, or when Landlock cannot give the session pseudo-terminals of its
+    bubblewrap when needed to keep a write, when Landlock cannot list an
+    ancestor, or when Landlock cannot give the session pseudo-terminals of its
     own. With Landlock pinned or the only option, hmz names withdrawn writes and
-    their stores once per session, even for fenced Full access, and says once per
-    session where Landlock itself withholds the session's pseudo-terminals; a
-    session left without them by an enclosing Landlock fence gets no such notice.
+    their stores once per session, even for fenced Full access, refuses the
+    session where a temporary directory it grants holds a protected store (where
+    the build Humanize installed on a machine it works on remotely holds the
+    fence, names it read-only instead), and says once per session where Landlock
+    itself withholds the session's pseudo-terminals; a session left without them
+    by an enclosing Landlock fence gets no such notice.
 
     Landlock requires ABI 3 or later to prevent truncation. It leaves metadata
     subject to the harness user's permissions. Even on read-only or denied paths
