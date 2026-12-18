@@ -29,6 +29,7 @@ fn main() {
         Mode::Internal(Internal::Hook) => coganchor::callbacks::hook(),
         Mode::Internal(Internal::Cli(args)) => coganchor::callbacks::cli(args),
         Mode::Internal(Internal::Relay(args)) => coganchor::callbacks::relay(&args),
+        Mode::Internal(Internal::Session) => coganchor::cog::drive::session_here(),
     };
     std::process::exit(status);
 }

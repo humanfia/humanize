@@ -58,6 +58,8 @@ pub enum Internal {
     Cli(CliArgs),
     /// Carry a native turn's callbacks on the target back over this process's own streams.
     Relay(RelayArgs),
+    /// Make a native turn's directory on the target, in its machine directory, and say where.
+    Session,
 }
 
 /// `coganchor internal relay`.

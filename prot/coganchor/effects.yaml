@@ -46,6 +46,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's socket, looked at as it is allocated and bound
     - ${TMPDIR}/hmz-{uid}/tmp/*/s
+    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: looked at, to be a directory of the user's alone, and opened through no link as the turn's directory is made in it
+    - ${TMPDIR}/hmz-{uid}/native/
     - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a supervised turn's virtual home is made, for the directories of homes a killed turn left behind
     - ${TMPDIR}/hmz-{uid}/homes/
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # each so named: opened through no link, its lock tried and its age read
@@ -137,6 +139,10 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*  # in a turn's directory: `coganchor`, a link to this program; a program `--cli` names, mode 0700; the preload `--preload` names; and `s`, its callback socket, the cog's or on a native turn's target its relay's
     - ${TMPDIR}/hmz-{uid}/tmp/*/*
+    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: where the turn's directory is made; mode 0700
+    - ${TMPDIR}/hmz-{uid}/native/
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # the same: a native turn's directory, mode 0700, which its credentials and its program's virtual home are then carried into
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
     - ${XDG_RUNTIME_DIR}/hmz/staged/  # where a program walled in by nothing has its `--map` credentials staged, Linux; mode 0700
     - ${TMPDIR}/hmz-{uid}/staged/
     - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # one run's staged copies, mode 0700
@@ -193,6 +199,8 @@ filesystem:
     - "{target:mirrors}/**"
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # the directory of a turn with `--callbacks`, with everything in it, as the turn or its relay ends; one left behind, by the next turn's
     - ${TMPDIR}/hmz-{uid}/tmp/*/
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # a native turn's directory on its target, with everything in it, as the turn ends (`rm -rf`, run there as a command of the turn's)
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
     - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # the staged credentials of a run, as it ends, or as a later run finds its maker gone
     - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
     - "{arg:stage}/hmz.*/"

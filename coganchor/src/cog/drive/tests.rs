@@ -91,10 +91,17 @@ struct Fake {
     asked: Arc<Mutex<Vec<Asked>>>,
 }
 
+/// The program the fake target's anchor says it serves from (`HelloReply.exe`).
+const EXE: &str = "/far/coganchor";
+
+/// How the fake reads a request of the target's own coganchor to make the turn's directory
+/// there, by the word after `internal`, as [`Asked::script`] reads it.
+const SESSION_ASKED: &str = SESSION[1];
+
 impl Fake {
     fn new(answer: impl Fn(&Asked, usize) -> Reply + Send + Sync + 'static) -> Fake {
         Fake {
-            info: meta(json!({"version": 1, "hostname": "far", "pid": 7})),
+            info: meta(json!({"version": 1, "hostname": "far", "pid": 7, "exe": EXE})),
             answer: Box::new(answer),
             asked: Arc::default(),
         }
@@ -201,7 +208,7 @@ fn target(there: &'static [&'static str], cli: Reply) -> Fake {
                 says(0, format!("{}\n", argv[5]).as_bytes())
             }
             FIND_PROGRAM => exits(127),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             SCRIPT => says(0, b"\n"),
             _ => exits(0),
         }
@@ -516,7 +523,7 @@ fn reads_back(now: impl AsRef<[u8]>, status: i64) -> Fake {
         }
         match argv[2].as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             READ_BACK => says(status, &now),
             _ => exits(0),
         }
@@ -542,7 +549,7 @@ fn a_projected_credential_crosses_on_stdin_into_the_turns_own_directory_and_is_s
     let asked = fake.asked();
     let scripts: Vec<String> = asked.iter().map(Asked::script).collect();
     assert_eq!(scripts[0], PATH_OF);
-    assert_eq!(scripts[2], MAKE_SESSION);
+    assert_eq!(asked[2].argv(), [EXE, "internal", "session"]);
     assert_eq!(scripts[3], WRITE_PRIVATELY);
     assert_eq!(asked[3].argv()[4], "/tmp/tmp.S/codex_home/auth.json");
     assert_eq!(asked[3].stdin, b"sk-the-actual-secret\n");
@@ -572,7 +579,7 @@ fn a_credential_that_could_not_be_put_there_fails_the_turn_and_is_swept() {
     let (config, _) = projecting(dir.path(), "key\n");
     let fake = Fake::new(|asked, _| match asked.script().as_str() {
         FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-        MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+        SESSION_ASKED => says(0, b"/tmp/tmp.S"),
         WRITE_PRIVATELY => says(1, b"read-only file system"),
         _ => exits(0),
     });
@@ -765,7 +772,7 @@ fn a_lent_sign_in_is_written_back_through_no_link() {
         }
         match argv[2].as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             READ_BACK => says(0, REFRESHED.as_bytes()),
             _ => exits(0),
         }
@@ -909,7 +916,7 @@ fn what_a_turn_told_is_taken_away_where_it_was_written() {
         }
         match argv[2].as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             _ => exits(0),
         }
     });
@@ -979,7 +986,7 @@ fn a_fenced_turn_is_told_its_rules_and_may_write_its_own_directory() {
         &["/home/me/.codex", "/home/me/a/../.cache", "/elsewhere"],
     ));
     let mut fake = reads_back("", 0);
-    fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}}));
+    fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}, "exe": EXE}));
     turned(&fake, &config, &["codex"], Meta::new(), b"")
         .said
         .unwrap();
@@ -1049,7 +1056,7 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         "env" => exits(0),
         _ => match asked.script().as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             SCRIPT => says(0, b"/home/me/.moved\n"),
             _ => exits(0),
         },
@@ -1112,7 +1119,7 @@ fn a_skill_that_could_not_be_carried_is_left_out_whole() {
         "env" => exits(0),
         _ => match asked.script().as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             WRITE_WHOLE => says(1, b"no space"),
             _ => exits(0),
         },
@@ -1147,7 +1154,7 @@ fn a_skill_is_found_from_the_turns_directory_and_one_that_is_no_directory_fails_
             "env" => exits(0),
             _ => match asked.script().as_str() {
                 FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
-                MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+                SESSION_ASKED => says(0, b"/tmp/tmp.S"),
                 _ => exits(0),
             },
         })
@@ -1325,7 +1332,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
         "env" => Reply::default(),
         _ => match asked.script().as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            SESSION_ASKED => says(0, b"/tmp/tmp.S"),
             _ => exits(0),
         },
     });
@@ -1402,7 +1409,7 @@ fn a_turn_that_failed_half_way_through_its_credentials_brings_nothing_home() {
     config.brings = vec![("CODEX_HOME/sessions".into(), held.to_str().unwrap().into())];
     let fake = Fake::new(|asked, _| match asked.script().as_str() {
         FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
-        MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+        SESSION_ASKED => says(0, b"/tmp/tmp.S"),
         WRITE_PRIVATELY if asked.argv()[4].contains("other_home") => says(1, b"full"),
         _ => exits(0),
     });

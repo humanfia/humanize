@@ -82,11 +82,6 @@ pub(super) use crate::cog::homes::{BACK, SCRIPT};
 pub(super) const FIND_PROGRAM: &str =
     r##"PATH=$1; export PATH; command -v -- "$2" 2>/dev/null || exit 127"##;
 
-/// Making the directory a session's credentials live in on the target (`_MAKE_SESSION`):
-/// `mktemp -d`, made only its owner's again by the `umask` and the `chmod`; BSD's and GNU's
-/// spellings both.
-pub(super) const MAKE_SESSION: &str = r##"umask 077; d=$(mktemp -d "${TMPDIR:-/tmp}/hmz.XXXXXXXX" 2>/dev/null || mktemp -d -t hmz.XXXXXXXX) || exit 1; chmod 700 "$d" || exit 1; printf %s "$d""##;
-
 /// Writing one credential from what arrives on stdin (`_WRITE_PRIVATELY`): whatever was at the
 /// name goes first, and the file is `0600` before anything is in it.
 pub(super) const WRITE_PRIVATELY: &str = r##"umask 077; mkdir -p "$(dirname -- "$1")" || exit 1; rm -f -- "$1" || exit 1; : > "$1" || exit 1; chmod 600 "$1" || exit 1; cat > "$1""##;

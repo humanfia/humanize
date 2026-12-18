@@ -10,7 +10,7 @@
 //!    Only names and paths go on that line; the account itself is the environment the CLI is
 //!    given, which is no command line.
 //! 2. Credentials go into a directory of the turn's own that only the target's user may enter
-//!    (`mktemp -d`, `0700`),
+//!    (`0700`), in the target's machine directory, which no other fence there reaches,
 //!    a file at a time through the command writing it, their contents on its stdin; they are
 //!    named to the CLI by variable, and taken away whatever happens. A sign-in that refreshes
 //!    itself is lent to one turn at a time and its refreshed copy is written back over the
@@ -49,9 +49,7 @@ use local::{AT_MOST, Carried, Source, join, joined, normpath};
 pub use remote::Signals;
 pub(crate) use remote::{Feed, SETTLING};
 use remote::{Interrupted, Io, Remote, Watched, drives, exchanged, ran};
-use scripts::{
-    BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SIMPLE_PATH_OF, SWEEP, Spec,
-};
+use scripts::{BACK, FIND_PROGRAM, PACK, PATH_OF, READ_BACK, SCRIPT, SIMPLE_PATH_OF, SWEEP, Spec};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
 /// How long the end of a turn may spend bringing back what it wrote in a projected directory
@@ -719,9 +717,26 @@ fn installed(
 }
 
 /// Makes the directory this turn keeps its credentials and home in on the target, which only
-/// its owner may enter, under the target's temporary directory (`_session`).
+/// its owner may enter (`_session`): made by the target's own `coganchor` ([`session_here`]),
+/// in the machine directory there, which every fence put up there is kept out of but for what
+/// it grants there. This turn's fence alone is granted it.
 fn session(remote: &dyn Remote, workspace: &str) -> anyhow::Result<String> {
-    let (status, made) = ran(remote, &sh(MAKE_SESSION, &[]), workspace, b"")?;
+    let exe = remote
+        .info()
+        .get("exe")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if exe.is_empty() {
+        return Err(RemoteError::new(
+            libc::EACCES,
+            "the target cannot say where its coganchor is, to keep the turn's files in",
+        )
+        .into());
+    }
+    let mut argv = vec![exe];
+    argv.extend(SESSION.iter().map(|word| (*word).to_owned()));
+    let (status, made) = ran(remote, &argv, workspace, b"")?;
     if status != 0 || !made.starts_with('/') {
         let mut why = RemoteError::new(
             libc::EACCES,
@@ -734,6 +749,46 @@ fn session(remote: &dyn Remote, workspace: &str) -> anyhow::Result<String> {
     }
     Ok(made)
 }
+
+/// `coganchor internal session`, run on a native turn's target by the turn ([`session`]):
+/// makes the turn's directory there, of mode 0700 in [`road::natives`] of the machine
+/// directory, held through no link and named as a virtual home is ([`homes::made_in`]), and
+/// writes its path and a line feed. 0 once it is said; 1, having said why, where it cannot be
+/// made.
+///
+/// [`road::natives`]: crate::transport::road::natives
+/// [`homes::made_in`]: crate::cog::homes::made_in
+pub fn session_here() -> i32 {
+    use std::io::Write as _;
+    use std::os::unix::ffi::OsStringExt as _;
+
+    use crate::cog::homes;
+
+    let made = crate::transport::road::natives().and_then(|under| {
+        let held = nix::fcntl::open(&under, homes::HELD, nix::sys::stat::Mode::empty())?;
+        Ok(under.join(homes::made_in(&held)?))
+    });
+    match made {
+        Ok(made) => {
+            let mut said = made.into_os_string().into_vec();
+            said.push(b'\n');
+            let mut out = std::io::stdout().lock();
+            if out.write_all(&said).and_then(|()| out.flush()).is_ok() {
+                0
+            } else {
+                1
+            }
+        }
+        Err(why) => {
+            eprintln!("coganchor internal session: {why}");
+            1
+        }
+    }
+}
+
+/// What the target's own `coganchor` is told, after its path, to make a turn's directory there
+/// ([`session_here`]).
+const SESSION: [&str; 2] = ["internal", "session"];
 
 /// Sets `name` to `value` in an ordered map kept as pairs, as a `dict` assignment does.
 fn put(pairs: &mut Vec<(String, String)>, name: &str, value: String) {
