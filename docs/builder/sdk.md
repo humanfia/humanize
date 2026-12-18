@@ -37,18 +37,18 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `envs` | Mapping of environment roles to `-e` values (after `<role>=`) or driver objects. |
 | `params` | Flow parameters as a mapping or model. Defaults to the flow's defaults. |
 | `budget` | Spending limit as a mapping or `Budget`. Required for every flow. |
-| `resume` | `True` to resume the newest resumable epic of this flow here, or an epic's directory to resume that one. |
+| `resume` | `True` to resume the newest epic of this flow here that no epic resumed yet, or an epic's name or directory to resume that one. An epic is resumed once. |
 | `outworlder` | Object that answers the flow's questions. Defaults to nobody answering. |
 | `backup` | Names of backup targets for the epic. Defaults to the default targets. |
 | `profile_flow` | `True` to sample the flow's Python code while it runs. |
 | `profile_environment` | `True` to profile the programs the agents start. |
 
-If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz exec` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
+If the daemon refuses the epic, `run(...)` raises `Refused` with the message `hmz run` prints, `code`, and `data`. If the daemon is unreachable, it raises `OSError`.
 
 You can also check or run flows in three other ways:
 
 - `hmz.runner(flow, ...)` takes the same arguments except `task` and `outworlder`. It checks the epic and stores the daemon's response in `checked`.
-- `hmz.exec(argv)` runs an `hmz exec` argument list and returns the flow's result.
+- `hmz.exec(argv)` runs an `hmz run` argument list and returns the flow's result.
 - `hmz.read(argv)` parses the argument list without running it.
 
 ```python
@@ -76,7 +76,7 @@ run.start()
 run.wait()
 print("raised:", run.raised)
 print("spent:", run.usage.output_tokens, "output tokens")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 ```
 
 ![A terminal runs python run.py, which prints the session that opened, each event of the turn, then what the run raised, what it spent and the epic's name](/shots/builder-sdk-run.svg)
@@ -110,6 +110,17 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
+| `strict_cost_caps` | Whether [strict cost caps](/user/budgets#strict) hold the epic (`on`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+
+A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
+
+```python
+run = Hmz().run("ralph_loop", task, agents={"coder": "claude/claude-opus-5"}, budget={"cost": 5})
+caps = run.strict_cost_caps
+if caps is None or not caps.on:
+    raise SystemExit("this machine does not hold cost limits strictly")
+run.run()
+```
 
 `run.run()` responds to how the epic ended:
 
@@ -117,9 +128,10 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | --- | --- |
 | finished | returns the flow's return value |
 | was stopped | raises `asyncio.CancelledError` |
-| ran out of budget | raises `hmz.flows.BudgetExceeded` |
-| was refused at the start | raises `Refused` with code 409 |
-| failed, or its daemon went away | raises `RuntimeError` |
+| ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
+| was refused, at the start or as it ran | raises `Refused` with code 409; under strict cost caps, its `__cause__` is `CostUnknown` where a turn spent what could not be counted |
+| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 
@@ -196,13 +208,13 @@ print([one.name for one in hmz.nous.all()])
 
 | Store | What you can do |
 | --- | --- |
-| `hmz.flows` | List available flows (`all`), find a file (`find`), read its summary (`about`), inspect roles and params (`declared`), check resumption support (`resumes`), copy into the project (`fork`), and list active flow calls in this process (`running`). |
-| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `standing`, `where`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
-| `hmz.accounts` | List accounts (`all`, `find`, `where`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create or update accounts (`make`, `write`, `sign_in`, `remove`), copy to compatible coding agents (`serves`, `copies`), inspect turn environment (`env`, `environ`), and read or refresh models (`models`, `asked`, `stale`, `ask`). |
-| `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `strategy`, `faults`). |
-| `hmz.runtimes` | List runtimes (`kinds`, `all`, `find`, `saved`), create or update them (`new`, `add`, `write`, `remove`), import SSH hosts (`hosts`, `import_ssh`, `resolve`), and test them (`check`). |
-| `hmz.settings` | Access workspace and global settings. `hmz.workspace` holds the project directory. |
-| `hmz.backends()` | List supported coding agents. `hmz.installed()` lists installed ones with models, `hmz.installable()` lists those missing an extra, and `hmz.adding(backend)` returns the install command. `hmz.serves(backend, role)` checks role compatibility, and `hmz.ready_to_open(backend)` checks whether it can be picked as the default agent without setup. |
+| `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
+| `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
+| `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
+| `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `faults`). Every read and write goes through this machine's daemon. |
+| `hmz.runtimes` | List runtimes and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
+| `hmz.settings` | Read and write workspace and machine settings through the daemon (`get`, `set`, `forget`). `hmz.workspace` holds the project directory. |
+| `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those missing an extra, `hmz.adding(backend)` returns the install command, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
 
 See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts), and [Nous](/user/nous) for details.
@@ -213,9 +225,9 @@ See [Publish and version a flow](/builder/publishing), [Accounts](/user/accounts
 from hmz.sdk import Hmz
 
 epics = Hmz().epics
-for path in epics.all():
-    ran = epics.read(path)
-    print(ran.began[:19], ran.flow, epics.ending(ran), ran.task)
+for name in epics.all():
+    ran = epics.read(name)
+    print(ran.began[:19], ran.flow, epics.ending(name), ran.task)
 
 last = epics.all()[-1]
 for session in epics.transcripts(last):
@@ -229,30 +241,28 @@ print("archive:", archive.name)
 
 ![A terminal runs python read.py, which lists two epics with their flow, ending and task, then the actions of the last one's session, the trace file it wrote and the archive it wrote](/shots/builder-sdk-read.svg)
 
-Use `hmz.epics` to inspect epics by their directory path:
+Use `hmz.epics` to inspect epics by name. This machine's daemon answers every call:
 
 | Method | What it returns |
 | --- | --- |
-| `all()`, `every()` | Epics in this workspace or across the machine, oldest first. `under()` returns their parent directory. |
-| `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, usage, and backups. |
-| `ending(ran)`, `going(epic)` | Outcome (`running` if active), and whether the epic is still running. |
+| `all()`, `every()` | Names of the epics in this workspace or across the machine, oldest first. |
+| `read(epic)` | Epic record: flow, task, timestamps, ending, agents, sessions, params, budget, spend, and backups. |
+| `ending(epic)`, `going(epic)` | Outcome (`running` if active), and whether the epic may still be running. |
 | `tree(epic)`, `sessions(epic)`, `opened(epic)` | Called flows, sessions, and agent session IDs. |
-| `resumed(flow)`, `picks_up(epic)`, `foreign(epic)`, `state(epic, flow="")` | Newest resumable epic for a flow, whether an epic can resume, why an imported epic cannot, and saved state. |
+| `resumed(flow)`, `standing(epic)`, `picks_up(epic)`, `foreign(epic)`, `state(epic)` | The epic `resume=True` picks up for a flow; from one reading, whether an epic can be resumed now and why not, the epics of its line and whether its run is going (`picks_up` alone is its first part); why an imported epic cannot be resumed here; and the state its flow saved. |
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
-| `traced(epic, output=None, start=None, end=None)` | Writes a Chrome trace (into `traces/` by default) and returns its path and content. |
-| `trace(sessions=..., ...)` | Builds a Chrome trace for specific sessions, with or without an epic. |
+| `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |
 | `bundled(epic, output=...)` | Writes a redacted `.hmzepic` archive and returns its path and manifest. |
-| `imported(archive)` | Imports a `.hmzepic` archive and returns the new epic directory. |
-| `chats()`, `chat(name)` | All chats in this workspace, or one by name. |
+| `imported(archive)` | Imports a `.hmzepic` archive and returns the epic's name. |
 
-Use `hmz.backups` to manage git backup repositories:
+Use `hmz.backups` to manage git backup repositories. The daemon pushes and fetches:
 
 | Method | What it does |
 | --- | --- |
 | `targets()`, `defaults()` | Lists configured backup targets and default target names. |
-| `push(epic, names=None)` | Queues an epic backup and returns immediately. `wait(seconds=None)` waits for queued backups. |
-| `state(epic)`, `where(epic)` | Returns the status of the last backup per target, and the epic's path in a target repository. |
+| `push(epic, names=None)` | Queues an epic backup and returns immediately. `wait(seconds=None)` waits for the backups it queued. |
+| `state(epic)` | Returns the status of the last backup per target. |
 | `listed(name)`, `pulled(name, key)` | Lists epics in a target repository, and downloads one to this machine. |
 
 See [Trace a run](/user/tracing), [Export and import](/user/export), and [Backups](/user/backups).
@@ -270,17 +280,17 @@ from hmz.sdk import Hmz, fakes
 
 worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
 )
 print(run.run())
 print(worker.sessions[0].prompts)
 ```
 
-Here `tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
+Here `@local/tidy` is a project flow with one `worker` role. `run.run()` returns the exact object the flow returned, or raises the exact exception it raised. See [Test a flow](/builder/testing) for `hmz.sdk.fakes` and `run_fake`.
 
 ## Good to know
 
-- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted and nothing outlives your process.
+- A private daemon uses a temporary home containing only a copy of your settings file. Flows installed from a flowverse are unavailable there, so pass a project flow or a path. When the run finishes, the epic is deleted, and nothing outlives your process but what you keep under `hmz.state(lasting=True)`: your own state directory, where `hmz.state()` answers the temporary home's while a private daemon is up.
 - Flows referenced with `git+` are fetched and checked only when the epic starts, so a refusal surfaces once the run is started (from `start()` or `run.run()`) rather than from `hmz.run(...)`.
 - If the daemon connection drops, `Run` reconnects automatically.
 - After an epic finishes, `Run` stays attached for up to 60 seconds while backups complete.

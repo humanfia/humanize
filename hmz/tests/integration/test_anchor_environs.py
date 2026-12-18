@@ -22,17 +22,19 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.machines import AnchoredConfig, store
+from hmz.envdrivers.sharing import HOST, PID, PROVIDER
 from hmz.flows import (
-    EnvBackendKind,
     EnvCommandTimeout,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
     EnvUnavailable,
     ResourceUnmet,
 )
+from hmz.model import machines
 from hmz.runtime.flowing.environing import MachineEnvDriver
-from hmz.runtime.flowing.environing_docker import HOST, PID, PROVIDER
 from hmz.runtime.flowing.environments import local_env, open_env, probe
 from hmz.runtime.flowing.specs import parse_envs
 from tests.integration.doubles_anchor import Fakes, fakes, slurm, swarm
@@ -136,7 +138,7 @@ async def here(work: Path) -> AsyncIterator[EnvDriver]:
 async def test_a_directory_here_does_the_work_in_place(
     here: EnvDriver, work: Path
 ) -> None:
-    assert here.backend is EnvBackendKind.LOCAL
+    assert here.driver is EnvDriverKind.LOCAL
     assert here.available
 
     await _uses(here, work)
@@ -180,17 +182,17 @@ async def test_an_ssh_host_is_reached_only_once_asked(
     host = _host(tmp_path)
     driver = _opened(f"work=ssh@[{host}]{work}")
     try:
-        assert driver.backend is EnvBackendKind.SSH
-        assert driver.provider == host
+        assert driver.driver is EnvDriverKind.SSH
+        assert driver.provider == f"[{host}]"
         assert not driver.available
-        placement = driver.placement()
-        assert isinstance(placement.machine, AnchoredConfig)
-        assert placement.machine.anchor.target == f"ssh://{host}"
         assert not far.calls("ssh")
 
         await probe(driver)
 
         assert driver.available
+        placement = driver.placement()
+        assert isinstance(placement.machine, AnchoredConfig)
+        assert placement.machine.anchor.target == f"ssh://{host}"
         assert driver.cpu_count >= 1
         await _uses(driver, work)
         assert far.calls("ssh")
@@ -235,6 +237,67 @@ async def test_an_ssh_workdir_that_is_not_there_is_unavailable(
         await driver.close()
 
 
+@pytest.mark.parametrize("over", ["local", "ssh"])
+async def test_a_flows_relative_paths_stay_in_the_workspace(
+    far: Fakes, tmp_path: Path, over: str
+) -> None:
+    # A workspace whose path holds what an anchor's virtual path may not.
+    work = tmp_path / "phase:one"
+    work.mkdir()
+    (work / "seed.txt").write_text("seeded\n")
+    work = work.resolve()
+    # What an agent that may write only the workspace can plant there, where a flow later
+    # reads or writes a name of its own: each leads out of it.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("kept\n")
+    (work / "STATUS").symlink_to(outside / "secret")
+    (work / "reports").symlink_to(outside)
+    (work / "report.md").symlink_to(outside / "planted.md")
+    # And links that stay in it.
+    (work / "sub").mkdir()
+    (work / "latest").symlink_to("sub/../seed.txt")
+    (work / "here").symlink_to(work / "sub")
+    (work / "notes").symlink_to("sub/notes.txt")
+    (work / "draft").symlink_to("new/sub")
+    driver = (
+        local_env(work)
+        if over == "local"
+        else _opened(f"work=ssh@[{_host(tmp_path)}]{work}")
+    )
+    try:
+        await probe(driver)
+        for path in ("STATUS", "reports/secret", "report.md", "../outside/secret"):
+            with pytest.raises(EnvPermissionDenied, match="leads out of"):
+                await driver.read(path)
+            with pytest.raises(EnvPermissionDenied, match="leads out of"):
+                await driver.write(path, b"overwritten\n")
+        with pytest.raises(EnvPermissionDenied, match="leads out of"):
+            await driver.derive_subdir("reports/made")
+        assert sorted(one.name for one in outside.iterdir()) == ["secret"]
+        assert (outside / "secret").read_text() == "kept\n"
+
+        assert await driver.read("latest") == b"seeded\n"
+        await driver.write("here/made.txt", b"inside")
+        await driver.write("notes", b"noted")
+        assert (work / "sub" / "made.txt").read_bytes() == b"inside"
+        assert (work / "sub" / "notes.txt").read_bytes() == b"noted"
+        # A link at a subdirectory leads to one that is there, or the subdirectory is taken.
+        assert (await driver.derive_subdir("here")).workdir == PurePosixPath(
+            work, "here"
+        )
+        with pytest.raises(EnvError) as taken:
+            await driver.derive_subdir("draft")
+        assert type(taken.value) is EnvError
+        assert not (work / "new").exists()
+        # An absolute path is the flow's own choice, wherever it is.
+        await driver.write(str(outside / "chosen.txt"), b"chosen")
+        assert await driver.read(str(work / "STATUS")) == b"kept\n"
+        assert (outside / "chosen.txt").read_bytes() == b"chosen"
+    finally:
+        await driver.close()
+
+
 def _run_of(far: Fakes, tool: str = "docker") -> list[str]:
     (argv,) = [
         one for one in far.calls(tool) if one[:1] == ["run"] and "--detach" in one
@@ -255,12 +318,27 @@ async def test_a_docker_environment_works_in_a_container_of_its_own(
         await probe(driver)
         assert driver.available
         await _uses(driver, work)
+        placement = driver.placement()
     finally:
         await driver.close()
 
     run = _run_of(far)
+    # Labelled with this process, which the driver is imported into.
     assert {f"{PROVIDER}=local", f"{PID}={os.getpid()}"} <= _labels(run)
     assert any(one[:2] == ["rm", "--force"] for one in far.calls("docker"))
+    assert placement.workdir == PurePosixPath(work)
+    assert isinstance(placement.machine, AnchoredConfig)
+    anchor = placement.machine.anchor
+    # The container's name, as Humanize has always named one: a sweep finds it by its labels.
+    assert re.fullmatch(r"humanize-local-work-[0-9a-f]{8}", _name_of(run))
+    assert anchor.target.startswith(f"docker://{_name_of(run)}")
+    assert anchor.workspace == str(work)
+    assert anchor.shadow is not None
+    # The agent's mirror is the environment's, kept with it here and gone with it.
+    mirrors = Path(anchor.shadow).parent
+    assert mirrors.parent.name == "mirrors"
+    assert mirrors.name.startswith("hmz-docker-work-")
+    assert not mirrors.exists()
 
 
 @not_linux
@@ -334,8 +412,8 @@ async def test_a_docker_environment_works_in_a_running_container_and_leaves_it_r
     far.answer("inspect", "true\n")
     user = f"{os.getuid()}:{os.getgid()}"
     store.write(
-        store.new(
-            store.DOCKER,
+        machines.new(
+            machines.DOCKER,
             "kept",
             container="kept-box",
             exec_user=user,
@@ -371,7 +449,7 @@ async def test_a_running_container_a_runtime_names_that_is_not_is_unavailable(
     far: Fakes, work: Path
 ) -> None:
     far.answer("inspect", "false\n")
-    store.write(store.new(store.DOCKER, "kept", container="kept-box"))
+    store.write(machines.new(machines.DOCKER, "kept", container="kept-box"))
     driver = _opened(f"work=docker@kept{work}")
     try:
         with pytest.raises(
@@ -486,7 +564,7 @@ async def _probed(driver: MachineEnvDriver) -> None:
 async def test_a_docker_runtime_naming_a_prefix_starts_its_containers_under_it(
     far: Fakes, work: Path
 ) -> None:
-    store.write(store.new(store.DOCKER, "team", name_prefix="team-a"))
+    store.write(machines.new(machines.DOCKER, "team", name_prefix="team-a"))
 
     await _probed(_opened(f"work=docker@team{work}"))
 
@@ -497,7 +575,7 @@ async def test_a_swarm_runtime_naming_a_prefix_creates_its_services_under_it(
     far: Fakes, work: Path
 ) -> None:
     _swarm(far)
-    store.write(store.new(store.SWARM, "team", name_prefix="team-a"))
+    store.write(machines.new(machines.SWARM, "team", name_prefix="team-a"))
 
     await _probed(_opened(f"work=swarm@team{work}"))
 
@@ -553,7 +631,7 @@ async def test_swarm_environments_past_their_runtimes_task_limit_are_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: Path
 ) -> None:
     manager = swarm(tmp_path, monkeypatch, starting=1.0)
-    store.write(store.new(store.SWARM, "team", max_tasks=1))
+    store.write(machines.new(machines.SWARM, "team", max_tasks=1))
     first, second = (_opened(f"{role}=swarm@team{work}") for role in ("one", "two"))
     try:
         said = await asyncio.gather(probe(first), probe(second), return_exceptions=True)
@@ -603,15 +681,18 @@ WITHIN = BOUND + 10
 
 @pytest.fixture
 def bounded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every question for a daemon, and every container or service made, wait `BOUND`."""
-    from hmz.coganchor.machines import docker as docker_machine
-    from hmz.coganchor.machines import swarm as swarm_machine
-    from hmz.runtime.flowing import environing_docker, environing_swarm
+    """Has every question for a daemon, and every container made, wait `BOUND`.
 
-    for module in (docker_machine, environing_docker, environing_swarm):
+    In this process: a swarm's services are made by its driver, and a manager that
+    stalls is the swarm driver's unit tests'; a docker daemon that stalls is asked of the
+    docker driver driven here.
+    """
+    from hmz.coganchor.machines import docker as docker_machine
+    from hmz.envdrivers.builtin.docker import docker_driver
+
+    for module in (docker_machine, docker_driver):
         monkeypatch.setattr(module, "_ASKING", BOUND)
-    for module in (docker_machine, swarm_machine):
-        monkeypatch.setattr(module, "_MAKING", BOUND)
+    monkeypatch.setattr(docker_machine, "_MAKING", BOUND)
 
 
 @pytest.mark.timeout(60)
@@ -623,20 +704,24 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
     monkeypatch: pytest.MonkeyPatch,
     theirs: bool,
 ) -> None:
+    from hmz.envdrivers import OpenRequest
+    from hmz.envdrivers.builtin.docker.docker_driver import (
+        DockerConfig,
+        DockerDriver,
+    )
+
     far.stall(
         monkeypatch, "run", labels={PID: str(os.getpid() + 1_000_000)} if theirs else {}
     )
-    driver = _opened(f"work=docker{work}")
+    # The driver itself, in this process: what bounds it here is what it is bound by.
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
     began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to docker: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
+    with pytest.raises(
+        EnvConnectionError,
+        match=r"could not connect to docker: .*did not answer within 1\.5s",
+    ):
+        await DockerDriver().open(DockerConfig(), asked)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     name = _name_of(_run_of(far))
@@ -651,59 +736,26 @@ async def test_a_container_a_stalled_daemon_makes_after_all_is_removed_only_if_i
         assert far.containers() == []
 
 
-@pytest.mark.timeout(60)
-@pytest.mark.usefixtures("bounded")
-@pytest.mark.parametrize("theirs", [False, True], ids=["ours", "another-host"])
-async def test_a_service_a_stalled_manager_creates_after_all_is_removed_only_if_it_is_ours(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    work: Path,
-    theirs: bool,
-) -> None:
-    manager = swarm(tmp_path, monkeypatch)
-    manager.stall(
-        monkeypatch, "service create", labels={HOST: "elsewhere"} if theirs else {}
-    )
-    driver = _opened(f"work=swarm{work}")
-    began = time.monotonic()
-    try:
-        with pytest.raises(
-            EnvConnectionError,
-            match=r"could not connect to swarm: .*did not answer within 1\.5s",
-        ):
-            await probe(driver)
-        took = time.monotonic() - began
-    finally:
-        await driver.close()
-
-    assert took < WITHIN
-    calls = manager.calls("docker")
-    (created,) = [one for one in calls if one[:2] == ["service", "create"]]
-    name = _name_of(created)
-    assert ["service", "inspect", name] in calls
-    if theirs:
-        assert not [one for one in calls if one[:2] == ["service", "rm"]]
-        assert manager.services() == [name]
-    else:
-        assert ["service", "rm", name] in calls
-        assert manager.services() == []
-    assert _mirrored() == []
-
-
 @linux
 @pytest.mark.timeout(60)
 @pytest.mark.usefixtures("bounded")
 async def test_a_daemon_that_does_not_take_a_container_down_does_not_hold_up_closing(
     far: Fakes, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    driver = _opened(f"work=docker{work}")
-    try:
-        await probe(driver)
-    finally:
-        far.stall(monkeypatch, "rm")
-        began = time.monotonic()
-        await driver.close()
-        took = time.monotonic() - began
+    from hmz.envdrivers import OpenRequest
+    from hmz.envdrivers.builtin.docker.docker_driver import (
+        DockerConfig,
+        DockerDriver,
+    )
+
+    # The driver itself, in this process: what bounds it here is what it is bound by.
+    driver = DockerDriver()
+    asked = OpenRequest(name="hmz-work", runtime="", role="work", workdir=str(work))
+    box = await driver.open(DockerConfig(), asked)
+    far.stall(monkeypatch, "rm")
+    began = time.monotonic()
+    await driver.close(box)
+    took = time.monotonic() - began
 
     assert took < WITHIN
     assert [one for one in far.calls("docker") if one[:2] == ["rm", "--force"]]
@@ -765,10 +817,9 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 
     placement = driver.placement()
 
+    # Where it is reached is the driver's to say once it brings the container up.
     assert placement.workdir == PurePosixPath(work)
-    assert isinstance(placement.machine, AnchoredConfig)
-    assert placement.machine.anchor.target.startswith("docker://humanize-local-work-")
-    assert placement.machine.anchor.workspace == str(work)
+    assert placement.machine is None
     assert not far.calls("docker")
 
 
@@ -776,7 +827,7 @@ def test_a_placement_anchors_the_agent_to_the_machine_it_names(
 def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
     """A cluster of one node, this machine, saved as `hpc` with this interpreter on it."""
     made = slurm(tmp_path, monkeypatch)
-    store.write(store.new(store.SLURM, "hpc", python=sys.executable, max_jobs=2))
+    store.write(machines.new(machines.SLURM, "hpc", python=sys.executable, max_jobs=2))
     return made
 
 
@@ -785,7 +836,7 @@ def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 async def test_a_slurm_environment_works_on_a_job_of_its_own(
     cluster: Fakes, work: Path, via: str
 ) -> None:
-    store.write(store.new(store.SLURM, "hpc", python=sys.executable, via=via))
+    store.write(machines.new(machines.SLURM, "hpc", python=sys.executable, via=via))
     driver = _opened(f"work=slurm@hpc{work}")
     try:
         await probe(driver)

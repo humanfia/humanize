@@ -6,9 +6,8 @@
   socket, which is what an `ssh` or `wsl` route runs on the far machine, or to the daemon a
   route reaches, inside TLS keyed by the secret said on the first line of standard input where
   the route is untrusted.
-- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running.
-- `secrets ...`: the named secrets clients reach it with, a declared command
-  (:mod:`hmz.cli.commands.secrets`) handed the rest of the line.
+- `install` and `uninstall`: the launchd agent or systemd user unit that keeps it running. A
+  service runs `hmz daemon serve`, so none is installed where the daemon of hmz is not.
 """
 
 from __future__ import annotations
@@ -19,28 +18,36 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     import argparse
     from pathlib import Path
+    from types import ModuleType
 
 __all__ = ["daemon"]
 
+#: The daemon's own process, handed off to by name: it ships with the daemon of hmz.
+_SERVING = "hmz.daemon.serving"
+
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
-
-#: The systemd user unit's name.
-UNIT = "hmz-daemon.service"
 
 #: The longest first line of standard input `connect --stdio --route` reads a secret from.
 _LINE = 4096
 
 
-def _listener(said: str) -> str:
-    import argparse
-
-    from hmz.daemon.serving import listener
+def _serving() -> ModuleType | None:
+    """The daemon's own process, reached by name: None where it is not installed, said so."""
+    import importlib
 
     try:
-        return listener(said)
-    except ValueError as why:
-        raise argparse.ArgumentTypeError(str(why)) from None
+        return importlib.import_module(_SERVING)
+    except ModuleNotFoundError as missing:
+        from hmz.sdk.running import absent
+
+        if not absent(missing, _SERVING):
+            raise
+        print(
+            f"hmz: {_SERVING} is not installed: install the daemon of hmz, which ships it",
+            file=sys.stderr,
+        )
+        return None
 
 
 def _route(said: str) -> str:
@@ -61,7 +68,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="hmz daemon",
         allow_abbrev=False,
-        description="Run, reach and install this machine's daemon, and keep its secrets.",
+        description="Run, reach and install this machine's daemon.",
     )
     doing = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
     serve = doing.add_parser(
@@ -69,12 +76,14 @@ def _parser() -> argparse.ArgumentParser:
     )
     serve.add_argument(
         "--listen",
-        type=_listener,
         action="append",
         default=[],
         metavar="SPEC",
         help="a listener to open beside the socket; any number of times",
     )
+    # A listener is read by the daemon's own process, once it is reached, and refused as
+    # this line's own.
+    serve.set_defaults(refuses=serve.error)
     connect = doing.add_parser(
         "connect",
         help="carry standard input and output to the daemon's socket",
@@ -91,12 +100,6 @@ def _parser() -> argparse.ArgumentParser:
         "install", help="run the daemon as a service at login", allow_abbrev=False
     )
     doing.add_parser("uninstall", help="remove that service", allow_abbrev=False)
-    # Read by `hmz daemon secrets` itself: here to be listed.
-    doing.add_parser(
-        "secrets",
-        help="list, generate, rotate and revoke the secrets that admit clients",
-        add_help=False,
-    )
     return parser
 
 
@@ -109,18 +112,25 @@ def daemon(argv: list[str]) -> int:
     Returns:
       Its exit status.
     """
-    if argv[:1] == ["secrets"]:
-        from .commands.secrets import secrets
-
-        return secrets(argv[1:])
     parser = _parser()
     line = parser.parse_args(argv)
     if line.doing == "serve":
-        from hmz.daemon.serving import serve
-
-        return serve(line.listen)
+        serving = _serving()
+        if serving is None:
+            return 1
+        listening: list[str] = []
+        for said in line.listen:
+            try:
+                listening.append(serving.listener(said))
+            except ValueError as why:
+                line.refuses(f"argument --listen: {why}")
+        return serving.serve(listening)
     if line.doing == "connect":
         return _connect(line.route)
+    # A service that runs a daemon this environment does not have could never start; one
+    # already installed can always be removed.
+    if line.doing == "install" and _serving() is None:
+        return 1
     return _service(install=line.doing == "install")
 
 
@@ -188,15 +198,14 @@ def _connect(route: str | None) -> int:
             signal.signal(signal.SIGINT, interrupted)
             held = True
     try:
-        from hmz import daemon
-        from hmz.reach import SYNC, Route, dial, splice, stdio
+        from hmz.reach import SYNC, Route, dial, local, splice, stdio
         from hmz.reach.daemons import secured
 
         try:
             parsed = Route.parse(route or "unix:")
             if parsed == Route("unix"):
                 # This machine's daemon, started where none runs.
-                pipe = dial(parsed, start=daemon.start)
+                pipe = dial(parsed, start=local.start)
             else:
                 pipe = secured(parsed, "" if parsed.trusted else _secret())
         except OSError as why:
@@ -215,18 +224,11 @@ def _connect(route: str | None) -> int:
 
 
 def _service(*, install: bool) -> int:
-    """`hmz daemon install` and `uninstall`: the daemon as a service of the user's.
-
-    A unit an earlier hmz wrote under `~/.config` while `XDG_CONFIG_HOME` names elsewhere goes
-    once the service is installed or uninstalled, never before, so that two are never left and a
-    failed install leaves the one there was; uninstalled, it is the service where it is the only
-    one.
-    """
+    """Install or remove the current login service, leaving earlier units in place."""
     import os
     import subprocess
     from pathlib import Path
 
-    stale: list[Path] = []
     if sys.platform == "darwin":
         at = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
         domain = f"gui/{os.getuid()}"
@@ -235,16 +237,11 @@ def _service(*, install: bool) -> int:
             if install
             else [["launchctl", "bootout", f"{domain}/{LABEL}"]]
         )
-        text = _plist(_hmz())
+        render = _plist
     elif sys.platform.startswith("linux"):
-        at = _configured() / "systemd" / "user" / UNIT
-        # Where every hmz before this one wrote it, whatever XDG_CONFIG_HOME named.
-        released = Path.home() / ".config" / "systemd" / "user" / UNIT
-        stale = (
-            [released]
-            if released.exists() and released.resolve() != at.resolve()
-            else []
-        )
+        from hmz.where import UNIT, configured, unit_path
+
+        at = unit_path(configured())
         steps = (
             [
                 ["systemctl", "--user", "daemon-reload"],
@@ -253,18 +250,23 @@ def _service(*, install: bool) -> int:
             if install
             else [["systemctl", "--user", "disable", "--now", UNIT]]
         )
-        text = _unit(_hmz())
+        render = _unit
     else:
         print("hmz: hmz daemon install runs on macOS and Linux alone", file=sys.stderr)
         return 1
     if not install and not at.exists():
-        if not stale:
-            print(f"hmz: no service is installed at {at}", file=sys.stderr)
-            return 1
-        at = stale.pop()
+        print(f"hmz: no service is installed at {at}", file=sys.stderr)
+        return 1
     if install:
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.write_text(text, encoding="utf-8")
+        from hmz.places import location_environment
+
+        try:
+            definition = render(_hmz(), location_environment())
+            at.parent.mkdir(parents=True, exist_ok=True)
+            at.write_bytes(definition)
+        except (OSError, ValueError) as why:
+            print(f"hmz: {why}", file=sys.stderr)
+            return 1
     for step in steps:
         try:
             ran = subprocess.run(step, capture_output=True, text=True, check=False)
@@ -274,12 +276,9 @@ def _service(*, install: bool) -> int:
         if ran.returncode:
             print(f"hmz: {(ran.stderr or ran.stdout).strip()}", file=sys.stderr)
             return 1
-    for unit in stale:
-        (unit.parent / "default.target.wants" / UNIT).unlink(missing_ok=True)
-        unit.unlink()
     if not install:
         at.unlink()
-    if (stale or not install) and sys.platform.startswith("linux"):
+    if not install and sys.platform.startswith("linux"):
         subprocess.run(
             ["systemctl", "--user", "daemon-reload"], check=False, capture_output=True
         )
@@ -287,78 +286,97 @@ def _service(*, install: bool) -> int:
     return 0
 
 
-def _configured() -> Path:
-    """Where the user's systemd manager looks for its configuration.
-
-    Its own `XDG_CONFIG_HOME`, not this shell's, which a shell's startup files may set and the
-    manager never see; `~/.config` where the manager cannot be asked, names none, or names a
-    relative one, which the XDG Base Directory Specification says to ignore.
-    """
-    import subprocess
-    from pathlib import Path
-
-    try:
-        ran = subprocess.run(
-            ["systemctl", "--user", "show-environment"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except OSError:
-        ran = None
-    if ran is not None and not ran.returncode:
-        for line in ran.stdout.splitlines():
-            name, _, value = line.partition("=")
-            if name == "XDG_CONFIG_HOME" and Path(value).is_absolute():
-                return Path(value)
-    return Path.home() / ".config"
-
-
 def _hmz() -> Path:
-    """The absolute path of the hmz that runs this."""
+    """The absolute path of the hmz that runs this.
+
+    Raises:
+      ValueError: Where there is none a service could run: `python -m hmz` with no hmz on
+        `PATH` is run as `hmz/__main__.py`, which is no command.
+    """
+    import os
     import shutil
     from pathlib import Path
 
     # Not resolved: a link an installer keeps in place across upgrades is what stays there.
     ran = sys.argv[0]
     found = shutil.which("hmz") if ran.endswith(".py") else shutil.which(ran)
-    return Path(found or ran).absolute()
+    if found is None and Path(ran).is_file() and os.access(ran, os.X_OK):
+        # What ran it, by a path `PATH` does not hold: `./python hmz` in its own directory.
+        found = ran
+    # This package's own `__main__.py` is no command, however it was found and whatever its
+    # mode says.
+    if found is not None and Path(found).resolve() == (
+        Path(__file__).resolve().parents[1] / "__main__.py"
+    ):
+        found = None
+    if found is None:
+        missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
+        raise ValueError(f"no hmz command for the service to run: {missing}")
+    return Path(found).absolute()
 
 
-def _plist(hmz: Path) -> str:
-    """The launchd agent that runs `<hmz> daemon serve` at login and keeps it running."""
-    from xml.sax.saxutils import escape
-
-    return f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>{LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>{escape(str(hmz))}</string>
-    <string>daemon</string>
-    <string>serve</string>
-  </array>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>KeepAlive</key>
-  <true/>
-</dict>
-</plist>
-"""
+def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:
+    """Pass hmz as a literal argument, clearing the named locations for launchd."""
+    command = 'exec "$0" "$@"'
+    if unset:
+        # Only the fixed location variable names enter shell code.
+        command = f"unset {' '.join(unset)} && {command}"
+    return ["/bin/sh", "-c", command, str(hmz), "daemon", "serve"]
 
 
-def _unit(hmz: Path) -> str:
-    """The systemd user unit that runs `<hmz> daemon serve` at login and keeps it running."""
+def _plist(hmz: Path, locations: dict[str, str | None]) -> bytes:
+    """The launchd job, clearing manager values that the installing caller left unset."""
+    import plistlib
+
+    arguments = _service_argv(
+        hmz, tuple(name for name, value in locations.items() if value is None)
+    )
+    environment = {
+        name: value for name, value in locations.items() if value is not None
+    }
+    job = {
+        "Label": LABEL,
+        "ProgramArguments": arguments,
+        "EnvironmentVariables": environment,
+        "RunAtLoad": True,
+        "KeepAlive": True,
+    }
+    # XML normalizes carriage returns and cannot represent some control characters.
+    printable = all(word.isprintable() for word in (*arguments, *environment.values()))
+    fmt = plistlib.FMT_XML if printable else plistlib.FMT_BINARY
+    return plistlib.dumps(job, fmt=fmt, sort_keys=False)
+
+
+def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
+    """The systemd user unit, with the installing caller's location assignments and unsets."""
+    import json
+    import re
+
+    def word(value: str) -> str:
+        # systemd accepts double quotes and C escapes. %% is a literal specifier prefix.
+        return json.dumps(value.replace("%", "%%"), ensure_ascii=False)
+
+    directives: list[str] = []
+    for name, value in locations.items():
+        if value is None:
+            directives.append(f"UnsetEnvironment={name}")
+        else:
+            # systemd silently ignores an Environment= assignment with these control bytes.
+            if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", value):
+                msg = f"systemd cannot store the control character in {name}"
+                raise ValueError(msg)
+            directives.append(f"Environment={word(f'{name}={value}')}")
+    environment = "\n".join(directives)
+    # systemd restricts its executable field and expands dollars in command arguments.
+    start = " ".join(word(arg.replace("$", "$$")) for arg in _service_argv(hmz))
     return f"""[Unit]
 Description=hmz daemon
 
 [Service]
-ExecStart="{hmz}" daemon serve
+{environment}
+ExecStart={start}
 Restart=always
 
 [Install]
 WantedBy=default.target
-"""
+""".encode()

@@ -1,6 +1,6 @@
-"""A flow's pools, run as `hmz exec` on this machine: an environment per acquire, under caps.
+"""A flow's pools, run as `hmz run` on this machine: an environment per acquire, under caps.
 
-Each run here is a real `python -m hmz exec` whose pool role `-e` puts on the `local` backend:
+Each run here is a real `python -m hmz run` whose pool role `-e` puts on the `local` driver:
 every acquire opens that runtime's environment, hands out an empty scratch directory beside its
 workdir, and removes it again on release.
 """
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.integration.doubles_core import hmz_exec, write_flow
+from tests.integration.doubles_core import hmz_run, write_flow
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
@@ -75,7 +75,7 @@ def test_each_acquire_is_an_empty_directory_of_its_own_held_to_the_total(
     boxes.mkdir()
     out = tmp_path / "out.json"
 
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f",
         flow,
         "-e",
@@ -100,7 +100,7 @@ def test_a_pool_given_no_place_is_refused_before_the_flow_starts(
 ) -> None:
     flow = write_flow(tmp_path / "flows", "pooled", POOLED)
 
-    ran = hmz_exec(
+    ran = hmz_run(
         "-f", flow, "-p", f"out={tmp_path / 'out.json'},budget.duration=60", "acquire"
     )
 

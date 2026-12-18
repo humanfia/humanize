@@ -38,7 +38,12 @@ class Run:
     """One run of one flow: what it opened, what it spent, and how it ends."""
 
     def __init__(
-        self, runner: Runner, task: str, *, outworlder: OutworlderDriver | None = None
+        self,
+        runner: Runner,
+        task: str,
+        *,
+        outworlder: OutworlderDriver | None = None,
+        ai: bool = False,
     ) -> None:
         """Holds a loaded flow and what it is to do.
 
@@ -50,10 +55,12 @@ class Run:
           task: What it is to do.
           outworlder: Whoever is outside the run, or None for nobody -- an outworlder that is
             always away, which is what a command line is.
+          ai: Whether this run is an Ai-chan conversation.
         """
         self._runner = runner
         self._task = task
         self._outworlder = outworlder
+        self._ai = ai
         self._opened: list[Opened] = []
         self._noticed: list[Callable[[str], None]] = []
         self._epic: Path | None = None
@@ -76,6 +83,11 @@ class Run:
     def ref(self) -> str:
         """The flow's canonical ref, which is what the running tree names it by."""
         return self._runner.impl.ref
+
+    @property
+    def attempt(self) -> str:
+        """What this start of the run is called, as its epic says it and its flow reads it."""
+        return self._runner.attempt
 
     @property
     def kind(self) -> Literal["flow"]:
@@ -168,6 +180,27 @@ class Run:
         """
         return self._runner.unreadable(self._stopped)
 
+    def admit(self) -> None:
+        """Refuses the run where strict cost caps cannot hold its cost cap, before it starts.
+
+        What a host asks before it says the run started
+        (:meth:`hmz.runtime.runner.Runner.admit`): a stale or missing price list is fetched
+        first, waited on for no longer than the fetch takes. A run refused here has started
+        nothing, and what it was given goes.
+
+        Raises:
+          Refused: Under strict cost caps, for a cost cap that cannot stop what the run
+            spends.
+        """
+        import contextlib
+
+        try:
+            self._runner.admit(self._stopped)
+        except BaseException:
+            with contextlib.suppress(Exception):
+                asyncio.run(self._runner.aclose())
+            raise
+
     def _stopped(self) -> bool:
         with self._lock:
             return self._stopping
@@ -230,6 +263,7 @@ class Run:
             raise asyncio.CancelledError
         return await self._runner.arun(
             self._task,
+            ai=self._ai,
             outworlder=self._outworlder,
             opened=self._told,
             started=self._began,

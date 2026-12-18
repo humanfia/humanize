@@ -15,6 +15,5 @@
    "where": "one short sentence with full stop, shown on the Harness session page of the terminal interface where there is nothing to read",
    "text": "No harness session in this folder."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

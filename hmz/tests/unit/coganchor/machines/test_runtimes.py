@@ -2,40 +2,38 @@
 
 from __future__ import annotations
 
-import re
 import tomllib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import settings
+from hmz import settings
 from hmz.coganchor.machines.store import (
-    APPLE_CONTAINER,
-    BACKENDS,
-    DOCKER,
-    IMPORTED,
-    SLURM,
-    SSH,
-    SWARM,
-    AppleContainerRuntime,
-    DockerRuntime,
-    SlurmRuntime,
-    SSHRuntime,
-    SwarmRuntime,
     add,
     daemon_of,
     fallbacks,
     find,
     imports,
-    new,
     node_of,
     remove,
     respelled,
     runtimes,
     saved,
+    workdir_of,
     write,
 )
 from hmz.coganchor.transport import Endpoint
+from hmz.model.machines import (
+    APPLE_CONTAINER,
+    DOCKER,
+    IMPORTED,
+    SLURM,
+    SSH,
+    SWARM,
+    TYPED,
+    Runtime,
+    new,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -45,384 +43,16 @@ def written() -> dict[str, Any]:
     return tomllib.loads(settings.where().read_text())
 
 
-# ------------------------------------------------------------------------- SSHRuntime
-
-
-def test_an_ssh_runtime_is_reached_with_everything_it_says() -> None:
-    runtime = SSHRuntime(
-        name="gpu",
-        host="10.0.0.1",
-        user="me",
-        port=2222,
-        identity_file="/keys/id",
-        proxy_jump="jump@bastion:22",
-        options={"ServerAliveInterval": "30"},
-        alias="gpu-alias",
-        config="/etc/ssh/other",
-    )
-
-    assert runtime.destination() == "gpu-alias"
-    assert runtime.login() == "me@gpu-alias"
-    assert runtime.settings() == (
-        ("F", "/etc/ssh/other"),
-        ("HostName", "10.0.0.1"),
-        ("IdentityFile", "/keys/id"),
-        ("ProxyJump", "jump@bastion:22"),
-        ("ServerAliveInterval", "30"),
-    )
-    assert runtime.target().startswith("ssh://me@gpu-alias:2222?")
-    assert runtime.at == settings.where()
-
-
-def test_a_bare_ssh_runtime_is_its_host() -> None:
-    runtime = SSHRuntime(name="box", host="box.example")
-
-    assert runtime.login() == "box.example"
-    assert runtime.settings() == ()
-    assert runtime.target() == "ssh://box.example"
-
-
-@pytest.mark.parametrize(
-    ("said", "why"),
-    [
-        ({"name": "-x", "host": "h"}, "invalid runtime name"),
-        ({"name": "x"}, "requires a hostname or an alias"),
-        ({"name": "x", "host": "-oProxyCommand=evil"}, "invalid ssh host"),
-        ({"name": "x", "host": "h", "user": "a b"}, "invalid ssh user"),
-        ({"name": "x", "host": "h", "port": 70000}, "invalid port"),
-        ({"name": "x", "host": "h", "proxy_jump": "a b"}, "invalid jump host"),
-        ({"name": "x", "host": "h", "identity_file": 'a"b'}, "newlines or quotes"),
-        ({"name": "x", "host": "h", "config": "a\nb"}, "newlines or quotes"),
-        (
-            {"name": "x", "host": "h", "workdir": "relative"},
-            "must be absolute or under",
-        ),
-        ({"name": "x", "host": "h", "made": "guessed"}, "made must be"),
-        ({"name": "x", "host": "h", "options": {"F": "/x"}}, "invalid ssh option"),
-        ({"name": "x", "host": "h", "options": {"1bad": "v"}}, "invalid ssh option"),
-        (
-            {"name": "x", "host": "h", "options": {"Port": "22"}},
-            "must be set with port",
-        ),
-        ({"name": "x", "host": "h", "options": {"Compression": ""}}, "cannot be empty"),
-        (
-            {"name": "x", "host": "h", "fallback": ("ssh:x",)},
-            "cannot fall back to itself",
-        ),
-        ({"name": "x", "host": "h", "fallback": ("ssh:y", "ssh:y")}, "is named twice"),
-        (
-            {"name": "x", "host": "h", "fallback": ("nowhere",)},
-            "must be <backend>:<name>",
-        ),
-    ],
-)
-def test_what_ssh_could_not_be_told_is_refused(said: dict[str, Any], why: str) -> None:
-    with pytest.raises(ValueError, match=re.escape(why)):
-        SSHRuntime(**said)
-
-
-@pytest.mark.parametrize("workdir", ["", "~", "~/w", "/abs"])
-def test_a_workdir_is_absolute_or_under_home(workdir: str) -> None:
-    assert SSHRuntime(name="x", host="h", workdir=workdir).workdir == workdir
-
-
-# --------------------------------------------------------------- Docker and the rest
-
-
-@pytest.mark.parametrize(
-    ("said", "why"),
-    [
-        ({"endpoint": "nowhere"}, "is not a docker endpoint"),
-        ({"endpoint": "tcp://h:99999"}, "is not a docker endpoint"),
-        ({"endpoint": "ssh://h?x=1"}, "is not a docker endpoint"),
-        ({"endpoint": "unix:///s?x=1"}, "is not a docker endpoint"),
-        ({"endpoint": "context:-bad"}, "is not a docker endpoint"),
-        ({"tls_dir": "/certs"}, "require a tcp:// endpoint"),
-        ({"image": "two words"}, "invalid image"),
-        ({"runtime": "-x"}, "invalid OCI runtime"),
-        ({"run_args": ("a\nb",)}, "cannot contain newlines"),
-        ({"gpus": ("bad id",)}, "invalid GPU id"),
-        ({"gpus": ("0", "0")}, "duplicate GPU"),
-        ({"cpus": -1.0}, "cannot be negative"),
-        ({"memory": -1}, "cannot be negative"),
-        ({"gpu_memory": -1}, "cannot be negative"),
-        ({"max_containers": -1}, "cannot be negative"),
-        ({"name_prefix": "-team"}, "invalid name prefix"),
-        ({"name_prefix": "team-"}, "invalid name prefix"),
-        ({"name_prefix": "team.a"}, "invalid name prefix"),
-        ({"name_prefix": "team a"}, "invalid name prefix"),
-        ({"name_prefix": "t" * 55}, "longer than 54 characters"),
-        ({"made": IMPORTED}, "made must be typed"),
-        ({"container": "-c"}, "invalid container '-c'"),
-        ({"container": "a b"}, "invalid container"),
-        ({"exec_user": "me"}, "exec user 'me' is not UID[:GID]"),
-        ({"exec_user": "1:"}, "is not UID[:GID]"),
-        ({"exec_env": ("A",)}, "exec variable 'A' is not NAME=VALUE"),
-        ({"exec_env": ("1A=x",)}, "is not NAME=VALUE"),
-        ({"exec_env": ("A=a\nb",)}, "is not NAME=VALUE"),
-        ({"exec_wrapper": ("",)}, "exec wrapper word '' is empty or two lines"),
-        ({"exec_wrapper": ("a\nb",)}, "is empty or two lines"),
-        (
-            {"container": "box", "image": "debian:13", "cpus": 2.0},
-            (
-                "running container box starts none, so it cannot say an image or "
-                "what it may hand out"
-            ),
-        ),
-        ({"container": "box", "run_args": ("--x",)}, "cannot say run arguments"),
-        ({"container": "box", "runtime": "nvidia"}, "cannot say an OCI runtime"),
-        ({"container": "box", "name_prefix": "team-a"}, "cannot say a name prefix"),
-        ({"container": "box", "gpu_memory": 1}, "cannot say what it may hand out"),
-        ({"container": "box", "max_containers": 2}, "cannot say a container limit"),
-    ],
-)
-def test_what_a_docker_daemon_could_not_be_told_is_refused(
-    said: dict[str, Any], why: str
-) -> None:
-    with pytest.raises(ValueError, match=re.escape(why)):
-        DockerRuntime(name="box", **said)
-
-
-@pytest.mark.parametrize(
-    "endpoint",
-    [
-        "local",
-        "unix:///var/run/docker.sock",
-        "tcp://h:2376",
-        "ssh://me@h:22",
-        "ssh:gpu",
-        "context:prod",
-    ],
-)
-def test_every_spelling_of_a_daemon_is_taken(endpoint: str) -> None:
-    assert DockerRuntime(name="box", endpoint=endpoint).endpoint == endpoint
-
-
-def test_a_daemon_says_what_every_exec_into_its_containers_is_told() -> None:
-    runtime = new(
-        DOCKER,
-        "box",
-        container="build-box",
-        exec_user="1000:100",
-        exec_env=["A=1", "B="],
-        exec_wrapper=["/w", "64"],
-        workdir="/srv",
-    )
-
-    assert isinstance(runtime, DockerRuntime)
-    assert runtime.exec_options() == (
-        ("user", "1000:100"),
-        ("env", "A=1"),
-        ("env", "B="),
-        ("exec", "/w"),
-        ("exec", "64"),
-    )
-    assert DockerRuntime(name="bare").exec_options() == ()
-    held = runtime.held()
-    assert (held["container"], held["exec_env"]) == ("build-box", ["A=1", "B="])
-    assert (
-        new(
-            DOCKER,
-            "box",
-            **{k: v for k, v in held.items() if k not in ("backend", "name")},
-        )
-        == runtime
-    )
-
-
-@pytest.mark.parametrize(
-    ("said", "why"),
-    [
-        ({"endpoint": "nowhere"}, "is not a docker endpoint"),
-        ({"tls_dir": "/certs"}, "require a tcp:// endpoint"),
-        ({"image": "a b"}, "invalid image"),
-        ({"run_args": ("\0",)}, "cannot contain newlines"),
-        ({"cpus": -1.0}, "cannot be negative"),
-        ({"max_tasks": -1}, "cannot be negative"),
-        ({"gpu_resource": "1bad"}, "invalid generic resource"),
-        ({"constraints": ("node.role",)}, "invalid constraint"),
-        ({"constraints": ("node.role==x\ny",)}, "invalid constraint"),
-        ({"nodes": {"-n": "gpu"}}, "invalid node host name"),
-        ({"nodes": {"n": "not a destination"}}, "is neither a saved ssh host"),
-        ({"name_prefix": "_team"}, "invalid name prefix"),
-        ({"name_prefix": "team/a"}, "invalid name prefix"),
-        ({"name_prefix": "t" * 55}, "longer than 54 characters"),
-        ({"made": IMPORTED}, "made must be typed"),
-    ],
-)
-def test_what_a_swarm_could_not_be_told_is_refused(
-    said: dict[str, Any], why: str
-) -> None:
-    with pytest.raises(ValueError, match=re.escape(why)):
-        SwarmRuntime(name="sw", **said)
-
-
-@pytest.mark.parametrize("prefix", ["t", "team-a", "Team_2", "t" * 54])
-@pytest.mark.parametrize("backend", [DOCKER, SWARM])
-def test_a_name_prefix_is_kept_as_it_was_written(backend: str, prefix: str) -> None:
-    runtime = new(backend, "box", name_prefix=prefix)
-
-    assert runtime.held()["name_prefix"] == prefix
-    assert new(backend, "box", name_prefix="").held()["name_prefix"] == ""
-
-
-def test_a_swarm_takes_constraints_and_nodes_it_can_reach() -> None:
-    runtime = SwarmRuntime(
-        name="sw",
-        constraints=("node.labels.gpu == true", "node.role!=manager"),
-        nodes={"n1": "gpu", "n2": "me@10.0.0.2:22"},
-        gpu_resource="NVIDIA-GPU",
-    )
-
-    assert runtime.held()["nodes"] == {"n1": "gpu", "n2": "me@10.0.0.2:22"}
-
-
-@pytest.mark.parametrize(
-    ("said", "why"),
-    [
-        ({"image": "a b"}, "invalid image"),
-        ({"run_args": ("\n",)}, "cannot contain newlines"),
-        ({"cpus": -1.0}, "cannot be negative"),
-        ({"memory": -1}, "cannot be negative"),
-        ({"max_containers": -1}, "cannot be negative"),
-        ({"workdir": "rel"}, "must be absolute or under"),
-        ({"made": IMPORTED}, "made must be typed"),
-    ],
-)
-def test_what_apple_containers_could_not_be_told_is_refused(
-    said: dict[str, Any], why: str
-) -> None:
-    with pytest.raises(ValueError, match=re.escape(why)):
-        AppleContainerRuntime(name="mac", **said)
-
-
-@pytest.mark.parametrize(
-    ("said", "why"),
-    [
-        ({"partition": "a b"}, "invalid partition"),
-        ({"account": "-x"}, "invalid account"),
-        ({"qos": "a,b"}, "invalid quality of service"),
-        ({"time": "soon"}, "invalid time"),
-        ({"time": "1:2:3:4"}, "invalid time"),
-        ({"constraint": "-x"}, "invalid constraint"),
-        ({"constraint": "a b"}, "invalid constraint"),
-        ({"python": "python3"}, "must be absolute or under ~/"),
-        ({"python": "/a\nb"}, "cannot contain newlines"),
-        ({"via": "ssh"}, "via must be srun or tcp"),
-        ({"run_args": ("\n",)}, "cannot contain newlines"),
-        ({"cpus": -1.0}, "cannot be negative"),
-        ({"memory": -1}, "cannot be negative"),
-        ({"max_jobs": -1}, "cannot be negative"),
-        ({"max_wait": -1}, "cannot be negative"),
-        ({"workdir": "rel"}, "must be absolute or under"),
-        ({"fallback": ("slurm:sl",)}, "cannot fall back to itself"),
-        ({"made": IMPORTED}, "made must be typed"),
-    ],
-)
-def test_what_a_slurm_cluster_could_not_be_told_is_refused(
-    said: dict[str, Any], why: str
-) -> None:
-    with pytest.raises(ValueError, match=re.escape(why)):
-        SlurmRuntime(name="sl", **said)
-
-
-@pytest.mark.parametrize(
-    "time", ["30", "30:00", "4:00:00", "1-0", "1-12", "1-12:30", "2-0:0:0", "UNLIMITED"]
-)
-def test_a_slurm_time_is_any_time_sbatch_takes(time: str) -> None:
-    assert SlurmRuntime(name="sl", time=time).time == time
-
-
-def test_a_slurm_cluster_takes_what_its_jobs_are_submitted_under() -> None:
-    runtime = SlurmRuntime(
-        name="sl",
-        partition="cpu_short",
-        account="team.a",
-        qos="normal",
-        time="4:00:00",
-        constraint="gpu&(a100|h100)",
-        python="~/.local/bin/python3.12",
-        via="tcp",
-        run_args=("--exclusive",),
-        max_jobs=8,
-        max_wait=600,
-    )
-
-    assert (
-        new(
-            SLURM,
-            "sl",
-            **{
-                key: value
-                for key, value in runtime.held().items()
-                if key not in ("backend", "name")
-            },
-        )
-        == runtime
-    )
-    assert runtime.held()["backend"] == SLURM
-
-
-def test_a_runtime_is_written_down_with_its_backend_and_every_field() -> None:
-    held = DockerRuntime(name="box", gpus=("0",), fallback=("ssh:gpu",)).held()
-
-    assert held["backend"] == DOCKER
-    assert held["gpus"] == ["0"]
-    assert held["fallback"] == ["ssh:gpu"]
-    assert held["name"] == "box"
-
-
-# -------------------------------------------------------------------------------- new
-
-
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [
-        (SSH, SSHRuntime),
-        (DOCKER, DockerRuntime),
-        (SWARM, SwarmRuntime),
-        (APPLE_CONTAINER, AppleContainerRuntime),
-        (SLURM, SlurmRuntime),
-    ],
-)
-def test_a_runtime_is_made_of_whichever_backend(backend: str, kind: type) -> None:
-    fields = {"host": "h"} if backend == SSH else {}
-
-    assert isinstance(new(backend, "r", **fields), kind)
-
-
-def test_fields_are_taken_as_json_holds_them() -> None:
-    runtime = new(DOCKER, "box", cpus=2, memory=4.0, gpus=["0", 1], run_args=("--x",))
-
-    assert isinstance(runtime, DockerRuntime)
-    assert runtime.cpus == 2.0
-    assert runtime.memory == 4
-    assert runtime.gpus == ("0", "1")
-    assert new(SSH, "s", host="h", options={"A": 1}).held()["options"] == {"A": "1"}
-
-
-@pytest.mark.parametrize(
-    ("backend", "fields"),
-    [
-        ("ftp", {}),
-        (DOCKER, {"nope": 1}),
-        (DOCKER, {"cpus": "two"}),
-        (DOCKER, {"cpus": True}),
-        (DOCKER, {"memory": 1.5}),
-        (DOCKER, {"memory": "1"}),
-        (DOCKER, {"gpus": "0"}),
-        (DOCKER, {"image": 3}),
-        (SWARM, {"nodes": ["n"]}),
-    ],
-)
-def test_a_field_of_another_type_is_refused(
-    backend: str, fields: dict[str, Any]
-) -> None:
-    with pytest.raises(ValueError, match=r"runtime backend|unknown|cannot be"):
-        new(backend, "r", **fields)
+def ssh(name: str, **config: Any) -> Runtime:
+    """An ssh runtime, its config as the ssh driver keeps one."""
+    return new(SSH, name, **config)
 
 
 # ------------------------------------------------------------------------------ store
+
+
+def test_a_runtime_says_where_it_is_kept() -> None:
+    assert ssh("box", host="box.example").at == settings.where()
 
 
 def test_nothing_is_saved_until_something_is_written() -> None:
@@ -432,55 +62,88 @@ def test_nothing_is_saved_until_something_is_written() -> None:
 
 
 def test_a_runtime_written_down_is_read_back() -> None:
-    made = SSHRuntime(name="gpu", host="h", fallback=("docker:box",))
+    made = ssh("gpu", host="h", made=TYPED, workdir="/w", fallback=["docker:box"])
 
     assert add(made) == made
 
     assert find(SSH, "gpu") == made
     assert saved(SSH, "gpu")
-    assert written()["runtimes"]["ssh"]["gpu"]["host"] == "h"
-    assert "backend" not in written()["runtimes"]["ssh"]["gpu"]
+    assert written()["runtimes"]["ssh"]["gpu"] == {
+        "host": "h",
+        "made": TYPED,
+        "workdir": "/w",
+        "fallback": ["docker:box"],
+    }
 
 
 def test_a_runtime_cannot_be_added_twice() -> None:
-    add(SSHRuntime(name="gpu", host="h"))
+    add(ssh("gpu", host="h"))
 
     with pytest.raises(ValueError, match="already exists"):
-        add(SSHRuntime(name="gpu", host="other"))
+        add(ssh("gpu", host="other"))
 
 
 def test_writing_replaces_what_was_there() -> None:
-    add(SSHRuntime(name="gpu", host="h", user="a"))
+    add(ssh("gpu", host="h", user="a"))
 
-    write(SSHRuntime(name="gpu", host="h2"))
+    write(ssh("gpu", host="h2"))
 
-    assert find(SSH, "gpu") == SSHRuntime(name="gpu", host="h2")
+    assert find(SSH, "gpu") == ssh("gpu", host="h2")
 
 
 def test_writing_keeps_every_other_setting() -> None:
     settings.changes(lambda held: held.update(theme="dark", runtimes="junk"))
 
-    write(DockerRuntime(name="box"))
+    write(new(DOCKER, "box"))
 
     assert written()["theme"] == "dark"
-    assert find(DOCKER, "box") == DockerRuntime(name="box")
+    assert find(DOCKER, "box") == new(DOCKER, "box")
 
 
-def test_every_runtime_is_listed_by_backend_then_by_name() -> None:
-    write(DockerRuntime(name="b"))
-    write(DockerRuntime(name="a"))
-    write(SSHRuntime(name="z", host="h"))
-    write(AppleContainerRuntime(name="mac"))
-    write(SlurmRuntime(name="hpc"))
+def test_every_runtime_is_listed_by_driver_then_by_name() -> None:
+    write(new(DOCKER, "b"))
+    write(new(DOCKER, "a"))
+    write(ssh("z", host="h"))
+    write(new(APPLE_CONTAINER, "mac"))
+    write(new(SLURM, "hpc"))
+    write(new("e2b", "sb", template="base"))
 
-    assert [(one.backend, one.name) for one in runtimes()] == [
-        (SSH, "z"),
+    assert [(one.driver, one.name) for one in runtimes()] == [
+        (APPLE_CONTAINER, "mac"),
         (DOCKER, "a"),
         (DOCKER, "b"),
-        (APPLE_CONTAINER, "mac"),
+        ("e2b", "sb"),
         (SLURM, "hpc"),
+        (SSH, "z"),
     ]
     assert [one.name for one in runtimes(DOCKER)] == ["a", "b"]
+
+
+def test_an_entry_written_before_reads_unchanged_whatever_its_driver() -> None:
+    entries = {
+        "ssh": {
+            "gpu": {"host": "h", "port": 2222, "made": "imported", "workdir": "/w"}
+        },
+        "docker": {
+            "box": {"endpoint": "local", "gpus": ["0"], "fallback": ["ssh:gpu"]}
+        },
+        "toy": {"t": {"key": "value"}},
+    }
+    settings.changes(lambda held: held.update(runtimes=entries))
+
+    gpu, box, toy = find(SSH, "gpu"), find(DOCKER, "box"), find("toy", "t")
+
+    assert gpu == ssh("gpu", host="h", port=2222, made="imported", workdir="/w")
+    assert gpu is not None
+    assert gpu.made == IMPORTED
+    assert box is not None
+    assert (box.config, box.fallback) == (
+        {"endpoint": "local", "gpus": ["0"]},
+        ("ssh:gpu",),
+    )
+    assert toy is not None
+    assert toy.settings() == {"key": "value", "name": "t"}
+    assert written()["runtimes"] == entries
 
 
 @pytest.mark.parametrize(
@@ -503,23 +166,27 @@ def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
     )
 
     found = find(SSH, "gpu")
-    assert isinstance(found, SSHRuntime)
-    assert found == SSHRuntime(name="gpu", host="h", workdir="/w")
+    assert found == ssh("gpu", host="h", workdir="/w")
+    assert found is not None
     write(found)
     assert written()["runtimes"]["ssh"]["gpu"] == {
-        key: value
-        for key, value in found.held().items()
-        if key not in ("backend", "name")
+        "host": "h",
+        "workdir": "/w",
+        "fallback": [],
     }
-    assert not {"harness", "affinity"} & set(written()["runtimes"]["ssh"]["gpu"])
 
 
 def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
     settings.changes(
         lambda held: held.update(
             runtimes={
-                "ssh": {"broken": {"port": "x"}, "-bad": {"host": "h"}, "list": [1]},
+                "ssh": {
+                    "broken": {"workdir": "relative"},
+                    "-bad": {"host": "h"},
+                    "list": [1],
+                },
                 "docker": "not a mapping",
+                "local": {"x": {}},
             }
         )
     )
@@ -528,41 +195,44 @@ def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
     assert saved(SSH, "broken")
     assert find(SSH, "broken") is None
     assert find(SSH, "-bad") is None
+    assert find("local", "x") is None
 
 
-@pytest.mark.parametrize(("backend", "name"), [("ftp", "x"), (SSH, "-x")])
+@pytest.mark.parametrize(("driver", "name"), [("No_such", "x"), (SSH, "-x")])
 def test_asking_after_a_runtime_there_could_not_be_is_refused(
-    backend: str, name: str
+    driver: str, name: str
 ) -> None:
-    with pytest.raises(ValueError, match=r"runtime backend|invalid runtime name"):
-        saved(backend, name)
-    assert find(backend, name) is None
+    with pytest.raises(ValueError, match=r"env driver's id|invalid runtime name"):
+        saved(driver, name)
+    assert find(driver, name) is None
 
 
 def test_a_runtime_taken_away_is_gone() -> None:
-    write(DockerRuntime(name="box"))
-    write(DockerRuntime(name="keep"))
+    write(new(DOCKER, "box"))
+    write(new(DOCKER, "keep"))
+    write(new("e2b", "sb"))
 
     assert remove(DOCKER, "box") is True
     assert remove(DOCKER, "box") is False
+    assert remove("e2b", "sb") is True
     assert [one.name for one in runtimes()] == ["keep"]
-
-
-def test_a_runtime_naming_a_home_that_is_not_there_is_not_written() -> None:
-    with pytest.raises(ValueError, match="home directory not found"):
-        write(SSHRuntime(name="x", host="h", config="~nobody-at-all/cfg"))
-    with pytest.raises(ValueError, match="home directory not found"):
-        write(DockerRuntime(name="x", endpoint="tcp://h:1", tls_dir="~nobody-at-all/c"))
 
 
 # -------------------------------------------------------------------------- fallbacks
 
 
 def test_a_runtime_falls_back_to_its_own_list_in_order() -> None:
-    write(SSHRuntime(name="a", host="h", fallback=("docker:b", "swarm:c")))
+    write(ssh("a", host="h", fallback=["docker:b", "e2b:c"]))
 
-    assert fallbacks(SSH, "a") == ((DOCKER, "b"), (SWARM, "c"))
+    assert fallbacks(SSH, "a") == ((DOCKER, "b"), ("e2b", "c"))
     assert fallbacks(SSH, "missing") == ()
+
+
+def test_a_runtimes_workdir_is_its_own() -> None:
+    write(new("zz", "b", workdir="/w", key=1))
+
+    assert workdir_of("zz", "b") == "/w"
+    assert workdir_of("zz", "nope") == ""
 
 
 # ----------------------------------------------------------------- daemon_of / node_of
@@ -587,15 +257,35 @@ def test_a_daemons_certificates_are_said_beside_it(tmp_path: Path) -> None:
 
 
 def test_a_daemon_on_a_saved_ssh_host_is_dialled_as_that_host_is() -> None:
-    write(SSHRuntime(name="gpu", host="10.0.0.1", user="me", port=2222, proxy_jump="j"))
+    write(ssh("gpu", host="10.0.0.1", user="me", port=2222, proxy_jump="j"))
 
-    said = daemon_of("ssh:gpu")
-
-    assert said == Endpoint(
+    assert daemon_of("ssh:gpu") == Endpoint(
         host="ssh://me@10.0.0.1:2222", options=(("ProxyJump", "j"),)
     )
-    assert DockerRuntime(name="box", endpoint="ssh:gpu").daemon() == said
-    assert SwarmRuntime(name="sw", endpoint="ssh:gpu").daemon() == said
+
+
+def test_a_daemon_on_an_imported_ssh_host_is_dialled_through_its_config() -> None:
+    write(
+        ssh(
+            "lab",
+            alias="lab",
+            host="10.0.0.2",
+            config="/etc/cfg",
+            identity_file="/k",
+            options={"Compression": "yes"},
+            made=IMPORTED,
+        )
+    )
+
+    assert daemon_of("ssh:lab") == Endpoint(
+        host="ssh://lab",
+        options=(
+            ("F", "/etc/cfg"),
+            ("HostName", "10.0.0.2"),
+            ("IdentityFile", "/k"),
+            ("Compression", "yes"),
+        ),
+    )
 
 
 def test_a_daemon_on_an_ssh_host_that_is_not_saved_is_refused() -> None:
@@ -610,7 +300,7 @@ def test_a_daemon_that_does_not_read_is_refused(endpoint: str) -> None:
 
 
 def test_a_node_is_reached_as_the_ssh_host_saved_under_its_name() -> None:
-    write(SSHRuntime(name="gpu", host="h"))
+    write(ssh("gpu", host="h"))
 
     assert node_of("gpu") == "ssh:gpu"
     assert node_of("me@other:22") == "ssh://me@other:22"
@@ -647,93 +337,122 @@ def test_an_old_spelling_is_read_as_it_is_spelled_now(spec: str, said: str) -> N
 
 
 def test_a_saved_runtime_is_kept_as_it_was_spelled() -> None:
-    write(SSHRuntime(name="box", host="h"))
-    write(DockerRuntime(name="local"))
+    write(ssh("box", host="h"))
+    write(new(DOCKER, "local"))
 
     assert respelled("ssh@box/x") == "ssh@box/x"
     assert respelled("docker@local/x") == "docker@local/x"
+    assert SWARM in respelled("swarm@local/x")
 
 
-# ---------------------------------------------------------------- importing a config
+# ---------------------------------------------------------------- what a driver found
 
 
-def config_file(tmp_path: Path, said: str) -> Path:
-    at = tmp_path / "ssh_config"
-    at.write_text(said)
-    return at
+def offered(*aliases: str, config: str = "") -> list[dict[str, Any]]:
+    """Hosts of an ssh config, as the ssh driver's `discover` offers them."""
+    import re
+
+    return [
+        {
+            "name": re.sub(r"[^A-Za-z0-9._-]", "-", alias).lstrip("._-"),
+            "alias": alias,
+            "config": config,
+            "made": IMPORTED,
+        }
+        for alias in aliases
+    ]
 
 
-def test_every_host_of_a_config_is_imported_under_its_alias(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host gpu box.lan\n  User me\nHost *\n  Port 22\n")
+def test_every_host_offered_is_imported_under_its_alias() -> None:
+    made = imports(SSH, offered("gpu", "box.lan", config="/etc/cfg"))
 
-    made = imports(at)
-
-    assert [(one.name, one.alias, one.made) for one in made] == [
+    assert [(one.name, one.config["alias"], one.made) for one in made] == [
         ("gpu", "gpu", IMPORTED),
         ("box.lan", "box.lan", IMPORTED),
     ]
-    assert made[0].config == str(at.resolve())
+    assert made[0].config["config"] == "/etc/cfg"
     assert [one.name for one in runtimes(SSH)] == ["box.lan", "gpu"]
 
 
-def test_a_host_whose_alias_is_no_name_is_called_something_that_is(
-    tmp_path: Path,
-) -> None:
-    at = config_file(tmp_path, "Host my+host _x\n")
-
-    assert [one.name for one in imports(at)] == ["my-host", "x"]
-
-
-def test_only_the_hosts_asked_for_are_imported(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a b\n")
-
-    assert [one.name for one in imports(at, ["b"])] == ["b"]
+def test_only_those_asked_for_are_imported_by_name_or_alias() -> None:
+    assert [one.name for one in imports(SSH, offered("a", "b"), ["b"])] == ["b"]
+    assert [one.name for one in imports(SSH, offered("c+d"), ["c-d"])] == ["c-d"]
     assert find(SSH, "a") is None
 
 
-def test_a_host_the_config_does_not_name_is_refused(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a\n")
+def test_any_driver_found_is_imported_under_the_name_it_gave() -> None:
+    (made,) = imports("toy", [{"name": "t1", "key": "v"}])
 
-    with pytest.raises(ValueError, match="has no host c"):
-        imports(at, ["c"])
+    assert made == new("toy", "t1", key="v")
+    assert written()["runtimes"]["toy"]["t1"] == {"key": "v", "fallback": []}
 
 
-def test_importing_again_leaves_what_is_there_unless_asked_to_update(
-    tmp_path: Path,
-) -> None:
-    at = config_file(tmp_path, "Host a\n")
-    imports(at)
-    write(
-        SSHRuntime(
-            name="a", alias="a", made=IMPORTED, workdir="/w", fallback=("docker:d",)
+def test_an_import_never_writes_over_one_that_says_not_how_it_was_made() -> None:
+    settings.changes(
+        lambda held: held.update(runtimes={"ssh": {"a": {"host": "by-hand"}}})
+    )
+
+    assert imports(SSH, offered("a"), update=True) == []
+    assert find(SSH, "a") == ssh("a", host="by-hand")
+
+
+def test_one_found_under_no_name_at_all_is_passed_over() -> None:
+    assert [one.name for one in imports("toy", [{"key": 1}, {"name": "t"}])] == ["t"]
+
+
+def test_a_daemon_on_an_ssh_host_ssh_would_read_as_a_flag_is_refused() -> None:
+    settings.changes(
+        lambda held: held.update(
+            runtimes={
+                "ssh": {
+                    "bad": {"host": "-oProxyCommand=x"},
+                    "opt": {"host": "h", "options": {"-o": "x"}},
+                }
+            }
         )
     )
 
-    assert imports(at) == []
-    (updated,) = imports(at, update=True)
+    with pytest.raises(ValueError, match="is not a docker endpoint"):
+        daemon_of("ssh:bad")
+    with pytest.raises(ValueError, match="invalid option"):
+        daemon_of("ssh:opt")
+
+
+def test_one_not_found_is_refused() -> None:
+    with pytest.raises(ValueError, match="found no c"):
+        imports(SSH, offered("a"), ["c"])
+
+
+def test_a_host_offered_under_no_name_is_refused_by_name() -> None:
+    assert imports(SSH, offered("+++")) == []
+    with pytest.raises(ValueError, match="has no name"):
+        imports(SSH, offered("+++"), ["+++"])
+
+
+def test_importing_again_leaves_what_is_there_unless_asked_to_update() -> None:
+    imports(SSH, offered("a"))
+    write(ssh("a", alias="a", made=IMPORTED, workdir="/w", fallback=["docker:d"]))
+
+    assert imports(SSH, offered("a", config="/c")) == []
+    (updated,) = imports(SSH, offered("a", config="/c"), update=True)
 
     assert updated.workdir == "/w"
     assert updated.fallback == ("docker:d",)
-    assert updated.config == str(at.resolve())
+    assert updated.config["config"] == "/c"
 
 
-def test_an_import_never_writes_over_a_runtime_typed_in(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a\n")
-    write(SSHRuntime(name="a", host="typed"))
+def test_an_import_never_writes_over_a_runtime_typed_in() -> None:
+    write(ssh("a", host="typed", made=TYPED))
 
-    assert imports(at, update=True) == []
+    assert imports(SSH, offered("a"), update=True) == []
     with pytest.raises(ValueError, match="was typed in"):
-        imports(at, ["a"], update=True)
-    assert find(SSH, "a") == SSHRuntime(name="a", host="typed")
+        imports(SSH, offered("a"), ["a"], update=True)
+    assert find(SSH, "a") == ssh("a", host="typed", made=TYPED)
 
 
-def test_two_hosts_that_would_share_a_name_import_once(tmp_path: Path) -> None:
-    at = config_file(tmp_path, "Host a+b a-b\n")
-
-    assert [one.alias for one in imports(at)] == ["a+b"]
+def test_two_hosts_that_would_share_a_name_import_once() -> None:
+    assert [one.config["alias"] for one in imports(SSH, offered("a+b", "a-b"))] == [
+        "a+b"
+    ]
     with pytest.raises(ValueError, match="is imported as a-b"):
-        imports(at, ["a+b", "a-b"])
-
-
-def test_a_backends_list_is_what_an_environment_may_name() -> None:
-    assert BACKENDS == (SSH, DOCKER, SWARM, APPLE_CONTAINER, SLURM)
+        imports(SSH, offered("a+b", "a-b"), ["a+b", "a-b"])

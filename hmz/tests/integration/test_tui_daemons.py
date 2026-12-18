@@ -12,12 +12,10 @@ import asyncio
 import contextlib
 import json
 import os
-import shutil
 import signal
 import tarfile
 import threading
 import tomllib
-from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
@@ -25,27 +23,28 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz import config, where
-from hmz.coganchor.machines import sshconfig
-from hmz.daemon import link
+from hmz import where
+from hmz.model import machines
+from hmz.places import config
+from hmz.reach import link
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
-from hmz.tui import Humanize, pick
-from hmz.tui.pick import (
-    Acts,
+from hmz.tui import Humanize
+from hmz.tui.pick import calls, daemons
+from hmz.tui.pick.daemons import (
     Batching,
     Confirming,
     Daemoning,
-    Epics,
-    Exporting,
-    Installs,
     Naming,
-    RemoteEpics,
     Revealed,
     Secreted,
     Secrets,
-    Starting,
 )
+from hmz.tui.pick.epics import Epics
+from hmz.tui.pick.questions import Installs
+from hmz.tui.pick.remote import RemoteEpics, Starting
+from hmz.tui.pick.runs import Exporting
+from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts
 from tests.homes import homed
 from tests.integration.doubles_daemon import ASKS
@@ -55,6 +54,8 @@ from tests.integration.doubles_tui import (
     PATIENCE,
     RUNS,
     SIZE,
+    contains_wrapped,
+    install_claude,
     leaves,
     on,
     onto,
@@ -67,6 +68,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    wrapped,
 )
 
 if TYPE_CHECKING:
@@ -91,6 +93,7 @@ def host(
     far = tmp_path / "far"
     far.mkdir()
     found = faked(far, monkeypatch)
+    install_claude(found.home / ".local" / "bin")
     # Written there as a run there writes it: under that machine's own home.
     project = found.home / "project"
     project.mkdir()
@@ -154,10 +157,10 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         # Its epics, by `@<name>`.
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "Epics on box", "tidy the far project", "ralph")
+        await wrapped(pilot, "Epics on box", "tidy the far project", "ralph")
         # Said to be of no folder, never by the directory made for it (Section 17.3.1.1).
         said = await shows(pilot, "No folder · nowhere at all")
-        assert "tmpab12cd34" not in said
+        assert not contains_wrapped(said, made.name)
         pilot.app.save_screenshot("epics-box.svg", str(tmp_path))
 
         # And one brought here from its menu.
@@ -171,7 +174,7 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         await pilot.press(*f"{out}/", "enter")
         await pilot.click("#act-done")
         await on(pilot, RemoteEpics)
-        await shows(pilot, ".hmzepic")
+        await wrapped(pilot, ".hmzepic")
         (bundle,) = out.iterdir()
         with tarfile.open(bundle) as archive:
             assert any(name.endswith("epic.jsonl") for name in archive.getnames())
@@ -226,14 +229,14 @@ async def test_a_question_goes_once_its_daemon_no_longer_asks(host: Host) -> Non
     Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
-        pick.remotes().connect("box")
+        calls.remotes().connect("box")
         # Over whatever is on the screen: here, the prompt.
         await on(pilot, Installs)
-        pick.remotes().answer("box", False)
+        calls.remotes().answer("box", False)
         await until(
             pilot, lambda: not isinstance(pilot.app.screen, Installs), "it to go"
         )
-        assert pick.remotes().state("box")["state"] == "failed"
+        assert calls.remotes().state("box")["state"] == "failed"
         assert not host.installed()
 
 
@@ -268,6 +271,35 @@ async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
         assert Hmz().settings.details
 
 
+async def test_a_batch_this_machines_daemon_refuses_to_read_is_written_nowhere(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Hmz().settings.detailing(on=True)
+    real = vars(calls)["_rpc"]
+
+    def answers(daemon: str, method: str, *args: Any, **kwargs: Any) -> Any:
+        if daemon == calls.LOCAL_DAEMON and method == "settings.get":
+            raise OSError("the settings could not be read")
+        return real(daemon, method, *args, **kwargs)
+
+    monkeypatch.setattr(calls, "_rpc", answers)
+    monkeypatch.setattr(daemons, "_rpc", answers)
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        await pilot.click("#act-batch")
+        await on(pilot, Batching)
+        await picks(pilot, "daemon:box", "on")
+        await pilot.click("#act-done")
+        await on(pilot, Adjusts)
+        await shows(pilot, "the settings could not be read")
+
+    with homed(host.humanize):
+        assert not Hmz().settings.details
+
+
 async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
@@ -277,7 +309,7 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     with homed(host.humanize):
         Hmz().settings.back_up_to([{"name": "far", "url": "file:///far.git"}])
         Hmz().nous.write("claude/opus", tries=2)
-        store.add(store.new("ssh", "gpu", host="gpu.example"))
+        store.add(machines.new("ssh", "gpu", host="gpu.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings")
@@ -330,7 +362,7 @@ async def test_an_epic_is_started_on_another_daemon_and_steered_here(
         await opened(pilot)
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "tidy the far project")
+        await wrapped(pilot, "tidy the far project")
 
         await pilot.press("n")
         await on(pilot, Starting)
@@ -377,7 +409,7 @@ async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
     project = host.home / "project"
 
     def starts() -> dict[str, Any]:
-        with pick.remotes().client("box") as client:
+        with calls.remotes().client("box") as client:
             return client.call(
                 "chat.start",
                 {"workspace": str(project), "agent": RUNS, "task": "hi far"},
@@ -390,9 +422,9 @@ async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
         made = await asyncio.to_thread(starts)
         await typed(pilot, "/epics @box")
         await on(pilot, RemoteEpics)
-        await shows(pilot, "hi far")
+        await wrapped(pilot, "hi far")
         # A chat going there is no epic of that daemon, and is listed as a chat to follow.
-        await shows(pilot, " · chat")
+        await wrapped(pilot, " · chat")
         await _menu(pilot, str(made["chat"]))
         assert "export" not in screen(pilot.app)
         await onto(pilot, "follow")
@@ -422,7 +454,7 @@ async def test_chat_while_another_daemons_epic_is_followed_is_this_machines(
         Hmz(project).settings.remember(OWN, {}, budget={"cost": 1.0})
 
     def held() -> list[str]:
-        with pick.remotes().client("box") as client:
+        with calls.remotes().client("box") as client:
             listed = client.call("hosts.list", {}, seconds=PATIENCE)
         return [str(one["slot"]) for one in listed["held"]]
 
@@ -519,10 +551,10 @@ async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
     del asking
     stand_in(tmp_path, monkeypatch)
     held = _Gated()
-    monkeypatch.setattr(pick, "remotes", lambda: held)
+    monkeypatch.setattr(calls, "remotes", lambda: held)
     following = threading.Event()
 
-    def remote(*_args: object) -> object:
+    def remote(*_args: object, **_kwargs: object) -> object:
         following.wait(PATIENCE)
         raise OSError("box went away")
 
@@ -588,7 +620,7 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
             return super().call(method, *args, **kwargs)
 
     held = Slow()
-    monkeypatch.setattr(pick, "remotes", lambda: held)
+    monkeypatch.setattr(calls, "remotes", lambda: held)
     Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
 
     def emptied(sheet: RemoteEpics) -> None:
@@ -619,18 +651,12 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
 def ssh_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> None:
     """The stand-in `claude` here, and an ssh config in the test's own home naming two hosts."""
     del asking
-    if shutil.which("ssh") is None:
-        pytest.skip("needs ssh -G")
     stand_in(tmp_path, monkeypatch)
     at = Path.home() / ".ssh" / "config"
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(
         "Host gpu\n  HostName gpu.example\n  User me\n  Port 2222\n"
         "Host box\n  HostName box.example\n"
-    )
-    # `ssh -G` reads the home of the account, not `HOME`: told the test's config instead.
-    monkeypatch.setattr(
-        sshconfig, "resolve", partial(sshconfig.resolve, flags=("-F", str(at)))
     )
 
 
@@ -640,7 +666,7 @@ def _written() -> dict[str, dict[str, Any]]:
     return {one.pop("name"): one for one in held["daemons"]}
 
 
-#: A secret of another machine's daemon, as `hmz daemon secrets generate` writes one.
+#: A secret of another machine's daemon, as `hmz secret create` writes one.
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 
@@ -768,8 +794,8 @@ def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> _S
     del asking
     stand_in(tmp_path, monkeypatch)
     held = _Secrets()
-    # The one call every page of the interface makes, which a name of the module holds.
-    real = vars(pick)["_rpc"]
+    # The one call every page of the interface makes, which the daemons page holds by name.
+    real = vars(daemons)["_rpc"]
 
     def answers(
         daemon: str,
@@ -777,11 +803,11 @@ def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> _S
         params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> Any:
-        if daemon == pick.LOCAL_DAEMON and method.startswith("secrets."):
+        if daemon == calls.LOCAL_DAEMON and method.startswith("secrets."):
             return held(method, params or {})
         return real(daemon, method, params, **kwargs)
 
-    monkeypatch.setattr(pick, "_rpc", answers)
+    monkeypatch.setattr(daemons, "_rpc", answers)
     return held
 
 

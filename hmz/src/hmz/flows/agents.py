@@ -21,28 +21,42 @@ whatever the harness underneath could do. A role typed as one harness's own prot
 Everything here but the enums, :class:`Rule` and its three makers, :class:`Permission`,
 :class:`Budget`, :class:`Graceful` and :class:`Usage` is a protocol for a type checker. What a
 flow is handed at run time is the runtime's own object, shaped however is fastest, and answers
-to these structurally.
+to these structurally. :class:`HarnessKind`, :class:`Budget`, :class:`Graceful` and
+:class:`Usage` are written in :mod:`hmz.model`, where a frontend names them without the flow
+API, and are the very classes found here.
 """
 
 from __future__ import annotations
 
-import datetime
 import functools
 import itertools
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, cast, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Literal,
+    Protocol,
+    Self,
+    cast,
+    overload,
+)
 
 import pydantic
+
+from hmz.model.budget import Budget, Graceful, Usage
+from hmz.model.kinds import HarnessKind
 
 from .collecting import RoleCollection
 from .engine import registered
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
-    from hmz.coganchor.faking import ReflectiveTool
+    from hmz.model.reflective import ReflectiveTool
 
     from .asking import Block
     from .envs import Env, Machine
@@ -89,11 +103,13 @@ __all__ = [
     "CodexAgent",
     "CursorAgent",
     "DeepSeekHarnessAgent",
+    "DevinAgent",
     "ForkAgentMixin",
     "ForkInPlaceAgentMixin",
     "GoalCommandAgentMixin",
     "Graceful",
     "GrokBuildAgent",
+    "HarnessAgent",
     "HarnessKind",
     "InteractiveAgentMixin",
     "KimiCodeAgent",
@@ -120,29 +136,6 @@ __all__ = [
     "deny",
     "read_only",
 ]
-
-
-class HarnessKind(StrEnum):
-    """Which coding agent CLI an agent is -- or `litellm`, a model -- by the name `-a` gives it."""
-
-    CLAUDE = "claude"
-    CODEX = "codex"
-    CURSOR_AGENT = "cursor-agent"
-    OPENCODE = "opencode"
-    MIMO = "mimo"
-    MCODE = "mcode"
-    QWEN = "qwen"
-    KIMI = "kimi"
-    GROK = "grok"
-    PI = "pi"
-    OMP = "omp"
-    AGY = "agy"
-    DSH = "dsh"
-    #: A model called directly, one chat completion a turn over the session's history: no
-    #: CLI, no tools, no filesystem, and so no environment -- `env` on its turns is None.
-    LITELLM = "litellm"
-    #: A CLI somebody added by hand, driven over the Agent Client Protocol.
-    ACP = "acp"
 
 
 #: How far each access reaches, so that the three order the way they widen.
@@ -254,7 +247,7 @@ def read_only(path: str) -> Rule:
 
 
 def deny(path: str) -> Rule:
-    """A rule that keeps `path` from being touched at all."""
+    """A rule that keeps `path` from being read or written; under Landlock, not its metadata."""
     return Rule(path, Access.NONE)
 
 
@@ -286,15 +279,28 @@ type _Laid = tuple[str, ...]
 class Permission:
     """What an agent may touch: a preset, the network, and rules over them path by path.
 
-    The preset is where the rules start -- `read-only` reads the whole machine,
+    The preset is where the rules start -- `read-only` grants reads from `/`,
     `workspace-write` writes the workdir besides, `danger-full-access` writes everything --
     and `granular` follows it. Each rule matches its path and everything beneath it, and the
-    last that matches a path decides it; a path no rule matches is not touched at all. A
-    session that may write its workdir may write the temporary directories as well, and
+    last that matches a path decides it; a path no rule matches is neither read nor written.
+    A session that may write its workdir may write the temporary directories as well, and
     whatever the rules say, a harness keeps its own state, its sign-in and its temporary
     files. `network` is the network, the harness's own web search and fetching included, and
-    is independent of the rules. Left alone, an agent may change its workdir, read the rest
-    of the machine, and go online.
+    is independent of the rules. By default an agent may write its workdir, read
+    elsewhere and go online, subject to the fence's exclusions.
+
+    On each machine the fence excludes Humanize's credential stores, daemon secrets,
+    run records and cache from broad grants. The selected sign-in and this session's
+    own paths remain available. Landlock withdraws writes above protected stores while
+    keeping private scratch and independent deeper writes. Linux `auto` prefers
+    bubblewrap when needed to keep a requested write or when Landlock cannot list
+    an ancestor. With Landlock pinned or the only option, hmz names withdrawn
+    writes and their stores once per session, even for fenced Full access.
+
+    Landlock requires ABI 3 or later to prevent truncation. It leaves metadata
+    subject to the harness user's permissions. Even on read-only or denied paths
+    the agent can read metadata and change the mode, owner, times and extended
+    attributes wherever that user can.
 
     Whatever is granted, an agent's actions are never put to anybody for approval: every
     harness runs with approvals bypassed, or where a managed policy refuses that, in the most
@@ -438,110 +444,6 @@ def _held(
     if any(path[: len(one)] == one and len(one) >= depth for one in granted):
         return Access.WRITE
     return found
-
-
-class Graceful(pydantic.BaseModel):
-    """Which of a budget's limits let the turn under way when it is reached finish.
-
-    Each limit is graceful on its own: a limit that is graceful lets the turn under way finish
-    when it is reached, and one that is not cuts the turn off at once, whatever the others do.
-
-    Attributes:
-      duration: Whether reaching the duration lets the turn finish.
-      cost: Whether reaching the cost lets the turn finish.
-      output_tokens: Whether reaching the output tokens lets the turn finish.
-    """
-
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
-
-    duration: bool = True
-    cost: bool = True
-    output_tokens: bool = True
-
-
-class Budget(pydantic.BaseModel):
-    """How much a run, a flow call or one turn may spend before it is stopped.
-
-    At least one limit is set. A flow's effective budget is the tighter of its own and what
-    remains of its caller's: `duration` is a deadline shared by everything under it, while
-    cost and tokens spent anywhere under a flow count against every flow above it.
-
-    `Budget(cost=math.inf)` is what "unlimited" is written as, and survives `model_dump_json`
-    and `model_validate_json`, infinity being written as the string `"Infinity"`.
-
-    Attributes:
-      duration: How long it may take, counted from when it started.
-      cost: How much it may spend, in USD.
-      output_tokens: How many tokens its agents may write.
-      graceful: Whether the turn under way when a limit is reached is let finish before the
-        flow is stopped, or is interrupted at once: one flag for every limit, or a
-        :class:`Graceful` with one apiece -- which, its three flags agreeing, is read as the
-        one flag they agree on.
-
-    Raises:
-      pydantic.ValidationError: If no limit is set, or one is negative.
-    """
-
-    model_config = pydantic.ConfigDict(
-        frozen=True, extra="forbid", ser_json_inf_nan="strings"
-    )
-
-    duration: datetime.timedelta | None = pydantic.Field(
-        default=None, ge=datetime.timedelta(0)
-    )
-    cost: float | None = pydantic.Field(default=None, ge=0)
-    output_tokens: int | None = pydantic.Field(default=None, ge=0)
-    graceful: bool | Graceful = True
-
-    @pydantic.field_validator("graceful")
-    @classmethod
-    def _agreeing(
-        cls,
-        graceful: bool | Graceful,  # noqa: FBT001 -- the field, as pydantic hands it on
-    ) -> bool | Graceful:
-        if not isinstance(graceful, Graceful):
-            return graceful
-        flags = {graceful.duration, graceful.cost, graceful.output_tokens}
-        return flags.pop() if len(flags) == 1 else graceful
-
-    @pydantic.model_validator(mode="after")
-    def _limits_something(self) -> Self:
-        if self.duration is None and self.cost is None and self.output_tokens is None:
-            raise ValueError(
-                "a budget sets at least one of duration, cost, output_tokens"
-            )
-        return self
-
-    @property
-    def graces(self) -> Graceful:
-        """`graceful` with one flag apiece for each limit, whichever way it was given."""
-        graceful = self.graceful
-        if isinstance(graceful, Graceful):
-            return graceful
-        return _GRACEFUL if graceful else _HARD
-
-
-#: What `Budget.graces` is for a budget whose one flag says it for every limit.
-_GRACEFUL = Graceful()
-_HARD = Graceful(duration=False, cost=False, output_tokens=False)
-
-
-class Usage(pydantic.BaseModel):
-    """What has been spent so far.
-
-    Attributes:
-      duration: How long the agents spent taking turns.
-      cost: What the turns cost, in USD.
-      output_tokens: How many tokens the agents wrote.
-    """
-
-    model_config = pydantic.ConfigDict(
-        frozen=True, extra="forbid", ser_json_inf_nan="strings"
-    )
-
-    duration: datetime.timedelta = datetime.timedelta(0)
-    cost: float = 0.0
-    output_tokens: int = 0
 
 
 class Session(Protocol):
@@ -781,7 +683,7 @@ class Outworlder(Agent, Protocol):
 
     @property
     def away(self) -> bool:
-        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz exec`."""
+        """Whether nobody is there to answer: `/afk` is on, or the run is `hmz run`."""
         ...
 
     def on_outworlder_run(
@@ -989,8 +891,30 @@ class SupervisedAgentMixin(
 # ---------------------------------------------------------------------- the harnesses
 
 
+class HarnessAgent(Agent, Protocol):
+    """An agent of one harness, and of no other: the harness driver `driver` names.
+
+    A role typed as a subclass of it setting `driver` to a harness driver's id takes only that
+    harness: another on `-a` is refused before the run starts, and a caller passing an agent
+    of another harness raises :class:`~hmz.flows.CapabilityMissing`. It may be declared only
+    with the agent mixins the driver says it serves -- its `hmz.toml`'s `agent-mixins` -- and a
+    driver nobody has installed is refused as the flow is read::
+
+        class Coder(HarnessAgent, ForkAgentMixin, SteeringAgentMixin):
+            driver = "my-cli"
+
+    Each of Humanize's own harnesses is one, with every mixin it serves: :class:`ClaudeCodeAgent`
+    is `driver = "claude"`, and so on.
+
+    Attributes:
+      driver: The harness driver's id, as `-a <role>=<id>/...` names it.
+    """
+
+    driver: ClassVar[str] = ""
+
+
 class ClaudeCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkAgentMixin,
     GoalCommandAgentMixin,
@@ -1004,9 +928,11 @@ class ClaudeCodeAgent(
 ):
     """Claude Code, with everything it can do."""
 
+    driver: ClassVar[str] = "claude"
+
 
 class CodexAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -1018,44 +944,56 @@ class CodexAgent(
 ):
     """Codex, with everything it can do."""
 
+    driver: ClassVar[str] = "codex"
+
 
 class CursorAgent(
-    Agent,
+    HarnessAgent,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
 ):
     """Cursor Agent, with everything it can do."""
 
+    driver: ClassVar[str] = "cursor-agent"
 
-class OpenCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class OpenCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """opencode, with everything it can do."""
 
+    driver: ClassVar[str] = "opencode"
 
-class MiMoCodeAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class MiMoCodeAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """MiMo Code, with everything it can do."""
+
+    driver: ClassVar[str] = "mimo"
 
 
 class MiniMaxCodeAgent(
-    Agent,
+    HarnessAgent,
     SubagentStartHookAgentMixin,
     SubagentStopHookAgentMixin,
     Protocol,
 ):
     """MiniMax Code, with everything it can do."""
 
+    driver: ClassVar[str] = "mcode"
+
 
 class QwenCodeAgent(
-    Agent,
+    HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
     Protocol,
 ):
     """Qwen Code, with everything it can do."""
 
+    driver: ClassVar[str] = "qwen"
+
 
 class KimiCodeAgent(
-    Agent,
+    HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
     SteeringAgentMixin,
@@ -1065,8 +1003,10 @@ class KimiCodeAgent(
 ):
     """Kimi Code, with everything it can do."""
 
+    driver: ClassVar[str] = "kimi"
 
-class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.
@@ -1077,9 +1017,11 @@ class GrokBuildAgent(Agent, ForkInPlaceAgentMixin, Protocol):
     :class:`~hmz.flows.HarnessUnrecoverable`, whose message names which.
     """
 
+    driver: ClassVar[str] = "grok"
+
 
 class PiAgent(
-    Agent,
+    HarnessAgent,
     ForkInPlaceAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
@@ -1087,9 +1029,11 @@ class PiAgent(
 ):
     """pi, with everything it can do."""
 
+    driver: ClassVar[str] = "pi"
+
 
 class OhMyPiAgent(
-    Agent,
+    HarnessAgent,
     ForkInPlaceAgentMixin,
     SteeringAgentMixin,
     AskUserHookAgentMixin,
@@ -1097,46 +1041,141 @@ class OhMyPiAgent(
 ):
     """Oh My Pi, with everything it can do."""
 
+    driver: ClassVar[str] = "omp"
 
-class AntigravityAgent(Agent, Protocol):
+
+class AntigravityAgent(HarnessAgent, Protocol):
     """Antigravity, with everything it can do."""
 
+    driver: ClassVar[str] = "agy"
 
-class DeepSeekHarnessAgent(Agent, GoalCommandAgentMixin, Protocol):
+
+class DeepSeekHarnessAgent(HarnessAgent, GoalCommandAgentMixin, Protocol):
     """DeepSeek Harness, with everything it can do."""
 
+    driver: ClassVar[str] = "dsh"
 
-class LiteLLMAgent(Agent, ForkAgentMixin, Protocol):
+
+class DevinAgent(HarnessAgent, Protocol):
+    """Devin CLI, with everything it can do."""
+
+    driver: ClassVar[str] = "devin"
+
+
+class LiteLLMAgent(HarnessAgent, ForkAgentMixin, Protocol):
     """A model called through litellm, with everything it can do: its turns take no `env`.
 
     Its tools are the flow's own alone, offered as functions its completions call and run in
     the flow's process; it has no shell, so no `clis`.
     """
 
+    driver: ClassVar[str] = "litellm"
 
-class AcpAgent(Agent, ForkInPlaceAgentMixin, Protocol):
+
+class AcpAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
     """A CLI added by hand, known by the protocol it speaks, with everything that serves."""
 
+    driver: ClassVar[str] = "acp"
 
-#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes: `mcp` everywhere, each
-#: harness being handed the flow's tools as MCP servers or, on litellm, as functions its chat
-#: completions call; and `cli` wherever there is a shell to run a program in, which is
-#: everywhere but litellm.
-REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = (
-    MappingProxyType(
-        {
-            kind: frozenset[Literal["mcp", "cli"]](
-                ("mcp",) if kind is HarnessKind.LITELLM else ("cli", "mcp")
-            )
-            for kind in HarnessKind
-        }
+
+class _Harnessed[V](Mapping[HarnessKind, V]):
+    """A table of every harness, as its driver says: what is written here, else asked.
+
+    Iterating it, and its length, are Humanize's own harnesses alone; looking up a harness
+    not written here asks the engine what that harness driver's `hmz.toml` says, and a
+    harness no driver answers is a `KeyError` as in any table.
+    """
+
+    def __init__(
+        self,
+        own: Mapping[HarnessKind, V],
+        made: Callable[[HarnessKind], V | None],
+        every: Iterable[HarnessKind] = (),
+    ) -> None:
+        self._own = MappingProxyType(dict(own))
+        self._made = made
+        self._every = tuple(every) or tuple(self._own)
+
+    def __getitem__(self, kind: HarnessKind | str) -> V:
+        held = self._own.get(cast("HarnessKind", kind))
+        if held is not None:
+            return held
+        try:
+            harness = HarnessKind(kind)
+        except ValueError:
+            raise KeyError(kind) from None
+        made = self._made(harness)
+        if made is None:
+            raise KeyError(kind)
+        return made
+
+    def __iter__(self) -> Iterator[HarnessKind]:
+        return iter(self._every)
+
+    def __len__(self) -> int:
+        return len(self._every)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({list(self._every)!r})"
+
+
+def _said(kind: HarnessKind) -> tuple[frozenset[type], frozenset[str]] | None:
+    """What a harness driver's `hmz.toml` says it serves, as the engine reads it, or None."""
+    asked = getattr(registered(), "harness", None)
+    return asked(str(kind)) if asked is not None else None
+
+
+def _modes(kind: HarnessKind) -> frozenset[Literal["mcp", "cli"]] | None:
+    said = _said(kind)
+    if said is None:
+        return None
+    return frozenset[Literal["mcp", "cli"]](
+        one for one in said[1] if one in ("mcp", "cli")
     )
+
+
+#: The protocol made for each harness driver asked about, by its id and what it serves.
+_MADE: dict[tuple[str, frozenset[type]], type] = {}
+
+
+def _protocol(kind: HarnessKind) -> type | None:
+    said = _said(kind)
+    if said is None:
+        return None
+    key = (str(kind), said[0])
+    made = _MADE.get(key)
+    if made is None:
+        bases = tuple(sorted(said[0], key=lambda one: one.__name__))
+        made = _MADE[key] = cast(
+            "type",
+            cast("Any", type(HarnessAgent))(
+                f"HarnessAgent[{kind}]",
+                (HarnessAgent, *bases, Protocol),
+                {
+                    "__doc__": f"The {kind} harness, with everything it can do.",
+                    "__module__": __name__,
+                    "driver": str(kind),
+                },
+            ),
+        )
+    return made
+
+
+#: The modes of :class:`~hmz.flows.ReflectiveTool` each harness takes, as its harness
+#: driver's `hmz.toml` says in `reflective`: `mcp` for the flow's tools handed over as MCP
+#: servers or, to a model called directly, as functions its chat completions call; `cli`
+#: wherever there is a shell to run a program in.
+REFLECTIVE_MODES: Mapping[HarnessKind, frozenset[Literal["mcp", "cli"]]] = _Harnessed(
+    {}, _modes, HarnessKind
 )
 
 #: Each harness's own protocol, which is what a role typed as it asks for: that harness, and
 #: every mixin it serves. A CLI added by hand is known by the protocol it speaks and nothing
-#: else, so it is an `AcpAgent`.
-HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
+#: else, so it is an `AcpAgent`. Humanize's own are the protocols written above, whose mixins
+#: are what each built-in driver's `hmz.toml` names in `agent-mixins` -- tests hold the two
+#: to each other; any other driver's is a :class:`HarnessAgent` made with the mixins its
+#: `agent-mixins` names.
+HARNESS_AGENTS: Mapping[HarnessKind, type] = _Harnessed(
     {
         HarnessKind.CLAUDE: ClaudeCodeAgent,
         HarnessKind.CODEX: CodexAgent,
@@ -1151,7 +1190,9 @@ HARNESS_AGENTS: Mapping[HarnessKind, type] = MappingProxyType(
         HarnessKind.OMP: OhMyPiAgent,
         HarnessKind.AGY: AntigravityAgent,
         HarnessKind.DSH: DeepSeekHarnessAgent,
+        HarnessKind.DEVIN: DevinAgent,
         HarnessKind.LITELLM: LiteLLMAgent,
         HarnessKind.ACP: AcpAgent,
-    }
+    },
+    _protocol,
 )

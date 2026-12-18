@@ -12,10 +12,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
-from hmz.flows import EnvBackendKind
+from hmz.flows import EnvDriverKind
 from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ def test_a_directory_lists_folders_first_and_one_not_there_is_not_found(
 
 
 #: The one flowverse a stand-in holds.
-THEIRS = SimpleNamespace(name="theirs", fetched=True, fixed=False)
+THEIRS = SimpleNamespace(name="theirs", fetched=True, fixed=False, kind="path")
 
 
 def _whence(*_: object) -> str:
@@ -120,6 +120,14 @@ def _whence(*_: object) -> str:
 
 def _edited(_: object) -> bool:
     return False
+
+
+def _problem(_: object) -> str:
+    return ""
+
+
+def _origin(_: object) -> str:
+    return "workspace"
 
 
 def _find(name: str) -> object:
@@ -139,8 +147,11 @@ def _verses(*, raising: Exception | None = None) -> Any:
         all=lambda: [one],
         installed=list,
         updates=list,
+        skipped=lambda: [SimpleNamespace(at=Path("/w/.hmz/flows/theirs"), why="taken")],
+        origin=_origin,
         whence=_whence,
         edited=_edited,
+        problem=_problem,
         find=_find,
         add=changes,
         fetch=changes,
@@ -154,7 +165,10 @@ def test_a_flowverse_change_waits_for_no_epic_and_says_what_it_did() -> None:
 
     fetched = flowverses.changed(hmz, "fetch", {"name": "theirs"}, running=True)
     assert fetched["said"] == "fetched theirs"
-    assert [one["name"] for one in fetched["verses"]] == ["theirs"]
+    assert [
+        (one["name"], one["source"], one["origin"]) for one in fetched["verses"]
+    ] == [("theirs", "local", "workspace")]
+    assert fetched["skipped"] == [{"at": "/w/.hmz/flows/theirs", "why": "taken"}]
     with pytest.raises(RpcError) as busy:
         flowverses.changed(hmz, "remove", {"name": "theirs"}, running=True)
     assert busy.value.code == Code.CONFLICT
@@ -168,6 +182,85 @@ def test_a_flowverse_change_waits_for_no_epic_and_says_what_it_did() -> None:
         flowverses.index(hmz, "nowhere")
     assert missing.value.code == Code.NOT_FOUND
     assert missing.value.message == "There is no flowverse nowhere."
+
+
+def test_a_flowverse_is_its_flows_each_with_every_version() -> None:
+    version = SimpleNamespace(
+        version="v1.0.0", semver=True, prerelease=False, ref="v1.0.0", commit="c" * 40
+    )
+    flow = SimpleNamespace(
+        id="review",
+        kind="ref",
+        name="review",
+        description="",
+        url="git+https://t:secret@example.com/r#review",
+        path="",
+        versions=(version,),
+        default=lambda: version,
+        entries=(SimpleNamespace(key="main", name="Review", description="Reviews"),),
+    )
+    other = SimpleNamespace(
+        id="x",
+        kind="ref",
+        name="x",
+        description="",
+        url="git+https://example.com/x",
+        path="",
+        versions=(),
+        default=lambda: None,
+        entries=(),
+    )
+    held = SimpleNamespace(verse="theirs", id="review", version="v1.0.0")
+    hmz = _verses()
+
+    def index(_: str) -> SimpleNamespace:
+        return listed
+
+    listed = SimpleNamespace(
+        error="",
+        flows=(flow, other),
+        skipped=(SimpleNamespace(at=Path("/f/b"), why="no"),),
+    )
+    hmz.flows.verses.index = index
+    hmz.flows.verses.installed = lambda: [held]
+
+    said = flowverses.index(hmz, "theirs")
+
+    assert said["error"] == ""
+    review, x = said["flows"]
+    assert review == {
+        "id": "review",
+        "flow": "@theirs/review",
+        "kind": "ref",
+        "name": "review",
+        "description": "",
+        "url": "git+https://***@example.com/r#review",
+        "path": "",
+        "installed": "v1.0.0",
+        "default": "v1.0.0",
+        "versions": [
+            {
+                "version": "v1.0.0",
+                "semver": True,
+                "prerelease": False,
+                "ref": "v1.0.0",
+                "commit": "c" * 40,
+            }
+        ],
+        "entries": [{"key": "main", "name": "Review", "description": "Reviews"}],
+    }
+    assert (x["installed"], x["default"], x["versions"], x["entries"]) == (
+        "",
+        "",
+        [],
+        [],
+    )
+    assert (said["source"], said["origin"]) == ("local", "workspace")
+    assert said["skipped"] == [{"at": "/f/b", "why": "no"}]
+
+
+def _no_reason(name: str, *, own: bool) -> str:
+    return ""
 
 
 def _flows(*names: str) -> Any:
@@ -186,11 +279,73 @@ def _flows(*names: str) -> Any:
         workspace="/w",
         flows=SimpleNamespace(
             all=lambda: [SimpleNamespace(name=one) for one in names],
+            missing=_no_reason,
             declared=declared,
         ),
         nous=SimpleNamespace(entry=entry),
         backups=SimpleNamespace(targets=list),
     )
+
+
+def test_a_running_call_names_the_one_that_made_it_by_its_place() -> None:
+    def call(name: str, ident: int, parent: object = None) -> Any:
+        return SimpleNamespace(
+            ref=f"{name}:{name}",
+            name=name,
+            depth=1 if parent is None else 2,
+            since=1.0,
+            id=ident,
+            parent=parent,
+            task=name,
+            resumable=parent is None,
+        )
+
+    # Two epics numbering their calls alike, and the second keeping no journal.
+    first, second = call("first", 1), call("second", 0)
+    going = [first, second, call("inner", 0, second)]
+    hmz = SimpleNamespace(
+        flows=SimpleNamespace(all=list, running=lambda: going, skipped=list),
+        settings=SimpleNamespace(flow=""),
+    )
+
+    listed = flows.listed(hmz)["running"]
+
+    assert [(one["name"], one["id"], one["parent"]) for one in listed] == [
+        ("first", 1, None),
+        ("second", 0, None),
+        ("inner", 0, 1),
+    ]
+    assert [one["resumable"] for one in listed] == [True, True, False]
+
+
+def test_a_bare_name_finds_user_and_installed_flows_and_their_entry_points(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def declared(_: object, name: str) -> dict[str, str]:
+        return {"name": name}
+
+    monkeypatch.setattr(flows, "declared", declared)
+    hmz = _flows("@user/multi:x", "@user/multi:y", "@user/one", "two", "@local/mine")
+    hmz.flows.verses = SimpleNamespace(
+        nearest=lambda: [SimpleNamespace(name=one) for one in ("user", "official")]
+    )
+    with pytest.raises(RpcError) as several:
+        flows.offered(hmz, "multi")
+    assert (
+        several.value.message
+        == "multi has 2 entry points, x, y; name one as multi:<key>."
+    )
+    for name in ("multi:x", "one", "one:main", "two:main", "@local/mine"):
+        assert flows.offered(hmz, name)["name"] == name
+
+    def missing(name: str, *, own: bool) -> str:
+        return f"Use @local/{name}." if own else ""
+
+    hmz.flows.missing = missing
+    with pytest.raises(RpcError) as local:
+        flows.offered(hmz, "mine")
+    assert local.value.code == Code.NOT_FOUND
+    assert "@local/mine" in local.value.message
 
 
 def test_a_flow_not_on_offer_is_not_found() -> None:
@@ -218,7 +373,12 @@ def _offering(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
         ]
         return SimpleNamespace(
             workspace=str(at),
-            flows=SimpleNamespace(all=lambda: offers, running=list),
+            flows=SimpleNamespace(
+                all=lambda: offers,
+                running=list,
+                skipped=list,
+                missing=_no_reason,
+            ),
             settings=SimpleNamespace(flow="theirs"),
         )
 
@@ -307,7 +467,7 @@ def test_a_flows_params_carry_a_title_only_where_the_flow_wrote_one(
     assert "title" not in fields["focus"]
 
 
-def test_an_environment_role_says_the_one_backend_that_can_fill_it(
+def test_an_environment_role_says_the_one_driver_that_can_fill_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class Params(BaseModel):
@@ -320,7 +480,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
         def __getattr__(self, _: str) -> Callable[[str], None]:
             return lambda _flow: None
 
-    def env(name: str, backend: EnvBackendKind | None) -> object:
+    def env(name: str, driver: EnvDriverKind | None) -> object:
         return SimpleNamespace(
             name=name,
             required=True,
@@ -328,8 +488,10 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             cpu_count=1,
             memory=0,
             gpu_count=0,
+            gpu_memory=0,
+            capabilities=frozenset(),
             image="",
-            backend=backend,
+            driver=driver,
         )
 
     def declared(_: str) -> object:
@@ -338,7 +500,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
             description="",
             resumable=False,
             agents=[],
-            envs=[env("box", EnvBackendKind.DOCKER), env("any", None)],
+            envs=[env("box", EnvDriverKind.DOCKER), env("any", None)],
             pools=[],
             params=Params,
         )
@@ -357,7 +519,7 @@ def test_an_environment_role_says_the_one_backend_that_can_fill_it(
 
     envs = flows.offered(hmz, "mine")["envs"]
 
-    assert [one["backend"] for one in envs] == ["docker", ""]
+    assert [one["driver"] for one in envs] == ["docker", ""]
 
 
 @pytest.mark.parametrize(
@@ -424,6 +586,200 @@ def test_a_check_reaches_no_other_machine_and_takes_specs_as_text() -> None:
     assert targets.value.message == "backup is a list of backup target names."
 
 
+def test_specs_are_read_as_a_run_reads_them_field_by_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import PurePosixPath
+
+    from hmz.model import AgentSpecError
+    from hmz.model.kinds import AgentSpec, EnvSpec, HarnessKind
+    from hmz.runtime.flowing import specs
+
+    told: list[list[str]] = []
+
+    def agents(values: list[str]) -> list[AgentSpec]:
+        told.append(values)
+        if "twice" in values:
+            raise AgentSpecError("-a 'twice': coder is given twice")
+        return [
+            AgentSpec("coder", HarnessKind.CLAUDE, "work", "opus", "high", "claude")
+        ]
+
+    def envs(values: list[str]) -> list[EnvSpec]:
+        told.append(values)
+        return [EnvSpec("box", EnvDriverKind.SSH, "gpu", PurePosixPath("/srv"))]
+
+    monkeypatch.setattr(specs, "parse_agents", agents)
+    monkeypatch.setattr(specs, "parse_envs", envs)
+
+    said = flows.parsed(
+        {"agents": ["coder=claude@work/opus:high"], "envs": ["box=ssh@gpu/srv"]}
+    )
+    assert told == [["coder=claude@work/opus:high"], ["box=ssh@gpu/srv"]]
+    assert said == {
+        "agents": [
+            {
+                "role": "coder",
+                "harness": "claude",
+                "provider": "work",
+                "model": "opus",
+                "effort": "high",
+                "cli": "claude",
+                "nous": "",
+            }
+        ],
+        "envs": [
+            {"role": "box", "driver": "ssh", "provider": "gpu", "workdir": "/srv"}
+        ],
+    }
+    with pytest.raises(RpcError) as refused:
+        flows.parsed({"agents": ["twice"]})
+    assert (refused.value.code, refused.value.message) == (
+        Code.REFUSED,
+        "-a 'twice': coder is given twice",
+    )
+    with pytest.raises(RpcError) as untyped:
+        flows.parsed({"envs": [3]})
+    assert untyped.value.message == "envs is what each -e was given, as text."
+
+
+def test_backends_say_which_may_be_picked_unasked_and_what_each_is_missing() -> None:
+    def nothing(*_: str) -> tuple[()]:
+        return ()
+
+    def never(*_: str) -> str:
+        return ""
+
+    def ready(cli: str) -> bool:
+        return cli != "litellm"
+
+    def adding(cli: str) -> str:
+        return f"add {cli}"
+
+    hmz = SimpleNamespace(
+        accounts=SimpleNamespace(models=nothing, all=nothing, asked=never),
+        installed=lambda: {"claude": (), "litellm": ()},
+        installable=lambda: {"kimi": ()},
+        ready_to_open=ready,
+        backends=lambda: (
+            SimpleNamespace(name="claude", swarms=False),
+            SimpleNamespace(name="kimi", swarms=True),
+            SimpleNamespace(name="codex", swarms=True),
+            SimpleNamespace(name="litellm", swarms=True),
+        ),
+        adding=adding,
+        runtimes=SimpleNamespace(kinds=lambda: ["local"]),
+        workspace="/home/alex",
+    )
+
+    said = flows.backends(hmz)
+
+    assert said["clis"]["claude"]["ready"] is True
+    assert said["clis"]["litellm"]["ready"] is False
+    assert said["adding"] == {
+        "claude": "add claude",
+        "kimi": "add kimi",
+        "codex": "add codex",
+        "litellm": "add litellm",
+    }
+    # Of those listed, to install or installed, in the harnesses' order: one neither is not.
+    assert said["swarms"] == ["kimi", "litellm"]
+
+
+def test_backend_queries_use_the_requested_workspace(
+    tmp_path: Path,
+) -> None:
+    from hmz import places
+
+    seen: list[Path] = []
+
+    def installed() -> dict[str, tuple[()]]:
+        seen.append(places.here())
+        return {}
+
+    def nothing(*_: str) -> tuple[()]:
+        return ()
+
+    def never(*_: str) -> str:
+        return ""
+
+    home = SimpleNamespace(
+        accounts=SimpleNamespace(models=nothing, all=nothing, asked=never),
+        installed=installed,
+        installable=dict,
+        backends=tuple,
+        runtimes=SimpleNamespace(kinds=list),
+        workspace=tmp_path / "home",
+    )
+    shop = SimpleNamespace(workspace=tmp_path / "shop")
+
+    flows.backends(home, shop)
+    flows.backends(home)
+
+    assert seen == [tmp_path / "shop" / ".hmz", tmp_path / "home" / ".hmz"]
+
+
+def test_a_set_up_checks_cli_availability_in_the_requested_workspace(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hmz import places
+
+    class Params(BaseModel):
+        """A flow taking nothing."""
+
+    class Kept:
+        def agents(self, _: str) -> dict[str, Any]:
+            return {}
+
+        def __getattr__(self, _: str) -> Callable[[str], None]:
+            return lambda _flow: None
+
+    def opened(_: object) -> object:
+        return SimpleNamespace(settings=Kept())
+
+    def installed() -> dict[str, tuple[()]]:
+        return {"parrot": ()} if places.here() == tmp_path / ".hmz" else {}
+
+    coder = SimpleNamespace(
+        name="coder",
+        required=True,
+        auto=False,
+        harness=None,
+        permission=SimpleNamespace(),
+        skills=(),
+    )
+    monkeypatch.setattr("hmz.runtime.Hmz", opened)
+
+    def unpacked(_: object) -> dict[str, Any]:
+        return {}
+
+    def made(_: str) -> object:
+        return SimpleNamespace(
+            ref="ask-parrot",
+            description="",
+            resumable=False,
+            agents=[coder],
+            envs=[],
+            pools=[],
+            params=Params,
+        )
+
+    def serves(*_: object) -> bool:
+        return True
+
+    monkeypatch.setattr(flows, "asdict", unpacked)
+    hmz = SimpleNamespace(
+        workspace=tmp_path,
+        flows=SimpleNamespace(declared=made),
+        installed=installed,
+        serves=serves,
+    )
+
+    said = flows.declared(hmz, "ask-parrot")
+
+    assert said["agents"][0]["clis"] == ["parrot"]
+
+
 def test_a_fork_refused_says_why() -> None:
     def fork(_: str) -> str:
         raise ValueError("loop is yours already")
@@ -436,13 +792,14 @@ def test_a_fork_refused_says_why() -> None:
         "loop is yours already",
     )
 
-    def forks(flow: str) -> str:
-        return f"/w/.hmz/flows/{flow}"
+    def forks(flow: str) -> tuple[str, str]:
+        return f"/w/.hmz/flows/{flow}", f"@local/{flow}"
 
     hmz.flows.fork = forks
     assert flows.forked(hmz, "loop") == {
         "said": "copied loop to /w/.hmz/flows/loop",
         "at": "/w/.hmz/flows/loop",
+        "name": "@local/loop",
     }
 
 
@@ -482,6 +839,7 @@ def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     mine.mkdir()
     made.mkdir(parents=True)
     monkeypatch.setattr(where, "folderless", _made_for_none)
+    monkeypatch.setattr(where, "owned_folderless", _made_for_none)
     epics = [
         SimpleNamespace(workspace=str(made), began="2026-02-01"),
         SimpleNamespace(workspace=str(mine), began="2026-01-01"),
@@ -499,3 +857,62 @@ def test_a_folderless_workspace_is_never_listed_and_is_made_again_where_it_went(
     with pytest.raises(RpcError) as missing:
         workspaces.place(str(tmp_path / "gone"))
     assert missing.value.code == Code.NOT_FOUND
+
+
+class _Polish(BaseModel):
+    """Params whose one combination the flow refuses, as `builder/params` writes them."""
+
+    commit: bool = False
+    message: str = ""
+
+    @model_validator(mode="after")
+    def _message_needs_commit(self) -> _Polish:
+        if self.message and not self.commit:
+            raise ValueError("a message needs commit=true")
+        return self
+
+
+def _polishing() -> Any:
+    hmz = _flows("polish")
+
+    def declared(_: str) -> object:
+        return SimpleNamespace(params=_Polish)
+
+    hmz.flows.declared = declared
+    return hmz
+
+
+def test_params_are_read_through_the_flows_own_class_validators_and_all() -> None:
+    hmz = _polishing()
+
+    taken = flows.params_read(hmz, "polish", {"commit": "on", "message": "Add it"})
+
+    assert taken == {"params": {"commit": True, "message": "Add it"}}
+    with pytest.raises(RpcError) as refused:
+        flows.params_read(hmz, "polish", {"message": "Add it"})
+    assert refused.value.code == Code.REFUSED
+    assert refused.value.message == "Value error, a message needs commit=true"
+    with pytest.raises(RpcError) as typed:
+        flows.params_read(hmz, "polish", {"commit": "maybe"})
+    assert typed.value.message.startswith("commit: ")
+
+
+def test_params_of_a_flow_not_on_offer_are_not_read() -> None:
+    with pytest.raises(RpcError) as missing:
+        flows.params_read(_polishing(), "./mine", {})
+    assert missing.value.code == Code.NOT_FOUND
+
+
+def test_only_an_epic_going_holds_flows_still_not_a_chat_or_ai_chan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hosts = {
+        "a": {"state": "running", "slot": "chat:1f"},
+        "b": {"state": "running", "slot": "ai:0"},
+        "c": {"state": "ended", "slot": ""},
+    }
+    monkeypatch.setattr(workspaces, "statuses", lambda: hosts)
+
+    assert not workspaces.epics_going()
+    hosts["d"] = {"state": "stopping", "slot": "exec:2a"}
+    assert workspaces.epics_going()

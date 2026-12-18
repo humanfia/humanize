@@ -30,6 +30,8 @@ Humanize lists a session when its CLI is installed on your machine, it ran in th
 | MiMo Code (`mimo`) | yes | no |
 | Antigravity (`agy`) | yes | no |
 
+Grok Build sessions are read from both of its session stores: the `~/.grok/sessions` logs of Grok Build 1.0, and the `~/.grok/agent-host/sessions` store that Grok Build 2.0 keeps when it runs turns in its background service. A 2.0 session in the sidebar shows its session ID rather than your first message.
+
 ## In the app
 
 ### Show sessions in the sidebar

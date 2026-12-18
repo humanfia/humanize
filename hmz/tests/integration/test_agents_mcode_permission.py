@@ -12,8 +12,11 @@ import dataclasses
 import os
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.agents import MiniMaxCodeAgent, MiniMaxCodeAgentConfig
 from hmz.flows import Permission
+from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+)
 from hmz.runtime.flowing.harnessing import fenced
 from tests.integration.doubles_agents import standins
 from tests.integration.test_agents_mcode import CONFIG, MCODE

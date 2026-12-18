@@ -3,18 +3,18 @@
 #
 # - pr.yml, on a pull request and in the merge queue: on Linux alone, and only what the change
 #   could alter, so a pull request merges in minutes;
-# - check.yml, on a push to `main` or a `release/**` branch: all of it, on every system, the
-#   newest commit of a branch at a time;
+# - check.yml, every night on `main`, by hand, and on a push to a `release/**` branch: all of it,
+#   on every system, one full run at a time;
 # - publish.yml, on a tag: all of it again, before anything is built to be published.
 #
 # `full` runs all of it. Otherwise the `plan` job reads what the change touched against the
 # filters below it: a package's unit tests when the package or its tests changed, a topic when
 # a package it runs or its tests changed, everything when what all the tests share changed, and
 # a job when its own definition in this file changed -- not wherever this file changed. The
-# tests run in three shards a system, each about as long as the others on Linux, a package or
-# a topic at a time inside one, so none leans on another's; the organisation runs at most 20
-# jobs at once and 5 of them on macOS. `e2e` runs real agents, and the web page in
-# real browsers, and is never run here. docs/maintainer/ci.md has the rest.
+# tests run in four shards on Linux and two on macOS, which .github/test-shards.yml balances by
+# the time of each suite, a package or a topic at a time inside one, so none leans on another's;
+# the organisation runs at most 20 jobs at once and 5 of them on macOS. `e2e` runs real agents,
+# and the web page in real browsers, and is never run here. docs/maintainer/ci.md has the rest.
 #
 # Caches: a run on `main` writes them, and every pull request, merge queue and tag reads them,
 # as GitHub scopes a cache to the branch that wrote it and the default branch. Each is keyed by
@@ -58,7 +58,10 @@ jobs:
         id: filter
         if: ${{ !inputs.full }}
         with:
-          # A pull request against its base, the merge queue against `main`.
+          # A pull request against its base. A merge queue entry against `main`, rather than the
+          # entry ahead of it, which the action would take: an entry's passing run can merge the
+          # entries ahead of it with it, so that run answers for what each of them changed.
+          base: ${{ github.event.merge_group.base_ref }}
           # Unit tests mock every other package, so a package's run only for it. The agents,
           # daemon and tui topics run the packages they import, and `hmz`, which loads the
           # rest lazily; core, anchor and web run `hmz` whole. runtime, flows and coganchor
@@ -71,6 +74,8 @@ jobs:
               - hmz/pyproject.toml
               - uv.lock
               - hmz/src/hmz/*
+              # Under every layer beside the modules above: types and pure functions.
+              - hmz/src/hmz/model/**
               # What the command line and the terminal interface say, and their tests read:
               # their own texts, and the page's catalogs.
               - hmz/src/hmz/words/**
@@ -83,21 +88,30 @@ jobs:
               - hmz/src/hmz/runtime/**
               - hmz/src/hmz/flows/**
               - hmz/src/hmz/coganchor/**
-            # hmz/tests/unit/conftest.py is under every unit test, and under no other.
+              - hmz/src/hmz/harnessdrivers/**
+            # hmz/tests/unit/conftest.py is under every unit test, and under no other; the
+            # stand-ins it applies are hmz/tests/standing.py's.
             unit: &unit
               - *shared
               - hmz/tests/unit/conftest.py
+              - hmz/tests/standing.py
+              # The search for what still holds a marker, which several packages' tests import.
+              - hmz/tests/held.py
             unit-cli: [*unit, hmz/src/hmz/cli/**, hmz/tests/unit/cli/**]
             unit-coganchor: [*unit, hmz/src/hmz/coganchor/**, hmz/tests/unit/coganchor/**]
             # The daemon's tests hold what it serves to the methods of prot/daemon/openrpc.json.
             unit-daemon: [*unit, hmz/src/hmz/daemon/**, hmz/tests/unit/daemon/**, prot/daemon/openrpc.json]
+            # hmz.envdrivers re-exports the flow API's errors as its own, which its tests hold.
+            unit-envdrivers: [*unit, hmz/src/hmz/envdrivers/**, hmz/src/hmz/flows/**, hmz/tests/unit/envdrivers/**]
+            # The harness driver interface is declared in coganchor and handed out here.
+            unit-harnessdrivers: [*unit, hmz/src/hmz/harnessdrivers/**, hmz/src/hmz/coganchor/harnessed.py, hmz/tests/unit/harnessdrivers/**]
             unit-flows: [*unit, hmz/src/hmz/flows/**, hmz/tests/unit/flows/**]
             unit-runtime: [*unit, hmz/src/hmz/runtime/**, hmz/tests/unit/runtime/**]
             unit-sdk: [*unit, hmz/src/hmz/sdk/**, hmz/tests/unit/sdk/**]
             unit-tui: [*unit, hmz/src/hmz/tui/**, hmz/tests/unit/tui/**]
             # The page's files, which hmz.web serves out of the checkout's web/static.
             unit-web: [*unit, hmz/src/hmz/web/**, hmz/tests/unit/web/**, web/static/**]
-            # The modules at the top of hmz/src/hmz/, which `shared` already holds.
+            # The modules at the top of hmz/src/hmz/ and hmz.model, which `shared` already holds.
             # hmz/tests/unit/hmz/test_page.py finds the page's files in the checkout.
             unit-hmz: [*unit, hmz/tests/unit/hmz/**, web/static/index.html, web/static/vendor/codemirror.js]
             unit-words: [*unit, hmz/tests/unit/words/**]
@@ -105,15 +119,27 @@ jobs:
             unit-trust: [*unit, hmz/src/hmz/trust/**, hmz/tests/unit/trust/**]
             unit-reach: [*unit, hmz/src/hmz/reach/**, hmz/tests/unit/reach/**]
             unit-p2p: [*unit, hmz/src/hmz/p2p/**, hmz/tests/unit/p2p/**]
+            unit-connector: [*unit, hmz/src/hmz/connector/**, hmz/tests/unit/connector/**]
             integration-agents:
               - *shared
               - *kernel
               - hmz/src/hmz/cli/**
               - hmz/tests/integration/*_agents*.py
+              # The built-in drivers' agents run against the stand-ins every unit test does,
+              # and the coganchor agents' doubles, with what those import.
+              - hmz/tests/standing.py
+              - hmz/tests/unit/coganchor/doubles_controller.py
+              - hmz/tests/unit/coganchor/agents/doubles_*.py
+              - hmz/src/hmz/envdrivers/**
+              - hmz/src/hmz/reach/**
+              - hmz/src/hmz/rpc/**
+              # The SDK's reader of an `hmz run` line, which the agents' tests read `-a` through.
+              - hmz/src/hmz/sdk/**
             integration-daemon:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,sdk,trust,web}/**
+              # hmz.connector, which `hmz daemon serve` runs beside the daemon.
+              - hmz/src/hmz/{cli,connector,daemon,migration,reach,rpc,sdk,trust,web}/**
               - web/static/**
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
@@ -123,12 +149,13 @@ jobs:
             integration-tui:
               - *shared
               - *kernel
-              - hmz/src/hmz/{cli,daemon,reach,rpc,trust,tui}/**
+              - hmz/src/hmz/{cli,daemon,migration,reach,rpc,trust,tui}/**
               # test_tui_themes.py holds the terminal's presets to the page's.
               - web/static/presets.js
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
               - hmz/tests/integration/*_tui*.py
+              - hmz/tests/integration/doubles_core.py
               - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             integration-core:
@@ -142,16 +169,18 @@ jobs:
               # page of prot/cli/.
               - prot/cli/**
               - prot/daemon/schemas/settings.schema.json # test_core_settings_schema.py reads it
+              - prot/daemon/schemas/epic-record.schema.json # test_core_daemon_clients.py reads it
               # test_core_protocol_openrpc.py holds hmz.rpc's document to it.
               - prot/daemon/openrpc.json
               # test_core_runtime_coverage.py holds every unit's effects.yaml to the variables
               # and hosts the code names, which it reads in the page, the crate and the desktop
               # app as well as in hmz/src/hmz.
               - prot/*/effects.yaml
-              # test_core_stubs.py holds hmz.flows and hmz.sdk to their stubs, less what
-              # each allowlist names.
+              # test_core_stubs.py holds hmz.flows, hmz.sdk and hmz.envdrivers to their
+              # stubs, less what each allowlist names.
               - prot/flow/**
               - prot/sdk/**
+              - prot/envdriver/**
               - hmz/tests/integration/stubtest_allowlist_*.txt
               - coganchor/src/**
               - desktop/src-tauri/src/**
@@ -161,6 +190,11 @@ jobs:
               - docs/reference/cli.md
               # test_core_ci_filters.py holds these filters and the shards to the tests.
               - .github/workflows/suite.yml
+              - .github/test-shards.yml
+              # test_core_release_gate.py runs publish.yml's gate against made-up runs, and
+              # test_core_alert.py alert.yml's step.
+              - .github/scripts/release-gate.sh
+              - .github/scripts/alert.sh
             integration-anchor:
               - *shared
               - hmz/src/hmz/**
@@ -187,7 +221,7 @@ jobs:
               - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             # A daemon reached over each carrier: ssh through its double, tcp under TLS-PSK, and
-            # p2p over a fake signalling medium. reach dials ssh through coganchor.
+            # p2p over a fake signalling medium.
             integration-reach:
               - *shared
               - *kernel
@@ -195,6 +229,8 @@ jobs:
               # hmz.rpc serves rpc.discover and checks every call against it.
               - prot/daemon/openrpc.json
               - hmz/tests/integration/*_reach*.py
+              - hmz/tests/integration/doubles_core.py
+              - hmz/tests/integration/doubles_daemon.py
               - hmz/tests/integration/doubles_ssh.py
             # The page's own modules, tested by node alone, its writes against the methods of
             # prot/daemon/openrpc.json.
@@ -229,11 +265,23 @@ jobs:
             # This file: what each job runs is read out of it by the next step.
             workflow:
               - .github/workflows/suite.yml
+            # A step of the `tests` job kept apart: it runs every shard, as a change to the job does.
+            tests:
+              - .github/actions/coganchor-debug/**
 
       # A change to this file runs a job only where it changed what that job runs: the job's own
       # definition but its `if`, or the `env`, `permissions` and inputs every job has. Its
       # filters, a job's `if` and the job that only decides what runs change no job's result. A
-      # base this cannot read runs everything.
+      # base this cannot read runs everything. A merge queue entry's base is the commit the filter
+      # compared it with, where it leaves `main` as the filter fetched it: `main` itself may have
+      # moved on since, as the queue merges. A pull request of 3,000 files or more reaches
+      # the most the API the filter reads lists, so it may be cut short: it runs every fast-path
+      # Linux job, and not what only `full` runs.
+      #
+      # It first fails on a suite with no filter, or a filter with no suite: a topic
+      # `hmz/tests/integration/test_<topic>_*.py` has the filter `integration-<topic>`, and a
+      # package `hmz/tests/unit/<package>/` the filter `unit-<package>`. Without one, a new suite
+      # would never be selected.
       #
       # Out of it: `tests`, the shards to run, a system and the suites in one by one; `packages`,
       # the unit packages its `unit` suite runs; `systems`, where `coganchor` runs; and `jobs`,
@@ -243,19 +291,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_ref || github.event.before }}
           FULL: ${{ inputs.full }}
           MATCHED: ${{ steps.filter.outputs.changes }}
           WORKFLOW: ${{ steps.filter.outputs.workflow }}
+          PR_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           set -euo pipefail
           here=.github/workflows/suite.yml
+          shards_file=.github/test-shards.yml
           filters=$(yq '.jobs.plan.steps[] | select(.id == "filter") | .with.filters' "$here" | yq -o=json 'keys')
+          found=$( { find hmz/tests/integration -maxdepth 1 -type f -name 'test_*_*.py' | sed -E 's|.*/test_([^_]*)_.*|integration-\1|'
+                     find hmz/tests/unit -mindepth 2 -type f -name 'test_*.py' | sed -E 's|^hmz/tests/unit/([^/]*)/.*|unit-\1|'; } \
+                   | sort -u | jq -R . | jq -s .)
+          jq -n --argjson filters "$filters" --argjson found "$found" \
+            '[$filters[] | select(startswith("unit-") or startswith("integration-"))] as $declared
+             | [(($found - $declared) | select(. != []) | "suites with no filter: \(join(", "))"),
+                (($declared - $found) | select(. != []) | "filters with no suite: \(join(", "))")] as $errors
+             | if $errors != [] then error($errors | join("; ")) else empty end'
           changed=()
-          if [[ $FULL == true ]]; then
+          if [[ $FULL == true ]] || (( ${PR_FILES:-0} >= 3000 )); then
             changed+=('*')
           elif [[ $WORKFLOW == true ]]; then
-            if gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
+            if [[ $GITHUB_EVENT_NAME == merge_group ]]; then
+              BASE=$(git merge-base "refs/remotes/origin/${BASE#refs/heads/}" HEAD) || BASE=""
+            fi
+            if [[ -n $BASE ]] && gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$here?ref=$BASE" > "$RUNNER_TEMP/base.yml"; then
               same() { [[ "$(yq -o=json "$1" "$RUNNER_TEMP/base.yml")" == "$(yq -o=json "$1" "$here")" ]]; }
               same '.env' && same '.permissions' && same '.on' || changed+=('*')
               for job in tests js vendor coganchor; do
@@ -265,10 +326,12 @@ jobs:
               changed+=('*')
             fi
           fi
-          # Three shards of about four minutes each on Linux; every topic is in one.
+          # Every suite is in one shard of each system's layout, which the file balances.
+          shards=$(yq -o=json '[.shards[] | keys]' "$shards_file")
+          macos=$(yq -o=json '.macos' "$shards_file")
           jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" --argjson full "$FULL" \
-            '[["anchor"], ["tui", "core", "web", "reach"], ["unit", "agents", "daemon"]] as $shards
-             | $ARGS.positional as $changed
+            --argjson shards "$shards" --argjson macos "$macos" \
+            '$ARGS.positional as $changed
              | def hit($job): ($changed | index("*")) or ($changed | index($job)) or ($matched | index($job));
                def picked($kind): [$filters[] | select(startswith($kind + "-"))
                  | select(hit("tests") or hit(.)) | ltrimstr($kind + "-")];
@@ -276,10 +339,13 @@ jobs:
              | picked("integration") as $topics
              | ((if $packages == [] then [] else ["unit"] end) + $topics) as $suites
              | ($suites - ($shards | flatten)) as $lost
-             | if $lost != [] then error("in no shard: \($lost | join(", "))") else . end
+             | if $lost != [] then error("in no shard of `shards`: \($lost | join(", "))") else . end
+             | ($suites - ($macos | flatten)) as $lost
+             | if $lost != [] then error("in no shard of `macos`: \($lost | join(", "))") else . end
              | (if $full then ["ubuntu-latest", "macos-latest"] else ["ubuntu-latest"] end) as $systems
-             | "tests=\([$systems[] as $os | $shards[] | map(select(. as $s | $suites | index($s)))
-                 | select(. != []) | {os: $os, suites: join(" ")}] | tojson)",
+             | "tests=\([$systems[] as $os | (if $os == "macos-latest" then $macos else $shards end)[]
+                 | map(select(. as $s | $suites | index($s))) | select(. != [])
+                 | {os: $os, suites: join(" ")}] | tojson)",
                "packages=\($packages | join(" "))",
                "systems=\($systems | tojson)",
                "jobs=\(["static"] + [("js", "vendor", "coganchor") | select(hit(.))]
@@ -399,44 +465,30 @@ jobs:
         run: uv sync --frozen --all-extras
 
       # The anchor runs only as `coganchor`, which the integration tests find in the Cargo
-      # workspace's target/; a unit test starts no program, so the unit shard builds none.
+      # workspace's target/; a unit test starts no program, so a shard of unit packages alone builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
       # compiles nothing.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: coganchor
+      - uses: ./.github/actions/coganchor-debug
         if: ${{ matrix.suites != 'unit' }}
-        with:
-          path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        with:
-          # The cache the `coganchor` job keeps: a cache is keyed by its job's name.
-          shared-key: coganchor
-          save-if: false
-
-      - name: cargo build -p coganchor
-        if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p coganchor
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
-      - name: bubblewrap
+      - name: Install bubblewrap and account shells
         if: ${{ runner.os == 'Linux' && matrix.suites != 'unit' }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends bubblewrap
+          sudo apt-get install -y -qq --no-install-recommends bubblewrap tcsh zsh
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
 
-      # Two workers a vCPU for a topic: its tests wait on subprocesses, sockets and
-      # pseudoterminals far more than they compute, and `-n auto` alone counts physical cores.
+      # Two workers a vCPU, for a package as for a topic: `-n auto` alone counts physical cores,
+      # two on a runner of four vCPUs, and a topic's tests wait on subprocesses, sockets and
+      # pseudoterminals far more than they compute.
       - name: pytest, a package or a topic at a time
         env:
           SUITES: ${{ matrix.suites }}
           PACKAGES: ${{ needs.plan.outputs.packages }}
         run: |
-          workers=$((2 * $(getconf _NPROCESSORS_ONLN)))
+          export PYTEST_XDIST_AUTO_NUM_WORKERS=$((2 * $(getconf _NPROCESSORS_ONLN)))
           status=0
           for suite in $SUITES; do
             if [[ $suite == unit ]]; then
@@ -454,7 +506,7 @@ jobs:
               continue
             fi
             echo "::group::integration $suite"
-            PYTEST_XDIST_AUTO_NUM_WORKERS=$workers uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
+            uv run --frozen --all-extras pytest hmz/tests/integration/test_"$suite"_*.py \
               --durations=25 --timeout-method=thread -o faulthandler_timeout=240 \
               || { status=1; echo "::error::integration $suite failed"; }
             echo "::endgroup::"
@@ -537,7 +589,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # Keyed apart from the Landlock jobs' cache: a cache is immutable once saved, so two jobs
+      # under one key leave the one that finishes first to keep it. The test shards restore this
+      # one, so the job makes the build they make.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: coganchor-native
+
+      - name: cargo build, as the test shards build
+        run: cargo build --locked -p coganchor
 
       - name: cargo fmt --check
         run: cargo fmt --check -p coganchor
@@ -583,7 +643,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: coganchor
+          shared-key: coganchor-musl
 
       # The kernel, built from its release and a configuration that change only by hand: kept,
       # so a run builds none.
@@ -598,7 +658,7 @@ jobs:
           BUILD: ${{ steps.kernel.outputs.cache-hit != 'true' }}
         run: |
           sudo apt-get update -qq
-          packages=(busybox-static cpio file musl-tools qemu-system-x86)
+          packages=(busybox-static cpio file jq musl-tools qemu-system-x86)
           if [[ $BUILD == true ]]; then
             packages+=(bc bison build-essential curl flex libelf-dev libssl-dev make xz-utils)
           fi

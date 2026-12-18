@@ -21,10 +21,10 @@ from hmz.sdk.families.flowverses import (
     Flowverses,
     Installed,
     Listed,
-    Release,
     Skipped,
     Update,
     Verse,
+    Version,
 )
 from hmz.sdk.families.paths import Entry, Paths
 from hmz.sdk.families.workspaces import Workspace, Workspaces
@@ -70,19 +70,22 @@ KEPT: dict[str, Any] = {
             "fixed": False,
             "edited": False,
             "installed": 1,
+            "error": "",
         }
     ],
     "installed": [
         {
             "flow": "@team/review",
             "verse": "team",
-            "listed": "review",
-            "version": "1.0.0",
-            "repo": "acme/review",
-            "ref": "abc",
+            "id": "review",
+            "version": "v1.0.0",
+            "commit": "abc",
+            "url": "git+https://x/review",
+            "path": "",
+            "skills": {},
         }
     ],
-    "updates": [{"flow": "@team/review", "from": "1.0.0", "to": "1.1.0"}],
+    "updates": [{"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}],
 }
 
 KNOWN: dict[str, Any] = {
@@ -114,6 +117,8 @@ def test_each_family_names_the_methods_it_calls() -> None:
         "flows.backends",
         "flows.setup",
         "flows.check",
+        "flows.parse",
+        "flows.params",
         "flows.fork",
     )
     assert (
@@ -141,8 +146,8 @@ def test_the_flows_on_offer_are_listed_with_the_one_last_set_up(
             {
                 "ref": "tells:tells",
                 "name": "tells",
-                "depth": 0,
-                "since": "s",
+                "depth": 1,
+                "since": 2.5,
                 "task": "t",
             }
         ],
@@ -153,7 +158,7 @@ def test_the_flows_on_offer_are_listed_with_the_one_last_set_up(
 
     assert offered.flows == (Flow("local", "tells", "Tells a story."),)
     assert offered.flow == "tells"
-    assert offered.running == (Running("tells:tells", "tells", 0, "s", "t"),)
+    assert offered.running == (Running("tells:tells", "tells", 1, 2.5, "t"),)
     assert offered.answer == said
     client.call.assert_called_once_with(
         "flows.list", {"workspace": "/w"}, idem=None, seconds=None
@@ -226,6 +231,7 @@ def test_the_backends_are_each_harness_with_its_accounts_and_models(
         },
         "installable": {"codex": [{"name": "gpt", "efforts": []}]},
         "envs": ["local", "ssh"],
+        "swarms": ["codex"],
     }
 
     backends = Flows(client).backends()
@@ -238,6 +244,7 @@ def test_the_backends_are_each_harness_with_its_accounts_and_models(
     }
     assert backends.installable == {"codex": (Model("gpt", ()),)}
     assert backends.envs == ("local", "ssh")
+    assert backends.swarms == ("codex",)
     client.call.assert_called_once_with("flows.backends", {}, idem=None, seconds=None)
 
 
@@ -308,10 +315,14 @@ def test_an_epic_is_checked_and_what_was_found_is_typed(client: mock.Mock) -> No
 
 
 def test_a_flow_is_forked_once_under_a_key(client: mock.Mock) -> None:
-    client.call.return_value = {"said": "copied tells to /w/x", "at": "/w/x"}
+    client.call.return_value = {
+        "said": "copied tells to /w/x",
+        "at": "/w/x",
+        "name": "@user/tells",
+    }
 
     assert Flows(client).fork("/w", "tells", idem="k") == Forked(
-        "copied tells to /w/x", "/w/x"
+        "copied tells to /w/x", "/w/x", "@user/tells"
     )
     client.call.assert_called_once_with(
         "flows.fork", {"workspace": "/w", "flow": "tells"}, idem="k", seconds=None
@@ -336,15 +347,17 @@ def test_the_flowverses_are_listed_with_what_is_installed_and_newer(
         ),
     )
     assert kept.installed == (
-        Installed("@team/review", "team", "review", "1.0.0", "acme/review", "abc"),
+        Installed(
+            "@team/review", "team", "review", "v1.0.0", "abc", "git+https://x/review"
+        ),
     )
-    assert kept.updates == (Update("@team/review", "1.0.0", "1.1.0"),)
+    assert kept.updates == (Update("@team/review", "v1.0.0", "v1.1.0"),)
     assert kept.said == ""
     assert kept.answer == KEPT
     client.call.assert_called_once_with("flowverses.list", {}, idem=None, seconds=None)
 
 
-def test_one_flowverse_is_every_flow_it_lists_and_every_release(
+def test_one_flowverse_is_every_flow_it_lists_and_every_version(
     client: mock.Mock,
 ) -> None:
     client.call.return_value = {
@@ -353,53 +366,65 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_release(
         "fetched": True,
         "fixed": False,
         "edited": True,
+        "error": "",
         "flows": [
             {
-                "listed": "review",
+                "id": "review",
                 "flow": "@team/review",
-                "installed": "1.0.0",
-                "releases": [
+                "kind": "ref",
+                "name": "Review",
+                "description": "Reviews",
+                "url": "git+https://x/review",
+                "path": "",
+                "installed": "v1.0.0",
+                "default": "v1.0.0",
+                "versions": [
                     {
-                        "version": "1.1.0-rc.1",
-                        "description": "Reviews",
+                        "version": "v1.1.0-rc.1",
+                        "semver": True,
                         "prerelease": True,
-                        "license": "MIT",
-                        "repo": "acme/review",
-                        "dependencies": {"plan": ">=1"},
+                        "ref": "v1.1.0-rc.1",
+                        "commit": "c" * 40,
                     }
                 ],
             }
         ],
-        "skipped": [{"at": "flows/x/flow.yaml", "why": "unreadable"}],
+        "skipped": [{"at": "flows/x", "why": "unreadable"}],
     }
 
     index = Flowverses(client).get("team")
 
-    assert (index.name, index.url, index.fetched, index.fixed, index.edited) == (
-        "team",
-        "",
-        True,
-        False,
-        True,
-    )
+    assert (
+        index.name,
+        index.url,
+        index.fetched,
+        index.fixed,
+        index.edited,
+        index.error,
+    ) == ("team", "", True, False, True, "")
     assert index.flows == (
         Listed(
             "review",
             "@team/review",
-            "1.0.0",
+            "ref",
+            "Review",
+            "Reviews",
+            "git+https://x/review",
+            "",
+            "v1.0.0",
+            "v1.0.0",
             (
-                Release(
-                    "1.1.0-rc.1",
-                    "Reviews",
+                Version(
+                    "v1.1.0-rc.1",
+                    semver=True,
                     prerelease=True,
-                    license="MIT",
-                    repo="acme/review",
-                    dependencies={"plan": ">=1"},
+                    ref="v1.1.0-rc.1",
+                    commit="c" * 40,
                 ),
             ),
         ),
     )
-    assert index.skipped == (Skipped("flows/x/flow.yaml", "unreadable"),)
+    assert index.skipped == (Skipped("flows/x", "unreadable"),)
     client.call.assert_called_once_with(
         "flowverses.get", {"name": "team"}, idem=None, seconds=None
     )
@@ -408,8 +433,8 @@ def test_one_flowverse_is_every_flow_it_lists_and_every_release(
 @pytest.mark.parametrize(
     ("change", "given", "sent"),
     [
-        ("add", ("acme/flows",), {"url": "acme/flows"}),
-        ("add", ("acme/flows", "team"), {"url": "acme/flows", "name": "team"}),
+        ("add", ("git+https://x/f",), {"url": "git+https://x/f"}),
+        ("add", ("/srv/f", "team"), {"url": "/srv/f", "name": "team"}),
         ("fetch", ("team",), {"name": "team"}),
         ("remove", ("team",), {"name": "team"}),
         ("install", ("@team/review",), {"flow": "@team/review"}),
@@ -515,4 +540,18 @@ def test_a_directory_is_listed_and_a_path_completed(client: mock.Mock) -> None:
     assert Paths(client).complete("~/co") == ["~/code/", "~/cold/"]
     client.call.assert_called_once_with(
         "paths.complete", {"typed": "~/co"}, idem=None, seconds=None
+    )
+
+
+def test_params_are_read_through_the_flows_own_class(client: mock.Mock) -> None:
+    client.call.return_value = {"params": {"commit": True, "message": "Add it"}}
+
+    taken = Flows(client).params("polish", {"commit": "on", "message": "Add it"})
+
+    assert taken == {"commit": True, "message": "Add it"}
+    client.call.assert_called_once_with(
+        "flows.params",
+        {"flow": "polish", "params": {"commit": "on", "message": "Add it"}},
+        idem=None,
+        seconds=None,
     )

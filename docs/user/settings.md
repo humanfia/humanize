@@ -27,6 +27,7 @@ Settings pages fall into two groups, **App** and **Daemon**. What one folder kee
 | Daemon | **Accounts** | Credentials agents run as | [Accounts](/user/accounts) |
 | Daemon | **Nous** | Who takes a turn, and where it goes once it fails | [Nous](/user/nous) |
 | Daemon | **Runtimes** | Machines environments run on | [Runtimes](/user/runtimes) |
+| Daemon | **Env drivers** | What a runtime and an environment may be of | [Runtimes](/user/runtimes#env-drivers) |
 | Daemon | **Backup** | Git repositories epics go to | [Back up to git](/user/backups) |
 | Daemon | **Usage** | What everything on the daemon spent, by day and flow | [Cost and usage](/user/usage) |
 
@@ -66,7 +67,7 @@ Each folder has a settings dialog of its own, **Workspace settings**. Open it fr
 
 Open **Setup** to see what a folder remembers: its **Default flow**, and every flow **Configured** there. Press **Forget** and confirm to erase how every flow was set up in that folder. If the folder has no epics or chats, it also leaves the folder list.
 
-Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz hosts list` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
+Under **Host status**, Setup shows each host the daemon holds for the folder, as `hmz host list` would: its slot (for a host other than the folder's own), its process id, when it started, the clients attached, and whether it holds an epic, a chat or nothing. With no host it says `No host runs for this folder.`; opening the page never starts one. To detach the clients or close the hosts, use **Let clients go** or **Stop host** in the folder's menu.
 
 ![Pressing Forget on the Setup page, confirming, and the page answering Forgotten](/shots/user-settings-forget.svg)
 
@@ -155,7 +156,7 @@ Add `--json` for one JSON object. `hmz settings set --help` lists every setting 
 ## Good to know
 
 - Once **Error reports** is set to **On** or **Off**, you cannot return it to **Not set**.
-- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `watchdog` or `name`, are edited by hand in [settings.toml](/reference/settings).
+- No environment variable overrides the saved error-report choice. Settings Humanize has no page for, such as `releases`, `prices`, `strict_cost_caps`, `watchdog` or `name`, are edited by hand in [settings.toml](/reference/settings).
 - In the terminal, saving `Forget` at the same time as a changed `Default agent` forgets both and does not write the agent.
 - Forgetting a folder keeps its chats, epics, and files intact.
 - An older address of a folder's page in Settings, such as `#/settings/workspace`, opens that folder's Workspace settings. An address with `daemon=<name>` in its query switches the whole app to that daemon.

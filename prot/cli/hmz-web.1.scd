@@ -24,6 +24,9 @@ The address carries the key that admits the browser.
 It stops on *SIGINT*, *SIGTERM* or *SIGHUP*, and with *--attached* when standard
 input ends or cannot be read. Stopping it stops no epic.
 
+An interactive invocation without *--attached* or *--no-open* can offer a
+storage migration before serving. See *hmz-migrate*(1).
+
 # OPTIONS
 
 *--port* _PORT_
@@ -50,8 +53,10 @@ input ends or cannot be read. Stopping it stops no epic.
 	Stopped by a signal or by the end of standard input, or help was written.
 
 *1*
-	This machine's epics are held by a daemon of an older, incompatible hmz; the
-	daemon cannot be reached; or no port can be listened on.
+	The web interface of hmz is not installed, which is said on standard error
+	before anything else is asked; this machine's epics are held by a daemon of
+	an older, incompatible hmz; the daemon cannot be reached; or no port can be
+	listened on.
 
 *2*
 	Usage error.

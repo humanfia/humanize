@@ -1,40 +1,54 @@
 """Making, running and following an epic through a daemon, as a program of the SDK does.
 
-:class:`Hmz` is the workspace with everything :class:`hmz.runtime.Hmz` offers, its epics run
-by a daemon rather than in the calling process: this machine's,
-where every role is given as a spec, and a private daemon of the program's own where any is a
-driver object (:mod:`hmz.sdk.private`). :meth:`Hmz.runner` has the daemon check the epic,
-and :class:`Run` is that epic held on a new exec slot of the workspace and followed by one
-epic subscription of a :class:`hmz.sdk.client.Client` of its own.
+:class:`Hmz` is a workspace as a program outside Humanize holds it: a client of this machine's
+daemon, which keeps its stores, and whose epics are run by a daemon rather than in the calling
+process: this machine's, where every role is given as a spec, and a private daemon of the
+program's own where any is a driver object (:mod:`hmz.daemon.faking`, handed off to by name
+the first time one is given, and shipped with the daemon of hmz). :meth:`Hmz.runner` has the
+daemon check the epic, and :class:`Run` is that epic held on a new exec slot of the workspace
+and followed by one epic subscription of a :class:`hmz.sdk.client.Client` of its own.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import json
 import os
 import secrets
+import sys
 import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from hmz.model import Refused
-from hmz.runtime import Hmz as Workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
     from hmz.flows import Budget, Flow, FlowParams, Usage
-    from hmz.runtime.flowing import AgentDriver, EnvDriver, OutworlderDriver
-    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+    from hmz.model.asks import OutworlderDriver
+    from hmz.model.kinds import AgentSpec, EnvSpec
+    from hmz.reach.daemons import Daemons
+    from hmz.rpc import Pipe
+    from hmz.sdk.accounts import Accounts
     from hmz.sdk.client import Client
+    from hmz.sdk.envdrivers import EnvDrivers
+    from hmz.sdk.epics import Backups, Epics
     from hmz.sdk.families.epics import Frontend
-    from hmz.sdk.private import Fakes
+    from hmz.sdk.families.flows import Backends, Model
+    from hmz.sdk.flows import Flows as SdkFlows
+    from hmz.sdk.flows import Flowverses as SdkFlowverses
+    from hmz.sdk.harnessdrivers import HarnessDrivers
+    from hmz.sdk.lines import Line
+    from hmz.sdk.nous import NousBook
+    from hmz.sdk.runtimes import Runtimes
+    from hmz.sdk.settings import Settings
 
 __all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed", "located"]
 
@@ -121,6 +135,76 @@ class Opened:
     harness: str
 
 
+#: The module of the daemon of hmz a private daemon is made by, handed off to by name.
+_PRIVATE = "hmz.daemon.faking"
+
+#: The module of the daemon of hmz a `Flow` made in this process is located by, likewise.
+_LOADING = "hmz.runtime.flowing.loading"
+
+
+class Fakes(Protocol):
+    """What the SDK asks of the private daemon an epic's driver objects are handed to.
+
+    Made by :func:`private`; the daemon's own (:class:`hmz.daemon.faking.Fakes`).
+
+    Attributes:
+      local: What fills every `LocalEnv` role, or None for the workspace.
+      journal: Where a resumable flow's journal is kept and whether to pick it up, or None
+        for its epic's.
+    """
+
+    local: Any
+    journal: tuple[Path, bool] | None
+
+    def keep(self, one: object) -> str:
+        """Names one object to the private daemon: `fake:<key>`."""
+        ...
+
+    def paired(self) -> Pipe:
+        """One end of a session with the private daemon, started where it is not."""
+        ...
+
+    def ended(self) -> tuple[BaseException | None, Any] | None:
+        """What the flow of its last run raised and returned, the very objects; None for none."""
+        ...
+
+    def close(self) -> None:
+        """Tears the private daemon down, its home and its epics with it."""
+        ...
+
+
+def private() -> Fakes:
+    """A new private daemon, for the driver objects of one epic, none started yet.
+
+    Raises:
+      RuntimeError: If the daemon of hmz, which ships it, is not installed.
+    """
+    try:
+        made = importlib.import_module(_PRIVATE)
+    except ModuleNotFoundError as missing:
+        if not absent(missing, _PRIVATE):
+            raise
+        raise RuntimeError(
+            f"a driver object is run by a private daemon, and {_PRIVATE} is not "
+            "installed: install the daemon of hmz, which ships it"
+        ) from missing
+    return cast("Fakes", made.Fakes())
+
+
+@dataclass(frozen=True, slots=True)
+class StrictCostCaps:
+    """Whether strict cost caps are in effect, and which layer of the settings decided it.
+
+    Attributes:
+      on: The machine's `strict_cost_caps` setting, as a run reads it.
+      by: `settings` where `settings.toml` says `true` or `false`, `default` where it says
+        neither; or whatever names the layer a distribution of hmz decided it in instead.
+    """
+
+    on: bool
+    by: str
+
+
 class Runner:
     """An epic as the daemon checked it, and what it is to be started with.
 
@@ -128,6 +212,8 @@ class Runner:
       workspace: The workspace, as the daemon knows it.
       started: What `epic.start` is called with, but the task.
       checked: What the daemon's `flows.check` answered.
+      daemon: The daemon that checked it, as it says itself (`session.hello`); "" for one
+        that says not.
     """
 
     def __init__(
@@ -140,6 +226,7 @@ class Runner:
         self.workspace = workspace
         self.started = started
         self.checked = checked
+        self.daemon = ""
         self._fakes = fakes
 
     @property
@@ -156,14 +243,17 @@ class Runner:
         from hmz.sdk.client import Client
 
         return (
-            self._fakes.client()
+            Client.over(self._fakes.paired())
             if self._fakes is not None
             else Client.local(kind="sdk")
         )
 
 
 def _spoken(
-    given: Mapping[str, Any] | Iterable[Any], kind: str, flow: str, fakes: Fakes
+    given: Mapping[str, Any] | Iterable[Any],
+    kind: str,
+    flow: str,
+    keep: Callable[[object], str],
 ) -> dict[str, str]:
     """What each role is given as the daemon takes it: a spec, or the name of an object.
 
@@ -172,7 +262,7 @@ def _spoken(
     """
     from collections.abc import Mapping
 
-    from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+    from hmz.model.kinds import AgentSpec, EnvSpec
 
     pairs: list[tuple[str, Any]] = (
         list(given.items())  # pyright: ignore[reportUnknownArgumentType]
@@ -188,7 +278,7 @@ def _spoken(
         elif isinstance(one, (AgentSpec, EnvSpec)):
             said[role] = str(one).partition("=")[2]
         else:
-            said[role] = fakes.keep(one)
+            said[role] = keep(one)
     return said
 
 
@@ -221,58 +311,64 @@ def _params(params: Mapping[str, Any] | FlowParams | None) -> Any:
     return dict(params)
 
 
-def _imported_from(namespace: Mapping[str, Any]) -> str | None:
-    """Where a module was imported from, as a flow is loaded: its package's directory, or file.
-
-    The directory of the package a module is in, where it is in one, since a module of a
-    flow's directory is loaded with the package it is part of; None for a module of
-    `__main__` or with no file, which a daemon cannot load.
-    """
-    import sys
-
-    from hmz.runtime.flowing.finding import ENTRY, placed
-
-    said = namespace.get("__file__")
-    if namespace.get("__name__") == "__main__" or not isinstance(said, str):
-        return None
-    at = placed(said)
-    if at.name == ENTRY:
-        return str(at.parent)
-    package = sys.modules.get(namespace.get("__package__") or "")
-    held = getattr(package, "__file__", None)
-    if isinstance(held, str) and placed(held).name == ENTRY:
-        return str(placed(held).parent)
-    return str(at)
-
-
 def located(flow: object) -> str:
     """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
 
+    A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
+    the key of the entry point its `hmz.toml` declares it as, which the runtime's loader works
+    out in this process (:func:`hmz.runtime.flowing.loading.located`), handed off to by name.
+
     Raises:
-      Refused: For a `Flow` or module a daemon cannot load from a file, and for anything
-        else that is not a flow.
+      Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
+        anything else that is not a flow.
+      RuntimeError: For an object the flow engine may have made, where the daemon of hmz,
+        which ships its loader, is not installed.
     """
     if isinstance(flow, (str, os.PathLike)):
         return os.fspath(flow)
     if isinstance(flow, ModuleType):
-        where = _imported_from(vars(flow))
+        from hmz.places import imported_from
+
+        where = imported_from(vars(flow))
         if where is None:
             raise Refused(
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    from hmz.runtime.flowing.engine import FlowImpl
-    from hmz.runtime.flowing.loading import home_of
+    from hmz.flows.engine import DEFAULT
 
-    if type(flow) is not FlowImpl:
-        raise Refused(f"{flow!r} is not a flow")
-    home = flow.home or home_of(flow)
-    if home is not None:
-        return f"{home.at}:{flow.name}"
-    where = None if flow.locals is not flow.globals else _imported_from(flow.globals)
+    # Only the flow engine makes a `Flow`: where it was never imported, nothing is one.
+    where = None if sys.modules.get(DEFAULT) is None else _loading().located(flow)
     if where is None:
-        raise Refused(f"{flow.ref} is not imported from a file a daemon can load")
-    return f"{where}:{flow.name}"
+        raise Refused(f"{flow!r} is not a flow")
+    return where
+
+
+def _loading() -> ModuleType:
+    """The runtime's loader, which locates a `Flow` made in this process.
+
+    Raises:
+      RuntimeError: If the daemon of hmz, which ships it, is not installed.
+    """
+    try:
+        return importlib.import_module(_LOADING)
+    except ModuleNotFoundError as missing:
+        if not absent(missing, _LOADING):
+            raise
+        raise RuntimeError(
+            f"a flow made in this process is located by {_LOADING}, which is not "
+            "installed: install the daemon of hmz, which ships it"
+        ) from missing
+
+
+def absent(missing: ModuleNotFoundError, module: str) -> bool:
+    """Whether a module handed off to is not there to import: it, or a package above it.
+
+    One there whose own import fails is that failure, to be raised as it is.
+    """
+    return missing.name is not None and (
+        missing.name == module or module.startswith(f"{missing.name}.")
+    )
 
 
 def checked(
@@ -287,24 +383,35 @@ def checked(
     profile_environment: bool,
     resume: bool | str | os.PathLike[str],
     backup: Iterable[str] | None,
-    fakes: Fakes,
+    fakes: Fakes | None = None,
 ) -> Runner:
     """Has the daemon that is to hold an epic check it, and holds what it answered.
+
+    The private daemon to hold it is `fakes`, where one is handed whatever it is given; else
+    one is made the first time a driver object is given (:func:`private`), and none where
+    none is.
 
     Raises:
       Refused: For everything the daemon refuses, a role given twice and a budget that is
         not one.
       OSError: If the daemon cannot be reached.
+      RuntimeError: If a driver object is given and the daemon of hmz is not installed.
     """
     from hmz import where
+
+    def keep(one: object) -> str:
+        nonlocal fakes
+        if fakes is None:
+            fakes = private()
+        return fakes.keep(one)
 
     # A flow loaded in this process -- what `run_fake` is handed -- is one more object.
     loaded = not isinstance(flow, (str, os.PathLike))
     named = str(getattr(flow, "ref", flow))
     started: dict[str, Any] = {
-        "flow": fakes.keep(flow) if loaded else os.fspath(flow),
-        "agents": _spoken(agents, "agent", named, fakes),
-        "envs": _spoken(envs, "environment", named, fakes),
+        "flow": keep(flow) if loaded else os.fspath(flow),
+        "agents": _spoken(agents, "agent", named, keep),
+        "envs": _spoken(envs, "environment", named, keep),
         "params": _params(params),
         "budget": _budget(budget),
         "profile_flow": profile_flow,
@@ -312,32 +419,242 @@ def checked(
         "resume": resume if isinstance(resume, bool) else str(resume),
         "backup": None if backup is None else list(backup),
     }
-    runner = Runner(where.workspace(workspace), started, {}, fakes or None)
-    if started["flow"].startswith("git+"):
-        # Loaded only once fetched, which a check does not do: `epic.start` checks it there.
-        fakes.close()
-        return runner
+    runner = Runner(where.workspace(workspace), started, {}, fakes)
     try:
-        with runner.client() as client:
-            runner.checked = client.call(
-                "flows.check", {"workspace": runner.workspace, **started}
-            )
+        if isinstance(resume, str) and resume and not {"/", os.sep} & set(resume):
+            # An epic by its name, as the SDK names every epic: picked up from where it is
+            # kept.
+            with runner.client() as client:
+                started["resume"] = str(client.runs.get(resume)["at"])
+        # A `git+` flow is loaded only once fetched, which a check does not do:
+        # `epic.start` checks it there.
+        checks = not started["flow"].startswith("git+")
+        if checks or fakes is None:
+            with runner.client() as client:
+                # Which daemon its start is to be found at, named in the start's own name;
+                # none for a private daemon, which goes with everything it held.
+                runner.daemon = client.daemon if fakes is None else ""
+                if checks:
+                    runner.checked = client.call(
+                        "flows.check", {"workspace": runner.workspace, **started}
+                    )
     finally:
         # A private daemon goes once it has checked: the run started of this is held by
         # one started again, and one never started leaves none behind.
-        fakes.close()
+        if fakes is not None:
+            fakes.close()
     return runner
 
 
-class Hmz(Workspace):
-    """One workspace, and everything Humanize can be asked to do in it, through a daemon."""
+class Hmz:
+    """One workspace, and everything Humanize can be asked to do in it, through a daemon.
+
+    Each store is made the first time it is asked for, and is the same one after.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
+        """Holds the workspace, and nothing else until something is asked of it.
+
+        Args:
+          workspace: The project directory this is about, or None for wherever the program
+            is run. Kept exactly as it was given: a workspace nobody named follows a program
+            that changes directory, and one that was named is the directory it named, spelled
+            the way it was named.
+        """
+        self._workspace = workspace
+        self._epics: Epics | None = None
+        self._backups: Backups | None = None
+        self._env_drivers: EnvDrivers | None = None
+        self._harness_drivers: HarnessDrivers | None = None
+        self._flows: SdkFlows | None = None
+        self._settings: Settings | None = None
+        self._nous: NousBook | None = None
+        self._accounts: Accounts | None = None
+        self._runtimes: Runtimes | None = None
+        self._daemons: Daemons | None = None
+
+    @property
+    def workspace(self) -> Path:
+        """The project directory this is about."""
+        return Path(self._workspace) if self._workspace is not None else Path.cwd()
+
+    @property
+    def epics(self) -> Epics:
+        """The epics of this workspace, as this machine's daemon holds them."""
+        if self._epics is None:
+            from hmz.sdk.epics import Epics
+
+            self._epics = Epics(self._workspace)
+        return self._epics
+
+    @property
+    def backups(self) -> Backups:
+        """This machine's daemon's backup targets, and backing its epics up by hand."""
+        if self._backups is None:
+            from hmz.sdk.epics import Backups
+
+            self._backups = Backups()
+        return self._backups
+
+    @property
+    def env_drivers(self) -> EnvDrivers:
+        """The env drivers of this workspace and this machine, as the daemon finds them."""
+        if self._env_drivers is None:
+            from hmz.sdk.envdrivers import EnvDrivers
+
+            self._env_drivers = EnvDrivers(self._workspace)
+        return self._env_drivers
+
+    @property
+    def harness_drivers(self) -> HarnessDrivers:
+        """The harness drivers of this workspace and this machine, as the daemon finds them."""
+        if self._harness_drivers is None:
+            from hmz.sdk.harnessdrivers import HarnessDrivers
+
+            self._harness_drivers = HarnessDrivers(self._workspace)
+        return self._harness_drivers
+
+    @property
+    def flows(self) -> SdkFlows:
+        """The flows on offer here, and the flowverses they come from, as the daemon keeps them."""
+        if self._flows is None:
+            from hmz.sdk.flows import Flows
+
+            self._flows = Flows(self._workspace)
+        return self._flows
+
+    @property
+    def verses(self) -> SdkFlowverses:
+        """Where flows come from: :attr:`flows`' own."""
+        return self.flows.verses
+
+    @property
+    def settings(self) -> Settings:
+        """The settings of this workspace and of this machine, as the daemon keeps them."""
+        if self._settings is None:
+            from hmz.sdk.settings import Settings
+
+            self._settings = Settings(self._workspace)
+        return self._settings
+
+    @property
+    def nous(self) -> NousBook:
+        """Every nous the daemon has written down, and writing them there."""
+        if self._nous is None:
+            from hmz.sdk.nous import NousBook
+
+            self._nous = NousBook()
+        return self._nous
+
+    @property
+    def accounts(self) -> Accounts:
+        """The accounts an agent may be run as, as this machine's daemon holds them."""
+        if self._accounts is None:
+            from hmz.sdk.accounts import Accounts
+
+            self._accounts = Accounts()
+        return self._accounts
+
+    @property
+    def runtimes(self) -> Runtimes:
+        """The runtimes envs are put on, as this machine's daemon has them written down."""
+        if self._runtimes is None:
+            from hmz.sdk.runtimes import Runtimes
+
+            self._runtimes = Runtimes()
+        return self._runtimes
+
+    @property
+    def daemons(self) -> Daemons:
+        """The daemons of other machines a program may reach, as they are written down here."""
+        if self._daemons is None:
+            from hmz.reach.daemons import Daemons
+
+            self._daemons = Daemons()
+        return self._daemons
+
+    def installed(self) -> dict[str, tuple[Model, ...]]:
+        """The harnesses on the daemon's machine, each as the models it last said it runs.
+
+        Returns:
+          One entry per harness installed there, as the models it said it runs as the
+          machine's own sign-in: `()` for one never asked.
+        """
+        return {
+            cli: next((one.models for one in held if not one.name), ())
+            for cli, held in _backends().clis.items()
+        }
+
+    def installable(self) -> dict[str, tuple[Model, ...]]:
+        """The optional harnesses on the daemon's machine whose Python extra is not there.
+
+        Returns:
+          Each, as the models it will offer once its extra is added.
+        """
+        return dict(_backends().installable)
+
+    def adding(self, backend: str) -> str:
+        """What the daemon's machine is missing for a harness, and the command that adds it.
+
+        Raises:
+          ValueError: For a harness Humanize does not drive.
+        """
+        said: dict[str, str] = _backends().answer.get("adding") or {}
+        if backend not in said:
+            raise ValueError(f"{backend!r} is not a harness Humanize drives.")
+        return said[backend]
+
+    def ready_to_open(self, backend: str) -> bool:
+        """Whether a harness installed on the daemon's machine may be picked unasked.
+
+        Never `litellm`, and `dsh` only once its local account there is configured; False
+        for one not installed there.
+        """
+        clis: dict[str, dict[str, Any]] = _backends().answer.get("clis") or {}
+        return bool((clis.get(backend) or {}).get("ready"))
+
+    def reports(self) -> bool:
+        """Starts reporting Humanize's own failures, where that has been answered yes.
+
+        Returns:
+          Whether anything is being reported. Nothing is by a machine nobody has been asked
+          on: a program with nobody at a terminal has nobody to ask, and silence is not an
+          answer.
+        """
+        from hmz import telemetry
+
+        return telemetry.start()
+
+    def read(self, argv: list[str]) -> Line:
+        """Reads an `hmz run` line: the flow, what each role is given, the params and budget.
+
+        `-a` and `-e` are read by this machine's daemon, for this workspace; a line with
+        neither reaches no daemon.
+
+        Args:
+          argv: The line, as `hmz run` takes it.
+
+        Returns:
+          The line, read. Nothing is loaded: whether the flow takes what it names is asked
+          of it once it is checked.
+
+        Raises:
+          SystemExit: If the line is not one argparse accepts, or an `-a`, `-e` or `-p`
+            on it cannot be read.
+          OSError: For a line with `-a` or `-e`, if the daemon cannot be reached.
+          Refused: For a line with `-a` or `-e` the daemon refuses to read for anything but
+            what they say.
+        """
+        from hmz.sdk.lines import read
+
+        return read(argv, self._workspace)
 
     def runner(
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, object] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, object] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -358,7 +675,8 @@ class Hmz(Workspace):
           profile_flow: Whether to sample the flow's own Python while it runs.
           profile_environment: Whether to profile the programs its agents start, as well as
             trace them.
-          resume: Whether to pick up the newest epic of it here, or the epic to pick up.
+          resume: Whether to pick up the newest epic of it here, or the epic to pick up:
+            by its name, or by its directory.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
         Returns:
@@ -366,12 +684,10 @@ class Hmz(Workspace):
           none runs, and a private one of this program's where any role is a driver.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts, and a `Flow`
+          Refused: For everything `hmz run` refuses before an epic starts, and a `Flow`
             or module a daemon cannot load from a file.
           OSError: If the daemon cannot be reached.
         """
-        from hmz.sdk.private import Fakes
-
         return checked(
             str(self.workspace),
             located(flow),
@@ -383,7 +699,6 @@ class Hmz(Workspace):
             profile_environment=profile_environment,
             resume=resume,
             backup=backup,
-            fakes=Fakes(),
         )
 
     def run(
@@ -391,8 +706,8 @@ class Hmz(Workspace):
         flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, object] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, object] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -414,12 +729,13 @@ class Hmz(Workspace):
           profile_flow: Whether to sample the flow's own Python while it runs.
           profile_environment: Whether to profile the programs its agents start, as well as
             trace them.
-          resume: Whether to pick up the newest epic of it here, or the epic to pick up.
+          resume: Whether to pick up the newest epic of it here, or the epic to pick up:
+            by its name, or by its directory.
           outworlder: Whoever answers its `Outworlder` roles, or None for nobody.
           backup: The backup targets the epic goes to, by name, or None for the defaults.
 
         Raises:
-          Refused: For everything `hmz exec` refuses before an epic starts.
+          Refused: For everything `hmz run` refuses before an epic starts.
           OSError: If the daemon cannot be reached.
         """
         return Run(
@@ -439,10 +755,10 @@ class Hmz(Workspace):
         )
 
     def exec(self, argv: list[str]) -> Any:
-        """Runs the flow one `hmz exec` line names, on what it names, through the daemon.
+        """Runs the flow one `hmz run` line names, on what it names, through the daemon.
 
         Args:
-          argv: The line, as `hmz exec` takes it.
+          argv: The line, as `hmz run` takes it.
 
         Returns:
           What the flow returned, as its `ended` record says it.
@@ -465,6 +781,14 @@ class Hmz(Workspace):
             resume=line.resume,
             backup=line.backup,
         ).run()
+
+
+def _backends() -> Backends:
+    """What `flows.backends` of this machine's daemon answers."""
+    from hmz.sdk.client import Client
+
+    with Client.local(kind="sdk") as client:
+        return client.flows.backends()
 
 
 class Run:
@@ -498,8 +822,17 @@ class Run:
         self._names: dict[str, str] = dict(runner.checked.get("names") or {})
         self._epic = ""
         self._usage: Any = None
+        # Whether its cost is all the run spent, as the same snapshot says beside it: an
+        # older daemon, which says nothing of it, counted nothing it could not price apart.
+        self._complete = True
+        # The budget the run is held to, as its `usage` snapshots say it, once they do.
+        self._held_to: Any = None
         self._sub = ""
         self._over = False
+        # Whether its start is being asked, and why its host went meanwhile: taken once the
+        # start's own answer is, which says first whether it started.
+        self._starting = False
+        self._went: str | None = None
         # Whether the host let go of this for falling behind, to attach again.
         self._behind = False
         self._claimed: set[str] = set()
@@ -511,6 +844,10 @@ class Run:
         self._raised: BaseException | None = None
         self._result: Any = None
         self._letting_go = threading.Event()
+        # Named before anything is sent, so that whoever starts it knows what to find it by
+        # however its start goes: after the daemon it is to be found at, where one says so.
+        own = secrets.token_urlsafe(16)
+        self._attempt = f"{runner.daemon}_{own}" if runner.daemon else own
 
     # ----------------------------------------------------------------------- what it is
 
@@ -536,10 +873,16 @@ class Run:
 
     @property
     def budget(self) -> Budget:
-        """What the epic may spend."""
+        """What the epic may spend: once it runs, as its `usage` snapshots say it.
+
+        Which is what the run is held to: where it picks an epic up, its cost less what its
+        line spent before it, settled as the epic picked it up.
+        """
         from hmz.flows import Budget
 
-        budget = self._said("budget") or self._runner.started["budget"]
+        with self._lock:
+            held = self._held_to
+        budget = held or self._said("budget") or self._runner.started["budget"]
         return Budget.model_validate(budget or {})
 
     @property
@@ -559,12 +902,17 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, as the latest `usage` snapshot says."""
+        """What the epic has spent so far, as the latest `usage` snapshot says.
+
+        Its `cost_complete` as the snapshot says beside it.
+        """
         from hmz.flows import Usage
 
         with self._lock:
-            usage = self._usage
-        return Usage() if usage is None else Usage.model_validate(usage)
+            usage, complete = self._usage, self._complete
+        if usage is None:
+            return Usage()
+        return Usage.model_validate({**usage, "cost_complete": complete})
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -579,13 +927,15 @@ class Run:
             return dict(self._names)
 
     @property
-    def epic(self) -> Path | None:
-        """The epic directory, once the `run` snapshot names it."""
-        from hmz.runtime.doing.epics import Epics
+    def attempt(self) -> str:
+        """What this start is called: what `Epics.attempt` finds it by, before and after."""
+        return self._attempt
 
+    @property
+    def epic(self) -> str | None:
+        """The epic's name, once the `run` snapshot names it."""
         with self._lock:
-            name = self._epic
-        return Epics(self._runner.workspace).under() / name if name else None
+            return self._epic or None
 
     @property
     def running(self) -> bool:
@@ -601,6 +951,19 @@ class Run:
     def result(self) -> Any:
         """What it returned, once its `ended` record has come."""
         return self._result
+
+    @property
+    def strict_cost_caps(self) -> StrictCostCaps | None:
+        """Whether strict cost caps hold the epic, as the daemon's check read them.
+
+        None where no check answered: a flow fetched from another machine, checked only as it
+        starts, or a daemon too old to say.
+        """
+        said = self._runner.checked.get("strict_cost_caps")
+        if not isinstance(said, dict):
+            return None
+        held = cast("dict[str, Any]", said)
+        return StrictCostCaps(on=held.get("on") is True, by=str(held.get("by") or ""))
 
     def unreadable(self) -> str:
         """Every limit of the budget nothing the epic drives can enforce, in words, or ""."""
@@ -659,18 +1022,23 @@ class Run:
     def start(self) -> None:
         """Attaches to a new exec slot, sets away or claims its roles, and starts the epic.
 
+        What it raises, the run ends with -- unless the epic's end came first, which stands,
+        and nothing is raised.
+
         Raises:
-          Refused: If `epic.start` was refused.
+          Refused: If `epic.start` was refused before it was carried out.
+          ConnectionError: If an answer was lost, the daemon's session or its host's link
+            gone first: the start may have been carried out.
           RuntimeError: If it has already been started.
           OSError: If the daemon cannot be reached.
         """
         with self._lock:
             if self._started:
                 raise RuntimeError("this run has already been started")
-            self._started = True
+            self._started, self._starting = True, True
         fakes = self._runner.fakes
         try:
-            client = self._attaches(self._runner.client())
+            client = self._attaches(self._runner.client(), attempt=self._attempt)
             outworlder = self._outworlder
             if outworlder is None:
                 self._asks(client).afk(on=True, **_once())
@@ -684,15 +1052,45 @@ class Run:
             self._asks(client).start(
                 task=self._task, idem=_key(), **self._runner.started
             )
-        except BaseException:
+            threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
             with self._lock:
-                client, self._client = self._client, None
-            if client is not None:
-                client.close()
-            if fakes is not None:
-                fakes.close()
-            raise
-        threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
+                self._starting, went = False, self._went
+            if went is not None:
+                # Its host went as it was started: an end its answer did not stand in for.
+                self._ends(RuntimeError(went or "the host went away"), None)
+        except BaseException as said:
+            refused: BaseException = said
+            if isinstance(said, Refused) and said.data.get("lost") is True:
+                # Its answer lost on the way, never a refusal: it may have started, which
+                # `Epics.attempt` tells by `attempt`.
+                refused = ConnectionError(str(said))
+                refused.__cause__ = said
+            with self._lock:
+                # Started no longer, and over already only where its end came first or it was
+                # closed, at one moment: a host gone meanwhile waited for this answer, and
+                # what the start raised is the end.
+                self._starting = False
+                began, client = self._over, self._client
+                if not began:
+                    self._client = None
+                    self._over, self._raised = True, refused
+            if began:
+                # Its end came before the answer did: the epic began, and its end stands.
+                if isinstance(refused, Exception):
+                    return
+                raise
+            # Over, as far as this run can follow it: what refused it is what it raised, and
+            # nothing waits on.
+            try:
+                if client is not None:
+                    client.close()
+                if fakes is not None:
+                    fakes.close()
+            finally:
+                self._ended.set()
+            if refused is said:
+                raise
+            raise refused from said
 
     def _said(self, key: str) -> Any:
         """One field of the daemon's check, or of the `started` record where none answered."""
@@ -730,8 +1128,14 @@ class Run:
         declared: list[dict[str, Any]] = self.declaration.get("agents") or []
         return [str(one["name"]) for one in declared if one.get("auto")]
 
-    def _attaches(self, client: Client) -> Client:
-        """Attaches a session to the epic's slot, following it from where it was left."""
+    def _attaches(self, client: Client, *, attempt: str | None = None) -> Client:
+        """Attaches a session to the epic's slot, following it from where it was left.
+
+        Args:
+          client: The session.
+          attempt: What the start this session is to ask is called, reserved as it attaches;
+            None for a session following a start already asked.
+        """
         client.heard(self._heard)
         with self._lock:
             self._client = client
@@ -739,7 +1143,12 @@ class Run:
         try:
             said = client.call(
                 "epic.attach",
-                {"workspace": self._runner.workspace, "slot": slot, "since": since},
+                {
+                    "workspace": self._runner.workspace,
+                    "slot": slot,
+                    "since": since,
+                    **({"attempt": attempt} if attempt is not None else {}),
+                },
             )
         except BaseException:
             client.close()
@@ -838,8 +1247,13 @@ class Run:
         if why.startswith(_BEHIND):
             with self._lock:
                 self._behind = True
-        else:
-            self._ends(RuntimeError(why or "the host went away"), None)
+            return
+        with self._lock:
+            if self._starting:
+                # Its start is still being asked: whether it started is the answer's to say.
+                self._went = why
+                return
+        self._ends(RuntimeError(why or "the host went away"), None)
 
     def _opens(self, message: dict[str, Any]) -> None:
         opened = Opened(
@@ -872,6 +1286,8 @@ class Run:
                 self._open = [str(one) for one in message.get("open") or ()]
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
+                self._complete = message.get("cost_complete") is not False
+                self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
 
@@ -880,7 +1296,7 @@ class Run:
         role, outworlder = str(message.get("role") or ""), self._outworlder
         if outworlder is None or role not in self._claimed:
             return
-        from hmz.runtime.flowing.spi import Ask
+        from hmz.model.asks import Ask
 
         face = _object(message.get("face")) or {}
         first = Ask(
@@ -950,56 +1366,81 @@ class Run:
             return
 
     def _ended_as(self, message: dict[str, Any]) -> None:
-        """Takes the `ended` record: what the epic returned or raised."""
-        how, why = str(message.get("how") or ""), str(message.get("why") or "")
-        with self._lock:
-            client, named = self._client, self._epic
-        if client is not None and not named:
-            # Named by the `run` snapshot that follows; asked now, before letting go.
-            with contextlib.suppress(Refused, TimeoutError):
-                said = self._asks(client).status(wait=_ANSWERING)
-                with self._lock:
-                    self._epic = str(said.get("epic") or "")
-        fakes = self._runner.fakes
-        if fakes is not None and fakes.ran:
-            # In this process: the very object the flow returned or raised.
-            last = fakes.ran[-1]
-            self._ends(last.raised, last.result)
-            return
-        raised: BaseException | None = None
-        if how == "stopped":
-            raised = asyncio.CancelledError()
-        elif how == "budget":
-            from hmz.flows import BudgetExceeded
-
-            raised = BudgetExceeded(why)
-        elif how == "refused":
-            raised = Refused(why, code=409)
-        elif how != "done":
-            raised = RuntimeError(why)
-        self._ends(raised, message.get("result") if how == "done" else None)
-
-    def _ends(self, raised: BaseException | None, result: Any) -> None:
-        """Says how the epic ended, and lets go of the daemon once its backups are done."""
+        """Takes the `ended` record: what the epic returned, or the exception its end names."""
+        # Taken before it is read, so that nothing asked while it is read or let go of -- a
+        # start that lost its answer meanwhile -- is taken in its place.
         with self._lock:
             if self._over:
                 return
             self._over = True
+        try:
+            try:
+                fakes = self._runner.fakes
+                ended = fakes.ended() if fakes is not None else None
+                if ended is not None:
+                    # In this process: the very object the flow returned or raised.
+                    raised, result = ended
+                else:
+                    how = str(message.get("how") or "")
+                    why = str(message.get("why") or "")
+                    raised = _raised(message, how, why)
+                    result = message.get("result") if how == "done" else None
+            except BaseException as unread:  # noqa: BLE001 -- taken, an end ends the run
+                # Its end all the same, never a success: what reading it raised.
+                raised, result = unread, None
+            with self._lock:
+                self._raised, self._result = raised, result
+                client, named = self._client, self._epic
+            if client is not None and not named:
+                # Named by the `run` snapshot that follows; asked now, before letting go.
+                with contextlib.suppress(Refused, TimeoutError):
+                    said = self._asks(client).status(wait=_ANSWERING)
+                    with self._lock:
+                        self._epic = str(said.get("epic") or "")
+        finally:
+            self._over_with()
+
+    def _ends(self, raised: BaseException | None, result: Any) -> None:
+        """Says how the epic ended, and lets go of the daemon once its backups are done."""
+        if self._takes(raised, result):
+            self._over_with()
+
+    def _takes(self, raised: BaseException | None, result: Any) -> bool:
+        """Takes how the epic ended, unless an end was taken already: whether this one was."""
+        with self._lock:
+            if self._over:
+                return False
+            self._over = True
             self._raised, self._result = raised, result
-            client, name = self._client, self._epic
-        # A private daemon goes before the end is said, its home and its epic with it.
-        if self._runner.fakes is not None:
-            self._lets_go()
-            self._runner.fakes.close()
-        elif client is not None:
-            # Attached while it is backed up, so that its host waits for the backups too.
-            threading.Thread(
-                target=self._lingers,
-                args=(client, name),
-                daemon=True,
-                name="hmz-backing",
-            ).start()
-        self._ended.set()
+        return True
+
+    def _over_with(self) -> None:
+        """Lets go of the daemon once the epic's backups are done, and says it ended.
+
+        Said however letting go goes: the end taken is what it ended with.
+        """
+        try:
+            with self._lock:
+                client, name = self._client, self._epic
+            # A private daemon goes before the end is said, its home and its epic with it.
+            if self._runner.fakes is not None:
+                self._lets_go()
+                self._runner.fakes.close()
+            elif client is not None:
+                # Attached while it is backed up, so that its host waits for the backups too.
+                lingering = threading.Thread(
+                    target=self._lingers,
+                    args=(client, name),
+                    daemon=True,
+                    name="hmz-backing",
+                )
+                try:
+                    lingering.start()
+                except RuntimeError:
+                    # No thread to wait for the backups on: let go of the daemon now.
+                    self._lets_go()
+        finally:
+            self._ended.set()
 
     def _lingers(self, client: Client, name: str) -> None:
         """Stays attached until the epic's backups are done, or for so long, and lets go."""
@@ -1048,6 +1489,43 @@ class Run:
         # Let go of before its end came: it ended, for this run, as a stopped one does.
         self._ends(asyncio.CancelledError(), None)
         self._lets_go()
+
+
+def _raised(message: dict[str, Any], how: str, why: str) -> BaseException | None:
+    """What an epic raised, as its `ended` record says it.
+
+    The class of the flow API the end names, with the fields it carried, where the end is of
+    that branch: the limit a budget ran out of, a harness's failing, and -- as a refusal's
+    cause -- what refused it. An end that names none of its branch -- an older runner's
+    budget, a flow's failing nothing names -- as its kind, or as words alone; and a crash as
+    words alone, whatever it names.
+    """
+    if how == "done":
+        return None
+    if how == "stopped":
+        return asyncio.CancelledError()
+    from hmz.flows import BudgetExceeded, FlowException
+    from hmz.flows.errors import remade
+
+    error, said = str(message.get("error") or ""), message.get("fields")
+    fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
+    if how == "budget":
+        made = remade(error, why, within=BudgetExceeded, said=fields)
+        return made or BudgetExceeded(why)
+    # A failure's class, or the one that refused an epic before its flow was called: either
+    # outside `BudgetExceeded`, which only a budget's end names.
+    made = (
+        remade(error, why, within=FlowException, said=fields)
+        if how in ("failed", "refused")
+        else None
+    )
+    if isinstance(made, BudgetExceeded):
+        made = None
+    if how == "refused":
+        refused = Refused(why, code=409)
+        refused.__cause__ = made
+        return refused
+    return RuntimeError(why) if made is None else made
 
 
 def _key() -> str:

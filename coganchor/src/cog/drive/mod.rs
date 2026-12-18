@@ -27,29 +27,89 @@ mod scripts;
 mod tests;
 mod untar;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use serde_json::Value;
 use tracing::{info, warn};
 
+use crate::beneath::Root;
 use crate::client::RemoteClient;
 use crate::cog::config::AnchorConfig;
 use crate::cog::lending;
 use crate::fence::Fence;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
 
-use local::{join, joined, normpath};
-use remote::{Interrupted, Io, Remote, SETTLING, Signals, Watched, drives, exchanged, ran};
-use scripts::{BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SWEEP, Spec};
+use local::{AT_MOST, Carried, Source, join, joined, normpath};
+pub use remote::Signals;
+pub(crate) use remote::{Feed, SETTLING};
+use remote::{Interrupted, Io, Remote, Watched, drives, exchanged, ran};
+use scripts::{
+    BACK, FIND_PROGRAM, MAKE_SESSION, PACK, PATH_OF, READ_BACK, SCRIPT, SIMPLE_PATH_OF, SWEEP, Spec,
+};
 use scripts::{WRITE_PRIVATELY, WRITE_WHOLE, sh};
 
 /// How long the end of a turn may spend bringing back what it wrote in a projected directory
 /// (`_BRINGING`).
 const BRINGING: Duration = Duration::from_secs(30);
+
+/// How long probing the target's login shell for `PATH` may take before falling back.
+const PATH_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a successful target `PATH` probe is cached in the shared cog process.
+const PATH_CACHE_TTL: Duration = Duration::from_secs(60);
+
+/// Upper bound on cached target `PATH` probes.
+const PATH_CACHE_MAX: usize = 256;
+
+/// System directories appended when the target's login or inherited `PATH` omits them.
+const FALLBACK_PATHS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+/// Resolved components of a target's own `PATH` and `HOME`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct TargetPath {
+    pub inherited: String,
+    pub login: String,
+    pub home: String,
+}
+
+/// Bounded short-TTL cache of successful target `PATH` probes, keyed by target spelling.
+#[derive(Default)]
+pub(super) struct PathCache {
+    entries: Mutex<HashMap<String, (Instant, TargetPath)>>,
+}
+
+impl PathCache {
+    fn get(&self, key: &str, ttl: Duration) -> Option<TargetPath> {
+        let guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .get(key)
+            .filter(|(seen, _)| seen.elapsed() < ttl)
+            .map(|(_, value)| value.clone())
+    }
+
+    fn insert(&self, key: String, value: TargetPath, ttl: Duration) {
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.retain(|_, (seen, _)| seen.elapsed() < ttl);
+        if guard.len() >= PATH_CACHE_MAX {
+            guard.clear();
+        }
+        guard.insert(key, (Instant::now(), value));
+    }
+}
+
+static SHARED_PATH_CACHE: LazyLock<PathCache> = LazyLock::new(PathCache::default);
 
 /// What `~` is said as in what the target is told of a fence (`abroad.HOME`).
 const TILDE: &str = "~/";
@@ -61,18 +121,21 @@ const TILDE: &str = "~/";
 struct NotInstalled(String);
 
 /// Runs `command` natively on the target `client` reaches, its streams `stdio` (standard
-/// input, output and error), returning its status (127 where it is not installed there,
-/// having said so; 130 where it was given up on from the keyboard).
+/// input, output and error), on top of the target's own environment `env`, the turn's
+/// `signals` sent on to it; returns its status (127 where it is not installed there, having
+/// said so; 130 where it was given up on).
 pub fn drive(
     config: &AnchorConfig,
     command: &[OsString],
     client: &RemoteClient,
     stdio: [std::os::fd::RawFd; 3],
+    env: &[(OsString, OsString)],
+    signals: &Signals,
 ) -> anyhow::Result<i32> {
     let started_in = settled(config, command)?;
     // A sign-in that refreshes itself is held for the whole turn before anything is reached:
     // one copy of it out at a time, and that copy brought back over the original at the end.
-    let refreshing = local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
+    let refreshing = refreshing(&config.projects)?;
     let _held = if refreshing.is_empty() {
         None
     } else {
@@ -81,8 +144,6 @@ pub fn drive(
             true,
         )?)
     };
-    // Taken before the target is reached: a `^C` from here on gives the turn up tidied.
-    let signals = Signals::taken()?;
     let copied = |fd: std::os::fd::RawFd| -> std::io::Result<std::fs::File> {
         // SAFETY: the descriptor is the caller's, open for the turn's length; it is copied.
         let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
@@ -97,16 +158,17 @@ pub fn drive(
     driven(
         &Watched {
             remote: client,
-            signals: &signals,
+            signals,
         },
         config,
         command,
         &started_in,
         &config.target.describe(),
         &refreshing,
-        environ(),
+        environ(env),
         &home(),
         &mut io,
+        Some(&SHARED_PATH_CACHE),
     )
 }
 
@@ -123,10 +185,10 @@ fn settled(config: &AnchorConfig, command: &[OsString]) -> anyhow::Result<String
     Ok(started_in)
 }
 
-/// This process's environment, which the CLI runs with on top of the target's own.
-fn environ() -> Meta {
-    std::env::vars_os()
-        .map(|(name, value)| (json::from_os(&name), Value::from(json::from_os(&value))))
+/// The turn's environment, which the CLI runs with on top of the target's own.
+fn environ(env: &[(OsString, OsString)]) -> Meta {
+    env.iter()
+        .map(|(name, value)| (json::from_os(name), Value::from(json::from_os(value))))
         .collect()
 }
 
@@ -143,10 +205,15 @@ fn home() -> String {
 }
 
 /// A sign-in that refreshes itself, as it was put on the target for one turn (`_Lent`).
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 struct Lent {
-    /// The file on this machine it is a copy of.
+    /// The file on this machine it is a copy of, as its account's directory names it.
     here: PathBuf,
+    /// The directory it was read in, held since: where the copy is written back, through no
+    /// link.
+    dir: OwnedFd,
+    /// Its name there.
+    name: OsString,
     /// Where the copy is on the target.
     there: String,
     /// What the copy held as it was sent, which the original must still hold for the copy to
@@ -161,8 +228,9 @@ struct Left {
     session: String,
     /// Where each projected variable landed, in the order projected.
     projected: Vec<(String, String)>,
-    /// The file here naming where they landed, for the turn's `--tell`.
-    told: String,
+    /// The file here naming where they landed, for the turn's `--tell`: the directory it was
+    /// written in, held since, and its name there.
+    told: Option<(Root, OsString)>,
 }
 
 /// The turn, against a connection, then everything it left taken away whatever became of it
@@ -178,10 +246,12 @@ fn driven(
     environ: Meta,
     home: &str,
     io: &mut Io<'_>,
+    cache: Option<&PathCache>,
 ) -> anyhow::Result<i32> {
     let mut left = Left::default();
     let ran = turn(
         remote, config, command, started_in, whence, refreshing, environ, home, io, &mut left,
+        cache,
     );
     // Inside the channel rather than beside it: what this takes off the target is taken off
     // through it. And a refreshed sign-in is read back before the copy it is in is taken away.
@@ -192,8 +262,8 @@ fn driven(
     {
         written_back(remote, &left.session, virtual_home, &config.workspace);
     }
-    if !left.told.is_empty() {
-        let _ = std::fs::remove_file(&left.told);
+    if let Some((told, whose)) = &left.told {
+        let _ = unlinkat(told.fd(), whose.as_os_str(), UnlinkatFlags::NoRemoveDir);
     }
     swept(remote, &left.session, &config.workspace);
     match ran {
@@ -221,15 +291,20 @@ fn turn(
     home: &str,
     io: &mut Io<'_>,
     left: &mut Left,
+    cache: Option<&PathCache>,
 ) -> anyhow::Result<i32> {
+    let mut environ = environ;
     let workspace = &config.workspace;
     remote.start()?;
     if remote.interrupts() > 0 {
         return Err(Interrupted.into());
     }
+    let target_path = probe_target_path(remote, workspace, whence, cache, PATH_CACHE_TTL)?;
+    let search_path = merge_paths(&config.paths, &config.target_paths, &target_path);
     let program = installed(
         remote,
         &json::from_os(&command[0]),
+        &search_path,
         workspace,
         config,
         whence,
@@ -258,14 +333,17 @@ fn turn(
         said.extend(left.projected.iter().cloned());
         if !config.tell.is_empty() {
             // Nobody told is a session copied as the turn ends rather than as it goes.
-            let whose = hex::encode(rand::random::<[u8; 16]>());
-            left.told = join(&config.tell, &whose);
+            let whose = OsString::from(hex::encode(rand::random::<[u8; 16]>()));
             let lines: String = left
                 .projected
                 .iter()
                 .map(|(name, landed)| format!("{name}={landed}\n"))
                 .collect();
-            let _ = local::writes(Path::new(&left.told), lines.as_bytes());
+            if let Ok(told) = Root::reach(Path::new(&config.tell))
+                && local::writes(told.fd(), &whose, lines.as_bytes(), None).is_ok()
+            {
+                left.told = Some((told, whose));
+            }
         }
     }
     if let Some(virtual_home) = &config.home {
@@ -283,33 +361,276 @@ fn turn(
     {
         write.push(Value::from(left.session.clone()));
     }
-    if !config.paths.is_empty() {
-        // Put ahead of the target's own `PATH`, which is only known there; and let past the
-        // fence, as the turn's own directory is.
-        said.insert("PATH".into(), path_first(remote, &config.paths, workspace)?);
-        if let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write")) {
-            write.extend(config.paths.iter().cloned().map(Value::from));
+    let mut paths = config.paths.clone();
+    // The turn's callbacks, carried back from its directory there by a relay of its own; in
+    // its environment rather than on its command line, where the token would be anybody's.
+    let relay = match &config.relayed {
+        Some(relayed) => {
+            let relay = Relay::started(remote, relayed, workspace)?;
+            environ.insert(
+                crate::cog::callbacks::VARIABLE.into(),
+                Value::from(format!(
+                    "{}:{}/{}",
+                    relayed.callbacks.token(),
+                    relay.dir,
+                    crate::cog::callbacks::SOCKET
+                )),
+            );
+            if let Some(variable) = &relayed.preload {
+                let before = environ.get(variable).and_then(Value::as_str).unwrap_or("");
+                let after = crate::cog::callbacks::preloading(Path::new(&relay.dir), before);
+                environ.insert(variable.clone(), Value::from(after));
+            }
+            paths.insert(0, relay.dir.clone());
+            Some(relay)
         }
+        None => None,
+    };
+    if let (Some(relay), Some(Value::Array(rules))) = (
+        &relay,
+        fence.as_mut().and_then(|told| told.get_mut("rules")),
+    ) {
+        // The turn's directory there, its socket among what it holds, and what the directory's
+        // `coganchor` links to, which the CLI runs inside its fence: read, and nothing more.
+        rules.push(serde_json::json!([relay.dir, "read"]));
+        rules.push(serde_json::json!([relay.exe, "read"]));
+    }
+    if let Some(Value::Array(rules)) = fence.as_mut().and_then(|told| told.get_mut("rules")) {
+        for dir in &config.target_paths {
+            if let Some(expanded) = expand_target_dir(dir, &target_path.home) {
+                rules.push(serde_json::json!([expanded, "read"]));
+            }
+        }
+    }
+    said.insert(
+        "PATH".into(),
+        merge_paths(&paths, &config.target_paths, &target_path),
+    );
+    if !config.paths.is_empty()
+        && let Some(Value::Array(write)) = fence.as_mut().and_then(|told| told.get_mut("write"))
+    {
+        write.extend(config.paths.iter().cloned().map(Value::from));
     }
     info!("driving {program} on {whence}");
     let mut argv = wrapping(&config.hushes, &said);
     argv.push(program);
     argv.extend(command[1..].iter().map(|word| json::from_os(word)));
-    drives(remote, &argv, started_in, environ, fence.as_ref(), io)
+    // The socket its relay allocated, which the fence there lets the CLI connect to.
+    let callback = relay
+        .as_ref()
+        .map(|relay| format!("{}/{}", relay.dir, crate::cog::callbacks::SOCKET));
+    drives(
+        remote,
+        &argv,
+        started_in,
+        environ,
+        fence.as_ref(),
+        callback,
+        io,
+    )
 }
 
-/// `PATH` on the target with `paths` put ahead of it: what a command run there is given now.
-fn path_first(remote: &dyn Remote, paths: &[String], workspace: &str) -> anyhow::Result<String> {
-    let (status, said) = ran(remote, &sh(PATH_OF, &[]), workspace, b"")?;
-    if status != 0 {
-        anyhow::bail!("cannot read the target's PATH: {}", said.trim());
+/// A native turn's relay on the target (`coganchor internal relay`), carrying the callbacks
+/// made there to what serves them here until it is dropped ([`crate::cog::relay`]).
+struct Relay {
+    /// The turn's directory there.
+    dir: String,
+    /// The `coganchor` there it runs as, which the directory's links to.
+    exe: String,
+    feed: std::sync::Arc<dyn Feed>,
+}
+
+impl Relay {
+    /// Starts the relay with the `coganchor` serving the anchor there, and waits for it to say
+    /// where the turn's directory is.
+    fn started(
+        remote: &dyn Remote,
+        relayed: &crate::cog::config::Relayed,
+        workspace: &str,
+    ) -> anyhow::Result<Relay> {
+        let exe = remote
+            .info()
+            .get("exe")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if exe.is_empty() {
+            anyhow::bail!("the target cannot say where its coganchor is, to carry callbacks");
+        }
+        let mut argv = vec![exe.clone(), "internal".into(), "relay".into()];
+        for name in &relayed.clis {
+            argv.push(format!("--cli={name}"));
+        }
+        if let Some(variable) = &relayed.preload {
+            argv.push(format!("--preload={variable}"));
+        }
+        let running = remote.exec(remote::request(&argv, workspace, Meta::new(), None))?;
+        let Some(begun) = crate::cog::relay::begun(&running.events) else {
+            anyhow::bail!("the target's relay of the turn's callbacks ended before it began");
+        };
+        let feed = std::sync::Arc::clone(&running.feed);
+        let callbacks = relayed.callbacks.clone();
+        std::thread::Builder::new()
+            .name("hmz-relay".into())
+            .spawn(move || {
+                crate::cog::relay::spliced(running.events, begun.rest, running.feed, &callbacks);
+            })?;
+        Ok(Relay {
+            dir: begun.dir,
+            exe,
+            feed,
+        })
     }
-    let rest = if said.is_empty() {
-        "/usr/bin:/bin"
-    } else {
-        said.as_str()
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        // The end of its input is the relay's end: it takes the directory away and exits.
+        let _ = self.feed.end();
+    }
+}
+
+/// Parses `PATH_OF` / `SIMPLE_PATH_OF` output into inherited `PATH`, login `PATH`, and `HOME`.
+pub(super) fn parse_target_path(output: &str) -> TargetPath {
+    let mut parsed = TargetPath::default();
+    let mut structured = false;
+    for line in output.lines() {
+        if let Some(val) = line.strip_prefix("inherited=") {
+            if !structured || parsed.inherited.is_empty() {
+                parsed.inherited = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        } else if let Some(val) = line.strip_prefix("login=") {
+            if parsed.login.is_empty() {
+                parsed.login = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        } else if let Some(val) = line.strip_prefix("home=") {
+            if parsed.home.is_empty() {
+                parsed.home = val.trim_end_matches('\r').to_owned();
+            }
+            structured = true;
+        }
+    }
+    if !structured {
+        parsed.inherited = output.trim().to_owned();
+    }
+    parsed
+}
+
+/// Expands a leading `~` or `~/` against the target's `HOME` when known.
+pub(super) fn expand_target_dir(dir: &str, home: &str) -> Option<String> {
+    if dir == "~" {
+        return home.starts_with('/').then(|| home.to_owned());
+    }
+    if let Some(rest) = dir.strip_prefix("~/") {
+        return home
+            .starts_with('/')
+            .then(|| format!("{}/{rest}", home.trim_end_matches('/')));
+    }
+    dir.starts_with('/').then(|| dir.to_owned())
+}
+
+/// Composes the effective `PATH` for a native turn:
+/// 1. `front` (`--callbacks` relay dir, `--path` dirs),
+/// 2. expanded `--target-path` dirs,
+/// 3. inherited `PATH` entries absent from the login shell's `PATH` (preserving custom
+///    container/Slurm/test environments),
+/// 4. login shell `PATH` entries in their own order,
+/// 5. common user (`$HOME/.local/bin`, `$HOME/.cargo/bin`) and system fallback directories.
+pub(super) fn merge_paths(
+    front: &[String],
+    target_paths: &[String],
+    target: &TargetPath,
+) -> String {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |dir: &str| {
+        if dir.is_empty() || dir.contains(['\n', '\r', '\0']) {
+            return;
+        }
+        if seen.insert(dir.to_owned()) {
+            out.push(dir.to_owned());
+        }
     };
-    Ok(format!("{}:{rest}", paths.join(":")))
+
+    for dir in front {
+        push(dir);
+    }
+    for dir in target_paths {
+        if let Some(expanded) = expand_target_dir(dir, &target.home) {
+            push(&expanded);
+        }
+    }
+
+    let login_entries: Vec<&str> = target
+        .login
+        .split(':')
+        .filter(|dir| !dir.is_empty() && !dir.contains(['\n', '\r', '\0']))
+        .collect();
+    let login_set: HashSet<&str> = login_entries.iter().copied().collect();
+
+    for dir in target.inherited.split(':') {
+        if !login_set.contains(dir) {
+            push(dir);
+        }
+    }
+    for dir in login_entries {
+        push(dir);
+    }
+
+    if target.home.starts_with('/') {
+        let base = target.home.trim_end_matches('/');
+        push(&format!("{base}/.local/bin"));
+        push(&format!("{base}/.cargo/bin"));
+    }
+    for dir in FALLBACK_PATHS {
+        push(dir);
+    }
+    out.join(":")
+}
+
+/// Probes the target's login and inherited `PATH` (bounded, cached on success, falling back
+/// to a lightweight probe on failure or timeout).
+pub(super) fn probe_target_path(
+    remote: &dyn Remote,
+    workspace: &str,
+    whence: &str,
+    cache: Option<&PathCache>,
+    ttl: Duration,
+) -> anyhow::Result<TargetPath> {
+    if let Some(cache) = cache
+        && let Some(hit) = cache.get(whence, ttl)
+    {
+        return Ok(hit);
+    }
+    match exchanged(
+        remote,
+        &sh(PATH_OF, &[]),
+        workspace,
+        b"",
+        PATH_PROBE_TIMEOUT,
+    ) {
+        Ok((0, stdout)) => {
+            let parsed = parse_target_path(&String::from_utf8_lossy(&stdout));
+            if let Some(cache) = cache {
+                cache.insert(whence.to_owned(), parsed.clone(), ttl);
+            }
+            return Ok(parsed);
+        }
+        Err(err) if err.is::<Interrupted>() || err.is::<RemoteError>() => return Err(err),
+        Ok((status, _)) => {
+            warn!("login PATH probe on {whence} exited {status}; falling back to inherited PATH");
+        }
+        Err(err) => {
+            warn!("login PATH probe on {whence} failed ({err}); falling back to inherited PATH");
+        }
+    }
+    match exchanged(remote, &sh(SIMPLE_PATH_OF, &[]), workspace, b"", SETTLING) {
+        Ok((0, stdout)) => Ok(parse_target_path(&String::from_utf8_lossy(&stdout))),
+        Err(err) if err.is::<Interrupted>() || err.is::<RemoteError>() => Err(err),
+        _ => Ok(TargetPath::default()),
+    }
 }
 
 /// What the target is told to hold a native CLI to, having said it can (`_fenced`): None for
@@ -323,9 +644,9 @@ fn fenced(remote: &dyn Remote, fence: Option<&Fence>, home: &str) -> anyhow::Res
     }
     if !hello_fences(&remote.info(), !fence.online) {
         let more = if fence.online {
-            ""
+            " ABI 3 and seccomp, or a bwrap that starts there"
         } else {
-            " ABI 4 and seccomp"
+            " ABI 4 and seccomp, or a bwrap that starts there with a network namespace of its own"
         };
         return Err(RemoteError::new(
             libc::EPERM,
@@ -364,10 +685,11 @@ fn told(fence: &Fence, home: &str) -> anyhow::Result<Meta> {
 }
 
 /// Finds the CLI on the target before anything is put there on its behalf (`_installed`): as
-/// named, then by its last component, on the target's own `PATH`.
+/// named, then by its last component, on the target's resolved `PATH`.
 fn installed(
     remote: &dyn Remote,
     named: &str,
+    search_path: &str,
     workspace: &str,
     config: &AnchorConfig,
     whence: &str,
@@ -378,7 +700,12 @@ fn installed(
         candidates.push(base);
     }
     for candidate in candidates {
-        let (status, found) = ran(remote, &sh(FIND_PROGRAM, &[candidate]), workspace, b"")?;
+        let (status, found) = ran(
+            remote,
+            &sh(FIND_PROGRAM, &[search_path, candidate]),
+            workspace,
+            b"",
+        )?;
         if status == 0 && !found.is_empty() {
             return Ok(found);
         }
@@ -417,9 +744,11 @@ fn put(pairs: &mut Vec<(String, String)>, name: &str, value: String) {
 }
 
 /// Puts this turn's credentials on the target, one file at a time through the command that
-/// writes it, the contents on its stdin and never in an argument (`_projected`). Each sign-in
-/// that refreshes itself is noted in `lent` as it lands, so it is brought back however the
-/// turn ends; answers where each variable landed.
+/// writes it, the contents on its stdin and never in an argument (`_projected`). Each is read
+/// from its account's directory through no link, a regular file no larger than a credential
+/// and none of Humanize's stores ([`Source`]). Each sign-in that refreshes itself is noted in
+/// `lent` as it lands, so it is brought back however the turn ends; answers where each
+/// variable landed.
 fn projected(
     remote: &dyn Remote,
     projects: &[(String, String)],
@@ -428,32 +757,85 @@ fn projected(
     refreshing: &BTreeSet<PathBuf>,
     lent: &mut Vec<Lent>,
 ) -> anyhow::Result<Vec<(String, String)>> {
-    let mut named = Vec::new();
-    for (variable, whence) in projects {
-        let landed = join(session, &variable.to_lowercase());
-        for (one, parts) in local::files(whence) {
-            let at = joined(&landed, parts.iter().map(String::as_str));
-            let sent = std::fs::read(&one)?;
-            let (status, said) = ran(remote, &sh(WRITE_PRIVATELY, &[&at]), workspace, &sent)?;
-            if status != 0 {
-                return Err(RemoteError::new(
-                    libc::EACCES,
-                    format!("could not put {variable} on the target: {said}"),
-                )
-                .with_filename(at)
-                .into());
-            }
-            if refreshing.contains(&one) {
-                lent.push(Lent {
-                    here: one,
-                    there: at,
-                    sent,
-                });
-            }
+    let landed = |variable: &str| join(session, &variable.to_lowercase());
+    carried(projects, |variable, parts, here, one| {
+        let at = joined(&landed(variable), parts.iter().map(String::as_str));
+        let (status, said) = ran(remote, &sh(WRITE_PRIVATELY, &[&at]), workspace, &one.said)?;
+        if status != 0 {
+            return Err(RemoteError::new(
+                libc::EACCES,
+                format!("could not put {variable} on the target: {said}"),
+            )
+            .with_filename(at)
+            .into());
         }
-        put(&mut named, variable, landed);
+        if refreshing.contains(&here) {
+            lent.push(Lent {
+                here,
+                dir: one.dir,
+                name: one.name,
+                there: at,
+                sent: one.said,
+            });
+        }
+        Ok(())
+    })?;
+    let mut named = Vec::new();
+    for (variable, _) in projects {
+        put(&mut named, variable, landed(variable));
     }
     Ok(named)
+}
+
+/// The sign-ins that refresh themselves among what a turn projects (`_lending.refreshing`,
+/// looking inside), each by its path, found as [`projected`] finds and reads what it carries.
+fn refreshing(projects: &[(String, String)]) -> anyhow::Result<BTreeSet<PathBuf>> {
+    let mut found = BTreeSet::new();
+    carried(projects, |_, _, here, one| {
+        if local::refreshes(&one.said) {
+            found.insert(here);
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// Each file `projects` carries to the target, given to `each` with its variable, its parts
+/// beneath its directory and its path here, read through no link as a credential is
+/// ([`Source::read`]); a directory missing is nothing to carry. Where a directory cannot be
+/// opened or listed, or a file read, the turn fails ([`unread`]).
+fn carried(
+    projects: &[(String, String)],
+    mut each: impl FnMut(&str, &[String], PathBuf, Carried) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    for (variable, whence) in projects {
+        let what = format!("{variable} for the target");
+        let unsaid = |at: &Path, why: std::io::Error| unread(&what, at, &why);
+        let Some(source) = Source::at(whence).map_err(|why| unsaid(Path::new(whence), why))? else {
+            continue;
+        };
+        let files = source
+            .files()
+            .map_err(|why| unsaid(Path::new(whence), why))?;
+        for parts in files {
+            let here = source.path(&parts);
+            let one = source
+                .read(&parts, Some(AT_MOST))
+                .map_err(|why| unsaid(&here, why))?;
+            each(variable, &parts, here, one)?;
+        }
+    }
+    Ok(())
+}
+
+/// The turn's failure where a file it was to carry to the target as `what` could not be read
+/// here, worded as the target's failures are: why, and the file.
+fn unread(what: &str, here: &Path, why: &std::io::Error) -> anyhow::Error {
+    let errno = why.raw_os_error().unwrap_or(libc::EACCES);
+    let said = RemoteError::from_io(why, None).strerror;
+    RemoteError::new(errno, format!("could not read {what}: {said}"))
+        .with_filename(here.display().to_string())
+        .into()
 }
 
 /// Builds the CLI's virtual home in the turn's directory on the target and writes the flow's
@@ -483,20 +865,30 @@ fn homed(
         .into());
     }
     for (name, whence) in &spec.skills {
-        for (one, parts) in local::files(whence) {
+        let what = format!("the skill {name}");
+        let found = Source::at(whence).map_err(|why| unread(&what, Path::new(whence), &why))?;
+        let Some(source) = found else {
+            continue;
+        };
+        let files = source
+            .files()
+            .map_err(|why| unread(&what, Path::new(whence), &why))?;
+        for parts in files {
             let at = joined(
                 &landed,
                 [spec.lodges.as_str(), name.as_str()]
                     .into_iter()
                     .chain(parts.iter().map(String::as_str)),
             );
+            // Read as a credential is, through no link and none of Humanize's stores; whole,
+            // as a skill's file has no size a credential has.
+            let one = source
+                .read(&parts, None)
+                .map_err(|why| unread(&what, &source.path(&parts), &why))?;
             // Its owner's bits alone, a script's among them: the target need not be one user's.
-            let mode = format!(
-                "{:o}",
-                std::fs::metadata(&one)?.permissions().mode() & 0o700
-            );
-            let feeding = std::fs::read(&one)?;
-            let (status, said) = ran(remote, &sh(WRITE_WHOLE, &[&at, &mode]), workspace, &feeding)?;
+            let mode = format!("{:o}", one.mode & 0o700);
+            let feeding = &one.said;
+            let (status, said) = ran(remote, &sh(WRITE_WHOLE, &[&at, &mode]), workspace, feeding)?;
             if status != 0 {
                 // A skill that could not be written is a turn that runs without it, and
                 // without all of it rather than half.
@@ -539,6 +931,15 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
         if now == one.sent {
             continue; // not refreshed, which is most turns
         }
+        if now.len() as u64 > AT_MOST {
+            warn!(
+                "could not bring {here} back from the target, where it grew larger than a \
+                 sign-in may be ({} bytes); if the account was refreshed there, it needs \
+                 signing in again",
+                now.len()
+            );
+            continue;
+        }
         if status != 0
             || !local::refreshes(&now)
             || (local::is_json(&one.sent) && !local::is_json(&now))
@@ -549,13 +950,15 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str) {
             );
             continue;
         }
-        match std::fs::read(&one.here) {
-            Ok(was) if was != one.sent => warn!(
+        // What the original holds now and its mode, and the copy put over it, each in the
+        // directory it was read in, held since, and never through a link.
+        match local::read_in(&one.dir, &one.name, Some(AT_MOST), |_| true) {
+            Ok((was, _)) if was != one.sent => warn!(
                 "{here} was refreshed both here and on the target during one turn; the vendor \
                  may have revoked it, and the account may need signing in again"
             ),
-            Ok(_) => {
-                if let Err(why) = local::writes(&one.here, &now) {
+            Ok((_, mode)) => {
+                if let Err(why) = local::writes(&one.dir, &one.name, &now, Some(mode)) {
                     warn!("could not bring {here} back from the target: {why}");
                 }
             }

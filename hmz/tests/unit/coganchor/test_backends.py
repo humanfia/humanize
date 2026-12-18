@@ -7,90 +7,17 @@ import json
 import os
 import re
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import backends, settings
-from hmz.coganchor.backends import PROFILES, Model, Profile
-
-
-def _named(profile: Profile) -> str:
-    return profile.name
-
+from hmz import settings
+from hmz.coganchor import backends
+from hmz.coganchor.backends import Profile
+from hmz.model.accounts import AUTO, Asked, Model, Way
 
 # --- the table -------------------------------------------------------------------------------
-
-
-def test_every_backend_is_named_once_and_every_alias_names_one() -> None:
-    names = [one.name for one in PROFILES]
-    aliases = [alias for one in PROFILES for alias in one.aliases]
-    assert len(names) == len(set(names))
-    assert len(aliases) == len(set(aliases))
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=_named)
-def test_every_profile_is_well_formed(profile: Profile) -> None:
-    assert profile.name in profile.aliases
-    assert profile.home_dir
-    assert not profile.home_dir.startswith(("/", "~"))
-    assert profile.efforts
-    assert len(set(profile.efforts)) == len(profile.efforts)
-    assert set(profile.beyond) <= set(profile.efforts)
-    assert profile.silence > 0
-    assert all("{ident}" in one for one in profile.logs)
-    assert not profile.endpoint or profile.endpoint in profile.accounts()
-    assert all(one.fault in backends.FAULTS for one in profile.signs)
-    for way in profile.ways:
-        assert way.name
-        assert way.about
-        assert not way.stdin or way.stdin in {one.env for one in way.asks}
-    for host in profile.hosts:
-        assert host == host.lower()
-        assert "/" not in host
-        assert "*" not in host.removeprefix("*.")
-    assert not profile.routes or profile.routes in {one.name for one in profile.ways}
-
-
-def test_a_backend_that_routes_takes_every_way_litellm_has_through_a_gateway() -> None:
-    claude = backends.named("claude")
-    litellm = backends.named("litellm")
-    assert claude is not None
-    assert litellm is not None
-
-    through = backends.routed(claude)
-
-    assert [one.name for one in through] == [
-        f"{backends.ROUTED}{one.name}" for one in litellm.ways
-    ]
-    assert [one.asks for one in through] == [one.asks for one in litellm.ways]
-    assert [one.sets for one in through] == [one.sets for one in litellm.ways]
-    assert all(not one.argv and not one.args for one in through)
-
-
-def test_a_backend_that_does_not_route_takes_no_way_through_a_gateway() -> None:
-    omp = backends.named("omp")
-    assert omp is not None
-    assert backends.routed(omp) == ()
-
-
-@pytest.mark.parametrize(
-    ("way", "expected"),
-    [("litellm-openai-key", "openai-key"), ("anthropic-gateway", ""), ("", "")],
-)
-def test_a_way_through_a_gateway_says_which_of_litellms_it_is(
-    way: str, expected: str
-) -> None:
-    assert backends.upstream(way) == expected
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=_named)
-def test_every_profile_takes_its_own_ladder(profile: Profile) -> None:
-    for rung in profile.efforts:
-        assert profile.takes(rung)
-        if profile.swarms:
-            assert profile.takes(backends.SWARM + rung)
-    assert not profile.takes("no-such-rung")
 
 
 @pytest.mark.parametrize("sign", backends.SIGNS, ids=lambda one: one.says)
@@ -117,6 +44,7 @@ def test_a_bundle_fingerprint_must_be_a_pattern() -> None:
         ("grokbuild", "grok"),
         ("minimax-code", "mcode"),
         ("cursor-cli", "cursor-agent"),
+        ("devin-cli", "devin"),
     ],
 )
 def test_named_by_any_alias(said: str, name: str) -> None:
@@ -128,11 +56,6 @@ def test_named_by_any_alias(said: str, name: str) -> None:
 @pytest.mark.parametrize("said", ["", "Claude", "nobody"])
 def test_named_nothing(said: str) -> None:
     assert backends.named(said) is None
-
-
-@pytest.mark.parametrize(("effort", "written"), [("", backends.AUTO), ("high", "high")])
-def test_written(effort: str, written: str) -> None:
-    assert backends.written(effort) == written
 
 
 def _profile(**given: object) -> Profile:
@@ -152,7 +75,7 @@ def _profile(**given: object) -> Profile:
     [
         ({}, "high", True),
         ({}, "", True),
-        ({}, backends.AUTO, True),
+        ({}, AUTO, True),
         ({}, "medium", False),
         ({}, "swarmhigh", False),
         ({"swarms": True}, "swarmhigh", True),
@@ -166,9 +89,25 @@ def test_takes(given: dict[str, object], effort: str, takes: bool) -> None:
     assert _profile(**given).takes(effort) is takes
 
 
-@pytest.mark.parametrize(("encodes", "spelled"), [(False, "abc"), (True, "YWJj")])
-def test_logged(encodes: bool, spelled: str) -> None:
-    assert _profile(encodes=encodes).logged("abc") == (f"logs/{spelled}.jsonl",)
+@pytest.mark.parametrize(
+    ("encodes", "ident"), [(False, r"run\[12]*?"), (True, r"team/run\[12]*?")]
+)
+def test_logged_matches_only_the_sessions_filename(
+    encodes: bool, ident: str, tmp_path: Path
+) -> None:
+    spelled = (
+        base64.urlsafe_b64encode(ident.encode()).decode().rstrip("=")
+        if encodes
+        else ident
+    )
+    log = tmp_path / "logs" / f"{spelled}.jsonl"
+    log.parent.mkdir()
+    log.touch()
+    (log.parent / r"run\1-other.jsonl").touch()
+
+    (pattern,) = _profile(encodes=encodes).logged(ident)
+
+    assert list(tmp_path.glob(pattern)) == [log]
 
 
 def test_mcode_names_a_session_in_base64() -> None:
@@ -222,59 +161,6 @@ def test_litellm_keeps_its_conversations_in_the_state_home(
     # A relative one is no XDG directory at all.
     monkeypatch.setenv("XDG_STATE_HOME", "st")
     assert litellm.directory() == home / ".local/state/hmz/litellm"
-
-
-def test_a_home_kept_elsewhere_before_is_moved_once(home: Path) -> None:
-    old = home / ".cache/humanize"
-    (old / "litellm/sessions").mkdir(parents=True)
-    (old / "litellm/sessions/a.jsonl").write_text("{}\n", encoding="utf-8")
-    profile = _profile(
-        home_var="",
-        home_dir="state/litellm",
-        formerly=((".cache/humanize/litellm", "litellm"),),
-    )
-
-    at = profile.directory()
-
-    assert (at / "sessions/a.jsonl").read_text(encoding="utf-8") == "{}\n"
-    assert not (old / "litellm").exists()
-    assert not (old / "displaced").exists()
-
-
-def test_a_home_kept_elsewhere_before_is_moved_to_this_users_own(
-    home: Path, tmp_path: Path
-) -> None:
-    (home / ".cache/humanize/litellm/sessions").mkdir(parents=True)
-    profile = _profile(
-        home_var="",
-        home_dir="state/litellm",
-        formerly=((".cache/humanize/litellm", "litellm"),),
-    )
-
-    at = profile.directory({"HOME": str(tmp_path / "turn")})
-
-    assert at == tmp_path / "turn/state/litellm"
-    assert (home / "state/litellm/sessions").is_dir()
-    assert not (tmp_path / "turn").exists()
-
-
-def test_a_home_kept_elsewhere_before_is_never_merged(home: Path) -> None:
-    old = home / ".cache/humanize/litellm/sessions"
-    old.mkdir(parents=True)
-    (old / "a.jsonl").write_text("old\n", encoding="utf-8")
-    new = home / "state/litellm/sessions"
-    new.mkdir(parents=True)
-    (new / "b.jsonl").write_text("new\n", encoding="utf-8")
-    profile = _profile(
-        home_var="",
-        home_dir="state/litellm",
-        formerly=((".cache/humanize/litellm", "litellm"),),
-    )
-
-    profile.directory()
-
-    assert sorted(one.name for one in new.iterdir()) == ["b.jsonl"]
-    assert (old / "a.jsonl").exists()
 
 
 def test_configuration(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -333,10 +219,10 @@ def test_kept_nothing_for_a_told_backend_or_one_without_sessions(
 def test_accounts_and_hushes() -> None:
     profile = _profile(
         ways=(
-            backends.Way(
+            Way(
                 "key",
                 "a key",
-                asks=(backends.Asked("MOONSHOT_API_KEY", "key?", secret=True),),
+                asks=(Asked("MOONSHOT_API_KEY", "key?", secret=True),),
                 sets=(("USE_IT", "1"),),
             ),
         ),
@@ -446,12 +332,27 @@ def test_reachable_refuses_a_region_that_is_not_a_label() -> None:
 
 # --- failures ----------------------------------------------------------------------------------
 
+#: What coganchor says where it cannot put a plain turn's fence up, and a native turn's.
+_UNFENCED = "coganchor cog: this machine cannot fence a program: it has no bwrap"
+_UNFENCED_NATIVE = (
+    "hmz internal fence: this machine cannot fence a program: it has no bwrap"
+)
+
 
 @pytest.mark.parametrize(
     ("said", "status", "fault"),
     [
         ((), 126, "missing"),
+        # A fence bubblewrap left capabilities in is the machine's sandbox.
+        (
+            ("coganchor cog: bubblewrap did not drop the fence's capabilities",),
+            126,
+            "sandboxed",
+        ),
         ((), 127, "missing"),
+        ((_UNFENCED,), 126, "sandboxed"),
+        ((_UNFENCED_NATIVE,), 126, "sandboxed"),
+        ((_UNFENCED,), 127, "missing"),
         ((), -9, "killed"),
         ((), 137, "killed"),
         (("HTTP 429 Too Many Requests",), 1, "throttled"),
@@ -704,7 +605,9 @@ def test_read_refuses(spec: str, why: str) -> None:
 
 def test_nothing_added_is_the_built_in_backends_alone() -> None:
     assert backends.speaking() == {}
-    assert backends.profiles() == PROFILES
+    assert [one.name for one in backends.profiles()] == [
+        one.name for one in backends.harnesses()
+    ]
     assert backends.declared("my-agent") == ((), ())
 
 
@@ -719,6 +622,49 @@ def test_remember_makes_a_backend_of_an_added_cli() -> None:
     assert added.resumes
     assert added.forks
     assert backends.read("my-agent/whatever")[1] == added
+
+
+def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor import harnessed
+
+    def driver(id_: str, *aliases: str) -> harnessed.Described:
+        return harnessed.Described(
+            id=id_,
+            name=id_,
+            description="",
+            aliases=aliases,
+            agent_mixins=(),
+            reflective=frozenset(),
+            environment=False,
+            origin="local",
+            at=Path(id_),
+        )
+
+    added = ("mine", "aliased", "profiled", "broken", "broken-alias")
+    settings.changes(lambda held: held.update(clis={one: [one] for one in added}))
+    # A driver answering to `aliased`, whose profile answers to `profiled` as well, and one
+    # called `broken`, answering to `broken-alias`, that will not load.
+    monkeypatch.setattr(
+        backends, "harnesses", lambda: (_profile(aliases=("x", "aliased", "profiled")),)
+    )
+    monkeypatch.setattr(
+        harnessed,
+        "described",
+        lambda: {
+            "x": driver("x", "aliased"),
+            "broken": driver("broken", "broken-alias"),
+        },
+    )
+
+    assert backends.unclaimed() == {"mine": ("mine",)}
+    assert [one.name for one in backends.profiles()] == ["x", "mine"]
+    # Kept for wherever no driver claims them, and none of those names added again.
+    assert set(backends.speaking()) == set(added)
+    for claimed in ("aliased", "profiled", "broken", "broken-alias"):
+        with pytest.raises(ValueError, match="already a backend"):
+            backends.remember("", [claimed])
 
 
 @pytest.mark.parametrize(
@@ -815,24 +761,27 @@ def test_speaking_reads_a_hand_edited_file_forgivingly(clis: object) -> None:
     assert backends.speaking() == {}
 
 
-def test_speaking_fixes_a_mistyped_key_and_a_lone_host_in_the_file(
+def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    settings.changes(
-        lambda held: held.update(
-            clis={
-                "my-agent": {
-                    "comand": ["my-agent", "--acp"],
-                    "host": "api.mine",
-                    "state": "~/.mine",
-                }
-            }
-        )
+    at = settings.where()
+    at.write_text(
+        at.read_text(encoding="utf-8")
+        + '\n[clis.my-agent]\ncomand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
+        'state = "~/.mine"\n',
+        encoding="utf-8",
     )
+    written = at.read_text(encoding="utf-8")
+
     assert backends.speaking() == {"my-agent": ("my-agent", "--acp")}
     assert backends.declared("my-agent") == (("api.mine",), ("~/.mine",))
     assert backends.broken("my-agent") is None
-    assert settings.read()["clis"]["my-agent"] == {
+    # Read fixed, and the file left as it is: no read writes it.
+    assert at.read_text(encoding="utf-8") == written
+
+    with caplog.at_level("INFO", logger="hmz.settings"):
+        backends.remember("their-agent", ["their-agent"])
+    assert tomllib.loads(at.read_text(encoding="utf-8"))["clis"]["my-agent"] == {
         "command": ["my-agent", "--acp"],
         "hosts": ["api.mine"],
         "state": ["~/.mine"],
@@ -849,6 +798,7 @@ def test_speaking_fixes_a_mistyped_key_and_a_lone_host_in_the_file(
             {"command": "my-agent --acp"},
             r"command must be a list, such as \['my-agent', '--acp'\]",
         ),
+        ({"command": "my-agent 'unclosed"}, r"command must be a list(;|$)"),
         ({"command": []}, "command must be a non-empty list"),
         ({"hosts": ["api.mine"]}, "command must be a non-empty list"),
         ({"command": ["my-agent"], "notes": "x"}, "unknown key 'notes'"),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, NotRequired, Required
 
 import pydantic
@@ -16,10 +17,13 @@ from hmz.flows import (
     CodexAgent,
     CPUEnvMixin,
     DeepSeekHarnessAgent,
+    DevinAgent,
     DockerEnv,
+    DriverEnv,
+    DriverEnvPool,
     Env,
-    EnvBackendKind,
     EnvCollection,
+    EnvDriverKind,
     EnvPool,
     EnvPoolCollection,
     FilesEnvMixin,
@@ -28,6 +32,7 @@ from hmz.flows import (
     GitEnvMixin,
     GoalCommandAgentMixin,
     GPUEnvMixin,
+    GPUEnvPoolMixin,
     GrokBuildAgent,
     HarnessKind,
     ImageEnvMixin,
@@ -51,6 +56,7 @@ from hmz.flows import (
     SlurmEnvPool,
     SshEnv,
 )
+from hmz.runtime.envdriving import Found, known
 from hmz.runtime.flowing.declaring import (
     AgentRole,
     Declaration,
@@ -273,6 +279,7 @@ def test_an_agent_roles_tools_are_split_by_mode_into_its_grant() -> None:
         PiAgent,
         OhMyPiAgent,
         DeepSeekHarnessAgent,
+        DevinAgent,
         GrokBuildAgent,
         KimiCodeAgent,
         LiteLLMAgent,
@@ -512,7 +519,7 @@ def test_env_roles_refuse(collection: type, says: str) -> None:
         envs_of(collection)
 
 
-# ------------------------------------------------------------------- backend-typed roles
+# ------------------------------------------------------------------- driver-typed roles
 
 
 class Box(DockerEnv, GPUEnvMixin):
@@ -535,17 +542,17 @@ class Machines(EnvCollection):
     common: Repoed
 
 
-def test_a_role_typed_as_a_backends_own_is_bound_to_it() -> None:
+def test_a_role_typed_as_a_drivers_own_is_bound_to_it() -> None:
     box, host, here, common = envs_of(Machines)
-    assert (box.backend, box.image, box.gpu_count) == (
-        EnvBackendKind.DOCKER,
+    assert (box.driver, box.image, box.gpu_count) == (
+        EnvDriverKind.DOCKER,
         "python:3.13",
         1,
     )
-    assert host.backend is EnvBackendKind.SSH
+    assert host.driver is EnvDriverKind.SSH
     assert {ShellEnvMixin, FilesEnvMixin, ScratchDirEnvMixin} <= host.capabilities
-    assert (here.backend, here.auto) == (EnvBackendKind.LOCAL, True)
-    assert common.backend is None
+    assert (here.driver, here.auto) == (EnvDriverKind.LOCAL, True)
+    assert common.driver is None
     assert common.capabilities == {ShellEnvMixin, FilesEnvMixin, GitEnvMixin}
 
 
@@ -561,9 +568,143 @@ class OnBoth(EnvCollection):
     ("collection", "says"),
     [(OnMac, "apple-container environment has no GPU"), (OnBoth, "both ssh's and")],
 )
-def test_a_backend_typed_role_is_checked(collection: type, says: str) -> None:
+def test_a_driver_typed_role_is_checked(collection: type, says: str) -> None:
     with pytest.raises(FlowDefinitionError, match=says):
         envs_of(collection)
+
+
+class Imaged(SlurmEnv, ImageEnvMixin):
+    image = "python:3.13"
+
+
+class OnSlurm(EnvCollection):
+    one: Imaged
+
+
+def test_a_slurm_role_declaring_an_image_is_taken_and_its_image_read_past() -> None:
+    (one,) = envs_of(OnSlurm)
+
+    assert one.driver == EnvDriverKind.SLURM
+
+
+# --------------------------------------------------------- roles typed as a found driver
+
+
+def package(id_: str, mixins: tuple[str, ...], pool: str) -> SimpleNamespace:
+    """An env driver found as a package, as far as what it serves."""
+    return SimpleNamespace(
+        id=id_,
+        manifest=SimpleNamespace(
+            driver=SimpleNamespace(
+                env_mixins=mixins, pool=pool, here_default=False, address=None
+            )
+        ),
+    )
+
+
+@pytest.fixture
+def toys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two env drivers found as packages, `toy` and `cpu`.
+
+    `toy` serves GPUs and fills no pool; `cpu` serves CPUs alone, and fills compute pools.
+    """
+    found = Found(
+        (package("toy", ("cpu", "gpu"), "none"), package("cpu", ("cpu",), "compute"))  # pyright: ignore[reportArgumentType]
+    )
+    monkeypatch.setattr(known, "drivers", lambda: found)
+
+
+def test_a_role_typed_as_a_found_drivers_own_is_bound_to_it(toys: None) -> None:
+    del toys
+
+    class Toy(DriverEnv, GPUEnvMixin):
+        driver = "toy"
+
+    class Toys(EnvCollection):
+        one: Toy
+
+    (one,) = env_roles(Toys, {**HERE, "Toy": Toy}, {})
+    assert (one.driver, one.gpu_count, one.auto) == ("toy", 1, False)
+    assert {ShellEnvMixin, FilesEnvMixin, ScratchDirEnvMixin} <= one.capabilities
+
+
+def test_a_found_drivers_own_takes_only_the_mixins_it_serves(toys: None) -> None:
+    del toys
+
+    class Imaged(DriverEnv, ImageEnvMixin):
+        driver = "toy"
+
+    class Roles(EnvCollection):
+        one: Imaged
+
+    with pytest.raises(
+        FlowDefinitionError,
+        match=r"a toy environment has no image to start from \(toy serves cpu, gpu\)",
+    ):
+        env_roles(Roles, {**HERE, "Imaged": Imaged}, {})
+
+
+@pytest.mark.parametrize(
+    ("driver", "says"),
+    [
+        (
+            "nope",
+            (
+                "no env driver nope is installed; install it with hmz driver env "
+                "install, or name one of cpu, "
+            ),
+        ),
+        ("No_Id", "which is no env driver's id"),
+    ],
+)
+def test_a_driver_there_is_none_of_is_refused(
+    toys: None, driver: str, says: str
+) -> None:
+    del toys
+    named = driver
+
+    class Unknown(DriverEnv):
+        driver = named
+
+    class Roles(EnvCollection):
+        one: Unknown
+
+    with pytest.raises(FlowDefinitionError, match=says):
+        env_roles(Roles, {**HERE, "Unknown": Unknown}, {})
+
+
+def test_a_pool_is_held_to_what_pools_its_driver_fills(toys: None) -> None:
+    del toys
+
+    class Toy(DriverEnv):
+        driver = "toy"
+
+    class Cpu(DriverEnv):
+        driver = "cpu"
+
+    class Toys(DriverEnvPool[Toy]): ...
+
+    class Gpus(DriverEnvPool[Cpu], GPUEnvPoolMixin): ...
+
+    class Cpus(DriverEnvPool[Anything]):  # pyright: ignore[reportInvalidTypeArguments]
+        driver = "cpu"
+
+    found = {**HERE, "Toy": Toy, "Cpu": Cpu, "Toys": Toys, "Gpus": Gpus, "Cpus": Cpus}
+
+    class Fills(EnvPoolCollection):
+        one: Cpus
+
+    (one,) = pool_roles(Fills, found, {})
+    assert (one.env.declared, one.env.driver) == (Anything, "cpu")
+    for pool, says in (
+        (Toys, "toy fills no pool"),
+        (Gpus, "a cpu pool has no GPUs to cap"),
+    ):
+        refused = type(
+            "Refused", (EnvPoolCollection,), {"__annotations__": {"one": pool}}
+        )
+        with pytest.raises(FlowDefinitionError, match=says):
+            pool_roles(refused, found, {})
 
 
 # ---------------------------------------------------------------------- declaration
@@ -698,15 +839,15 @@ class Pools(EnvPoolCollection):
     plain: EnvPool[Anything]
 
 
-def test_a_pool_typed_as_a_backends_own_is_bound_to_it() -> None:
+def test_a_pool_typed_as_a_drivers_own_is_bound_to_it() -> None:
     jobs, jobbed, plain = pool_roles(Pools, HERE, {})
-    assert (jobs.env.declared, jobs.env.backend) == (Job, EnvBackendKind.SLURM)
-    assert (jobbed.env.declared, jobbed.env.backend) == (
+    assert (jobs.env.declared, jobs.env.driver) == (Job, EnvDriverKind.SLURM)
+    assert (jobbed.env.declared, jobbed.env.driver) == (
         Anything,
-        EnvBackendKind.SLURM,
+        EnvDriverKind.SLURM,
     )
     assert jobs.max_gpu_count is None
-    assert plain.env.backend is None
+    assert plain.env.driver is None
 
 
 class Boxed(DockerEnv): ...
@@ -719,6 +860,6 @@ class BadPools(EnvPoolCollection):
     one: Mismatched
 
 
-def test_a_pool_for_one_backend_cannot_hold_anothers_environments() -> None:
+def test_a_pool_for_one_driver_cannot_hold_anothers_environments() -> None:
     with pytest.raises(FlowDefinitionError, match="pool for slurm cannot hand out"):
         pool_roles(BadPools, HERE, {})

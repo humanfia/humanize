@@ -8,8 +8,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import settings
-from hmz.runtime.watching.notices import KINDS, Notices, prefer, preferences
+from hmz.runtime.watching.notices import Notices
 
 
 class Statuses:
@@ -416,36 +415,3 @@ def test_a_stream_heard_from_nothing_starts_from_now(
     (second,) = notices.look()
 
     assert next(events) == (str(second["id"]), "notice", second)
-
-
-def test_what_is_wanted_is_every_kind_and_the_system_where_nothing_says_otherwise() -> (
-    None
-):
-    said = {"notifications": {"kinds": {"failed": False}, "system": "no"}}
-
-    assert preferences({}) == {"kinds": dict.fromkeys(KINDS, True), "system": True}
-    assert preferences(said)["kinds"] == dict.fromkeys(KINDS, True) | {"failed": False}
-    assert preferences(said)["system"] is True
-
-
-def test_what_is_wanted_is_written_over_what_was_and_nothing_else(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    held: dict[str, Any] = {
-        "daemons": [{"name": "gpu"}],
-        "notifications": {"kinds": {"done": False}},
-    }
-
-    def changes(change: Any) -> dict[str, Any]:
-        change(held)
-        return held
-
-    monkeypatch.setattr(settings, "changes", changes)
-
-    now = prefer({"asked": False}, system=False)
-
-    assert now == preferences(held)
-    assert held["daemons"] == [{"name": "gpu"}]
-    assert now["kinds"] == dict.fromkeys(KINDS, True) | {"done": False, "asked": False}
-    assert now["system"] is False
-    assert prefer(system=True)["kinds"] == now["kinds"]

@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.model import verses as model_verses
+from hmz.model.verses import LOCAL, USER
 from hmz.runtime import Flows, Flowverses, flowing
 from hmz.runtime.flowing import index, verses
 
@@ -20,6 +22,7 @@ class Verse:
     name: str
     url: str = ""
     at: Path = Path("/verses/x")
+    kind: str = "git"
 
 
 ONE = cast("Any", Verse("theirs"))
@@ -40,18 +43,18 @@ ONE = cast("Any", Verse("theirs"))
         ("install", ("aot",), index, "install", ("official", "aot", "")),
         (
             "install",
-            ("@theirs/alice/k", "1.2"),
+            ("@theirs/k", "v1.2"),
             index,
             "install",
-            ("theirs", "alice/k", "1.2"),
+            ("theirs", "k", "v1.2"),
         ),
         ("uninstall", ("@theirs/k",), index, "uninstall", ("theirs", "k")),
         ("installed", (), index, "installed", ()),
         ("updates", (), index, "updates", ()),
         ("edited", (ONE,), verses, "edited", (Path("/verses/x"),)),
         ("standing", (ONE,), verses, "standing", (Path("/verses/x"),)),
+        ("problem", (ONE,), verses, "problem", (ONE,)),
         ("where", ("theirs",), verses, "where", ("theirs",)),
-        ("plain", ("https://u:p@h/r",), verses, "plain", ("https://u:p@h/r",)),
     ],
 )
 def test_each_question_about_the_places_is_asked_of_the_engine(
@@ -79,20 +82,22 @@ def test_a_name_that_is_no_flows_is_not_installed(stand: Stands) -> None:
 
 
 def test_where_a_place_came_from_is_said_with_nothing_secret(stand: Stands) -> None:
-    stand(verses, "plain", "https://h/repo")
+    scrubbed = stand(model_verses, "plain", "https://h/repo")
     places = Flowverses()
 
+    assert places.plain("https://t@h/repo") == "https://h/repo"
     assert (
         places.whence(cast("Any", Verse("theirs", "https://t@h/repo")))
         == "https://h/repo"
     )
+    assert [args for args, _ in scrubbed.calls] == [("https://t@h/repo",)] * 2
     assert places.whence(cast("Any", Verse("theirs"))) == "-"
     assert places.whence(cast("Any", Verse("theirs")), "nowhere") == "nowhere"
-    assert places.whence(cast("Any", Verse(verses.LOCAL))) == (
-        f"your own flows in {verses.shown(verses.LOCAL)}"
+    assert places.whence(cast("Any", Verse(LOCAL))) == (
+        f"your own flows in {verses.shown(LOCAL)}"
     )
-    assert places.whence(cast("Any", Verse(verses.USER, "x"))) == (
-        f"your own flows in {verses.shown(verses.USER)}"
+    assert places.whence(cast("Any", Verse(USER, "x"))) == (
+        f"your own flows in {verses.shown(USER)}"
     )
 
 
@@ -140,11 +145,11 @@ def test_what_a_flow_declares_is_read_off_it_loaded(
 ) -> None:
     named: list[str] = []
 
-    def resolved(name: str) -> Impl:
+    def described(name: str) -> Declared:
         named.append(name)
-        return Impl(Declared(resumable=name == "ralph"))
+        return Impl(Declared(resumable=name == "ralph")).describe()
 
-    monkeypatch.setattr(flowing, "resolved", resolved, raising=False)
+    monkeypatch.setattr(flowing, "described", described, raising=False)
     flows = Flows()
 
     assert flows.declared("aot") == Declared(resumable=False)

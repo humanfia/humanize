@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor.controller import PROTOCOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -73,13 +74,22 @@ def stall_if(key):
 
 #: ssh's options that take a value; every other `-x` is a switch.
 _SSH = """
-note("ssh")
 args = sys.argv[1:]
+dump = False
 valued = set("BbcDEeFIiJLlmOoPpQRSWw")
 while args and args[0].startswith("-") and len(args[0]) > 1:
     flag = args.pop(0)
+    if flag == "-G":
+        dump = True
     if flag[1] in valued and len(flag) == 2:
         args.pop(0)
+if dump:
+    if real := os.environ.get("FAKE_SSH_CONFIG_READER"):
+        os.execv(real, [real, *sys.argv[1:]])
+    print("hostname", args[0])
+    print("controlmaster false")
+    sys.exit(0)
+note("ssh")
 fail_if_asked("ssh")
 if not args:
     sys.exit(255)
@@ -88,7 +98,8 @@ host, rest = args[0], args[1:]
 env = dict(os.environ, HOME=os.environ["FAKE_HOME"])
 env.pop("XDG_CACHE_HOME", None)
 env.pop("XDG_STATE_HOME", None)
-os.execve("/bin/sh", ["/bin/sh", "-c", " ".join(rest)], env)
+shell = env["SHELL"] = env.get("FAKE_SSH_SHELL", "/bin/sh")
+os.execve(shell, [shell, "-c", " ".join(rest)], env)
 """
 
 #: A swarm of one node, `n1`, that keeps its services as files in `$FAKE_SWARM`, one each,
@@ -480,7 +491,15 @@ elif tool == "squeue":
         job = name[:-5]
         said = held(job) if name.endswith(".json") else None
         if said is not None and asked in ("", job):
-            print(f"{job}|RUNNING|None|{said['comment']}|localhost")
+            if os.path.exists(os.path.join(state, "pending")):
+                print(f"{job}|PENDING|Resources|{said['comment']}|")
+            else:
+                print(f"{job}|RUNNING|None|{said['comment']}|localhost")
+elif tool == "sinfo":
+    if "--version" in args:
+        print("slurm 23.11.4")
+    else:
+        print("localhost|4|8000|idle")
 elif tool == "scancel":
     said = held(args[0])
     if said is not None:
@@ -496,11 +515,15 @@ elif tool == "srun":
 
 
 def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
-    """`sbatch`, `squeue`, `scancel` and `srun` on `PATH`, beside the other fakes."""
+    """`sbatch`, `squeue`, `scancel`, `srun` and `sinfo` on `PATH`, beside the other fakes.
+
+    A file `pending` in the jobs' directory (`Fakes.bin`'s sibling `fake-slurm`) holds every
+    job in the queue: `squeue` says each is pending for Resources until it is taken away.
+    """
     made = fakes(tmp_path, monkeypatch)
     jobs = tmp_path / "fake-slurm"
     jobs.mkdir()
-    for name in ("sbatch", "squeue", "scancel", "srun"):
+    for name in ("sbatch", "squeue", "scancel", "srun", "sinfo"):
         path = made.bin / name
         path.write_text(f"#!{sys.executable}\n{_COMMON}{_SLURM}")
         path.chmod(0o755)
@@ -547,9 +570,6 @@ def echoing(host: str) -> Iterator[tuple[str, int]]:
 
 #: The JSON-RPC 2.0 code of a method the controller does not serve.
 METHOD_NOT_FOUND = -32601
-
-#: The protocol version a client of the controller says it speaks.
-PROTOCOL = "1.0.0"
 
 
 class RpcError(Exception):

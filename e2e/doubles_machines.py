@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from e2e.doubles_flows import CHEAPEST, COST, MINUTES, TASK, harness
+from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 from hmz.flows import HarnessRefused, HarnessThrottled, ModelUnavailable
-from hmz.runtime.flowing.environing_docker import IMAGE
 from hmz.sdk import Hmz
 
 if TYPE_CHECKING:
@@ -43,6 +43,17 @@ _FOUND = (
     + " -o ".join(f"-name {one}" for one in SIGN_INS)
     + " \\) -type f -exec grep -liE 'refresh_?token' {{}} + 2>/dev/null; true"
 )
+
+#: The flow's `hmz.toml`: a flow is a directory that has one.
+_MANIFEST = """\
+format = "0"
+type = "flow"
+id = "boxed"
+name = "Boxed"
+
+[entries.boxed]
+function = "__init__:boxed"
+"""
 
 #: The flow, with the environment's mixins and body left to fill.
 _FLOW = """
@@ -141,6 +152,7 @@ def run(tmp_path: Path, workspace: Path, env: str) -> Seen:
             seen=_SEEN + (_FOUND.format(workspace=workspace) if image else ""),
         )
     )
+    (flow / "hmz.toml").write_text(_MANIFEST)
     budget = f"budget.cost={COST},budget.duration={MINUTES * 60}"
     refused: list[str] = []
     for one in _agents():

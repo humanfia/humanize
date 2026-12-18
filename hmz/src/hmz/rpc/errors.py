@@ -11,7 +11,7 @@ from __future__ import annotations
 from enum import IntEnum
 from typing import Any
 
-__all__ = ["Closed", "Code", "RpcError"]
+__all__ = ["Closed", "Code", "RpcError", "Unsent", "Untaken"]
 
 
 class Code(IntEnum):
@@ -70,9 +70,18 @@ class RpcError(Exception):
 
     @classmethod
     def unanticipated(cls, failure: BaseException) -> RpcError:
-        """-32603 for a failure the method does not anticipate, naming it but not its traceback."""
-        why = str(failure) or type(failure).__name__
-        return cls(Code.INTERNAL_ERROR, f"Something went wrong here: {why}")
+        """-32603 for a failure the method does not anticipate, naming it but not its traceback.
+
+        Named by its type where it says nothing, or where saying it fails too.
+        """
+        try:
+            why = str(failure)
+        except BaseException:  # noqa: BLE001 -- the failure named comes first, whatever its words raise
+            why = ""
+        return cls(
+            Code.INTERNAL_ERROR,
+            f"Something went wrong here: {why or type(failure).__name__}",
+        )
 
     def to_json(self) -> dict[str, Any]:
         """The error object a response carries."""
@@ -84,3 +93,11 @@ class RpcError(Exception):
 
 class Closed(ConnectionError):  # noqa: N818 -- what the session is, not what went wrong
     """The session closed, so a call on it will never be answered, and none can be made."""
+
+
+class Unsent(Closed):
+    """The session closed before a call was sent: it was never carried out, nor answered."""
+
+
+class Untaken(BrokenPipeError):  # noqa: N818 -- what the pipe did, as Closed is named
+    """A pipe that took none of a line, being closed before it could: nothing of it was sent."""

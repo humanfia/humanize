@@ -26,14 +26,14 @@ You do not install Humanize on the server. Humanize copies a small binary there 
 A runtime is a machine saved under a name.
 
 1. Open **Settings**, then **Runtimes**.
-2. Scroll to **SSH config**, click **Read SSH config**, tick `gpu-box`, and click **Import**.
+2. Scroll to **Find runtimes**, leave the **Driver** on SSH and click **Find**, tick `gpu-box`, and click **Add picked**.
 3. Click **Check** on the new row. A tick and a CPU count confirm that Humanize can reach the server.
 
-![Settings, Runtimes: Read SSH config lists the hosts, gpu-box is ticked and imported, and Check answers with a tick and 18 cpu](/shots/tutorials-work-on-a-server-import.svg)
+![Settings, Runtimes: Find lists the hosts of the SSH config, gpu-box is ticked and imported, and Check answers with a tick and 18 cpu](/shots/tutorials-work-on-a-server-import.svg)
 
-In the terminal interface, open `/settings runtimes` and use **Read SSH config** and **Add runtime…** at the bottom.
+In the terminal interface, open `/settings runtimes` and use **Import** and **Add runtime…** at the bottom.
 
-![The terminal interface's Runtimes page, listing gpu-box under ssh and sandbox under docker](/shots/tutorials-work-on-a-server-tui.svg)
+![The terminal interface's Runtimes page, listing sandbox under docker and gpu-box under ssh](/shots/tutorials-work-on-a-server-tui.svg)
 
 ## 2. Start a chat on the server
 
@@ -79,12 +79,12 @@ Otherwise, Humanize runs its own CLI on your machine with your sign-in, and the 
 ## 5. Add a Docker container
 
 1. In **Settings**, **Runtimes**, go to **New runtime**.
-2. Set **Backend** to **Docker container** and **Name** to `sandbox`.
+2. Set **Driver** to **Docker container** and **Name** to `sandbox`.
 3. Leave **Endpoint** as `local` to use the Docker daemon on your machine.
 4. Set **Image** to an image that includes your coding agent's CLI, such as `shop-dev:latest`. Leaving **Image** empty defaults to `python:3.12-slim`.
 5. Click **Add**, then click **Check** on the new row.
 
-![The New runtime form with Backend set to Docker container, Name sandbox and Image shop-dev:latest](/shots/tutorials-work-on-a-server-docker.svg)
+![The New runtime form with Driver set to Docker container, Name sandbox and Image shop-dev:latest](/shots/tutorials-work-on-a-server-docker.svg)
 
 ![The Runtimes list with both rows checked: gpu-box answers 18 cpu, sandbox answers 8 cpu, 16 GiB and the Docker version](/shots/tutorials-work-on-a-server-runtimes.svg)
 
@@ -136,8 +136,20 @@ async def on_box(
         await builder.run(task, session=session)
 ```
 
+Then describe it in `.hmz/flows/on_box/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/on_box`.
+
+```toml
+format = "0"
+type = "flow"
+id = "on_box"
+name = "On box"
+
+[entries.on_box]
+function = "__init__:on_box"
+```
+
 2. Click **New epic** and pick `@local/on_box`.
-3. On the `box` row, set **Backend** to **SSH host**, **Runtime** to `gpu-box`, and **Directory** to `~/shop`.
+3. On the `box` row, set **Driver** to **SSH host**, **Runtime** to `gpu-box`, and **Directory** to `~/shop`.
 4. Set a budget, type the task, and send it.
 
 ![The New epic form for @local/on_box: the box row is set to SSH host, gpu-box and ~/shop](/shots/tutorials-work-on-a-server-epic.svg)
@@ -145,10 +157,10 @@ async def on_box(
 From the command line, pass `-e` to fill the `box` row:
 
 ```sh
-hmz exec -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
+hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e 'box=ssh@gpu-box/~/shop' -p budget.output_tokens=20000 'Add a discount code to checkout'
 ```
 
-![hmz exec runs the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)
+![hmz run running the flow: the agent reads, edits and tests on gpu-box, then reports what it did](/shots/tutorials-work-on-a-server-exec.svg)
 
 To run in the container instead, pass `-e 'box=docker@sandbox/~/shop'`.
 

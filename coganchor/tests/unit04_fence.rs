@@ -1,7 +1,7 @@
 //! `coganchor internal fence` run for real on Linux: what a fenced program may write, the
 //! statuses the wrapper exits with, and the socket and listen filters answered from outside.
-//! Skipped where the kernel has no Landlock (or, for the network, no ABI 4 and user
-//! notifications).
+//! Skipped where Landlock cannot hold paths, before ABI 3 (or, for the network, ABI 4 and
+//! user notifications).
 #![cfg(target_os = "linux")]
 
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -29,8 +29,8 @@ fn stderr(done: &Output) -> String {
 
 #[test]
 fn a_fenced_program_writes_only_what_the_fence_writes() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -58,8 +58,8 @@ fn a_fenced_program_writes_only_what_the_fence_writes() {
 
 #[test]
 fn statuses_are_the_programs_or_the_wrappers_own() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let open = policy("/");
@@ -82,8 +82,8 @@ fn statuses_are_the_programs_or_the_wrappers_own() {
 
 #[test]
 fn a_scratch_left_a_link_out_is_refused_before_anything_runs() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -113,9 +113,10 @@ fn a_ruleset_keeps_signals_inside_it() {
         eprintln!("skipped: needs Landlock scopes (ABI 6)");
         return;
     }
-    // The wrapper is outside the ruleset: a signal to it does not reach.
+    // The wrapper is outside the ruleset: a signal to it does not reach. A fence that holds
+    // something, since an open one is no ruleset at all.
     let done = fence(
-        &policy("/"),
+        &policy("/tmp"),
         &["sh", "-c", "kill -0 $PPID 2>/dev/null || echo kept"],
     );
     assert_eq!(String::from_utf8_lossy(&done.stdout), "kept\n");
@@ -254,8 +255,8 @@ fn child(handoff: i32) -> i32 {
 
 #[test]
 fn landlock_holds_what_a_fence_carves_out_of_a_grant() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     // Not on the checkout, which Docker Desktop mounts where Landlock's rules on a file fail.
@@ -285,8 +286,8 @@ fn landlock_holds_what_a_fence_carves_out_of_a_grant() {
 
 #[test]
 fn a_carve_out_that_cannot_be_held_is_refused_before_anything_runs() {
-    if landlock::abi() < 1 {
-        eprintln!("skipped: no Landlock");
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
         return;
     }
     let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
@@ -306,4 +307,65 @@ fn a_carve_out_that_cannot_be_held_is_refused_before_anything_runs() {
             w.display()
         )
     );
+}
+
+/// What a Landlock fence's program changes of processes, as the errno of each call: another
+/// process's resource limits, and the priority of a process group or of a user's processes,
+/// refused (EPERM, 1); a limit read, which names a process that is not there (ESRCH, 3); its
+/// own limits, changed (0). Each refused call names a process, group or user that is not there
+/// either, so unfenced it would have failed with ESRCH.
+const OTHERS: &str = "\
+import os, resource
+def errno(call):
+    try:
+        call()
+        return 0
+    except OSError as why:
+        return why.errno
+nobody, nofile = 2147483646, resource.RLIMIT_NOFILE
+limits = resource.getrlimit(nofile)
+print(errno(lambda: resource.prlimit(nobody, nofile, limits)),
+      errno(lambda: resource.prlimit(nobody, nofile)),
+      errno(lambda: os.setpriority(os.PRIO_PGRP, nobody, 0)),
+      errno(lambda: os.setpriority(os.PRIO_USER, nobody, 0)),
+      errno(lambda: resource.setrlimit(nofile, limits)))
+";
+
+#[test]
+fn a_landlock_fences_program_changes_no_other_process() {
+    if !landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "fence", "--sandbox=landlock"])
+        .arg(format!("--policy={}", policy(&root.to_string_lossy())))
+        .args(["--", "python3", "-I", "-c", OTHERS])
+        .output()
+        .expect("coganchor runs");
+    assert_eq!(
+        String::from_utf8_lossy(&done.stdout),
+        "1 3 1 1 0\n",
+        "{}",
+        stderr(&done)
+    );
+}
+
+/// Every program run has a core size limit of one byte, soft and hard, which it cannot raise;
+/// zero where the limit this process was given is zero.
+#[test]
+fn a_program_run_has_a_core_limit_of_one_byte() {
+    use nix::sys::resource::{Resource, getrlimit};
+
+    let (_, given) = getrlimit(Resource::RLIMIT_CORE).unwrap();
+    let byte = given.min(1).to_string();
+    let done = fence(
+        &policy("/"),
+        &["grep", "Max core file size", "/proc/self/limits"],
+    );
+    let said = String::from_utf8_lossy(&done.stdout);
+    let limits: Vec<&str> = said.split_whitespace().skip(4).take(2).collect();
+    assert_eq!(limits, [byte.as_str(), byte.as_str()], "{said}");
 }

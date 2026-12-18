@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:humanize:settings",
   "title": "settings.toml",
-  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; after 30 s without it, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor. The daemon neither reads nor writes `every_epic`, `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a runtime's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
+  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; after 30 s without it, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, strict_cost_caps, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor. The daemon neither reads nor writes `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a runtime's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -70,7 +70,7 @@
       }
     },
     "daemons": {
-      "description": "The daemons of other machines the terminal interface, `hmz exec` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
+      "description": "The daemons of other machines the terminal interface, `hmz run` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/daemon"
@@ -78,12 +78,12 @@
       "default": []
     },
     "spelling": {
-      "description": "How env specs in the file are written; every write sets it to 2. Absent: env specs of an earlier spelling (`local@/<dir>`, `ssh@<name>/<dir>`, `<backend>@local/<dir>`) are read rewritten, and the daemon's next write rewrites them.",
+      "description": "How env specs in the file are written; every write sets it to 2. Absent: env specs of an earlier spelling (`local@/<dir>`, `ssh@<name>/<dir>`, `<driver>@local/<dir>`) are read rewritten, and the daemon's next write rewrites them.",
       "type": "integer",
       "const": 2
     },
     "listen": {
-      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, the daemon of this machine opens beside its socket while it holds a secret. Empty: the socket alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
+      "description": "The listener specs, `tcp://<addr>:<port>` or `p2p`, that the network connector of `hmz daemon serve` opens beside those of its `--listen`, each only while the daemon's secrets file holds a secret, opening and closing them as this changes. The daemon itself opens none, and a daemon started on demand runs no network connector. Empty: those of `--listen` alone. A writer refuses an entry that is not a listener spec with `<spec> is not a listener.`",
       "type": "array",
       "default": [],
       "items": {
@@ -216,6 +216,11 @@
       ],
       "default": "https://openllmprices.com/data/prices.json"
     },
+    "strict_cost_caps": {
+      "description": "Whether finite cost limits are held strictly; only true turns it on. Read once by each run, as it is checked or started and before the epic it would resume is checked, and kept by that run for its whole life: a check and the start after it each read it. On: a run whose budget has a finite cost is refused before it starts where a route any turn of one of its agents can be taken at has no price in the price list the run reads for the input and output tokens it is charged, or runs a harness that cannot report what each model it runs spends (flows.check, epic.start); a turn under any finite cost limit that spends what cannot be counted is stopped at once whatever its grace, as is every turn under way under that limit, no turn under it starts again, and the turn raises CostUnknown (prot/flow): an epic whose own cost is finite then ends refused, as does any epic such a CostUnknown ends, while one raised under a tighter limit alone is the flow's to catch; and under a finite cost a resume of an epic whose line `cost_accounting` does not certify (prot/daemon/schemas/epic-record.schema.json) is refused. Off: a run with a route nobody prices starts, and is said once to have a cost limit that cannot stop what it spends. A price list giving a price that is not a finite number refuses a run either way.",
+      "type": "boolean",
+      "default": false
+    },
     "scan_harnesses": {
       "description": "Whether the daemon scans its installed harnesses as it starts. Only false turns the scan off.",
       "type": "boolean",
@@ -252,7 +257,7 @@
       }
     },
     "nous": {
-      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored.",
+      "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored. A flow run reads it once, as it starts, and keeps that reading for every turn until it ends; a resumed run reads it again, and a chat reads it at each turn.",
       "type": "object",
       "default": {},
       "propertyNames": {
@@ -308,620 +313,15 @@
       }
     },
     "runtimes": {
-      "description": "By backend, then by runtime name, the fields of every runtime. Backend and name are the keys an entry is written under; an invalid entry is ignored and a write of one refused. Inside runtimes a float with no fraction is accepted as an integer.",
+      "description": "By driver, then by runtime name, every runtime: the same table for every env driver but local, by its id -- Humanize's own (ssh, docker, swarm, apple-container, slurm) among them. Driver and name are the keys an entry is written under. What an entry may hold besides workdir and fallback is that driver's own Config's to say: the JSON Schema of each driver's Config is what the daemon's runtimes.drivers answers (each driver host's config-schema), and an entry is validated by that Config -- through the host the driver runs in -- as it is written, opened or checked, never here. An entry of a driver there is none of is kept and never used.",
       "type": "object",
       "default": {},
-      "additionalProperties": false,
-      "properties": {
-        "ssh": {
-          "description": "The ssh runtimes by name.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "additionalProperties": {
-            "description": "One ssh runtime by its fields.",
-            "type": "object",
-            "properties": {
-              "host": {
-                "description": "The host name ssh connects to.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._%+-]*)?$",
-                "default": ""
-              },
-              "user": {
-                "description": "The login ssh connects as.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._%+-]*)?$",
-                "default": ""
-              },
-              "port": {
-                "description": "The port ssh connects to, 0 for the port of the ssh configuration.",
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 65535,
-                "default": 0
-              },
-              "identity_file": {
-                "description": "The identity file ssh is given.",
-                "type": "string",
-                "pattern": "^[^\"\\n\\r\\u0000]*$",
-                "default": ""
-              },
-              "proxy_jump": {
-                "description": "The jump host ssh is given.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._%+@:,\\[\\]-]*)?$",
-                "default": ""
-              },
-              "options": {
-                "description": "ssh options by keyword, each value non-empty and holding no double quote.",
-                "type": "object",
-                "default": {},
-                "propertyNames": {
-                  "pattern": "^[A-Za-z][A-Za-z0-9]*$",
-                  "not": {
-                    "pattern": "^(F|[Hh][Oo][Ss][Tt][Nn][Aa][Mm][Ee]|[Uu][Ss][Ee][Rr]|[Pp][Oo][Rr][Tt]|[Ii][Dd][Ee][Nn][Tt][Ii][Tt][Yy][Ff][Ii][Ll][Ee]|[Pp][Rr][Oo][Xx][Yy][Jj][Uu][Mm][Pp])$"
-                  }
-                },
-                "additionalProperties": {
-                  "type": "string",
-                  "minLength": 1,
-                  "pattern": "^[^\"\\n\\r\\u0000]*$"
-                }
-              },
-              "alias": {
-                "description": "The `Host` of the ssh configuration ssh connects through.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._%+-]*)?$",
-                "default": ""
-              },
-              "config": {
-                "description": "An ssh configuration file read in place of the user's own.",
-                "type": "string",
-                "pattern": "^[^\"\\n\\r\\u0000]*$",
-                "default": ""
-              },
-              "made": {
-                "description": "How the runtime was made: typed in, or imported from the ssh configuration.",
-                "enum": [
-                  "typed",
-                  "imported"
-                ],
-                "default": "typed"
-              },
-              "workdir": {
-                "$ref": "#/$defs/workdir"
-              },
-              "fallback": {
-                "$ref": "#/$defs/fallback"
-              },
-              "harness": {
-                "$ref": "#/$defs/retired"
-              },
-              "affinity": {
-                "$ref": "#/$defs/retired"
-              }
-            },
-            "additionalProperties": false,
-            "anyOf": [
-              {
-                "required": [
-                  "host"
-                ],
-                "properties": {
-                  "host": {
-                    "minLength": 1
-                  }
-                }
-              },
-              {
-                "required": [
-                  "alias"
-                ],
-                "properties": {
-                  "alias": {
-                    "minLength": 1
-                  }
-                }
-              }
-            ]
-          }
-        },
-        "docker": {
-          "description": "The docker runtimes by name.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "additionalProperties": {
-            "description": "One docker runtime by its fields.",
-            "type": "object",
-            "properties": {
-              "endpoint": {
-                "$ref": "#/$defs/endpoint"
-              },
-              "tls_dir": {
-                "$ref": "#/$defs/line",
-                "description": "The directory holding `ca.pem`, `cert.pem` and `key.pem`, empty unless `endpoint` begins with `tcp://`.",
-                "default": ""
-              },
-              "container": {
-                "description": "A running container every env is made in, by name or id, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9][A-Za-z0-9_.-]*)?$",
-                "default": ""
-              },
-              "exec_user": {
-                "description": "The `<uid>[:<gid>]` a command in the container runs as, or empty.",
-                "type": "string",
-                "pattern": "^([0-9]+(:[0-9]+)?)?$",
-                "default": ""
-              },
-              "exec_env": {
-                "description": "Variables a command in the container is given, each `<NAME>=<value>`.",
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*=[^\\n\\r\\u0000]*$"
-                },
-                "default": []
-              },
-              "exec_wrapper": {
-                "description": "The words of a program every command in the container runs under.",
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1,
-                  "pattern": "^[^\\n\\r\\u0000]*$"
-                },
-                "default": []
-              },
-              "image": {
-                "description": "The image an env's container is made from, empty or holding no white space.",
-                "type": "string",
-                "pattern": "^[^\\s]*$",
-                "default": ""
-              },
-              "runtime": {
-                "description": "The OCI runtime an env's container runs under, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._%+-]*)?$",
-                "default": ""
-              },
-              "run_args": {
-                "description": "Arguments added to the command that makes an env's container or service.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/line"
-                },
-                "default": []
-              },
-              "name_prefix": {
-                "description": "What the name of a container or service begins with, empty or a word of letters, digits, `_` and `-` from a letter or digit to a letter or digit.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)?$",
-                "maxLength": 54,
-                "default": ""
-              },
-              "cpus": {
-                "description": "The CPUs an env's container may use, 0 for no limit.",
-                "type": "number",
-                "minimum": 0,
-                "default": 0
-              },
-              "memory": {
-                "description": "The bytes of memory an env's container may use, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "gpus": {
-                "description": "The GPU device ids an env's container is given, each once.",
-                "type": "array",
-                "uniqueItems": true,
-                "default": [],
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-                }
-              },
-              "gpu_memory": {
-                "description": "The bytes of GPU memory an env's container may use, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "max_containers": {
-                "description": "The containers the runtime holds at one time, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "made": {
-                "description": "How the runtime was made; only an ssh runtime can be `imported`.",
-                "const": "typed",
-                "default": "typed"
-              },
-              "workdir": {
-                "$ref": "#/$defs/workdir"
-              },
-              "fallback": {
-                "$ref": "#/$defs/fallback"
-              },
-              "harness": {
-                "$ref": "#/$defs/retired"
-              },
-              "affinity": {
-                "$ref": "#/$defs/retired"
-              }
-            },
-            "additionalProperties": false,
-            "allOf": [
-              {
-                "if": {
-                  "required": [
-                    "endpoint"
-                  ],
-                  "properties": {
-                    "endpoint": {
-                      "pattern": "^tcp://"
-                    }
-                  }
-                },
-                "else": {
-                  "properties": {
-                    "tls_dir": {
-                      "maxLength": 0
-                    }
-                  }
-                }
-              },
-              {
-                "if": {
-                  "required": [
-                    "container"
-                  ],
-                  "properties": {
-                    "container": {
-                      "minLength": 1
-                    }
-                  }
-                },
-                "then": {
-                  "properties": {
-                    "image": {
-                      "maxLength": 0
-                    },
-                    "runtime": {
-                      "maxLength": 0
-                    },
-                    "run_args": {
-                      "maxItems": 0
-                    },
-                    "name_prefix": {
-                      "maxLength": 0
-                    },
-                    "cpus": {
-                      "maximum": 0
-                    },
-                    "memory": {
-                      "maximum": 0
-                    },
-                    "gpus": {
-                      "maxItems": 0
-                    },
-                    "gpu_memory": {
-                      "maximum": 0
-                    },
-                    "max_containers": {
-                      "maximum": 0
-                    }
-                  }
-                }
-              }
-            ]
-          }
-        },
-        "swarm": {
-          "description": "The swarm runtimes by name.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "additionalProperties": {
-            "description": "One swarm runtime by its fields.",
-            "type": "object",
-            "properties": {
-              "endpoint": {
-                "$ref": "#/$defs/endpoint",
-                "description": "The docker endpoint of a manager of the swarm."
-              },
-              "tls_dir": {
-                "$ref": "#/$defs/line",
-                "description": "The directory holding `ca.pem`, `cert.pem` and `key.pem`, empty unless `endpoint` begins with `tcp://`.",
-                "default": ""
-              },
-              "image": {
-                "description": "The image an env's container is made from, empty or holding no white space.",
-                "type": "string",
-                "pattern": "^[^\\s]*$",
-                "default": ""
-              },
-              "run_args": {
-                "description": "Arguments added to the command that makes an env's container or service.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/line"
-                },
-                "default": []
-              },
-              "name_prefix": {
-                "description": "What the name of a container or service begins with, empty or a word of letters, digits, `_` and `-` from a letter or digit to a letter or digit.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?)?$",
-                "maxLength": 54,
-                "default": ""
-              },
-              "cpus": {
-                "description": "The CPUs an env's container may use, 0 for no limit.",
-                "type": "number",
-                "minimum": 0,
-                "default": 0
-              },
-              "memory": {
-                "description": "The bytes of memory an env's container may use, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "gpu_resource": {
-                "description": "The generic resource a GPU is asked for as, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z][A-Za-z0-9._-]*)?$",
-                "default": ""
-              },
-              "constraints": {
-                "description": "Placement constraints, each `<attribute>==<value>` or `<attribute>!=<value>`.",
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z][A-Za-z0-9._/-]*(==|!=)[^\\n\\r\\u0000]+$"
-                },
-                "default": []
-              },
-              "max_tasks": {
-                "description": "The tasks the runtime holds at one time, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "nodes": {
-                "description": "By a node's host name, the ssh runtime or the ssh destination `[<user>@]<host>[:<port>]` that reaches it.",
-                "type": "object",
-                "default": {},
-                "propertyNames": {
-                  "pattern": "^[A-Za-z0-9_][A-Za-z0-9._%+-]*$"
-                },
-                "additionalProperties": {
-                  "type": "string",
-                  "minLength": 1,
-                  "pattern": "^[^\\n\\r\\u0000]*$"
-                }
-              },
-              "made": {
-                "description": "How the runtime was made; only an ssh runtime can be `imported`.",
-                "const": "typed",
-                "default": "typed"
-              },
-              "workdir": {
-                "$ref": "#/$defs/workdir"
-              },
-              "fallback": {
-                "$ref": "#/$defs/fallback"
-              },
-              "harness": {
-                "$ref": "#/$defs/retired"
-              },
-              "affinity": {
-                "$ref": "#/$defs/retired"
-              }
-            },
-            "additionalProperties": false,
-            "allOf": [
-              {
-                "if": {
-                  "required": [
-                    "endpoint"
-                  ],
-                  "properties": {
-                    "endpoint": {
-                      "pattern": "^tcp://"
-                    }
-                  }
-                },
-                "else": {
-                  "properties": {
-                    "tls_dir": {
-                      "maxLength": 0
-                    }
-                  }
-                }
-              }
-            ]
-          }
-        },
-        "apple-container": {
-          "description": "The apple-container runtimes by name.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "additionalProperties": {
-            "description": "One apple-container runtime by its fields.",
-            "type": "object",
-            "properties": {
-              "image": {
-                "description": "The image an env's container is made from, empty or holding no white space.",
-                "type": "string",
-                "pattern": "^[^\\s]*$",
-                "default": ""
-              },
-              "run_args": {
-                "description": "Arguments added to the command that makes an env's container or service.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/line"
-                },
-                "default": []
-              },
-              "cpus": {
-                "description": "The CPUs an env's container may use, 0 for no limit.",
-                "type": "number",
-                "minimum": 0,
-                "default": 0
-              },
-              "memory": {
-                "description": "The bytes of memory an env's container may use, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "max_containers": {
-                "description": "The containers the runtime holds at one time, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "made": {
-                "description": "How the runtime was made; only an ssh runtime can be `imported`.",
-                "const": "typed",
-                "default": "typed"
-              },
-              "workdir": {
-                "$ref": "#/$defs/workdir"
-              },
-              "fallback": {
-                "$ref": "#/$defs/fallback"
-              },
-              "harness": {
-                "$ref": "#/$defs/retired"
-              },
-              "affinity": {
-                "$ref": "#/$defs/retired"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "slurm": {
-          "description": "The slurm runtimes by name.",
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-          },
-          "additionalProperties": {
-            "description": "One slurm runtime by its fields.",
-            "type": "object",
-            "properties": {
-              "partition": {
-                "description": "The partition a job is submitted to, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._-]*)?$",
-                "default": ""
-              },
-              "account": {
-                "description": "The account a job is charged to, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._-]*)?$",
-                "default": ""
-              },
-              "qos": {
-                "description": "The quality of service a job asks for, or empty.",
-                "type": "string",
-                "pattern": "^([A-Za-z0-9_][A-Za-z0-9._-]*)?$",
-                "default": ""
-              },
-              "time": {
-                "description": "How long a job may run, as `--time` of Slurm takes it, or empty.",
-                "type": "string",
-                "pattern": "^(|[0-9]+(:[0-9]{1,2}){0,2}|[0-9]+-[0-9]{1,2}(:[0-9]{1,2}){0,2}|UNLIMITED|INFINITE)$",
-                "default": ""
-              },
-              "constraint": {
-                "description": "The node features a job asks for, or empty; no white space and no leading `-`.",
-                "type": "string",
-                "pattern": "^([^\\s-][^\\s]*)?$",
-                "default": ""
-              },
-              "python": {
-                "description": "Accepted and not used: empty, absolute or beginning with `~/`.",
-                "type": "string",
-                "pattern": "^(|/[^\\n\\r\\u0000]*|~/[^\\n\\r\\u0000]*)$",
-                "default": ""
-              },
-              "via": {
-                "description": "Accepted and not used: the coganchor controller picks the edge to the job's node.",
-                "enum": [
-                  "srun",
-                  "tcp"
-                ],
-                "default": "srun"
-              },
-              "run_args": {
-                "description": "Arguments added to the command that submits a job.",
-                "type": "array",
-                "items": {
-                  "$ref": "#/$defs/line"
-                },
-                "default": []
-              },
-              "cpus": {
-                "description": "The CPUs a job asks for, 0 for no limit.",
-                "type": "number",
-                "minimum": 0,
-                "default": 0
-              },
-              "memory": {
-                "description": "The bytes of memory a job asks for, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "max_jobs": {
-                "description": "The jobs the runtime holds at one time, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "max_wait": {
-                "description": "The seconds a job may wait to start, 0 for no limit.",
-                "type": "integer",
-                "minimum": 0,
-                "default": 0
-              },
-              "made": {
-                "description": "How the runtime was made; only an ssh runtime can be `imported`.",
-                "const": "typed",
-                "default": "typed"
-              },
-              "workdir": {
-                "$ref": "#/$defs/workdir"
-              },
-              "fallback": {
-                "$ref": "#/$defs/fallback"
-              },
-              "harness": {
-                "$ref": "#/$defs/retired"
-              },
-              "affinity": {
-                "$ref": "#/$defs/retired"
-              }
-            },
-            "additionalProperties": false
-          }
+      "patternProperties": {
+        "^(?!local$)[a-z][a-z0-9-]*$": {
+          "$ref": "#/$defs/driverRuntimes"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "backup": {
       "description": "The git repositories epics are backed up to, and the defaults; unknown keys are kept. An invalid target, or one repeating an earlier name, and a default naming no target, are ignored; a write breaking either is refused whole.",
@@ -1401,24 +801,37 @@
       "default": ""
     },
     "fallback": {
-      "description": "The runtimes tried in order when the runtime cannot hold an env, each once.",
+      "description": "The runtimes tried in order when the runtime cannot hold an env, each once, as <driver>:<name>, the driver an env driver's id other than local. One of a driver there is none of, or of another driver than the env's role is typed as, is skipped.",
       "type": "array",
       "uniqueItems": true,
       "default": [],
       "items": {
         "type": "string",
-        "pattern": "^(ssh|docker|swarm|apple-container|slurm):[A-Za-z0-9][A-Za-z0-9._-]*$"
+        "pattern": "^(?!local:)[a-z][a-z0-9-]*:[A-Za-z0-9][A-Za-z0-9._-]*$"
+      }
+    },
+    "driverRuntimes": {
+      "description": "The runtimes of one env driver, by name: each its config -- the fields the driver's own Config takes, checked by that Config -- with Humanize's own workdir and fallback beside it.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+      },
+      "additionalProperties": {
+        "description": "One runtime of the driver: its Config's fields (made among them, for a driver that keeps how a runtime was made), workdir and fallback. harness and affinity, which an earlier release wrote, are read past and never written.",
+        "type": "object",
+        "properties": {
+          "workdir": {
+            "$ref": "#/$defs/workdir"
+          },
+          "fallback": {
+            "$ref": "#/$defs/fallback"
+          }
+        }
       }
     },
     "retired": {
       "description": "A key an earlier release wrote for where a harness ran, ignored when read and removed at the next write of the runtime.",
       "deprecated": true
-    },
-    "endpoint": {
-      "description": "The docker daemon: `local`, `unix://<path>`, `tcp://<host>:<port>`, `ssh://[<user>@]<host>[:<port>]`, `ssh:<name>` or `context:<name>`.",
-      "type": "string",
-      "default": "local",
-      "pattern": "^(local|unix://[^\\s?]+|tcp://[^\\s?]+:[0-9]+|ssh://([A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._%+-]*(:[0-9]+)?|ssh:[A-Za-z0-9][A-Za-z0-9._-]*|context:[A-Za-z0-9][A-Za-z0-9._-]*)$"
     }
   }
 }

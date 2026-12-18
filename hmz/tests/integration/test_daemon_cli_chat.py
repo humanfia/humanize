@@ -3,20 +3,27 @@
 Every line here is the command itself (`hmz.cli.main`) reaching this machine's daemon over its
 socket: the chat started on a host of its own, its turn followed and its answer printed, and
 the chat then written down for `list`, `show`, `rename`, `fork`, `archive` and `delete` to
-find by its id. The same is then asked through `hmz.sdk.client.Client.chats`.
+find by its id -- run as a program where a signal is to end it. The same is then asked
+through `hmz.sdk.client.Client.chats`.
 """
 
 from __future__ import annotations
 
 import json
+import signal
+import subprocess
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz import cli
+from hmz.model.figures import money
+from hmz.places import machine
 from hmz.sdk import Refused
 from hmz.sdk.client import Client
 from tests.integration.doubles_core import AGENT, MODEL, install, started
+from tests.integration.doubles_daemon import until
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -112,6 +119,47 @@ def test_events_are_the_turns_records_and_then_the_document(
     assert (last["answer"], last["detached"]) == ("did: hello", False)
 
 
+def test_a_turn_is_priced_by_the_daemon_where_its_model_is_listed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def results() -> list[dict[str, Any]]:
+        assert cli.main(["chat", "start", "--events", "-a", AGENT, "hello"]) == 0
+        records = [json.loads(one) for one in capsys.readouterr().out.splitlines()]
+        return [
+            one
+            for one in records
+            if (one.get("type"), one.get("kind")) == ("event", "result")
+        ]
+
+    (unpriced,) = results()
+    assert unpriced["spent"]
+    assert (unpriced["cost"], unpriced["money"]) == (None, "")
+
+    (machine() / "prices.json").write_text(
+        json.dumps(
+            {
+                "source": "test",
+                "etag": "",
+                "fetched": 0,
+                "date": "2026-12-07",
+                "models": {
+                    MODEL: {
+                        "provider": "anthropic",
+                        "name": MODEL,
+                        "per_million": {"input": 1e6, "output": 1e6},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (priced,) = results()
+    # A dollar a token, and every token is of a priced kind.
+    whole = sum(priced["spent"].get(kind, 0) for kind in ("input", "output"))
+    assert priced["cost"] == whole
+    assert priced["money"] == money(whole)
+
+
 def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -123,15 +171,41 @@ def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     assert started(tmp_path) == []
 
 
-def test_a_failed_turn_exits_one_with_what_the_harness_said(
-    capsys: pytest.CaptureFixture[str],
+def test_a_signal_leaves_the_turn_to_its_host_which_carries_it_on(
+    project: Path,
 ) -> None:
-    assert cli.main(["chat", "start", "-a", AGENT, "fail: it broke"]) == 1
-    assert "it broke" in capsys.readouterr().err.splitlines()[-1]
+    # A turn that goes on until it is told to, in the project, where it says it began.
+    waits = [["sh", "-c", "touch began; while [ ! -e go ]; do sleep 0.05; done"]]
+    # In a process of its own, as it is typed, which the signal ends.
+    line = ["chat", "start", "--json", "-a", AGENT, f"run: {json.dumps(waits)}"]
+    chatting = subprocess.Popen(
+        [sys.executable, "-m", "hmz", *line],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert until((project / "began").exists)
+        chatting.send_signal(signal.SIGINT)
+        out, err = chatting.communicate(timeout=60)
+    finally:
+        chatting.kill()
+        chatting.wait()
+        # The turn told to go on to its end, however the command ended.
+        (project / "go").touch()
 
-    failed = _json(capsys, "start", "-a", AGENT, "fail: it broke", status=1)
-    assert "it broke" in failed["error"]["message"]
-    assert _json(capsys, "show", failed["chat"])["state"] == "failed"
+    assert (chatting.returncode, out, err) == (128 + signal.SIGINT, "", "")
+    with Client.local() as client:
+        # Left, not stopped: still held by its host, which carries the turn to its answer.
+        (chat,) = client.chats.list(workspace=str(project.resolve())).chats
+        try:
+            assert chat.slot
+            with client.chats.follow(chat.workspace, chat.slot) as turn:
+                assert turn.wait() == json.dumps([[0, "", ""]])
+        finally:
+            # Ended, as the command would have: a host left holding it outlives the daemon
+            # of the test, on a thread of this process, into the tests after it.
+            client.chats.rest(chat.id)
 
 
 def test_the_agent_is_the_one_remembered_where_none_is_given(
@@ -167,9 +241,9 @@ def test_a_chat_is_renamed_forked_archived_and_deleted_by_its_id(
     assert _json(capsys, "list", "-q", "parser")["total"] == 2
 
     # Nobody is at a terminal here, so nothing is asked and nothing deleted without a yes.
-    assert cli.main(["chat", "delete", fork]) == 1
+    assert cli.main(["chat", "rm", fork]) == 1
     assert "`-y`" in capsys.readouterr().err
-    assert _json(capsys, "delete", "--yes", fork) == {"deleted": fork}
+    assert _json(capsys, "rm", "--yes", fork) == {"deleted": fork}
     assert _json(capsys, "show", fork, status=1) == {
         "error": {"code": 404, "message": f"There is no chat {fork}."}
     }
@@ -226,24 +300,6 @@ def test_a_chat_of_no_folder_works_in_a_directory_made_for_it(
     assert _json(capsys, "show", said["chat"])["folderless"] is True
     # A chat of no folder is no chat of this one.
     assert _json(capsys, "list")["chats"] == []
-
-
-def test_detached_the_turn_goes_on_and_is_read_afterwards(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert cli.main(["chat", "start", "--detach", "-a", AGENT, "hello"]) == 0
-    chat = capsys.readouterr().out.strip()
-
-    # The turn it left going is waited out first: a line said while a turn is open is handed
-    # into that turn, and what is answered then is that turn's.
-    with Client.local() as client:
-        held = client.chats.hold(chat)
-        with client.chats.follow(held.workspace, held.slot) as turn:
-            assert turn.wait() == "did: hello"
-
-    # Said to the host that still holds it, which the turn before has left between turns.
-    assert _json(capsys, "say", chat, "and then?")["answer"] == "did: and then?"
-    assert _json(capsys, "show", chat)["state"] == "going"
 
 
 def test_a_folder_with_no_harness_session_lists_none_and_adopts_none(

@@ -5,7 +5,8 @@ One text is one English sentence wherever it is read: a button the page calls `A
 catalogs are read here as they are, `i18n/<lang>.json` among the page's files (`hmz.page`):
 English holds every text the page says, each as itself or as its plural forms, and each other
 language what a text is in it. A text the page has no need of is written once (`argon/`, one
-file an area, written by `tools/words_argon.py`) rather than wherever it is said. As on the
+file an area, written by `tools/words_argon.py`) rather than wherever it is said, with what it
+is in each other language beside it where somebody wrote that down. As on the
 page, the English text is what a text is looked up by, and an entry whose key begins with `//`
 is a note to whoever edits a catalog, which nothing looks up.
 """
@@ -51,14 +52,24 @@ def _gui(lang: str) -> _Catalog:
 
 
 @cache
-def _argon() -> dict[str, str | None]:
-    """Each area's texts, and what one that counts is for exactly one."""
-    found: dict[str, str | None] = {}
+def _argon() -> dict[str, dict[str, str]]:
+    """Each area's texts, and what is written beside each.
+
+    What one that counts is for exactly one (`one`), and what it is in each other language
+    that has it, under that language's tag (`zh-Hans`, `zh-Hant`).
+    """
+    found: dict[str, dict[str, str]] = {}
     for held in resources.files(__name__).joinpath("argon").iterdir():
         if held.name.endswith(".json"):
             for entry in json.loads(held.read_text(encoding="utf-8"))["entries"]:
                 if entry.get("text"):
-                    found[entry["text"]] = entry.get("one") or None
+                    found[entry["text"]] = {
+                        key: said
+                        for key, said in entry.items()
+                        if (key == "one" or key in LANGUAGES)
+                        and isinstance(said, str)
+                        and said
+                    }
     return found
 
 
@@ -114,9 +125,17 @@ def t(text: str, /, **given: object) -> str:
     lang = _spoken if text in _gui(_spoken) else "en"
     found = _gui(lang).get(text)
     if found is None:
-        # An area's own text, which is English only, or one nobody wrote down: as it is.
-        one = _argon().get(text)
-        found = one if one and given.get("n") in (1, "1") else _NOTE.sub("", text)
+        # An area's own text, in the language spoken where it is written in it, or one nobody
+        # wrote down: as it is.
+        entry = _argon().get(text, {})
+        one = entry.get("one")
+        found = (
+            entry[_spoken]
+            if _spoken != "en" and _spoken in entry
+            else one
+            if one and given.get("n") in (1, "1")
+            else _NOTE.sub("", text)
+        )
     elif not isinstance(found, str):
         found = _form(found, lang, given.get("n"))
     if lang == "en":

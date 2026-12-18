@@ -18,7 +18,7 @@ Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
 
 A group of declared commands (see *hmz*(1)) on backup targets, the git
 repositories of the settings that epics are backed up to. _EPIC_ is an epic's
-name as *hmz runs list* prints it; _TARGET_ a backup target's name; _KEY_
+name as *hmz epic list* prints it; _TARGET_ a backup target's name; _KEY_
 _MACHINE_/_WORKSPACE_/_EPIC_ as *list --target* prints it, or an epic's or chat's
 name alone.
 

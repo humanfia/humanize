@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from types import SimpleNamespace
@@ -36,6 +37,11 @@ class _Book:
         if said["graph"] == "broken":
             raise ValueError("the edges come round")
         self.held[name] = SimpleNamespace(name=name, virtual="/" not in name, **said)
+
+    def check(self, made: Any) -> Any:
+        if made.graph == "broken" or made.then == "broken":
+            raise ValueError("the edges come round")
+        return dataclasses.replace(made, name=made.name.strip())
 
     def renamed(self, said: str, name: str) -> None:
         if said not in self.held:
@@ -115,6 +121,44 @@ def test_a_value_the_book_refuses_is_refused(said: dict[str, Any], why: str) -> 
 
     assert (refused.value.code, refused.value.message) == (400, why)
     assert hmz.nous.held == {}
+
+
+@pytest.mark.parametrize(("said", "why"), _REFUSED)
+def test_a_check_is_refused_as_the_write_would_be(
+    said: dict[str, Any], why: str
+) -> None:
+    hmz = _hmz()
+
+    with pytest.raises(RpcError) as refused:
+        nous.check(hmz, said)
+
+    assert (refused.value.code, refused.value.message) == (400, why)
+
+
+def test_a_check_answers_the_nous_in_its_place_and_writes_nothing() -> None:
+    hmz = _hmz()
+    nous.write(hmz, {"name": "smart", "graph": ["claude/opus"]})
+    nous.write(hmz, {"name": "claude/opus", "tries": 1})
+
+    said = nous.check(hmz, {"name": "smart", "graph": ["codex/gpt"], "tries": 2})
+
+    assert [(one["name"], one["tries"], one["graph"]) for one in said["nous"]] == [
+        ("claude/opus", 1, None),
+        ("smart", 2, ["codex/gpt"]),
+    ]
+    assert said["default"] == "exponential-jitter"
+    assert set(hmz.nous.held) == {"smart", "claude/opus"}
+    assert hmz.nous.held["smart"].graph == ["claude/opus"]
+
+
+def test_a_check_of_a_nous_that_says_nothing_answers_it_gone() -> None:
+    hmz = _hmz()
+    nous.write(hmz, {"name": "claude/opus", "tries": 1})
+
+    said = nous.check(hmz, {"name": "claude/opus"})
+
+    assert said["nous"] == []
+    assert set(hmz.nous.held) == {"claude/opus"}
 
 
 def test_renaming_and_clearing() -> None:

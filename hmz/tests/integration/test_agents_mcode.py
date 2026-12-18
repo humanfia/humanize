@@ -19,33 +19,28 @@ from typing import TYPE_CHECKING
 import psutil
 import pytest
 
-from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     SUBAGENTS,
     Budget,
     Failed,
-    MiniMaxCodeAgent,
-    MiniMaxCodeAgentConfig,
     Moment,
     Occasion,
     ReflectiveTool,
-    base,
+    session_process,
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
-from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
-from tests.homes import rehome, setting
+from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+)
+from tests.homes import setting
 from tests.integration.doubles_agents import (
-    Endpoint,
     Standins,
     kinds,
-    serving,
     standins,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from hmz.coganchor.agents import Event
 
 MODEL = "custom_provider:gateway/minimax-stand-in"
@@ -84,6 +79,31 @@ def called(name):
 
 answer = called(prompt.removeprefix("call ")) if prompt.startswith("call ") else prompt
 session = flags.get("--session", "mvs_stand_in")
+
+# As 0.7.9 and later refuse: a runtime state reached through a link, and a session written
+# along a path with one on it.
+import base64
+
+data = pathlib.Path(
+    os.environ.get("MINIMAX_DATA_DIR") or os.path.join(os.environ["HOME"], ".minimax")
+)
+state = data / "v2"
+if state.is_symlink():
+    print(f"mcode exec failed: Unsafe migration lock symlink path: {state}", file=sys.stderr)
+    raise SystemExit(4)
+folder = "session_" + base64.urlsafe_b64encode(session.encode()).decode().rstrip("=")
+day = state / "sessions" / "2026" / "12" / "10"
+named = [one for one in day.glob(f"*-{folder}")] if day.is_dir() else []
+kept = named[0] if named else day / f"00-00-00-000-{folder}"
+for at in (state, state / "sessions", kept.parent.parent.parent, kept.parent.parent,
+           kept.parent, kept):
+    if at.is_symlink():
+        print(f"mcode exec failed: Unsafe v2 session artifact directory symlink: {at}",
+              file=sys.stderr)
+        raise SystemExit(4)
+kept.mkdir(parents=True, exist_ok=True)
+with (kept / "messages.jsonl").open("a") as log:
+    log.write(prompt + "\n")
 turn = "turn_1"
 at = [0]
 
@@ -185,6 +205,31 @@ def test_each_turn_is_a_run_of_exec_carrying_the_session_on(mcode: Standins) -> 
     assert first.flag("--session") is None
     assert second.flag("--session") == session.id == "mvs_stand_in"
     assert mcode.said() == ["one", "two"]
+
+
+def test_a_session_carried_on_is_written_where_the_user_keeps_it(
+    mcode: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("MINIMAX_DATA_DIR", raising=False)
+    theirs = Path(os.environ["HOME"], ".minimax", "v2")
+    other = theirs / "sessions" / "2026" / "12" / "10" / "00-00-01-000-session_b3Q"
+    other.mkdir(parents=True)
+    (theirs / "migration").mkdir()
+    (theirs / "migration" / "migration.lock").write_text("held")
+    session = MiniMaxCodeAgent(CONFIG).new()
+
+    assert session("one") == "one"
+    assert session("two") == "two"
+
+    # Each turn ran in a home whose state was its own, and what it wrote came back here: the
+    # session the second turn carried on was copied in, written to and written back.
+    logs = list(theirs.glob("sessions/*/*/*/*-session_*/messages.jsonl"))
+    assert [one.read_text() for one in logs] == ["one\ntwo\n"]
+    assert (theirs / "sqlite").is_dir()
+    assert other.is_dir()
+    assert not other.is_symlink()
+    assert (theirs / "migration" / "migration.lock").read_text() == "held"
+    assert not theirs.is_symlink()
 
 
 def test_an_agent_it_starts_of_its_own_fires_the_subagent_moments(
@@ -303,7 +348,7 @@ def test_what_a_turn_let_go_of_leaves_saying_is_not_the_next_turns(
     mcode: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Not waited on longer than it takes to see the turn's pumps are still sitting in its pipes.
-    monkeypatch.setattr(base, "DRAIN_SECONDS", 0.5)
+    monkeypatch.setattr(session_process, "DRAIN_SECONDS", 0.5)
     read = "prompt = sys.stdin.read()\nnote(prompt)\n"
     mcode.install("mcode", MCODE.replace(read, read + ESCAPING, 1))
     session = MiniMaxCodeAgent(CONFIG).new()
@@ -439,116 +484,3 @@ def test_a_cut_off_held_up_past_its_turn_does_not_reach_the_next(
         assert len(mcode.calls()) - started == 2
     finally:
         holding.set()
-
-
-#: An `mcode` keeping the providers added to it in its home, as `provider add` and `provider
-#: remove` say, and running a turn of `exec` on one of them: chat completions at its base URL
-#: under the key it was added with, streamed -- refusing a model it was not added with.
-ROUTED = r"""
-import urllib.request
-
-kept = pathlib.Path(os.environ["HOME"]) / ".minimax" / "providers.json"
-added = json.loads(kept.read_text()) if kept.exists() else {}
-if argv[:1] == ["provider"]:
-    note(" ".join(argv))
-    if argv[1] == "remove":
-        if added.pop(argv[2].removeprefix("custom_provider:"), None) is None:
-            raise SystemExit(1)
-    else:
-        added[flags["--name"]] = {"base": flags["--base-url"], "model": flags["--model"],
-                                  "format": flags["--api-format"],
-                                  "key": os.environ[flags["--api-key-env"]]}
-    kept.parent.mkdir(parents=True, exist_ok=True)
-    kept.write_text(json.dumps(added))
-    raise SystemExit(0)
-
-prompt = sys.stdin.read()
-note(prompt)
-named, _, model = flags["--model"].removeprefix("custom_provider:").partition("/")
-provider = added[named]
-assert provider["model"] == model, model
-request = urllib.request.Request(
-    provider["base"] + "/chat/completions",
-    data=json.dumps({"model": model, "stream": True,
-                     "messages": [{"role": "user", "content": prompt}]}).encode(),
-    headers={"Authorization": "Bearer " + provider["key"],
-             "Content-Type": "application/json"})
-with urllib.request.urlopen(request, timeout=60) as answer:
-    chunks = [json.loads(one[5:]) for one in answer.read().decode().splitlines()
-              if one.startswith("data:") and one[5:].strip() != "[DONE]"]
-body = "".join(one["choices"][0]["delta"].get("content") or ""
-               for one in chunks if one.get("choices"))
-session = flags.get("--session", "mvs_stand_in")
-out({"type": "exec.started", "sessionId": session})
-out({"type": "item.completed", "sessionId": session,
-     "item": {"type": "agent_message", "content": body}})
-out({"type": "turn.completed", "sessionId": session, "usage": {"outputTokens": 7},
-     "model": {"providerId": "custom_provider:" + named, "modelId": model}})
-out({"type": "exec.completed", "sessionId": session, "result": {"status": "succeeded"}})
-"""
-
-
-def _unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
-    """No credential path answered by another, which is the supervisor's to test."""
-    del self
-    return ()
-
-
-@pytest.fixture
-def endpoint() -> Iterator[Endpoint]:
-    # Driven to its end after the test, which is what shuts it.
-    yield from serving()
-
-
-@pytest.mark.skipif(not gatewayable(), reason="the [litellm] extra is not installed")
-@pytest.mark.timeout(240)
-def test_mcode_under_an_account_a_gateway_holds_runs_the_model_through_it(
-    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    held = standins(tmp_path, monkeypatch, "LITELLM_GATEWAY_KEY", "MINIMAX_DATA_DIR")
-    held.install("mcode", ROUTED)
-    rehome(monkeypatch, tmp_path / "hmz")
-    monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    # A credential path answered by another is the supervisor's, tested where it is written.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
-    providers.add(
-        "mcode",
-        "gw",
-        way="litellm-openai-gateway",
-        env={
-            "LITELLM_GATEWAY_URL": endpoint.url,
-            "LITELLM_GATEWAY_KEY": "upstream-secret",
-            "LITELLM_GATEWAY_API": "openai",
-        },
-    )
-    agent = MiniMaxCodeAgent(
-        MiniMaxCodeAgentConfig(model="stand-in", effort="", provider="gw")
-    )
-    try:
-        session = agent.new(tmp_path)
-        said = [session("say hi"), session("say more")]
-        through = agent.gateway
-        assert through is not None
-    finally:
-        agent.stop()
-
-    assert said == ["say hi", "say more"]
-    assert [one["model"] for one in endpoint.asked] == ["stand-in", "stand-in"]
-    added, turn, again, _ = held.calls("mcode")
-    named = added.flag("--name") or ""
-    assert named.startswith(f"hmz-{through.port}-")
-    assert added.stdin == (
-        f"provider add --name {named} --base-url {through.url} --api-format "
-        "openai-completions --model stand-in --api-key-env MCODE_PROVIDER_API_KEY"
-    )
-    # Added once a turn, into the copy of `config.yaml` in the virtual home that turn starts
-    # in -- never the account's own -- and so with nothing to take out afterwards.
-    assert again.stdin == added.stdin
-    home = added.env["MINIMAX_DATA_DIR"]
-    assert home == turn.env["MINIMAX_DATA_DIR"]
-    assert home != again.env["MINIMAX_DATA_DIR"]
-    assert home is not None
-    assert not Path(home).exists()
-    assert turn.flag("--model") == f"custom_provider:{named}/stand-in"
-    assert turn.env["LITELLM_GATEWAY_KEY"] is None
-    assert not through.running

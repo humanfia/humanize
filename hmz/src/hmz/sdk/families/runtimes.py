@@ -10,36 +10,71 @@ from . import Family
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-__all__ = ["Checked", "Host", "Listed", "Runtime", "Runtimes"]
-
-#: What a runtime is written down with that is not a field of its own.
-_OWN = ("backend", "name", "made")
+__all__ = ["Checked", "Discovered", "Driver", "Listed", "Runtime", "Runtimes"]
 
 
 @dataclass(frozen=True)
 class Runtime:
-    """One runtime a daemon has written down."""
+    """One runtime a daemon has written down: the same record whatever its driver."""
 
-    backend: str
-    """What it is: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`."""
+    driver: str
+    """The env driver it is of, by id: `ssh`, `docker`, or any driver found as a package."""
     name: str
-    """What it is called, which with its backend is what an environment names."""
-    made: str
-    """How it came to be written down: `typed`, or `imported` from the ssh configuration."""
-    fields: dict[str, Any]
-    """Everything else it was written with, by field: what `Runtimes.set` takes back."""
+    """What it is called, which with its driver is what an environment names."""
+    config: dict[str, Any]
+    """Its settings as its driver's `Config` reads them, but its name: what `set` takes back."""
+    workdir: str = ""
+    """Where an environment naming it with no workdir works, or ""."""
+    fallback: tuple[str, ...] = ()
+    """The runtimes it falls back to, in order, each `<driver>:<name>`."""
+
+    @property
+    def made(self) -> str:
+        """How it came to be written down, where its config says: `typed` or `imported`."""
+        said = self.config.get("made")
+        return said if isinstance(said, str) else ""
 
 
 @dataclass(frozen=True)
 class Listed:
-    """Every runtime of a daemon, its own machine, and what a new runtime is made of."""
+    """Every runtime of a daemon, and its own machine."""
 
     local: dict[str, Any]
     """The daemon's own machine: `host`, `system`, `machine`, `cpus` and `memory` in bytes."""
     runtimes: tuple[Runtime, ...]
     """The runtimes written down, in the daemon's order."""
-    blanks: dict[str, dict[str, Any]]
-    """Each backend's fields, by backend then field, as a runtime holds them unsaid."""
+
+
+@dataclass(frozen=True)
+class Driver:
+    """One env driver a runtime may be written down for, and what one of it is made of."""
+
+    id: str
+    """What `-e` names it by."""
+    name: str
+    """What it is shown as."""
+    description: str
+    """One line about it."""
+    source: str
+    """Where it was found: `builtin`, `user` or `flowverse`."""
+    schema: dict[str, Any] | None
+    """The JSON Schema of its `Config`, or None where its host could not say."""
+    discovers: bool
+    """Whether `discover` finds runtimes of it."""
+    said: dict[str, Any]
+    """Everything the daemon answered of it, the above included."""
+
+
+@dataclass(frozen=True)
+class Discovered:
+    """One runtime a driver found set up on the daemon's machine, as it says to save it."""
+
+    name: str
+    """What it would be saved as."""
+    config: dict[str, Any]
+    """Its settings, as `set` takes a config."""
+    saved: bool
+    """Whether a runtime of that driver is saved under that name already."""
 
 
 @dataclass(frozen=True)
@@ -49,7 +84,7 @@ class Checked:
     reached: bool
     """Whether it answered at all."""
     why: str
-    """Why it did not, in its own words; "" where it did."""
+    """What its check said: why it is not usable, or what it found."""
     cpus: float
     """How many CPUs it has."""
     memory: int
@@ -62,37 +97,20 @@ class Checked:
     """Everything the daemon answered, the above included."""
 
 
-@dataclass(frozen=True)
-class Host:
-    """One `Host` of the ssh configuration of a daemon's machine."""
-
-    alias: str
-    """The name the configuration gives it."""
-    host: str
-    """The machine it reaches."""
-    user: str
-    """Who it logs in as."""
-    port: int
-    """The port it dials."""
-    saved: bool
-    """Whether an ssh runtime of its name is written down."""
-    said: dict[str, Any]
-    """Everything the daemon answered of it, the above included."""
+def runtime_of(said: Mapping[str, Any]) -> Runtime:
+    """One runtime as the daemon answers it."""
+    return Runtime(
+        str(said["driver"]),
+        str(said["name"]),
+        dict(said.get("config") or {}),
+        str(said.get("workdir") or ""),
+        tuple(str(one) for one in said.get("fallback") or ()),
+    )
 
 
 def _listed(said: Mapping[str, Any]) -> Listed:
     return Listed(
-        dict(said["local"]),
-        tuple(
-            Runtime(
-                str(one["backend"]),
-                str(one["name"]),
-                str(one.get("made", "")),
-                {name: value for name, value in one.items() if name not in _OWN},
-            )
-            for one in said["runtimes"]
-        ),
-        {backend: dict(fields) for backend, fields in said["blanks"].items()},
+        dict(said["local"]), tuple(runtime_of(one) for one in said["runtimes"])
     )
 
 
@@ -101,54 +119,86 @@ class Runtimes(Family):
 
     METHODS: ClassVar = (
         "runtimes.list",
+        "runtimes.drivers",
         "runtimes.set",
         "runtimes.remove",
         "runtimes.check",
-        "runtimes.hosts",
-        "runtimes.import",
+        "runtimes.discover",
     )
 
     def list(self) -> Listed:
-        """Every runtime, the daemon's own machine, and each backend's fields."""
+        """Every runtime, and the daemon's own machine."""
         return _listed(self._call("runtimes.list"))
+
+    def drivers(self, workspace: str | None = None) -> tuple[Driver, ...]:
+        """Every env driver a runtime may be written down for, and its `Config`'s schema.
+
+        Args:
+          workspace: The workspace whose own drivers are found beside the machine's, as a
+            whole path on the daemon's machine, or None for the machine's alone.
+        """
+        return tuple(
+            Driver(
+                str(one["id"]),
+                str(one["name"]),
+                str(one["description"]),
+                str(one["source"]),
+                dict(one["schema"]) if isinstance(one.get("schema"), dict) else None,
+                bool(one["discovers"]),
+                dict(one),
+            )
+            for one in self._call("runtimes.drivers", workspace=workspace)[
+                "env_drivers"
+            ]
+        )
 
     def set(
         self,
-        backend: str,
+        driver: str,
         name: str,
-        fields: Mapping[str, Any] | None = None,
+        config: Mapping[str, Any] | None = None,
         *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
         replace: bool = False,
+        workspace: str | None = None,
         idem: str | None = None,
     ) -> Listed:
         """Writes a runtime down.
 
         Args:
-          backend: What it is: one of the backends `list().blanks` names.
+          driver: The env driver it is of, by id.
           name: What it is called.
-          fields: What it is written with, by field; a field left out is as its blank has it.
-          replace: Whether it takes the place of the runtime of that backend and name.
+          config: Its settings as its driver's `Config` reads them; one left out is as the
+            `Config` defaults it.
+          workdir: Where an environment naming it with no workdir works.
+          fallback: The runtimes it falls back to, each `<driver>:<name>`.
+          replace: Whether it takes the place of the runtime of that driver and name.
+          workspace: The workspace whose own drivers are found beside the machine's.
           idem: The key this is done once under.
 
         Returns:
           Every runtime afterwards.
 
         Raises:
-          hmz.sdk.Refused: If it is not a runtime, or one is called that already and it is
-            not to replace it.
+          hmz.sdk.Refused: If it is not a runtime -- 400, saying why in its `Config`'s words
+            -- or one is called that already and it is not to replace it (409).
         """
         return _listed(
             self._call(
                 "runtimes.set",
-                backend=backend,
+                driver=driver,
                 name=name,
-                fields=dict(fields or {}),
+                config=dict(config or {}),
+                workdir=workdir or None,
+                fallback=list(fallback) or None,
                 replace=replace or None,
+                workspace=workspace,
                 idem=idem,
             )
         )
 
-    def remove(self, backend: str, name: str, *, idem: str | None = None) -> Listed:
+    def remove(self, driver: str, name: str, *, idem: str | None = None) -> Listed:
         """Removes a runtime.
 
         Returns:
@@ -158,22 +208,46 @@ class Runtimes(Family):
           hmz.sdk.Refused: If there is no such runtime.
         """
         return _listed(
-            self._call("runtimes.remove", backend=backend, name=name, idem=idem)
+            self._call("runtimes.remove", driver=driver, name=name, idem=idem)
         )
 
-    def check(self, backend: str, name: str, *, wait: float | None = None) -> Checked:
+    def check(
+        self,
+        driver: str,
+        name: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
+        workspace: str | None = None,
+        wait: float | None = None,
+    ) -> Checked:
         """Reaches a runtime and says what it has.
 
         Args:
-          backend: What it is.
+          driver: What it is.
           name: What it is called.
+          config: A runtime not written down, as `set` takes one, to be checked as it is and
+            written nowhere; None for the one written down under that name.
+          workdir: Its workdir, beside `config`.
+          fallback: Its fallback list, beside `config`.
+          workspace: The workspace whose own drivers are found beside the machine's.
           wait: How many seconds an answer is waited for, None for as long as it takes.
 
         Raises:
-          hmz.sdk.Refused: If there is no such runtime.
+          hmz.sdk.Refused: If there is no such runtime, or `config` is not one.
           TimeoutError: If no answer came within `wait`.
         """
-        said = self._call("runtimes.check", backend=backend, name=name, wait=wait)
+        said = self._call(
+            "runtimes.check",
+            driver=driver,
+            name=name,
+            config=None if config is None else dict(config),
+            workdir=(workdir or None) if config is not None else None,
+            fallback=(list(fallback) or None) if config is not None else None,
+            workspace=workspace,
+            wait=wait,
+        )
         return Checked(
             bool(said["reached"]),
             str(said["said"] or ""),
@@ -184,42 +258,26 @@ class Runtimes(Family):
             dict(said),
         )
 
-    def hosts(self) -> tuple[Host, ...]:
-        """Every `Host` of the ssh configuration of the daemon's machine.
-
-        Raises:
-          hmz.sdk.Refused: If the ssh configuration cannot be read.
-        """
-        return tuple(
-            Host(
-                str(one["alias"]),
-                str(one["host"]),
-                str(one["user"]),
-                int(one["port"]),
-                bool(one["saved"]),
-                dict(one),
-            )
-            for one in self._call("runtimes.hosts")["hosts"]
-        )
-
-    def import_(
-        self, names: Sequence[str], *, update: bool = False, idem: str | None = None
-    ) -> Listed:
-        """Saves an ssh runtime for each `Host` of the ssh configuration named.
+    def discover(
+        self, driver: str, source: str | None = None, workspace: str | None = None
+    ) -> tuple[Discovered, ...]:
+        """The runtimes a driver finds set up on the daemon's machine.
 
         Args:
-          names: The hosts, each by its `Host`.
-          update: Whether a runtime imported before is written again as the host stands now.
-          idem: The key this is done once under.
-
-        Returns:
-          Every runtime afterwards.
+          driver: The driver, by id.
+          source: Where it is to look, as it reads it -- for ssh, an ssh config file on the
+            daemon's machine -- or None for where it looks by default.
+          workspace: The workspace whose own drivers are found beside the machine's.
 
         Raises:
-          hmz.sdk.Refused: If none is named, or the ssh configuration has not got one.
+          hmz.sdk.Refused: If the driver cannot be found or started, or failed looking (503).
         """
-        return _listed(
-            self._call(
-                "runtimes.import", names=list(names), update=update or None, idem=idem
-            )
+        return tuple(
+            Discovered(str(one["name"]), dict(one["config"]), bool(one["saved"]))
+            for one in self._call(
+                "runtimes.discover",
+                driver=driver,
+                source=source or None,
+                workspace=workspace,
+            )["found"]
         )

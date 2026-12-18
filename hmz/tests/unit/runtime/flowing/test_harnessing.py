@@ -26,7 +26,6 @@ from hmz.flows import (
     HarnessDropped,
     HarnessError,
     HarnessKilled,
-    HarnessKind,
     HarnessMissing,
     HarnessNotInstalled,
     HarnessRefused,
@@ -47,16 +46,12 @@ from hmz.flows import (
     read_only,
 )
 from hmz.runtime.flowing.harnessing import (
-    ASKING_FEATURE,
     FAULTS,
     MOMENTS,
-    UNTRUSTED,
     answer,
-    approvals,
     fenced,
     fields,
     harness_error,
-    prompting,
     read_shape,
     searching,
     verdict,
@@ -66,44 +61,6 @@ NONE = Permission(preset="read-only", network=False, granular=(deny("/"),))
 ALL = Permission()
 
 # ---------------------------------------------------------------------------- permission
-
-
-@pytest.mark.parametrize(
-    ("harness", "hung", "said"),
-    [
-        (HarnessKind.CODEX, frozenset({HookKind.PERMISSION_REQUEST}), UNTRUSTED),
-        (HarnessKind.CODEX, frozenset({HookKind.ASK_USER}), ""),
-        (HarnessKind.CLAUDE, frozenset({HookKind.PERMISSION_REQUEST}), ""),
-    ],
-)
-def test_codex_asks_about_everything_while_a_permission_hook_is_hung(
-    harness: HarnessKind, hung: frozenset[HookKind], said: str
-) -> None:
-    assert approvals(harness, hung) == said
-
-
-@pytest.mark.parametrize(
-    ("harness", "hung", "said"),
-    [
-        (HarnessKind.CLAUDE, frozenset({HookKind.PERMISSION_REQUEST}), True),
-        (HarnessKind.CLAUDE, frozenset({HookKind.ASK_USER}), False),
-        (HarnessKind.CLAUDE, frozenset({HookKind.PRE_TOOL_USE}), False),
-        (HarnessKind.KIMI, frozenset({HookKind.PERMISSION_REQUEST}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.ASK_USER}), True),
-        (HarnessKind.KIMI, frozenset({HookKind.STOP}), False),
-        (HarnessKind.KIMI, frozenset[HookKind](), False),
-        (HarnessKind.CODEX, frozenset({HookKind.PERMISSION_REQUEST}), False),
-        (HarnessKind.GROK, frozenset({HookKind.PERMISSION_REQUEST}), False),
-    ],
-)
-def test_claude_and_kimi_ask_only_while_a_hook_they_reach_is_hung(
-    harness: HarnessKind, hung: frozenset[HookKind], said: bool
-) -> None:
-    assert prompting(harness, hung) is said
-
-
-def test_codex_is_asked_for_its_users_questions_by_a_feature() -> None:
-    assert ASKING_FEATURE == "default_mode_request_user_input"
 
 
 @pytest.mark.parametrize(

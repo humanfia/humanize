@@ -240,7 +240,7 @@ def test_a_flow_brings_a_skill_to_one_role(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

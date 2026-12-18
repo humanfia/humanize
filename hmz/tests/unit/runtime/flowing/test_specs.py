@@ -1,9 +1,7 @@
-"""What `-a`, `-e` and `-p` say: `hmz.runtime.flowing.specs`, with coganchor's store mocked."""
+"""What `-a` and `-e` say: `hmz.runtime.flowing.specs`, with coganchor's store mocked."""
 
 from __future__ import annotations
 
-import datetime
-import math
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any
@@ -12,18 +10,16 @@ import pytest
 
 from hmz.coganchor import backends, nous
 from hmz.coganchor.machines import store
-from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
-from hmz.model import AgentSpecError, BudgetSpecError, EnvSpecError, ParamSpecError
+from hmz.flows import EnvDriverKind, HarnessKind
+from hmz.model import AgentSpecError, EnvSpecError
+from hmz.runtime.envdriving import Found, known
 from hmz.runtime.flowing.specs import (
     AgentSpec,
     EnvSpec,
     fallbacks,
     parse_agents,
-    parse_budget,
     parse_envs,
-    parse_params,
     spelled,
-    where,
 )
 
 
@@ -34,164 +30,114 @@ class Saved:
         self.runtimes: dict[tuple[str, str], Any] = {}
         self.lists: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
 
-    def save(self, backend: str, name: str, workdir: str = "") -> None:
-        self.runtimes[backend, name] = SimpleNamespace(workdir=workdir)
+    def save(self, driver: str, name: str, workdir: str = "") -> None:
+        self.runtimes[driver, name] = SimpleNamespace(workdir=workdir)
 
 
 @pytest.fixture
 def saved(monkeypatch: pytest.MonkeyPatch) -> Saved:
     held = Saved()
 
-    def is_saved(backend: str, name: str) -> bool:
+    def is_saved(driver: str, name: str) -> bool:
         if name.startswith("!"):
             raise ValueError(name)
-        return (backend, name) in held.runtimes
+        return (driver, name) in held.runtimes
 
     monkeypatch.setattr(store, "saved", is_saved)
 
-    def find(backend: str, name: str) -> Any:
-        return held.runtimes.get((backend, name))
+    def find(driver: str, name: str) -> Any:
+        return held.runtimes.get((driver, name))
 
-    def fallbacks(backend: str, name: str) -> tuple[tuple[str, str], ...]:
-        return held.lists.get((backend, name), ())
+    def fallbacks(driver: str, name: str) -> tuple[tuple[str, str], ...]:
+        return held.lists.get((driver, name), ())
 
     def respelled(spec: str) -> str:
         return f"<{spec}>"
 
+    def workdir_of(driver: str, name: str) -> str:
+        found = held.runtimes.get((driver, name))
+        return found.workdir if found is not None else ""
+
     monkeypatch.setattr(store, "find", find)
     monkeypatch.setattr(store, "fallbacks", fallbacks)
     monkeypatch.setattr(store, "respelled", respelled)
+    monkeypatch.setattr(store, "workdir_of", workdir_of)
     return held
 
 
-# ------------------------------------------------------------------------------ -p
-
-
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        ([], {}),
-        (["rounds=3"], {"rounds": "3"}),
-        (["rounds=3", "name=x"], {"rounds": "3", "name": "x"}),
-        (["rounds=3,name=x"], {"rounds": "3", "name": "x"}),
-        (["rounds=3, name=x"], {"rounds": "3", "name": "x"}),
-        (["tags=a,b,c"], {"tags": "a,b,c"}),
-        (["empty="], {"empty": ""}),
-        (["eq=a=b"], {"eq": "a=b"}),
-        (["rounds=3,budget.cost=5"], {"rounds": "3"}),
-        (["my-key=1"], {"my-key": "1"}),
-    ],
-)
-def test_parse_params_reads_each_key(
-    values: list[str], expected: dict[str, str]
-) -> None:
-    assert parse_params(values) == expected
-
-
-@pytest.mark.parametrize(
-    ("values", "says"),
-    [
-        (["rounds"], "expected <key>=<value>"),
-        (["=3"], "expected <key>=<value>"),
-        (["1x=3"], "expected <key>=<value>"),
-        ([""], "an item is empty"),
-        (["budget=5"], "a limit at a time"),
-        (["a=1", "a=2"], "given twice"),
-    ],
-)
-def test_parse_params_refuses(values: list[str], says: str) -> None:
-    with pytest.raises(ParamSpecError, match=says):
-        parse_params(values)
-
-
-# --------------------------------------------------------------------------- budget
-
-
-def test_parse_budget_is_none_without_a_limit() -> None:
-    assert parse_budget(["rounds=3"]) is None
-    assert parse_budget([]) is None
-
-
-@pytest.mark.parametrize(
-    ("values", "expected"),
-    [
-        (["budget.cost=5"], Budget(cost=5)),
-        (["budget.cost=$2.5"], Budget(cost=2.5)),
-        (["budget.cost=inf"], Budget(cost=math.inf)),
-        (["budget.duration=1h"], Budget(duration=datetime.timedelta(hours=1))),
-        (["budget.output_tokens=200k"], Budget(output_tokens=200_000)),
-        (["budget.output_tokens=1.5m"], Budget(output_tokens=1_500_000)),
-        (["budget.output_tokens=1_000"], Budget(output_tokens=1000)),
-        (["budget.cost=1,budget.graceful=no"], Budget(cost=1, graceful=False)),
-        (["budget.cost=1", "budget.graceful=ON"], Budget(cost=1, graceful=True)),
-        (["rounds=3,budget.cost=1"], Budget(cost=1)),
-        (
-            ["budget.cost=1,budget.graceful.cost=false"],
-            Budget(cost=1, graceful=Graceful(cost=False)),
+def package(
+    id_: str, *, here: bool = False, address: str | None = None
+) -> SimpleNamespace:
+    """An env driver found as a package, as far as what it serves."""
+    return SimpleNamespace(
+        id=id_,
+        manifest=SimpleNamespace(
+            driver=SimpleNamespace(
+                env_mixins=("cpu",), pool="none", here_default=here, address=address
+            )
         ),
-        (["budget.cost=1,budget.graceful.cost=yes"], Budget(cost=1)),
-        (
-            ["budget.cost=1,budget.graceful=no", "budget.graceful.duration=yes"],
-            Budget(cost=1, graceful=Graceful(cost=False, output_tokens=False)),
-        ),
-    ],
+    )
+
+
+#: The ssh driver, as its package says what it takes in brackets.
+SSH = package(
+    "ssh",
+    address=r"(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?",
 )
-def test_parse_budget_reads(values: list[str], expected: Budget) -> None:
-    assert parse_budget(values) == expected
 
 
-@pytest.mark.parametrize(
-    ("values", "says"),
-    [
-        (["budget.speed=1"], "not a limit"),
-        (["budget.cost=free"], "not a valid USD cost"),
-        (["budget.cost=-1"], "not a valid USD cost"),
-        (["budget.cost=nan"], "not a valid USD cost"),
-        (["budget.output_tokens=lots"], "not a valid token count"),
-        (["budget.output_tokens=1.0001k"], "whole number of tokens"),
-        (["budget.graceful=maybe"], "true or false"),
-        (["budget.duration=soon"], "budget.duration"),
-        (["budget.graceful=yes"], "at least one of"),
-        (["budget.graceful.speed=no"], "not a limit"),
-        (["budget.graceful.cost=maybe"], "true or false"),
-    ],
+#: The slurm driver: a job asked of the cluster's defaults where no runtime is named.
+SLURM = package("slurm", here=True)
+
+#: Humanize's own other drivers, each with a default here: this machine, docker's daemon
+#: here and the swarm this machine manages.
+HERE = (
+    package("local", here=True),
+    package("docker", here=True),
+    package("swarm", here=True),
 )
-def test_parse_budget_refuses(values: list[str], says: str) -> None:
-    with pytest.raises(BudgetSpecError, match=says):
-        parse_budget(values)
 
 
-def test_parse_budget_refuses_an_unreadable_param_as_a_param() -> None:
-    with pytest.raises(ParamSpecError):
-        parse_budget(["nothing"])
+@pytest.fixture(autouse=True)
+def ssh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Humanize's own drivers, the packages found."""
+    found = Found((SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(known, "drivers", lambda: found)
+
+
+@pytest.fixture
+def toys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two env drivers found as packages: `toy`, with a default here, and `far`, without."""
+    found = Found((package("toy", here=True), package("far"), SSH, SLURM, *HERE))  # pyright: ignore[reportArgumentType]
+    monkeypatch.setattr(known, "drivers", lambda: found)
 
 
 # ------------------------------------------------------------------------------- -e
 
 
 @pytest.mark.parametrize(
-    ("value", "backend", "provider", "workdir"),
+    ("value", "driver", "provider", "workdir"),
     [
-        ("repo=local/tmp/x", EnvBackendKind.LOCAL, "", "/tmp/x"),
-        ("box=docker/srv/x", EnvBackendKind.DOCKER, "", "/srv/x"),
-        ("job=slurm/lustre/x", EnvBackendKind.SLURM, "", "/lustre/x"),
+        ("repo=local/tmp/x", EnvDriverKind.LOCAL, "", "/tmp/x"),
+        ("box=docker/srv/x", EnvDriverKind.DOCKER, "", "/srv/x"),
+        ("job=slurm/lustre/x", EnvDriverKind.SLURM, "", "/lustre/x"),
         (
             "far=ssh@[me@far.host:2222]/srv/x",
-            EnvBackendKind.SSH,
+            EnvDriverKind.SSH,
             "[me@far.host:2222]",
             "/srv/x",
         ),
-        ("far=ssh@[alias]/~/repo", EnvBackendKind.SSH, "[alias]", "~/repo"),
-        (" r = local/x ", EnvBackendKind.LOCAL, "", "/x"),
+        ("far=ssh@[alias]/~/repo", EnvDriverKind.SSH, "[alias]", "~/repo"),
+        (" r = local/x ", EnvDriverKind.LOCAL, "", "/x"),
     ],
 )
 def test_parse_envs_reads_places_nobody_saved(
-    saved: Saved, value: str, backend: EnvBackendKind, provider: str, workdir: str
+    saved: Saved, value: str, driver: EnvDriverKind, provider: str, workdir: str
 ) -> None:
     del saved
     (spec,) = parse_envs([value])
-    assert (spec.backend, spec.provider, spec.workdir) == (
-        backend,
+    assert (spec.driver, spec.provider, spec.workdir) == (
+        driver,
         provider,
         PurePosixPath(workdir),
     )
@@ -214,7 +160,7 @@ def test_an_env_spec_is_written_back_as_it_was_read(saved: Saved) -> None:
     del saved
     (spec,) = parse_envs(["far=ssh@[me@host]/srv/x"])
     assert str(spec) == "far=ssh@[me@host]/srv/x"
-    assert str(EnvSpec("r", EnvBackendKind.LOCAL, "", PurePosixPath("/x"))) == (
+    assert str(EnvSpec("r", EnvDriverKind.LOCAL, "", PurePosixPath("/x"))) == (
         "r=local/x"
     )
 
@@ -224,17 +170,17 @@ def test_an_env_spec_is_written_back_as_it_was_read(saved: Saved) -> None:
     [
         ("nothing", "expected"),
         ("1x=local/x", "not an identifier"),
-        ("r=cloud/x", "not a backend"),
+        ("r=cloud/x", "not a driver"),
         ("r=local@/x", "local takes no provider"),
         ("r=docker@/x", "only before a provider"),
-        ("r=docker@[host]/x", "only ssh takes a host nobody saved"),
-        ("r=ssh@[-oProxy]/x", "not an ssh host"),
-        ("r=ssh/x", "ssh needs a host"),
-        ("r=ssh@gpu/x", "no ssh host is saved"),
-        ("r=ssh@!bad/x", "no ssh host is saved"),
+        ("r=docker@[host]/x", "docker takes no machine nobody saved"),
+        ("r=ssh@[-oProxy]/x", "not an address ssh takes"),
+        ("r=ssh/x", r"ssh has nothing on this machine.*ssh@\[<address>\]"),
+        ("r=ssh@gpu/x", r"no ssh runtime is saved as 'gpu'; write r=ssh@\[gpu\]/x"),
+        ("r=ssh@!bad/x", "no ssh runtime is saved"),
         ("r=docker@local/x", "names no provider"),
         ("r=slurm@local/x", "names no provider"),
-        ("r=slurm@[host]/x", "only ssh takes a host nobody saved"),
+        ("r=slurm@[host]/x", "slurm takes no machine nobody saved"),
         ("r=docker@other/x", "no docker runtime is saved"),
         ("r=docker@a]b/x", "expected"),
         ("r=local", "may be left off"),
@@ -247,23 +193,61 @@ def test_parse_envs_refuses(saved: Saved, value: str, says: str) -> None:
         parse_envs([value])
 
 
+def test_parse_envs_takes_any_driver_there_is(saved: Saved, toys: None) -> None:
+    del toys
+    saved.save("far", "box", "/srv")
+    here, far = parse_envs(["a=toy/x", "b=far@box"])
+    assert (here.driver, here.provider, here.workdir) == (
+        "toy",
+        "",
+        PurePosixPath("/x"),
+    )
+    assert (far.driver, far.provider, far.workdir) == (
+        "far",
+        "box",
+        PurePosixPath("/srv"),
+    )
+    assert type(here.driver) is EnvDriverKind
+
+
+@pytest.mark.parametrize(
+    ("value", "says"),
+    [
+        ("r=nope/x", r"'nope' is not a driver; one of docker, far, "),
+        ("r=far/x", "far has nothing on this machine; name a runtime"),
+        (
+            "r=far@box/x",
+            (
+                "no far runtime is saved as 'box'; save one on the runtimes page "
+                "of /settings$"
+            ),
+        ),
+        ("r=toy@local/x", "toy on this machine names no provider"),
+    ],
+)
+def test_parse_envs_refuses_what_a_driver_found_does_not_take(
+    saved: Saved, toys: None, value: str, says: str
+) -> None:
+    del saved, toys
+    with pytest.raises(EnvSpecError, match=says):
+        parse_envs([value])
+
+
+def test_fallbacks_skip_a_driver_there_is_none_of(saved: Saved, toys: None) -> None:
+    del toys
+    saved.lists["docker", "box"] = (("gone", "x"), ("toy", "local"), ("far", "y"))
+    saved.save("docker", "box")
+    (spec,) = parse_envs(["r=docker@box/w"])
+    assert [(one.driver, one.provider) for one in fallbacks(spec)] == [
+        ("toy", ""),
+        ("far", "y"),
+    ]
+
+
 def test_parse_envs_refuses_an_empty_item(saved: Saved) -> None:
     del saved
     with pytest.raises(EnvSpecError, match="empty"):
         parse_envs([""])
-
-
-@pytest.mark.parametrize(
-    ("args", "expected"),
-    [
-        (("local", "", "/x"), "local/x"),
-        (("ssh", "[h]", "~/r"), "ssh@[h]/~/r"),
-        (("docker", "box", ""), "docker@box"),
-        (("docker", "", ""), "docker"),
-    ],
-)
-def test_where_spells_a_place(args: tuple[str, str, str], expected: str) -> None:
-    assert where(*args) == expected
 
 
 def test_spelled_is_where_as_the_store_respells_it(saved: Saved) -> None:
@@ -280,17 +264,17 @@ def test_fallbacks_follow_the_saved_list(saved: Saved) -> None:
         ("nonsense", "x"),
         ("ssh", "spare"),
     )
-    spec = EnvSpec("r", EnvBackendKind.SSH, "gpu", PurePosixPath("/given"))
+    spec = EnvSpec("r", EnvDriverKind.SSH, "gpu", PurePosixPath("/given"))
     assert fallbacks(spec) == [
-        EnvSpec("r", EnvBackendKind.DOCKER, "box", PurePosixPath("/box")),
-        EnvSpec("r", EnvBackendKind.DOCKER, "", PurePosixPath("/given")),
-        EnvSpec("r", EnvBackendKind.SSH, "spare", PurePosixPath("/given")),
+        EnvSpec("r", EnvDriverKind.DOCKER, "box", PurePosixPath("/box")),
+        EnvSpec("r", EnvDriverKind.DOCKER, "", PurePosixPath("/given")),
+        EnvSpec("r", EnvDriverKind.SSH, "spare", PurePosixPath("/given")),
     ]
 
 
 def test_fallbacks_are_none_for_a_place_nobody_saved(saved: Saved) -> None:
     del saved
-    spec = EnvSpec("r", EnvBackendKind.LOCAL, "", PurePosixPath("/x"))
+    spec = EnvSpec("r", EnvDriverKind.LOCAL, "", PurePosixPath("/x"))
     assert fallbacks(spec) == []
 
 
@@ -329,9 +313,9 @@ def test_parse_agents_keeps_a_comma_inside_brackets(read: list[str]) -> None:
     specs = parse_agents(
         ["a=cursor-agent/g[context=1m,reasoning_effort=high],b=codex/gpt"]
     )
-    assert [spec.model for spec in specs] == [
-        "g[context=1m,reasoning_effort=high]",
-        "gpt",
+    assert [(spec.role, spec.model) for spec in specs] == [
+        ("a", "g[context=1m,reasoning_effort=high]"),
+        ("b", "gpt"),
     ]
     assert read == ["a=cursor-agent/g[context=1m,reasoning_effort=high]", "b=codex/gpt"]
 
@@ -351,7 +335,7 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
     named = {"smart"}
     monkeypatch.setattr(nous, "virtual", virtual)
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         if name != "smart":
             raise ValueError(f"{name!r} is no nous written down")
         return "codex@work/gpt:high"
@@ -377,26 +361,15 @@ def test_parse_agents_reads_a_virtual_nous_at_where_it_starts(
         (["=claude/opus"], "expected <role>="),
         (["a=claude"], "no model"),
         (["a=claude/x", "a=codex/y"], "given twice"),
+        # An `=` after a `[` is the model's own, not a role's.
+        (["cursor-agent/g[context=1m]"], "expected <role>="),
+        (
+            ["cursor-agent/g[context=1m]", "cursor-agent/h[context=2m]"],
+            "expected <role>=",
+        ),
     ],
 )
 def test_parse_agents_refuses(read: list[str], values: list[str], says: str) -> None:
     del read
     with pytest.raises(AgentSpecError, match=says):
         parse_agents(values)
-
-
-@pytest.mark.parametrize(
-    ("spec", "written"),
-    [
-        (
-            AgentSpec("a", HarnessKind.CLAUDE, "", "opus", "high", "claude"),
-            "a=claude/opus:high",
-        ),
-        (
-            AgentSpec("a", HarnessKind.CODEX, "w", "gpt", "", "codex"),
-            "a=codex@w/gpt:auto",
-        ),
-    ],
-)
-def test_an_agent_spec_is_written_back(spec: AgentSpec, written: str) -> None:
-    assert str(spec) == written

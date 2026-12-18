@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import signal
+import threading
 from pathlib import PurePosixPath
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
-    EnvBackendKind,
     EnvCommandTimeout,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvPermissionDenied,
@@ -31,6 +33,12 @@ from hmz.runtime.flowing.environing import (
 from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT, SSHMachine, facts_of
 from hmz.runtime.flowing.spi import EnvEntry
 from tests.unit.runtime.flowing.doubles_u11 import FakeRemote, reach, same_path, until
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+#: How long a test waits on what another thread is to do, at the most.
+PATIENCE = 30.0
 
 # ------------------------------------------------------------------------- what it says
 
@@ -103,18 +111,12 @@ def test_the_probe_asks_for_everything_facts_are_read_from() -> None:
 def test_an_ssh_destination_names_a_machine_without_reaching_it(host: str) -> None:
     machine = SSHMachine(host)
 
-    assert (machine.backend, machine.provider) == (EnvBackendKind.SSH, host)
+    assert (machine.driver, machine.provider) == (EnvDriverKind.SSH, host)
     assert machine.target == f"ssh://{host}"
     assert machine.identity == f"ssh:{host}"
     assert machine.resources(gpus=True) == Resources()
     assert machine.has("git") is None
     assert not machine.available(PurePosixPath("/w"), seen=True)
-
-
-@pytest.mark.parametrize("host", ["", "-oProxyCommand=x", "a b", "me@", "box:port"])
-def test_what_is_no_ssh_destination_is_refused(host: str) -> None:
-    with pytest.raises(EnvUnavailable, match="not an ssh host"):
-        SSHMachine(host)
 
 
 def test_a_saved_runtime_is_named_for_itself_and_reached_by_its_target() -> None:
@@ -137,8 +139,8 @@ def test_an_agent_is_anchored_at_the_host_in_the_workdir(
 ) -> None:
     placement = SSHMachine("box").placement(PurePosixPath(workdir))
 
-    assert (placement.backend, placement.provider, placement.workdir) == (
-        EnvBackendKind.SSH,
+    assert (placement.driver, placement.provider, placement.workdir) == (
+        EnvDriverKind.SSH,
         "box",
         PurePosixPath(workdir),
     )
@@ -311,6 +313,168 @@ async def test_a_lost_connection_is_one_to_make_again(
 
     assert await driver.exec(["true"], timeout=0) == (0, "back", "")
     assert remote.connects == 2
+
+
+async def test_a_connection_made_again_opens_the_workspaces_anchor_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = FakeRemote(files={"/work/a.txt": b"hello"})
+    driver = await _driver(monkeypatch, remote)
+    assert await driver.read("a.txt") == b"hello"
+
+    # The channel goes, and the workspace's anchor with it; the connection is made again.
+    remote.lost += 1
+    remote.answer = lambda argv, cwd: ConnectionResetError(errno.ECONNRESET, "x")
+    with pytest.raises(EnvConnectionError):
+        await driver.exec(["true"], timeout=0)
+    remote.answer = lambda argv, cwd: (0, "", "")
+    await driver.exec(["true"], timeout=0)
+
+    assert await driver.read("a.txt") == b"hello"
+
+
+async def test_closing_takes_every_workspaces_anchor_out_before_closing_any(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.opened import Opened
+
+    # One workspace's anchor is open, and another's fails to open while the first closes.
+    remote = FakeRemote(files={"/work/a.txt": b"a"})
+    reach(monkeypatch, remote)
+    reached = Opened.open
+    asked, failing, heard = threading.Event(), threading.Event(), threading.Event()
+    closed: list[str] = []
+
+    class Closing:
+        """The workspace's anchor, which lets the other fail and hears it did as it closes."""
+
+        def __init__(self, anchor: Opened) -> None:
+            self.anchor = anchor
+
+        def read(self, path: str) -> bytes:
+            return self.anchor.read(path)
+
+        def close(self) -> None:
+            failing.set()
+            heard.wait(PATIENCE)
+            closed.append("work")
+
+    def opened(
+        target: str, exports: Sequence[tuple[str, str]], token: str | None = None
+    ) -> Any:
+        ((_, real),) = exports
+        if real == "/other":
+            asked.set()
+            failing.wait(PATIENCE)
+            raise OSError(errno.EIO, "would not export it")
+        anchor = reached(target, exports, token)
+        return Closing(anchor) if real == "/work" else anchor
+
+    monkeypatch.setattr(Opened, "open", opened)
+    machine = SSHMachine("box")
+    driver = MachineEnvDriver(machine, PurePosixPath("/work"))
+    other = MachineEnvDriver(machine, PurePosixPath("/other"), root=False, seen=True)
+    await driver.probe()
+    assert await driver.read("a.txt") == b"a"
+    opening = asyncio.ensure_future(other.read("b.txt"))
+    await asyncio.to_thread(asked.wait, PATIENCE)
+
+    async def hears() -> None:
+        with contextlib.suppress(EnvError):
+            await opening
+        heard.set()
+
+    hearing = asyncio.ensure_future(hears())
+    await driver.close()
+
+    await hearing
+    assert closed == ["work"]
+    with pytest.raises(EnvError):
+        await opening
+
+
+async def test_a_workspaces_anchor_goes_with_the_environment_it_is_the_workspace_of(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    remote = FakeRemote(files={f"/trees/{n}/REPORT": b"done" for n in range(5)})
+    remote.files["/work/a.txt"] = b"a"
+    driver = await _driver(monkeypatch, remote)
+    assert await driver.read("a.txt") == b"a"
+    # A subdirectory shares its parent's workspace, even where it is the same directory.
+    for subdir in (".", "x/.."):
+        await (await driver.derive_subdir(subdir)).released()
+    assert (remote.connects, remote.dropped) == (2, 0)
+
+    trees = [
+        await driver.derive_worktree(ref=None, dir=f"/trees/{n}") for n in range(5)
+    ]
+    for tree in trees:
+        assert await tree.read("REPORT") == b"done"
+        await tree.released()
+
+    # An anchor for each worktree, every one closed as let go of; the root's kept.
+    assert (remote.connects, remote.dropped) == (7, 5)
+    assert await trees[0].read("REPORT") == b"done"
+    assert await driver.read("a.txt") == b"a"
+    assert remote.connects == 8
+    await driver.close()
+    assert remote.dropped == 7
+
+
+@pytest.mark.parametrize("then", ["released", "closed"])
+async def test_a_call_in_flight_outlives_a_release_but_not_its_machines_close(
+    monkeypatch: pytest.MonkeyPatch, then: str
+) -> None:
+    from hmz.coganchor.opened import Opened
+
+    remote = FakeRemote(files={"/trees/0/REPORT": b"done"})
+    reach(monkeypatch, remote)
+    reached = Opened.open
+    reading, going = threading.Event(), threading.Event()
+
+    class Slow:
+        """The worktree's anchor, whose read waits until it is let go on."""
+
+        def __init__(self, anchor: Opened) -> None:
+            self.anchor = anchor
+
+        def read(self, path: str) -> bytes:
+            reading.set()
+            going.wait(PATIENCE)
+            return self.anchor.read(path)
+
+        def close(self) -> None:
+            self.anchor.close()
+
+    def opened(
+        target: str, exports: Sequence[tuple[str, str]], token: str | None = None
+    ) -> Any:
+        anchor = reached(target, exports, token)
+        ((_, real),) = exports
+        return Slow(anchor) if real == "/trees/0" else anchor
+
+    monkeypatch.setattr(Opened, "open", opened)
+    driver = MachineEnvDriver(SSHMachine("box"), PurePosixPath("/work"))
+    await driver.probe()
+    tree = await driver.derive_worktree(ref=None, dir="/trees/0")
+    read = asyncio.ensure_future(tree.read("REPORT"))
+    await asyncio.to_thread(reading.wait, PATIENCE)
+
+    await tree.released()
+    assert remote.dropped == 0, "closed under a call going through it"
+    if then == "closed":
+        # The machine closes every anchor at once, one released with a call in it too.
+        await driver.close()
+        assert remote.dropped == 1
+        going.set()
+        with pytest.raises(EnvConnectionError):
+            await read
+    else:
+        going.set()
+        assert await read == b"done"
+        assert remote.dropped == 1
+        await driver.close()
+    assert remote.dropped == 1
 
 
 async def test_files_are_read_and_written_there(

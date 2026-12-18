@@ -1,19 +1,29 @@
-//! Carrying loopback across the edge of a network namespace bubblewrap made.
+//! PID 1 in a bubblewrap fence. The relay closes inherited mount descriptors, refuses to
+//! start the program while it holds any capability, passes signals to the program, collects
+//! orphans and exits with the program. When the network is cut it also carries loopback
+//! across the network namespace. Where it starts nothing it says why on a descriptor the
+//! wrapper outside handed it, and the wrapper says it as whoever asked for the fence does.
 //!
 //! A fence that cuts the network under bubblewrap puts the program in a network namespace of
 //! its own, whose loopback reaches nothing outside it. Two things still have to cross that
-//! edge, and both go through Unix sockets in a directory mounted on both sides of it -- a
-//! socket named by a path being the one kind a network namespace does not hold apart:
+//! edge, each over Unix sockets, the one kind a network namespace does not hold apart:
 //!
 //! - *Out*: the proxy that is the one way out of every fence listens on this machine's
 //!   loopback, and the program is told it is at that port on its own. Inside, a listener at
-//!   that port passes each connection to `out-<port>.sock`; outside, a listener there passes it
+//!   that port passes each connection to `out-<port>.sock`, in a directory mounted on both
+//!   sides of the edge; outside, a listener there, bound before the program starts, passes it
 //!   on to the proxy.
 //! - *In*: a CLI that serves itself to its driver at a port it was told to listen on listens on
 //!   its namespace's loopback, where the driver cannot reach it. Outside, a listener at that
-//!   port on this machine's loopback passes each connection to `in-<port>.sock`; inside, a
-//!   listener there passes it on to the port. The file `in-<port>` is what tells the inside
-//!   which ports to listen for.
+//!   port on this machine's loopback takes each connection and hands the inside one end of a
+//!   socket pair joined to it, over the channel the relay was started holding ([`channel`]),
+//!   naming the port; inside, the relay passes it on to that port.
+//!
+//! Outside, nothing is ever reached by a name in the directory: the program can change every
+//! name there, and a name it changed would send the wrapper -- which is outside the wall, and
+//! reaches whatever this user may -- wherever the program liked. What goes inside is only one
+//! end of a connected socket pair, which can be connected nowhere else; and the relay holding
+//! it is not dumpable, so that the program it starts cannot take it from the relay.
 //!
 //! The outside is [`outside`], kept by the wrapper that stays outside the wall; the inside is
 //! [`main`], which is what `coganchor internal fence --relay` runs as the program bubblewrap
@@ -22,9 +32,10 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -95,8 +106,10 @@ impl Listener {
             Listener::Unix(one) => Stream::Unix(one.accept()?.0),
         })
     }
+}
 
-    fn raw(&self) -> i32 {
+impl AsRawFd for Listener {
+    fn as_raw_fd(&self) -> RawFd {
         match self {
             Listener::Tcp(one) => one.as_raw_fd(),
             Listener::Unix(one) => one.as_raw_fd(),
@@ -109,6 +122,9 @@ impl Listener {
 enum Far {
     Tcp(u16),
     Unix(String),
+    /// Inside the fence, at this port: one end of a fresh socket pair handed to the relay over
+    /// the outside's end of the [`channel`], the other end what the connection is passed to.
+    Inside(Arc<OwnedFd>, u16),
 }
 
 impl Far {
@@ -121,6 +137,10 @@ impl Far {
             let tried = match self {
                 Far::Tcp(port) => TcpStream::connect(("127.0.0.1", *port)).map(Stream::Tcp),
                 Far::Unix(path) => UnixStream::connect(path).map(Stream::Unix),
+                Far::Inside(channel, port) => UnixStream::pair().and_then(|(near, far)| {
+                    hand(channel, *port, &far)?;
+                    Ok(Stream::Unix(near))
+                }),
             };
             match tried {
                 Err(why)
@@ -135,32 +155,177 @@ impl Far {
     }
 }
 
-/// A listener whose every connection is passed to another place, both ways.
+/// A listener whose every connection is passed to another place, both ways; or the relay's end
+/// of the [`channel`], whose every connection handed over it is passed to the port it names.
 pub struct Bridge {
-    listener: std::sync::Arc<Listener>,
+    taken: Arc<dyn AsRawFd + Send + Sync>,
 }
 
 impl Bridge {
     fn start(listener: Listener, far: Far) -> Bridge {
-        let listener = std::sync::Arc::new(listener);
-        let taking = std::sync::Arc::clone(&listener);
+        let listener = Arc::new(listener);
+        let taking = Arc::clone(&listener);
         thread::spawn(move || {
             while let Ok(client) = taking.accept() {
                 let far = far.clone();
                 thread::spawn(move || {
-                    if let Ok(dialled) = far.dial() {
+                    let dialled = far.dial();
+                    // Nothing of where it was passed is held beyond the connection itself.
+                    drop(far);
+                    if let Ok(dialled) = dialled {
                         splice(client, dialled);
                     }
                 });
             }
         });
-        Bridge { listener }
+        Bridge { taken: listener }
+    }
+
+    /// The bridge inside for the relay's end of the [`channel`]: each connection handed over
+    /// it passed on to the port on this namespace's loopback that it names.
+    fn handed(channel: OwnedFd) -> Bridge {
+        let channel = Arc::new(channel);
+        let taking = Shut(Arc::clone(&channel));
+        thread::spawn(move || {
+            while let Some((client, port)) = taken(&taking.0) {
+                // A connection no thread can be had for is dropped, and the next one taken.
+                let _ = thread::Builder::new().spawn(move || {
+                    if let Ok(dialled) = Far::Tcp(port).dial() {
+                        splice(Stream::Unix(client), dialled);
+                    }
+                });
+            }
+        });
+        Bridge { taken: channel }
     }
 
     /// Stops taking connections; those already passed go on until either side ends.
     pub fn stop(self) {
         // SAFETY: shutting down a socket this bridge holds open, which wakes its accept.
-        unsafe { libc::shutdown(self.listener.raw(), libc::SHUT_RDWR) };
+        unsafe { libc::shutdown(self.taken.as_raw_fd(), libc::SHUT_RDWR) };
+    }
+}
+
+/// The relay's end of the [`channel`], shut once nothing takes from it any more, however that
+/// came about: whatever the wrapper hands from then on is refused at once, rather than left to
+/// wait on a channel nobody reads.
+struct Shut(Arc<OwnedFd>);
+
+impl Drop for Shut {
+    fn drop(&mut self) {
+        // SAFETY: shutting down a socket this bridge holds open.
+        unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_RDWR) };
+    }
+}
+
+/// The channel the wrapper outside hands the relay inside each connection taken at a port the
+/// program listens on: the outside's end, and the relay's. Made outside, as a socket pair that
+/// keeps each message apart and can be connected to nothing else. Only where bubblewrap
+/// puts fences up: on Linux.
+pub fn channel() -> io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(target_os = "linux")]
+    {
+        use nix::sys::socket::{AddressFamily, SockFlag, SockType, socketpair};
+        socketpair(
+            AddressFamily::Unix,
+            SockType::SeqPacket,
+            None,
+            SockFlag::SOCK_CLOEXEC,
+        )
+        .map_err(io::Error::from)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// Gives every send on `socket` up after `patience`.
+fn waiting(socket: &OwnedFd, patience: Duration) -> io::Result<()> {
+    let limit = libc::timeval {
+        tv_sec: patience.as_secs() as libc::time_t,
+        tv_usec: patience.subsec_micros() as libc::suseconds_t,
+    };
+    // SAFETY: `limit` is a timeval that outlives the call, and its size is the one given.
+    let set = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_SNDTIMEO,
+            (&raw const limit).cast(),
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        )
+    };
+    if set != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// Hands `end` to the relay over the outside's end of the [`channel`], naming `port`.
+fn hand(channel: &OwnedFd, port: u16, end: &UnixStream) -> io::Result<()> {
+    use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
+    use std::io::IoSlice;
+    // A relay that has gone is an error to say, never a signal to die of.
+    #[cfg(target_os = "linux")]
+    let flags = MsgFlags::MSG_NOSIGNAL;
+    #[cfg(not(target_os = "linux"))]
+    let flags = MsgFlags::empty();
+    let named = port.to_be_bytes();
+    let fds = [end.as_raw_fd()];
+    loop {
+        match sendmsg::<()>(
+            channel.as_raw_fd(),
+            &[IoSlice::new(&named)],
+            &[ControlMessage::ScmRights(&fds)],
+            flags,
+            None,
+        ) {
+            Err(nix::errno::Errno::EINTR) => {}
+            done => return done.map(drop).map_err(io::Error::from),
+        }
+    }
+}
+
+/// The next connection handed over the relay's end of the [`channel`], with the port it names;
+/// `None` once the outside's end is closed, or the channel is shut.
+fn taken(channel: &OwnedFd) -> Option<(UnixStream, u16)> {
+    use nix::sys::socket::{ControlMessageOwned, MsgFlags, recvmsg};
+    use std::io::IoSliceMut;
+    // Each end taken is the relay's alone, never the program's.
+    #[cfg(target_os = "linux")]
+    let flags = MsgFlags::MSG_CMSG_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let flags = MsgFlags::empty();
+    loop {
+        let mut named = [0u8; 2];
+        let mut space = nix::cmsg_space!([RawFd; 1]);
+        let mut buffer = [IoSliceMut::new(&mut named)];
+        let (said, fds) =
+            match recvmsg::<()>(channel.as_raw_fd(), &mut buffer, Some(&mut space), flags) {
+                Err(nix::errno::Errno::EINTR) => continue,
+                Err(_) => return None,
+                Ok(message) => {
+                    let fds: Vec<OwnedFd> = message
+                        .cmsgs()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|cmsg| match cmsg {
+                            ControlMessageOwned::ScmRights(fds) => fds,
+                            _ => Vec::new(),
+                        })
+                        // SAFETY: the kernel just installed each of these for this process.
+                        .map(|fd| unsafe { OwnedFd::from_raw_fd(fd) })
+                        .collect();
+                    (message.bytes, fds)
+                }
+            };
+        match (said, <[OwnedFd; 1]>::try_from(fds)) {
+            (0, _) => return None,
+            (2, Ok([end])) => return Some((UnixStream::from(end), u16::from_be_bytes(named))),
+            // Not one the outside hands: dropped, with whatever it carried.
+            _ => {}
+        }
     }
 }
 
@@ -194,19 +359,30 @@ fn unix(path: &str) -> io::Result<Listener> {
 }
 
 /// The bridges the wrapper outside the namespace keeps, started: the proxy's socket in
-/// `directory`, passed on to the proxy at `proxy`; and each port in `listen` on this machine's
-/// loopback, passed to the inside, with the file that asks the inside to listen for it.
-pub fn outside(directory: &str, proxy: u16, listen: &[u16]) -> io::Result<Vec<Bridge>> {
+/// `directory`, bound before anything inside starts and passed on to the proxy at `proxy`; and,
+/// where the program listens on ports, each of them on this machine's loopback, handed to the
+/// inside over the outside's end of the [`channel`] that `inward` names with them.
+pub fn outside(
+    directory: &str,
+    proxy: u16,
+    inward: Option<(&[u16], OwnedFd)>,
+) -> io::Result<Vec<Bridge>> {
+    // A connection waits to be handed in no longer than it would wait to be dialled: a send
+    // that finds the channel full gives up after PATIENCE.
+    let inward = inward
+        .map(|(listen, channel)| {
+            waiting(&channel, PATIENCE)?;
+            Ok::<_, io::Error>((listen, Arc::new(channel)))
+        })
+        .transpose()?;
     let mut listeners = vec![(
         unix(&format!("{directory}/out-{proxy}.sock"))?,
         Far::Tcp(proxy),
     )];
-    for port in listen {
-        std::fs::write(format!("{directory}/in-{port}"), b"")?;
-        listeners.push((
-            tcp(*port)?,
-            Far::Unix(format!("{directory}/in-{port}.sock")),
-        ));
+    if let Some((listen, channel)) = &inward {
+        for port in *listen {
+            listeners.push((tcp(*port)?, Far::Inside(Arc::clone(channel), *port)));
+        }
     }
     Ok(listeners
         .into_iter()
@@ -214,7 +390,7 @@ pub fn outside(directory: &str, proxy: u16, listen: &[u16]) -> io::Result<Vec<Br
         .collect())
 }
 
-/// The bridges inside the namespace that `directory` asks for, started.
+/// The bridges inside the namespace for the proxy's socket that `directory` holds, started.
 pub fn inside(directory: &str) -> io::Result<Vec<Bridge>> {
     let mut names: Vec<String> = std::fs::read_dir(directory)?
         .filter_map(Result::ok)
@@ -223,15 +399,12 @@ pub fn inside(directory: &str) -> io::Result<Vec<Bridge>> {
     names.sort();
     let mut listeners = Vec::new();
     for name in names {
-        let port = |said: &str| said.parse::<u16>().ok();
         if let Some(port) = name
             .strip_prefix("out-")
             .and_then(|rest| rest.strip_suffix(".sock"))
-            .and_then(port)
+            .and_then(|said| said.parse::<u16>().ok())
         {
             listeners.push((tcp(port)?, Far::Unix(format!("{directory}/{name}"))));
-        } else if let Some(port) = name.strip_prefix("in-").and_then(port) {
-            listeners.push((unix(&format!("{directory}/{name}.sock"))?, Far::Tcp(port)));
         }
     }
     Ok(listeners
@@ -240,50 +413,237 @@ pub fn inside(directory: &str) -> io::Result<Vec<Bridge>> {
         .collect())
 }
 
-/// `coganchor internal fence --relay`: carries loopback across the namespace's edge through
-/// `directory`, and runs the program inside it. Its status; 126 where the bridges could not be
-/// made and the program never ran, 127 where it could not be run.
-pub fn main(directory: &str, argv: &[OsString]) -> i32 {
-    // It goes when bubblewrap does, which goes when the wrapper does. Said again here, though
-    // `--die-with-parent` said it before bubblewrap became this: becoming a program under
-    // another AppArmor profile, as Ubuntu's for `bwrap` makes of it, forgets it was said.
-    // SAFETY: integer arguments only.
-    #[cfg(target_os = "linux")]
+/// Snapshot the inherited descriptors, dropping the directory iterator before closing any.
+#[cfg(target_os = "linux")]
+fn descriptors() -> io::Result<Vec<libc::c_int>> {
+    std::fs::read_dir("/proc/self/fd")?
+        .map(|entry| {
+            entry?
+                .file_name()
+                .to_string_lossy()
+                .parse()
+                .map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))
+        })
+        .collect()
+}
+
+/// Start as PID 1, before opening any sockets or starting any threads, keeping the descriptors
+/// the wrapper handed this process (`kept`); or say why the program cannot be started.
+#[cfg(target_os = "linux")]
+fn init(kept: &[RawFd]) -> Result<(), String> {
+    let unstarted = |why: io::Error| format!("cannot start the relay: {why}");
+    let inherited = |fd: libc::c_int| fd > libc::STDERR_FILENO && !kept.contains(&fd);
+    // bubblewrap passes the descriptors it mounted from on to us. Close them before
+    // anything else runs, so none is left in /proc/1/fd: every span above standard error
+    // between the descriptors kept.
+    let mut held: Vec<u32> = kept
+        .iter()
+        .filter_map(|&fd| u32::try_from(fd).ok())
+        .filter(|&fd| fd > 2)
+        .collect();
+    held.sort_unstable();
+    held.dedup();
+    let mut spans = Vec::with_capacity(held.len() + 1);
+    let mut low = 3;
+    for fd in held {
+        spans.push((low, fd - 1));
+        low = fd + 1;
+    }
+    spans.push((low, u32::MAX));
+    // SAFETY: only inherited descriptors above standard error are open at this point.
     unsafe {
-        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0)
-    };
-    let bridges = match inside(directory) {
-        Ok(bridges) => bridges,
-        Err(why) => {
-            eprintln!("hmz internal fence: cannot relay loopback: {why}");
-            return exit::UNFENCED;
+        let closed = spans.iter().all(|&(low, high)| {
+            low > high || libc::syscall(libc::SYS_close_range, low, high, 0u32) == 0
+        });
+        if !closed {
+            if let Ok(open) = descriptors() {
+                for fd in open.into_iter().filter(|&fd| inherited(fd)) {
+                    libc::close(fd);
+                }
+            } else {
+                // A path-by-path fence can hide /proc entirely.
+                let limit = libc::sysconf(libc::_SC_OPEN_MAX);
+                if limit < 0 {
+                    return Err(unstarted(io::Error::last_os_error()));
+                }
+                for fd in (3..limit)
+                    .map(|fd| fd as libc::c_int)
+                    .filter(|&fd| inherited(fd))
+                {
+                    libc::close(fd);
+                }
+            }
         }
-    };
-    let mut program = std::process::Command::new(&argv[0]);
-    program.args(&argv[1..]);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: getpid has no preconditions.
-        let relay = unsafe { libc::getpid() };
-        // SAFETY: the closure makes two system calls with integer arguments and allocates
-        // nothing where all went well, which is all a forked child may do.
-        unsafe {
-            program.pre_exec(move || {
-                // It goes when the relay does, as the relay goes when the wrapper does:
-                // bubblewrap's `--die-with-parent` reaches the relay and no further.
-                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                if libc::getppid() != relay {
-                    return Err(io::Error::from_raw_os_error(libc::ESRCH));
-                }
-                Ok(())
-            });
+        // Changing AppArmor profiles on exec can clear bubblewrap's --die-with-parent.
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+            return Err(unstarted(io::Error::last_os_error()));
         }
     }
+    uncapped()
+}
+
+/// Refuse to start the program while this process holds a capability. Every fence tells
+/// bubblewrap to drop them all, but where dropping them is refused with EPERM, as a seccomp
+/// profile can refuse it, bubblewrap goes on with a caller of uid 0's own. The kernel holds
+/// the ambient set within both the permitted and the inheritable one, so it is empty with
+/// them. The bounding set is not asked for: bubblewrap leaves it whole for a caller of uid 0,
+/// and for anyone else drops only the capabilities it was built knowing of; `no_new_privs`,
+/// which it always sets, keeps an exec from raising anything out of it.
+#[cfg(target_os = "linux")]
+fn uncapped() -> Result<(), String> {
+    let [effective, permitted, inheritable] =
+        capabilities().map_err(|why| format!("cannot read the fence's capabilities: {why}"))?;
+    if effective | permitted | inheritable == 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "bubblewrap did not drop the fence's capabilities (effective {effective:#x}, \
+         permitted {permitted:#x}, inheritable {inheritable:#x})"
+    ))
+}
+
+/// This process's effective, permitted and inheritable capabilities, as `capget` says them.
+#[cfg(target_os = "linux")]
+fn capabilities() -> io::Result<[u64; 3]> {
+    /// `_LINUX_CAPABILITY_VERSION_3`: each set in two halves of 32 bits, the low one first.
+    const VERSION: u32 = 0x2008_0522;
+    #[repr(C)]
+    struct Header {
+        version: u32,
+        pid: libc::c_int,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Half {
+        effective: u32,
+        permitted: u32,
+        inheritable: u32,
+    }
+    let mut header = Header {
+        version: VERSION,
+        pid: 0,
+    };
+    let mut halves = [Half::default(); 2];
+    // SAFETY: this version fills two halves, and `halves` holds two.
+    if unsafe { libc::syscall(libc::SYS_capget, &raw mut header, halves.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let [low, high] = halves;
+    let whole = |low: u32, high: u32| (u64::from(high) << 32) | u64::from(low);
+    Ok([
+        whole(low.effective, high.effective),
+        whole(low.permitted, high.permitted),
+        whole(low.inheritable, high.inheritable),
+    ])
+}
+
+/// The pipe the wrapper handed this process to say why on, taken: one it holds above the
+/// standard streams, or `None` where `report` names none.
+fn reporting(report: RawFd) -> Option<OwnedFd> {
+    let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat only writes what it says of the descriptor into `held`.
+    let piped = report > libc::STDERR_FILENO
+        && unsafe { libc::fstat(report, held.as_mut_ptr()) } == 0
+        // SAFETY: fstat said it, filling `held` in.
+        && unsafe { held.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFIFO;
+    // SAFETY: an open pipe handed to this process for this alone, owned from here on.
+    piped.then(|| unsafe { OwnedFd::from_raw_fd(report) })
+}
+
+/// The relay's end of the [`channel`] the wrapper handed this process, taken and kept from the
+/// program it starts; or why `inward` names none.
+fn receiving(inward: RawFd) -> io::Result<OwnedFd> {
+    let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
+    // SAFETY: fstat only writes what it says of the descriptor into `held`.
+    let socket = inward > libc::STDERR_FILENO
+        && unsafe { libc::fstat(inward, held.as_mut_ptr()) } == 0
+        // SAFETY: fstat said it, filling `held` in.
+        && unsafe { held.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFSOCK;
+    if !socket {
+        return Err(io::Error::other(format!(
+            "--inward {inward} is not a socket this process holds"
+        )));
+    }
+    // SAFETY: an open socket handed to this process for this alone, owned from here on.
+    let channel = unsafe { OwnedFd::from_raw_fd(inward) };
+    // Handed down open, and kept from the program, which is no end of it.
+    // SAFETY: setting a flag of a descriptor this process owns.
+    if unsafe { libc::fcntl(inward, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // It, and every end handed in over it, is a socket of this machine's network namespace,
+    // which nothing inside may take from the relay: a process that is not dumpable is traced,
+    // and its descriptors taken, only with a capability nothing inside holds. Set before the
+    // program starts, which is dumpable again once it has run.
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: integer arguments only.
+        if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(channel)
+}
+
+/// Says on `report` why the program is not started, for the wrapper outside to say as whoever
+/// asked for the fence does, and exits as a fence that cannot be put up does.
+fn refused(report: OwnedFd, why: &str) -> i32 {
+    let _ = std::fs::File::from(report).write_all(why.as_bytes());
+    exit::UNFENCED
+}
+
+/// `coganchor internal fence --relay`: reap orphans and forward signals inside the
+/// namespace. Its exit takes every remaining process with it. Where the network is cut,
+/// also carry loopback across the namespace's edge: through `directory` out, and over
+/// `inward`, the relay's end of the [`channel`], in. Where the program cannot be started, say
+/// why on `report` ([`refused`]).
+pub fn main(
+    directory: Option<&str>,
+    report: RawFd,
+    inward: Option<RawFd>,
+    argv: &[OsString],
+) -> i32 {
+    let Some(report) = reporting(report) else {
+        eprintln!("hmz internal fence: --report {report} is not a pipe this process holds");
+        return exit::USAGE;
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let kept: Vec<RawFd> = std::iter::once(report.as_raw_fd()).chain(inward).collect();
+        if let Err(why) = init(&kept) {
+            return refused(report, &why);
+        }
+    }
+    let carried = directory.map(inside).transpose().and_then(|out| {
+        let handed = inward.map(receiving).transpose()?.map(Bridge::handed);
+        Ok(out.into_iter().flatten().chain(handed).collect::<Vec<_>>())
+    });
+    let bridges = match carried {
+        Ok(bridges) => bridges,
+        Err(why) => return refused(report, &format!("cannot relay loopback: {why}")),
+    };
+    // Set up: there is nothing to say on it, and the program is not to hold it.
+    drop(report);
+    let mut program = std::process::Command::new(&argv[0]);
+    program.args(&argv[1..]);
+    use nix::sys::signal::SigSet;
+    use std::os::unix::process::CommandExt;
+    // The relay keeps setup signals pending until it can forward them. The child
+    // must start with them unblocked even if it inherits the relay's mask.
+    // SAFETY: pthread_sigmask is async-signal-safe.
+    unsafe {
+        program.pre_exec(|| SigSet::empty().thread_set_mask().map_err(io::Error::from));
+    }
+    // A signal sent during setup missed the program's process group. Cancel
+    // before starting it, while the relay still has those signals blocked.
+    if let Some(signal) = crate::fence::wrap::pending_stop() {
+        return crate::fence::seat::Ended::Signal(signal as i32).status();
+    }
     let status = match program.spawn() {
-        Ok(child) => crate::fence::wrap::waited(child.id() as libc::pid_t),
+        Ok(child) => {
+            let pid = child.id() as libc::pid_t;
+            crate::fence::wrap::waited_aimed(pid, pid, Some(SigSet::empty()))
+        }
         Err(why) => {
             eprintln!(
                 "hmz internal fence: cannot run {}: {why}",
@@ -316,6 +676,7 @@ mod tests {
         port
     }
 
+    #[cfg(target_os = "linux")]
     fn free() -> u16 {
         TcpListener::bind(("127.0.0.1", 0))
             .unwrap()
@@ -345,7 +706,7 @@ mod tests {
         let dir = short();
         let through = dir.path().to_string_lossy().into_owned();
         let port = echo();
-        let bridges = outside(&through, port, &[]).unwrap();
+        let bridges = outside(&through, port, None).unwrap();
 
         let dialled = UnixStream::connect(format!("{through}/out-{port}.sock")).unwrap();
 
@@ -353,8 +714,9 @@ mod tests {
         bridges.into_iter().for_each(Bridge::stop);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
-    fn inside_carries_a_port_one_way_and_a_socket_the_other() {
+    fn inside_carries_a_port_out_and_a_handed_connection_in() {
         let dir = short();
         let through = dir.path().to_string_lossy().into_owned();
         let target = echo();
@@ -364,15 +726,20 @@ mod tests {
             unix(&format!("{through}/out-{out}.sock")).unwrap(),
             Far::Tcp(target),
         );
-        // A port the program inside listens on: here the echo itself.
-        std::fs::write(format!("{through}/in-{target}"), b"").unwrap();
         let bridges = inside(&through).unwrap();
+        // The relay's end of the channel, and a connection handed over it for a port the
+        // program inside listens on: here the echo itself.
+        let (inward, relay) = channel().unwrap();
+        let handed = Bridge::handed(relay);
 
         let dialled = TcpStream::connect(("127.0.0.1", out)).unwrap();
         assert_eq!(echoed(Stream::Tcp(dialled)), b"ping");
-        let dialled = UnixStream::connect(format!("{through}/in-{target}.sock")).unwrap();
-        assert_eq!(echoed(Stream::Unix(dialled)), b"ping");
-        bridges.into_iter().chain([outer]).for_each(Bridge::stop);
+        let dialled = Far::Inside(Arc::new(inward), target).dial().unwrap();
+        assert_eq!(echoed(dialled), b"ping");
+        bridges
+            .into_iter()
+            .chain([outer, handed])
+            .for_each(Bridge::stop);
     }
 
     #[test]

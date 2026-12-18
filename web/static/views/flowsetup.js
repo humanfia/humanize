@@ -61,7 +61,7 @@ export function flowSetup(flow, { ran, kept: remembered, backends, runtimes, bac
   // An environment role a row: left blank, it works in the folder.
   const rooms = envs.map((role) => {
     places[role.name] = envPicker(role, (kept.envs || {})[role.name] || '', backends, runtimes, { folder })
-    const wants = [role.backend && role.backend, role.cpu && `${role.cpu} CPU`, role.memory && `${Math.ceil(role.memory / 2 ** 30)} GiB`, role.gpu && `${role.gpu} GPU`, role.image && role.image].filter(Boolean)
+    const wants = [role.driver && role.driver, role.cpu && `${role.cpu} CPU`, role.memory && `${Math.ceil(role.memory / 2 ** 30)} GiB`, role.gpu && `${role.gpu} GPU`, role.image && role.image].filter(Boolean)
     return h('div', { class: 'setup-row', 'data-hmz': 'env', 'data-role': role.name }, h('span', { class: 'setup-name' }, h('span', { class: 'setup-role' }, role.name), wants.length ? h('span', { class: 'dim' }, wants.join(' · ')) : null), places[role.name].node)
   })
   // The same form a person answers a question with: a field for each param, by its type.

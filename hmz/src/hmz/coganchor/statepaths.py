@@ -11,8 +11,12 @@ from __future__ import annotations
 import os
 import shutil
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-__all__ = ["PROFILES", "AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
+if TYPE_CHECKING:
+    from hmz.coganchor.harnessed import Mirroring
+
+__all__ = ["AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,97 +27,6 @@ class AgentProfile:
     #: Paths holding the agent's own state; always served from this machine.
     state_paths: tuple[str, ...] = ()
 
-
-PROFILES: tuple[AgentProfile, ...] = (
-    AgentProfile(
-        name="agy",
-        state_paths=("~/.gemini",),
-    ),
-    AgentProfile(
-        name="claude",
-        state_paths=(
-            "~/.claude",
-            "~/.claude.json",
-            "~/.local/share/claude",
-            "~/.cache/claude-cli-nodejs",
-        ),
-    ),
-    AgentProfile(
-        name="codex",
-        state_paths=("~/.codex",),
-    ),
-    # Cursor Agent keeps its settings, its rules and its login under one directory, and the
-    # versions of the CLI itself under another -- the second being where it re-execs from, so
-    # it stays on this machine like every other agent's own program.
-    AgentProfile(
-        name="cursor-agent",
-        state_paths=("~/.cursor", "~/.local/share/cursor-agent"),
-    ),
-    AgentProfile(
-        name="dsh",
-        state_paths=("~/.dsh",),
-    ),
-    AgentProfile(
-        name="grok",
-        state_paths=("~/.grok",),
-    ),
-    AgentProfile(
-        name="kimi",
-        state_paths=("~/.kimi-code", "~/.kimi"),
-    ),
-    # MiniMax Code keeps its settings, its sign-in, its sessions and the runtime it serves
-    # them from under one directory, and read the one it used to be called before that.
-    # litellm is a model called from this process rather than a program, and keeps nothing
-    # but the conversations Humanize writes for it.
-    AgentProfile(
-        name="litellm",
-        state_paths=("~/.local/state/hmz/litellm",),
-    ),
-    AgentProfile(
-        name="mcode",
-        state_paths=("~/.minimax", "~/.mavis"),
-    ),
-    AgentProfile(
-        name="qwen",
-        state_paths=("~/.qwen",),
-    ),
-    AgentProfile(
-        name="pi",
-        state_paths=("~/.pi",),
-    ),
-    # omp keeps its home, its caches, its logs and the native addons it unpacks under one
-    # directory, its sessions and sign-ins among them.
-    AgentProfile(
-        name="omp",
-        state_paths=("~/.omp",),
-    ),
-    # opencode and mimocode are one program under two names, and each keeps its install, its
-    # settings, its cached model catalogue and the database its sessions are rows of in four
-    # directories of its own -- and the locks it takes around refreshing that catalogue in a
-    # fifth.
-    AgentProfile(
-        name="opencode",
-        state_paths=(
-            "~/.opencode",
-            "~/.config/opencode",
-            "~/.local/share/opencode",
-            "~/.cache/opencode",
-            "~/.local/state/opencode",
-        ),
-    ),
-    AgentProfile(
-        name="mimo",
-        state_paths=(
-            "~/.mimocode",
-            "~/.config/mimocode",
-            "~/.local/share/mimocode",
-            "~/.cache/mimocode",
-            "~/.local/state/mimocode",
-        ),
-    ),
-)
-
-_BY_NAME = {profile.name: profile for profile in PROFILES}
 
 #: Directories that hold per-user state for *any* agent and should never be
 #: mirrored, even when the workspace happens to contain them: Humanize's own
@@ -141,8 +54,6 @@ _XDG_HOMES: tuple[str, ...] = (
     "XDG_CACHE_HOME",
 )
 
-_CODEX_VENDOR_BIN = os.path.join("vendor", "x86_64-unknown-linux-musl", "bin")
-
 
 @dataclass(slots=True)
 class ResolvedAgent:
@@ -156,13 +67,42 @@ class ResolvedAgent:
 
 
 def profile_for(name: str) -> AgentProfile:
-    """Return the known profile for ``name``, or a permissive generic one."""
+    """Return the profile its harness driver says ``name`` has, or a permissive generic one."""
     basename = os.path.basename(name)
-    # The Python SDK launches this bundled executable directly rather than through the
-    # `dsh` CLI, but it owns the same durable session state.
-    if basename.startswith("dsh-jsonrpc-agent-"):
-        return _BY_NAME["dsh"]
-    return _BY_NAME.get(basename, AgentProfile(name=basename))
+    packaged = _mirrored(basename)
+    if packaged is not None:
+        return AgentProfile(name=packaged[0], state_paths=packaged[1].state_paths)
+    return AgentProfile(name=basename)
+
+
+def _mirrored(basename: str) -> tuple[str, Mirroring] | None:
+    """The harness driver a program is, and what of it stays here, where a driver says so.
+
+    A harness driver that keeps state of its own says which
+    (:class:`~hmz.coganchor.harnessed.CanMirror`), by its names and the programs it launches.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        held = harnessed.described()
+    except Exception:  # noqa: BLE001 -- no registry: every program is a generic one
+        return None
+    for one in held.values():
+        if basename in one.names or any(
+            basename.startswith(prefix) for prefix in _launched(one.id)
+        ):
+            packaged = harnessed.capable(one.id, harnessed.CanMirror)
+            if packaged is not None:
+                return one.id, packaged.mirroring()
+    return None
+
+
+def _launched(id_: str) -> tuple[str, ...]:
+    """The prefixes of the other programs a harness driver says are its CLI."""
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(id_, harnessed.CanMirror)
+    return packaged.mirroring().launched if packaged is not None else ()
 
 
 def resolve(command: list[str]) -> ResolvedAgent:
@@ -206,8 +146,9 @@ def resolve(command: list[str]) -> ResolvedAgent:
     if shebang:
         local_programs.append(shebang[0])
         local_programs.extend(_interpreter(shebang))
-    if profile.name == "codex":
-        local_programs.extend(_codex_runtime_programs(program, shebang))
+    packaged = _mirrored(os.path.basename(name))
+    if packaged is not None and (programs := packaged[1].programs) is not None:
+        local_programs.extend(programs(program, shebang))
     local_programs.extend(_beside(program))
 
     return ResolvedAgent(
@@ -310,43 +251,3 @@ def _beside(program: str) -> list[str]:
         return []
     beside = (os.path.join(directory, name) for name in names)
     return [one for one in beside if os.path.isfile(one) and os.access(one, os.X_OK)]
-
-
-def _codex_runtime_programs(program: str, shebang: tuple[str, ...]) -> list[str]:
-    """Return the Node, native CLI and code-mode host that implement Codex."""
-    programs: list[str] = []
-    node = next((part for part in shebang if os.path.basename(part) == "node"), None)
-    if node:
-        found = shutil.which(node) if os.path.sep not in node else node
-        if found and os.path.exists(found):
-            programs.extend((os.path.abspath(found), os.path.realpath(found)))
-
-    package = os.path.dirname(os.path.dirname(program))
-    candidates = [
-        program,
-        os.path.join(package, _CODEX_VENDOR_BIN, "codex"),
-        os.path.join(
-            package,
-            "node_modules",
-            "@openai",
-            "codex-linux-x64",
-            _CODEX_VENDOR_BIN,
-            "codex",
-        ),
-        os.path.join(
-            os.path.dirname(package),
-            "codex-linux-x64",
-            _CODEX_VENDOR_BIN,
-            "codex",
-        ),
-    ]
-    for candidate in candidates:
-        if os.path.basename(candidate) != "codex" or not os.path.isfile(candidate):
-            continue
-        native = os.path.realpath(candidate)
-        programs.extend((os.path.abspath(candidate), native))
-        for directory in {os.path.dirname(candidate), os.path.dirname(native)}:
-            host = os.path.join(directory, "codex-code-mode-host")
-            if os.path.isfile(host):
-                programs.extend((os.path.abspath(host), os.path.realpath(host)))
-    return programs

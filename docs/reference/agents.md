@@ -12,8 +12,8 @@ Look up agent spec syntax, harness capabilities, effort ladders, sign-in ways, f
 ![An agent spec is a role, a harness, an optional account, a model and an optional effort; or a role and the name of a virtual nous](/diagrams/reference-agents-1.svg)
 
 ```text
-hmz exec   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
-hmz exec   -a ROLE=NOUS[,...]
+hmz run   -a ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT][,...]
+hmz run   -a ROLE=NOUS[,...]
 hmz chat start -a CLI[@ACCOUNT]/MODEL[:EFFORT]
 ```
 
@@ -21,7 +21,7 @@ Use the same string in `settings.toml` and the SDK. Omit the role to write a con
 
 | Part | Rule |
 | --- | --- |
-| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz exec`, omitted on `hmz chat`. Giving a role twice is an error. |
+| `ROLE` | A Python identifier matching an agent field declared by the flow. Required on `hmz run`, omitted on `hmz chat`. Giving a role twice is an error. |
 | `CLI` | A harness name or alias from the table below, or an added ACP CLI name. |
 | `@ACCOUNT` | The account that runs the turns. If omitted, the agent uses this machine's sign-in. Matches `[A-Za-z0-9][A-Za-z0-9._-]*`. |
 | `MODEL` | The model ID listed by the harness. May contain `/` and `:`. |
@@ -48,7 +48,7 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 | No model | `missing model; expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]` |
 | `@` with nothing after it | `expected an account after @, as in claude@deepseek/MODEL:EFFORT` |
 | A role that is no identifier | `'NAME' is not a place a flow could declare` |
-| No role on `hmz exec` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
+| No role on `hmz run` | `expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>` |
 | A role given twice | `the role 'NAME' is given twice` |
 | Several specs where `settings.toml` or the SDK takes one | ``expected one agent: a `,` separates several, each read on its own`` |
 | A nous name that is not saved | `'NAME' is no nous written down` |
@@ -57,21 +57,24 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 
 Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](/reference/cli) for flags.
 
+Every harness is a harness driver: each below is one of Humanize's own, a package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz driver harness install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](/builder/harness-drivers).
+
 | Harness | Product | Aliases | Role type | Install |
 | --- | --- | --- | --- | --- |
 | `claude` | Claude Code | `claude-code` | `ClaudeCodeAgent` | `npm i -g @anthropic-ai/claude-code` |
 | `agy` | Antigravity | `antigravity` | `AntigravityAgent` |  |
 | `codex` | Codex |  | `CodexAgent` | `npm i -g @openai/codex` |
-| `dsh` | DeepSeek Harness | `deepseek-harness` | `DeepSeekHarnessAgent` | `pip install 'deepseek-harness-sdk>=0.1.5rc1,<0.1.6' 'python-dotenv>=1.2.3'` |
+| `dsh` | DeepSeek Harness | `deepseek-harness` | `DeepSeekHarnessAgent` | `pip install 'deepseek-harness-sdk>=0.2.3a3,<0.2.4' 'python-dotenv>=1.2.3'` |
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `GrokBuildAgent` | `npm i -g @xai-official/grok` |
 | `kimi` | Kimi Code | `kimi-code` | `KimiCodeAgent` | `npm i -g @moonshot-ai/kimi-code` |
 | `pi` | Pi |  | `PiAgent` | `npm i -g @earendil-works/pi-coding-agent` |
 | `omp` | Oh My Pi | `oh-my-pi` | `OhMyPiAgent` | `curl -fsSL https://omp.sh/install \| sh` |
 | `qwen` | Qwen Code | `qwen-code` | `QwenCodeAgent` | `npm i -g @qwen-code/qwen-code` |
 | `opencode` | OpenCode |  | `OpenCodeAgent` | `npm i -g opencode-ai` |
-| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `MiMoCodeAgent` | `npm i -g @mimo-ai/cli` |
+| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `MiMoCodeAgent` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `CursorAgent` | `curl https://cursor.com/install -fsS \| bash` |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `MiniMaxCodeAgent` | `npm i -g @minimax-ai/code` |
+| `devin` | Devin CLI | `devin-cli` | `DevinAgent` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
 | any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](/user/gateways). |
 
@@ -100,32 +103,33 @@ Three mixins name sets often needed together, and declaring one declares its par
 | `mimo` | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 | `cursor-agent` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
 | `mcode` | `mcp`, `cli` |  |  |  |  | yes | yes |  |  |  |
+| `devin` | `mcp`, `cli` |  |  |  |  |  |  |  |  |  |
 | `litellm` | `mcp` |  |  |  |  |  |  |  | anywhere |  |
 | ACP CLI | `mcp`, `cli` |  |  |  |  |  |  |  | in place |  |
 
 ## Other harness facts
 
-| Harness | Web search can be switched | Forks a session | One server for all conversations | Swarm | Local LiteLLM gateway | Silent before the watchdog acts |
-| --- | --- | --- | --- | --- | --- | --- |
-| `claude` | yes | yes | no | no | yes | 900 s |
-| `agy` | yes | no | no | no | yes | 900 s |
-| `codex` | yes | yes | yes | no | yes | 900 s |
-| `dsh` | yes | no | no | no | yes | 360 s |
-| `grok` | yes | yes | no | no | yes | 900 s |
-| `kimi` | yes | yes | yes | yes | yes | 900 s |
-| `pi` | no | yes | no | no | yes | 900 s |
-| `omp` | no | yes | no | no | no | 900 s |
-| `qwen` | yes | yes | no | no | yes | 900 s |
-| `opencode` | yes | yes | no | no | yes | 900 s |
-| `mimo` | yes | yes | no | no | yes | 900 s |
-| `cursor-agent` | no | no | no | no | no | 900 s |
-| `mcode` | no | no | no | no | yes | 900 s |
-| `litellm` | no | yes | no | no | no | 900 s |
-| ACP CLI | no | yes | no | no | no | 900 s |
+| Harness | Web search can be switched | Forks a session | One server for all conversations | Swarm | Silent before the watchdog acts |
+| --- | --- | --- | --- | --- | --- |
+| `claude` | yes | yes | no | no | 900 s |
+| `agy` | yes | no | no | no | 900 s |
+| `codex` | yes | yes | yes | no | 900 s |
+| `dsh` | yes | no | no | no | 360 s |
+| `grok` | yes | yes | no | no | 900 s |
+| `kimi` | yes | yes | yes | yes | 900 s |
+| `pi` | no | yes | no | no | 900 s |
+| `omp` | no | yes | no | no | 900 s |
+| `qwen` | yes | yes | no | no | 900 s |
+| `opencode` | yes | yes | no | no | 900 s |
+| `mimo` | yes | yes | no | no | 900 s |
+| `cursor-agent` | no | no | no | no | 900 s |
+| `mcode` | no | no | no | no | 900 s |
+| `devin` | no | no | no | no | 900 s |
+| `litellm` | no | yes | no | no | 900 s |
+| ACP CLI | no | yes | no | no | 900 s |
 
 - Web search: if no, a flow cannot toggle the harness's built-in web search.
 - One server: all conversations on an agent share one server process; restarting it ends the agent's other active turns.
-- Local LiteLLM gateway: the harness supports the `litellm-` sign-in ways below.
 - An ACP CLI forks only if it implements `session/fork`.
 
 ## Effort ladders
@@ -135,7 +139,7 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | Harness | Rungs |
 | --- | --- |
 | `claude` | `ultracode`, `max`, `xhigh`, `high`, `medium`, `low` |
-| `agy` | `high`, `medium`, `low` |
+| `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `codex` | `ultra`, `max`, `xhigh`, `high`, `medium`, `low` |
 | `dsh` | `max`, `high`, `low`, `off` |
 | `grok` | `xhigh`, `high`, `medium`, `low` |
@@ -143,10 +147,11 @@ Rungs are listed hardest first, using each harness's own names. Each model suppo
 | `pi` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
 | `omp` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
 | `qwen` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
-| `opencode` | `xhigh`, `high`, `medium`, `low`, `minimal` |
-| `mimo` | `xhigh`, `high`, `medium`, `low`, `minimal` |
+| `opencode` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
+| `mimo` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
 | `cursor-agent` | `max`, `xhigh`, `extra-high`, `high`, `medium`, `low`, `minimal`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
+| `devin` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
 | `litellm` | `high`, `medium`, `low`, `minimal`, `none` |
 | ACP CLI | `as configured`; any word is accepted and none is sent |
 
@@ -174,12 +179,11 @@ The UI displays each rung with a label:
 
 An account stores the credentials for one sign-in way of one CLI. Ways that run a command require the terminal interface; ways that only prompt for values also work in the app. See [Accounts](/user/accounts) and [Gateways, LiteLLM and custom CLIs](/user/gateways).
 
-Two shared groups of sign-in ways apply across harnesses:
+One shared sign-in way applies across harnesses:
 
 | Way | Offered to | What it is |
 | --- | --- | --- |
 | `env` | Every CLI except `dsh` and `litellm` | Custom environment variables, entered as `NAME=VALUE` lines. |
-| `litellm-openai-key`, `litellm-anthropic-key`, `litellm-gemini-key`, `litellm-xai-key`, `litellm-openrouter-key`, `litellm-deepseek-key`, `litellm-groq-key`, `litellm-mistral-key`, `litellm-openai-gateway`, `litellm-anthropic-gateway`, `litellm-bedrock`, `litellm-vertex`, `litellm-azure` | `claude`, `agy`, `codex`, `dsh`, `grok`, `kimi`, `pi`, `qwen`, `opencode`, `mimo`, `mcode`, when the `hmz[litellm]` extra is installed | The matching `litellm` way, routed through a local LiteLLM gateway. Prompts for the same values. |
 
 ### claude
 
@@ -200,6 +204,22 @@ Two shared groups of sign-in ways apply across harnesses:
 | `foundry` | Anthropic's models on a Microsoft Foundry resource of yours |  | `ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_API_KEY` |
 | `aws` | Claude Platform on AWS: Anthropic's API, billed through AWS |  | `ANTHROPIC_AWS_WORKSPACE_ID`, `AWS_REGION`, `ANTHROPIC_AWS_API_KEY` |
 | `google-cloud` | Claude Platform on Google Cloud: Anthropic's API, billed through Google Cloud |  | `ANTHROPIC_GOOGLE_CLOUD_PROJECT`, `ANTHROPIC_GOOGLE_CLOUD_LOCATION`, `ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID` |
+
+#### Background tasks {#claude-background-tasks}
+
+With Claude Code 2.1.339 or later, set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0` on an `env` account to let Claude keep working in the background. To enable it for a whole daemon, start the daemon with that variable set. An account's value takes precedence. The values `0`, `false`, `no` and `off` work in any letter case. Humanize sets `1` in all other cases and returns as soon as Claude answers, even if a Monitor is running.
+
+With this setting, `Agent.run()` waits for Claude to finish its background work and respond to the results. This covers background Bash commands, Monitors with a deadline and background Agents launched by the session during the turn. It also covers commands Claude moves to the background, new work it starts while handling an earlier completion, and a background Agent that comes back to finish: one the session resumes with `SendMessage`, or one that paused on background work of its own. Work started by a subagent, scheduled wakeups, workflows and MCP tasks do not extend the turn.
+
+Claude Code answers each Monitor event in a turn of its own and does not say which event an answer is for. If a Monitor's events and then its expiry wait while Claude is still writing a reply, Humanize ends the turn on the answer to the first of them.
+
+You can still steer the agent during the wait. Claude receives its own task notifications. Humanize sends no follow-up prompt. Intermediate replies stream as usual and count toward the turn's usage and budget. The last answer is the return value and the one checked against `output_schema`.
+
+Claude Code states a subagent's message in full only in the totals of a later reply, and does not say which messages those totals include. Humanize works that out from what each message's prompt cost. Where more than one set of messages fits, it counts the one with the least output so far and the rest once later totals tell them apart, so a hard budget can act a reply or more later.
+
+Once Humanize holds a reply, a failure ends the turn. Humanize skips automatic retries and model fallback at that point because replaying the prompt could repeat work Claude has already done.
+
+See [Recover from a stalled run](/user/troubleshooting#recover-from-a-stalled-run) for the wait limit and how to stop earlier.
 
 ### agy
 
@@ -235,6 +255,8 @@ Two shared groups of sign-in ways apply across harnesses:
 | `openai-gateway` | an endpoint speaking OpenAI's API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY`, `DSH_GATEWAY_API` |
 | `anthropic-gateway` | an endpoint speaking Anthropic's Messages API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
 | `gemini-gateway` | an endpoint speaking Gemini's API: a proxy, a router, another vendor |  | `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY` |
+
+Under a `key` account, or no account, DeepSeek Harness 0.2 talks to DeepSeek's own endpoint with Anthropic's Messages API, posting to `/v1/messages` under a `DEEPSEEK_BASE_URL` you set yourself. A `DEEPSEEK_BASE_URL` set for 0.1, which spoke chat completions, has to be changed to an endpoint that speaks Messages, such as `https://api.deepseek.com/anthropic`, or to an `openai-gateway` account. A session whose effort or offered tools change after a turn, or whose runtime was stopped, starts a new runtime and resumes its conversation there.
 
 ### grok
 
@@ -365,6 +387,14 @@ Two shared groups of sign-in ways apply across harnesses:
 | `openai-gateway` | an endpoint speaking OpenAI's API: a proxy, a router, another vendor | `mcode provider add --name gateway --base-url {MCODE_GATEWAY_URL} --api-format {MCODE_GATEWAY_FORMAT} --model {MCODE_GATEWAY_MODEL} --api-key-env MCODE_PROVIDER_API_KEY --use` | `MCODE_GATEWAY_URL`, `MCODE_PROVIDER_API_KEY`, `MCODE_GATEWAY_MODEL`, `MCODE_GATEWAY_FORMAT` |
 | `anthropic-gateway` | an endpoint speaking Anthropic's Messages API: a proxy, a router, another vendor | `mcode provider add --name gateway --base-url {MCODE_GATEWAY_URL} --api-format anthropic-messages --model {MCODE_GATEWAY_MODEL} --api-key-env MCODE_PROVIDER_API_KEY --use` | `MCODE_GATEWAY_URL`, `MCODE_PROVIDER_API_KEY`, `MCODE_GATEWAY_MODEL` |
 
+### devin
+
+| Way | What it is | Runs | Asks for |
+| --- | --- | --- | --- |
+| `login` | sign in to a Devin or Windsurf account, in a browser | `devin auth login` |  |
+| `token` | sign in by pasting a token, on a machine with no browser | `devin auth login --force-manual-token-flow` |  |
+| `key` | a Devin or Windsurf API key, read directly by devin acp |  | `WINDSURF_API_KEY` |
+
 ### litellm
 
 | Way | What it is | Runs | Asks for |
@@ -412,21 +442,20 @@ When a turn fails, Humanize reads the exit status, then matches the CLI output a
 Use `hmz.coganchor.agents` to drive a harness directly from Python with no flow and no daemon. Build every agent from an `AgentConfig` subclass for that harness.
 
 ```python
-from hmz.coganchor.agents import Allowance, Budget, ClaudeCodeSession, Ledger, driver
+from hmz.coganchor.agents import Allowance, Budget, Ledger, driver
 
 Agent, Config = driver("claude")
 agent = Agent(Config(model="claude-haiku-4-5", effort="low", service_tier="fast"))
 agent.allowance = Ledger(Allowance(hours=6, dollars=50), [agent])
 
-session = ClaudeCodeSession(agent, ".")
+session = agent.new(".")
 session.budget = Budget(seconds=90, when="immediately", then="fail")
 print(session("Summarise the README."))
 ```
 
 | Name | What it is |
 | --- | --- |
-| `driver(name)` | Returns the agent class and config class for a harness name. Returns `AcpAgent` and `AcpAgentConfig` for an added ACP CLI. Raises `KeyError` for an unknown name or an alias such as `claude-code`. |
-| `DRIVEN` | Dict mapping built-in harness names to their agent and config class pair. |
+| `driver(name)` | Returns the agent class and config class of the harness driver a harness name or alias is answered by, installing what the driver depends on where it is not yet. Returns `AcpAgent` and `AcpAgentConfig` for an added ACP CLI. Raises `KeyError` for an unknown name, and `ValueError` for a driver that will not load. |
 | `Unserved` | `ValueError` raised when you build an agent with a setting its harness does not support. |
 
 ### AgentConfig
@@ -443,8 +472,9 @@ print(session("Summarise the README."))
 | `fence` | `None` | Sandbox for the agent: the paths it may read and write, and whether it may go online. `None` applies no sandbox and tells the CLI nothing about what it may do. |
 | `budget` | `None` | `Budget` for each turn. `None` sets no cap. |
 | `nous` | `""` | Name of a virtual nous whose fallback the turns walk. `""` uses the concrete nous defined by the other fields. |
+| `memory` | `True` | `False` keeps the memory the CLI keeps across sessions out of every turn, for the CLIs [Memory across sessions](/user/security#memory-across-sessions) lists; where a setting that outranks Humanize keeps it on, or Humanize cannot keep it out where the turn runs, the turn fails with an error that says why. `True` leaves it as the CLI is set up, except that `claude` always runs with its auto memory off. |
 
-An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission. You cannot set `service_tier` from a spec or a flow.
+An `-a` spec sets only the harness, `provider`, `model` and `effort`, or `nous` when it names a virtual nous. A flow run fills `machine`, `web_search` and `fence` from the role's environment and permission, and sets `memory` to `False`; a chat leaves it `True`. You cannot set `service_tier` from a spec or a flow.
 
 Assign `agent.effort = "low"` or `session.effort = "max"` between turns to change effort for subsequent turns. Set `""` on an agent to revert to its configured effort, or on a session to revert to the agent's effort. An unknown rung raises `Unserved`.
 

@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import config
-from hmz.daemon.link import Link
+from hmz.places import config
 from hmz.runtime.flowing import index
 from hmz.tui import Humanize
-from hmz.tui.flows import Flows, Shelf
-from hmz.tui.pick import Agent, Clis
+from hmz.tui.flows.menu import Flows
+from hmz.tui.flows.shelf import Shelf
+from hmz.tui.pick.agents import Agent, Clis
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,
@@ -38,7 +38,6 @@ from tests.integration.doubles_tui import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
     from textual.pilot import Pilot
@@ -168,17 +167,15 @@ async def test_the_cli_and_model_pickers_offer_what_the_installed_agent_said_it_
 async def test_the_flows_with_a_newer_release_are_counted_on_the_status_line(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held = index.Installed(
-        verse="official", name="kernel", version="1.0.0", commit="", repo=""
-    )
-    newer = [index.Update(held, "1.1.0")]
+    held = index.Installed(verse="official", id="kernel", version="v1.0.0")
+    newer = [index.Update(held, "v1.1.0")]
     monkeypatch.setattr(index, "updates", lambda: newer)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
         await shows(
             pilot,
-            "kernel 1.0.0 ↑ 1.1.0; install them from `/flow`.",
+            "kernel v1.0.0 ↑ v1.1.0; install them from `/flow`.",
             "1 flow update · ",
         )
 
@@ -187,42 +184,6 @@ async def test_the_flows_with_a_newer_release_are_counted_on_the_status_line(
         await on(pilot, Flows)
         await leaves(pilot)
         await until(pilot, lambda: "flow update" not in screen(app), "the count to go")
-
-
-async def test_both_profiling_switches_are_remembered_and_sent_with_the_start(
-    workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asked: list[Mapping[str, Any]] = []
-    asking = Link.asked
-
-    def spied(self: Link, said: Mapping[str, Any], **kwargs: Any) -> dict[str, Any]:
-        asked.append(said)
-        return asking(self, said, **kwargs)
-
-    monkeypatch.setattr(Link, "asked", spied)
-    async with Humanize().run_test(size=SIZE) as pilot:
-        await set_up_own_flow(pilot)
-        await typed(pilot, "/flow")
-        await on(pilot, Flows)
-        await opens(pilot, OWN)
-        await shows(pilot, "Profile flow", "Profile environment")
-        await picks(pilot, "\x1eprofile-flow", "on")
-        await picks(pilot, "\x1eprofile-environment", "on")
-        await shows(pilot, "samples the flow's own Python")
-        await leaves(pilot)
-        await shows(pilot, f"Flow set up; `/flow {OWN} <task>` starts it.")
-
-        await typed(pilot, f"/flow {OWN} make it so")
-        await shows(pilot, "heard make it so")
-
-    (start,) = [one for one in asked if one.get("do") == "start"]
-    assert (start["profile_flow"], start["profile_environment"]) == (True, True)
-    kept = remembered(tmp_path, workspace)["flows"][OWN]
-    assert (kept["profile_flow"], kept["profile_environment"]) == (True, True)
-    async with Humanize().run_test(size=SIZE) as pilot:
-        await into_flows(pilot)
-        await opens(pilot, OWN)
-        await shows(pilot, "samples the flow's own Python")
 
 
 async def test_save_setup_writes_the_setup_through_the_daemon_and_chooses_nothing(

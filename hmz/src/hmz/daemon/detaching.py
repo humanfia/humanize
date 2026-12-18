@@ -1,36 +1,28 @@
-"""This machine's daemon, started apart from any terminal.
+"""The environment this machine's daemon runs in, started apart from any terminal.
 
-A host is started apart by its `coganchor host` instead (:mod:`hmz.daemon.hosts`). The daemon is a
-fresh interpreter running :mod:`hmz.daemon.detached` -- never a fork of whatever asked for it, whose
-threads a fork would copy in whatever state they were in -- in a session of its own, which is what
-keeps a hangup from reaching it, with nothing to read and the daemon's log to write to; it forks
-once more, while it has no thread to copy, so that it can never take a controlling terminal again.
-It says down a pipe that it is listening, or why it could not be, and whoever started it waits for
-that.
+The daemon is started by its first client (:func:`hmz.reach.local.start`) as a fresh interpreter
+running :mod:`hmz.daemon.detached`, in a session of its own and in the environment of that
+client; each host's flow runner is started apart by the daemon in the same way, and dials the
+daemon back (:mod:`hmz.daemon.hosts`).
 
-What it runs in is the environment of whatever started it -- its first client's -- but for a daemon
-`hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes does: a
-service manager hands it a bare one, which misses the CLIs and keys a shell profile adds, so it
-takes its user's login shell's once as it starts.
+A daemon `hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes
+does, is handed a bare environment by its service manager, which misses the CLIs and keys a
+shell profile adds, so it takes its user's login shell's once as it starts.
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
+import shutil
 import subprocess
-import sys
 import tempfile
-import time
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from hmz import where
+from hmz.places import location_environment
 
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-__all__ = ["settles", "spawns"]
+__all__ = ["settles"]
 
 #: How long a login shell is given to say its environment: a profile that hangs or asks
 #: something must not keep the daemon from starting.
@@ -44,116 +36,34 @@ _MARK = "__HMZ_ENV__"
 _OWN = ("PWD", "OLDPWD", "SHLVL", "_")
 
 
-def spawns(
-    said: Sequence[str],
-    seconds: float,
-    *,
-    keep: Sequence[int] = (),
-    env: Mapping[str, str] | None = None,
-) -> None:
-    """Starts a process apart from the terminal, and comes back once it is up.
-
-    Args:
-      said: What it is, as :mod:`hmz.daemon.detached` reads it after the descriptor it says it
-        is listening on: `daemon`.
-      seconds: How long to wait for it to say so.
-      keep: The descriptors besides the standard three and that one it is handed; it holds
-        none other of this process's open.
-      env: What its environment holds beside this process's own.
-
-    Raises:
-      OSError: If it could not be started, or said why it could not come up.
-    """
-    reading, telling = os.pipe()
-    try:
-        # Before the process: one buffered here and not yet flushed would be written after
-        # what it writes to the same log.
-        for stream in (sys.stdout, sys.stderr):
-            with contextlib.suppress(Exception):
-                stream.flush()
-        log = os.open(
-            where.at() / where.LOG, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600
-        )
-        try:
-            process = subprocess.Popen(
-                [
-                    sys.executable,
-                    "-Pm",
-                    "hmz.daemon.detached",
-                    str(telling),
-                    *said,
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=log,
-                pass_fds=(telling, *keep),
-                start_new_session=True,
-                # The daemon's directory is in the temporary directory, which the process
-                # started has to find where this one did.
-                env={**os.environ, "TMPDIR": tempfile.gettempdir(), **(env or {})},
-            )
-        finally:
-            os.close(log)
-    except OSError:
-        os.close(reading)
-        raise
-    finally:
-        os.close(telling)
-    try:
-        _waits(reading, seconds)
-    finally:
-        os.close(reading)
-        # Gone already: it forked the one that says it is up and exited, so that one's own
-        # parent is whatever adopts it rather than this.
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.wait(seconds)
-
-
-def _waits(reading: int, seconds: float) -> None:
-    """Waits for the detached process to say it is listening, or for the time to run out."""
-    import selectors
-
-    selector = selectors.DefaultSelector()
-    selector.register(reading, selectors.EVENT_READ)
-    try:
-        until = time.monotonic() + seconds
-        while time.monotonic() < until:
-            if not selector.select(0.1):
-                continue
-            said = os.read(reading, 1 << 12)
-            if said.startswith(b"listening"):
-                return
-            # Gone without a word: it never reached the frame that would have said why.
-            raise OSError(
-                said.decode(errors="replace").strip()
-                or f"it ended before it came up; {where.LOG} says why"
-            )
-    finally:
-        selector.close()
-
-
 def settles() -> None:
-    """Takes :func:`_environment` as this process's own, as `hmz daemon serve` starts."""
+    """Import the login environment when `hmz daemon serve` starts without a terminal."""
+    if _terminal():
+        return
     taken = _environment()
     os.environ.clear()
     os.environ.update(taken)
+    # tempfile may have cached a directory before the environment changed.
+    tempfile.tempdir = None
 
 
 def _environment() -> dict[str, str]:
-    """The environment a daemon `hmz daemon serve` runs takes.
-
-    This process's own where it has a terminal. Where it has none, the one its user's login
-    shell gives, or this process's own where that shell does not answer in time, with each
-    directory hmz and the CLIs it runs are usually installed to put after `PATH` where it
-    lacks it.
-
-    Returns:
-      The environment, by name.
-    """
+    """The headless daemon's environment, keeping the caller's locations across login."""
     own = dict(os.environ)
-    if _terminal():
-        return own
-    taken = _login() or own
+    locations = location_environment()
+    try:
+        taken = _login()
+    except (OSError, ValueError, subprocess.SubprocessError) as why:
+        logging.getLogger(__name__).warning(
+            "Could not read the login environment (%s). Using the inherited environment.",
+            why,
+        )
+        taken = own
+    for name, value in locations.items():
+        if value is None:
+            taken.pop(name, None)
+        else:
+            taken[name] = value
     for one in _OWN:
         taken.pop(one, None)
     home = Path(taken.get("HOME") or Path.home())
@@ -182,8 +92,8 @@ def _terminal() -> bool:
     return True
 
 
-def _login() -> dict[str, str] | None:
-    """The environment this user's login shell gives, or None where it does not in time."""
+def _login() -> dict[str, str]:
+    """The environment this user's login shell gives, between marks around its NUL records."""
     import pwd
 
     shell = os.environ.get("SHELL")
@@ -191,28 +101,39 @@ def _login() -> dict[str, str] | None:
         with contextlib.suppress(KeyError):
             shell = pwd.getpwuid(os.getuid()).pw_shell
     shell = shell or "/bin/sh"
-    script = f"printf %s {_MARK}; command env -0; printf %s {_MARK}"
+    env_program = shutil.which("env", path=os.defpath)
+    if env_program is None:
+        msg = "env is missing from the system search path"
+        raise FileNotFoundError(msg)
+    frame = rf'printf "\0%s\0" {_MARK}'
+    script = f"{frame}; {env_program} -0 && {frame}"
+    if Path(shell).name in ("csh", "tcsh"):
+        argv = [shell, "-l"]
+        line = f"exec /bin/sh -c '{script}'\n".encode()
+    else:
+        # Run env directly in the login shell so its exported functions survive.
+        argv = [shell, "-ilc", script]
+        line = None
     # Into a file rather than a pipe: something the profile started in the background may
     # hold a pipe open long after the shell is gone.
     with tempfile.TemporaryFile() as out:
-        try:
-            subprocess.run(
-                [shell, "-ilc", script],
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=subprocess.DEVNULL,
-                timeout=_ANSWERING,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
+        subprocess.run(
+            argv,
+            input=line,
+            stdin=subprocess.DEVNULL if line is None else None,
+            stdout=out,
+            stderr=subprocess.DEVNULL,
+            timeout=_ANSWERING,
+            check=True,
+        )
         out.seek(0)
         said = out.read()
-    mark = _MARK.encode()
+    mark = b"\0" + _MARK.encode() + b"\0"
     start = said.find(mark)
     end = said.find(mark, start + len(mark)) if start >= 0 else -1
     if end < 0:
-        return None
+        msg = f"{shell} returned an incomplete environment"
+        raise ValueError(msg)
     taken: dict[str, str] = {}
     for entry in said[start + len(mark) : end].split(b"\0"):
         name, eq, value = entry.partition(b"=")

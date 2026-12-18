@@ -6,13 +6,15 @@ It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
 `Hmz.exec`), a flow's tests included (`fakes`). Every epic runs in a daemon, never in
 the calling process: this machine's daemon where every role is given as a spec, and a
 private daemon of the calling program (see `fakes`) where any role is given as a driver
-object. The SDK offers no other way to hold an epic in the calling process.
+object. The SDK offers no other way to hold an epic in the calling process. A private
+daemon ships with the daemon of hmz, and is reached the first time a driver object is
+given: where that is not installed, giving one raises `RuntimeError` saying so.
 
 Importing `hmz.sdk` imports no other `hmz` module, and an offered name imports only
 what it needs. A name not in `__all__` raises
 `AttributeError("module 'hmz.sdk' has no attribute '<name>'")`. `from hmz.sdk import
-fakes` works and always gives the same module object; `import hmz.sdk.fakes` raises
-`ModuleNotFoundError`.
+fakes` works and always gives the same module object, whether or not the daemon of hmz
+is installed; `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
 
 The `@type_check_only` classes are returned types: not importable, and only the members
 stated here are part of the API.
@@ -29,7 +31,7 @@ import pydantic
 
 from hmz.flows import (
     Budget,
-    EnvBackendKind,
+    EnvDriverKind,
     Flow,
     FlowParams,
     HarnessKind,
@@ -41,9 +43,11 @@ from hmz.sdk import fakes as fakes
 __all__ = [
     "Accounts",
     "Ask",
+    "EnvDrivers",
     "Epics",
     "Flows",
     "Flowverses",
+    "HarnessDrivers",
     "Hmz",
     "NousBook",
     "Refused",
@@ -59,8 +63,8 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `runtimes`, `nous`, `epics`, `backups` and `daemons` each
-    return the same object on every access; `verses` is `flows.verses`.
+    `flows`, `accounts`, `runtimes`, `env_drivers`, `nous`, `epics`, `backups` and
+    `daemons` each return the same object on every access; `verses` is `flows.verses`.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -70,7 +74,7 @@ class Hmz:
 
     @property
     def settings(self) -> Settings:
-        """This workspace's and this machine's settings."""
+        """This workspace's and this machine's settings, as this machine's daemon keeps them."""
 
     @property
     def flows(self) -> Flows: ...
@@ -80,6 +84,10 @@ class Hmz:
     def accounts(self) -> Accounts: ...
     @property
     def runtimes(self) -> Runtimes: ...
+    @property
+    def env_drivers(self) -> EnvDrivers: ...
+    @property
+    def harness_drivers(self) -> HarnessDrivers: ...
     @property
     def nous(self) -> NousBook: ...
     @property
@@ -92,28 +100,27 @@ class Hmz:
     def daemons(self) -> Daemons:
         """The registry of other machines' daemons."""
 
-    def backends(self) -> tuple[Profile, ...]:
-        """One entry per coding-agent CLI hmz drives, installed or not."""
-
     def installed(self) -> dict[str, tuple[Model, ...]]:
-        """Each backend present here, extra included, to the models it last reported, or `()`."""
+        """Each backend present on the daemon's machine, extra included, to its models.
+
+        The models are those it last reported as the machine's own sign-in, or `()`.
+        """
 
     def installable(self) -> dict[str, tuple[Model, ...]]:
-        """Each backend present without its Python extra, to the models the extra would offer."""
+        """Each backend present there without its Python extra, to the models it would offer."""
 
     def adding(self, backend: str) -> str:
-        """What is missing for `backend`, and the command that adds it."""
+        """What the daemon's machine is missing for `backend`, and the command that adds it.
 
-    def serves(self, backend: str, role: AgentRole | None) -> bool:
-        """Whether `backend` is `role`'s harness, if any, and provides what `role` requires.
-
-        `None` asks for an agent filling no declared role.
+        Raises:
+            ValueError: A backend hmz does not drive.
         """
 
     def ready_to_open(self, backend: str) -> bool:
-        """Whether `backend` may be picked as a fallback unasked.
+        """Whether `backend`, installed on the daemon's machine, may be picked unasked.
 
-        Never `litellm`; `dsh` only once its account in this workspace is configured.
+        Never `litellm`; `dsh` only once its account there is configured; `False` for a
+        backend not installed there.
         """
 
     def reports(self) -> bool:
@@ -125,10 +132,20 @@ class Hmz:
         """
 
     def read(self, argv: list[str]) -> Line:
-        """Parse `argv` as the options and task of `hmz exec` (see `hmz-exec(1)`).
+        """Parse `argv` as the options and task of `hmz run` (see `hmz-run(1)`).
 
-        Imports no flow. Help writes to stdout and raises `SystemExit(0)`; an invalid
-        line writes usage and the error to stderr and raises `SystemExit(2)`.
+        Imports no flow. `-a` and `-e` are read by this machine's daemon, started if none
+        runs, as its `flows.parse` reads them for this workspace; a line with neither, and
+        a line refused for an empty item or a role given twice, reaches no daemon. Help
+        writes to stdout and raises `SystemExit(0)`; an invalid line, `-a` and `-e` the
+        daemon refuses as unreadable included, writes usage and the error to stderr and
+        raises `SystemExit(2)`.
+
+        Raises:
+            OSError: A line with `-a` or `-e`, and the daemon cannot be reached or
+                started, or its session ends before it answers.
+            Refused: A line with `-a` or `-e` the daemon refuses to read for anything
+                but what they say, with its message and code.
         """
 
     def runner(
@@ -144,14 +161,22 @@ class Hmz:
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
     ) -> Runner:
-        """Have this machine's daemon check the epic these arguments make.
+        """Have the daemon that is to hold the epic these arguments make check it.
 
-        Starts the daemon if none runs; starts no agent, reaches no other machine and
-        never imports the flow here. Returns the arguments and the check's answer.
-        Parameters are as for `run`.
+        Where every role is given as a spec, this machine's daemon, started if none runs:
+        it starts no agent, reaches no other machine and never imports the flow here.
+        Where any role is given as a driver object, a private daemon of this program's
+        (see `fakes`), which checks it in this process and is torn down once it has;
+        `Run.start` starts another with the same objects. A `git+` flow is checked by
+        neither here: it is fetched and checked as `Run.start` starts the epic; this
+        machine's daemon is asked which daemon it is all the same, for the start's name
+        (`Run.attempt`). Returns the arguments and, but for a `git+` flow, the check's
+        answer. Parameters are as for `run`.
 
         Raises:
             Refused: As for `run`.
+            RuntimeError: As for `run`.
+            OSError: This machine's daemon cannot be reached or started.
         """
 
     def run(
@@ -172,16 +197,25 @@ class Hmz:
         """`Run(self.runner(flow, ...), task, outworlder=outworlder)`; starts nothing.
 
         `flow` is read as `-f` reads it, or is a `Flow` or the module of one, which is
-        sent to the daemon as the absolute path it was imported from: `<where>:<name>`
-        for a `Flow`, `<where>` for a module. `<where>` is the directory of a package
-        (its `__init__.py`'s, or the package's a module is in), else the module's file.
-        The object is never sent and nothing is imported here. `agents` and `envs` map
-        role names to specs as `-a` and `-e` take them, or to driver objects, or are
+        sent to the daemon as the absolute path of the flow it was imported out of:
+        `<where>:<key>` for a `Flow`, `<where>` for a module. `<where>` is the nearest
+        directory above the module's file holding an `hmz.toml`, and `<key>` the entry
+        point it declares the `Flow` as (by the function's name where the `Flow` was not
+        loaded as one). The object is never sent and nothing is imported here. `agents`
+        and `envs` map role names to specs as `-a` and `-e` take them, or to driver
+        objects, or are
         iterables of specs; a spec `fake:<key>` names nothing on this machine's daemon.
         `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
         validated as one, and is required. `resume` is `False`, `True` (the newest epic
-        of the flow here that can be picked up), or an epic directory.
+        of the flow here that is the newest of its line, passing over one running and one
+        that saved no progress), an epic's name (a `str` holding no path separator;
+        `Refused` with code 404 for one no epic has), or an epic directory. An epic is
+        picked up once: the run checks it as `Epics.standing` does, for this workspace and
+        flow, and claims it as the new epic begins, which a run that lost the claim ends
+        `refused` for. Under a finite `budget.cost`, a resumed epic's cost is that less
+        what its line spent before it (`Run.budget`); its duration and output tokens are
+        its own.
         `outworlder=None` sets every `Outworlder` role away. `backup=None` means the
         default targets. Where each harness runs is not a parameter: each turn of the
         flow decides it.
@@ -191,9 +225,23 @@ class Hmz:
                 message; `<flow>: duplicate agent role '<role>'` and `<flow>: duplicate
                 environment role '<role>'`; `the budget is invalid: ...`;
                 `<name> is not imported from a file a daemon can load` for a `Flow`
-                or module of `__main__`, one with no file, and a `Flow` made inside a
-                function; `<repr> is not a flow` for any other object; and
-                `<epic> has no saved progress to resume from`.
+                or module of `__main__`, one with no file or in no flow's directory,
+                and a `Flow` made inside a function; `<ref>: <where>'s hmz.toml
+                declares no entry point of it` for a `Flow` its flow does not declare,
+                and `<ref>: <why>` for an `hmz.toml` that cannot be read or is no
+                flow's; `<repr> is not a flow` for any other object;
+                `<epic> has no saved progress to resume from` (with `data`
+                `{"unsaved": True}`, which no other refusal has: a run started afresh is
+                not stood in the way of by it), `<flow> has no run to
+                resume here: none saved any progress` (or `: <epic>, the newest epic
+                of its line, is still going`), `<epic> cannot be resumed[ here]:
+                <why>` as `Epics.standing` says it in `barred`, and, under a finite
+                `budget.cost`,
+                `<epic> cannot be resumed: what its line spent cannot be counted, ...` and
+                `<epic> cannot be resumed: its line has spent <money> of cost=<cost>
+                already; raise budget.cost to go on`.
+            RuntimeError: Where a role is given a driver object and the daemon of hmz,
+                which ships the private daemon, is not installed.
         """
 
     def exec(self, argv: list[str]) -> Any:
@@ -226,7 +274,13 @@ class Run:
         """What the flow declares, as checked."""
 
     @property
-    def budget(self) -> Budget: ...
+    def budget(self) -> Budget:
+        """What the epic may spend, as checked, and once it runs as its `usage` snapshots say.
+
+        For a resumed epic under a finite cost, that cost less what its line spent before
+        it, as counted when the epic picked it up.
+        """
+
     @property
     def profile_flow(self) -> bool: ...
     @property
@@ -237,7 +291,7 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far."""
+        """What the epic has spent so far, `cost_complete` among it (see `hmz.flows.Usage`)."""
 
     @property
     def agents(self) -> tuple[Opened, ...]:
@@ -248,8 +302,19 @@ class Run:
         """Each agent role to the name of its agent, as started, or as checked before."""
 
     @property
-    def epic(self) -> Path | None:
-        """The epic directory, once there is one."""
+    def attempt(self) -> str:
+        """What this start is called: made with the `Run`, before anything is sent.
+
+        `<daemon>_<rest>`, naming the daemon that checked the run (its machine, store and directory,
+        as `session.hello` says it), where that daemon says one. `start()` reserves it as it
+        attaches, so that `Epics.attempt` finds the start by it from then on, under way or
+        done; the epic it makes says it, and its flow reads it as `ctx.attempt`. A daemon
+        other than the one it names refuses to take it (`Epics.attempt` says what it knows).
+        """
+
+    @property
+    def epic(self) -> str | None:
+        """The epic's name, once there is one."""
 
     @property
     def running(self) -> bool:
@@ -257,19 +322,47 @@ class Run:
 
     @property
     def raised(self) -> BaseException | None:
-        """`None` until the epic ends, then by its ending.
+        """`None` until the epic ends, then by its ending and the exception it names.
 
-        `done`: `None`. `stopped`: `asyncio.CancelledError`. `budget`: the
-        `BudgetExceeded` for the limit. `refused`: `Refused`. `failed`, `crashed`, or a
-        daemon lost for good: `RuntimeError` (`the daemon went away` for the last).
+        `done`: `None`. `stopped`: `asyncio.CancelledError`, for an epic cancelled,
+        interrupted or stopped from outside. `refused`: `Refused` (409),
+        its `__cause__` the exception class of `hmz.flows` outside `BudgetExceeded` the
+        refusal was raised from -- what refused the epic before its flow was called, what
+        the flow refused it for, or `CostUnknown` where under strict cost caps a turn
+        spent what could not be counted -- where its ending names one, made as `failed`'s
+        is.
+        `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
+        `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
+        as an older runner's does. `failed`: the exception class of `hmz.flows` outside
+        `BudgetExceeded` its ending names, the most derived one the flow's exception is an
+        instance of (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
+        Either is made with the ending's `why` as its message, `own` and `returncode` set
+        as the ending carried them; a command's `stdout` and `stderr` are not carried.
+        `failed` naming none, `crashed`, or a daemon lost for good: `RuntimeError` (`the
+        daemon went away` for the last).
         """
 
     @property
     def result(self) -> Any:
         """`None` until the epic ends; then the flow's return value as JSON, the rest as text."""
 
+    @property
+    def strict_cost_caps(self) -> StrictCostCaps | None:
+        """Whether strict cost caps are in effect for the epic, as the daemon's check read them.
+
+        `None` where no check answered: a `git+` flow, checked only as it starts, and a
+        daemon too old to say. The start reads the setting again, which may have changed
+        since.
+        """
+
     def unreadable(self) -> str:
-        """In words, every budget limit nothing the epic drives can enforce; `""` for none."""
+        """In words, every budget limit nothing the epic drives can enforce; `""` for none.
+
+        Under strict cost caps, where the daemon's price list was stale or missing and no
+        route whose harness cannot say what each model spends refused the check, that it
+        needs refreshing before the cost limit can be checked: the start decides once it has
+        been fetched.
+        """
 
     def watch(
         self, listener: Callable[[str, str | None, dict[str, Any]], None]
@@ -292,10 +385,20 @@ class Run:
         """
 
     def start(self) -> None:
-        """Start the epic and return once it started or was refused.
+        """Start the epic and return once the daemon took the start or refused it.
+
+        Where the daemon refuses the start or cannot be reached, the run ends with what
+        `start` raises: `running` is `False` and `raised` that exception -- unless the
+        epic's end came before the answer did, which stands, and `start` returns. One the
+        epic refuses once it began -- before its flow ran, or its flow as it ran -- ends it
+        as `refused` (see `raised`).
 
         Raises:
-            Refused: The epic was refused.
+            Refused: The epic was refused before it was carried out.
+            ConnectionError: The answer was lost -- the daemon's session, or its host's link,
+                went before it came -- so the start may have been carried out: ask
+                `Epics.attempt` with `attempt`.
+            OSError: The daemon cannot be reached or started.
             RuntimeError: Called a second time.
         """
 
@@ -327,7 +430,10 @@ class Ask:
     errors: tuple[dict[str, Any], ...] = ()
 
 class Refused(ValueError):  # noqa: N818
-    """An epic or request refused before anything of it ran.
+    """An epic or request refused: before anything of it ran, or, for an epic, by its flow.
+
+    An epic's flow may raise it as it runs, after work of the epic was done; its end says
+    `refused` then too (`Run.raised`).
 
     `str()` is the one sentence why (the daemon error's `message`); a causing exception
     is its `__cause__`. `code`: 400 a value refused, 403 out of reach, 404 not found,
@@ -340,7 +446,15 @@ class Refused(ValueError):  # noqa: N818
     data: dict[str, Any]
 
 class Flows:
-    """The flows on offer in a workspace."""
+    """The flows on offer in a workspace, asked of this machine's daemon (`flows.*`).
+
+    `named` is a flow by the name it is offered under, as `Offer.name` says it. Every
+    member raises `OSError` where the daemon cannot be reached or started.
+
+    Bare names search user and installed flows. A workspace flow needs
+    `@local/<id>`. The daemon's separate `flows.parse` call reads only agent and
+    environment specs and loads no flow. Use `Hmz.read` to parse an `hmz run` line.
+    """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     @property
@@ -348,121 +462,130 @@ class Flows:
     def all(self) -> list[Offer]:
         """Every flow on offer, in offer order."""
 
-    def find(self, named: str) -> str:
-        """The file a flow name resolves to, or `""`.
-
-        Text starting `.`, `/` or `~` is a path; anything else a name, never a file here.
-        """
-
     def about(self, named: str) -> str:
-        """The flow's one-line description, or `""`."""
+        """The flow's one-line description, or `""` for one that says none or is not on offer."""
 
-    def declared(self, named: str | os.PathLike[str]) -> Declaration:
-        """Import the flow and return what it declares now.
-
-        A `str` is read as `-f` reads it, an `os.PathLike` as a path.
+    def declared(self, named: str) -> Declared:
+        """What the flow declares now, and what the workspace last set it up with.
 
         Raises:
-            hmz.flows.FlowException: The flow cannot be loaded.
+            Refused: 404, the flow is not on offer or cannot be loaded.
         """
 
-    def resumes(self, named: str | os.PathLike[str]) -> bool:
-        """Import the flow and return whether an epic of it can be picked up."""
+    def resumes(self, named: str) -> bool:
+        """Whether an epic of the flow can be picked up: `declared(named).resumable`.
 
-    def fork(self, named: str, into: str | os.PathLike[str] | None = None) -> str:
+        Raises:
+            Refused: 404, the flow is not on offer or cannot be loaded.
+        """
+
+    def fork(self, named: str) -> str:
         """Copy the flow, the files it imports from its directory and its skills; return the copy.
 
-        Into the workspace's `.hmz/flows/`, or `into`; never an installation record.
+        Return the directory on the daemon's machine, in the workspace's `.hmz/flows/`
+        or the user's flows if `.hmz` is a former Humanize home. No installation record
+        is copied.
 
         Raises:
-            ValueError: `named` is not a flow, or is already a copy there.
-            OSError: The copy fails.
+            Refused: `named` is not a flow, is already a copy there, or the copy fails.
         """
 
     def running(self) -> tuple[LiveCall, ...]:
-        """Every flow call in progress in this process, oldest first."""
+        """Every flow call in progress in the daemon, oldest first."""
 
 class Flowverses:
-    """The flowverses: `official`, added ones, and `local` and `user`, which are not clones.
+    """The flowverses and the two places for your own flows, `local` and `user`.
 
-    A `flow` argument is the name it is offered under: `<flow>` or `<user>/<flow>` for
-    `official`, `@<verse>/<flow>` or `@<verse>/<user>/<flow>` otherwise.
+    A flowverse is a directory or archive whose root `hmz.toml` says `type = "flowverse"`;
+    it lists the flows it holds and the refs to flows it points at. Asked of this machine's
+    daemon (`flowverses.*`, and `flows.list` for `holds`); every member but `plain` and
+    `whence` raises `OSError` where it cannot be reached or started. A `flow` argument is
+    the name it is offered under: `<id>` for `official`, `@<verse>/<id>` otherwise.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
     def all(self) -> list[Flowverse]:
-        """`official`, each added one by name, `local`, `user`."""
+        """List all flowverses in offer order.
+
+        After `official` come flowverses named by a ref, then those without a ref.
+        Each group is sorted by flowverse name. `local` and `user` come last, in that order.
+        """
 
     def nearest(self) -> list[Flowverse]:
-        """In lookup order: `local`, `user`, `official`, each added one."""
+        """Bare name lookup follows `all()` with `user` moved first and `local` omitted."""
 
     def find(self, name: str) -> Flowverse | None: ...
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Clone the index at `url` (a URL, a path, or GitHub `owner/repo`); install nothing.
+        """Write a ref to the flowverse at `url` into the daemon's user flows, and fetch it.
 
-        It is named `name`, or after the repository where `name` is `""`.
+        `url` is `git+<url>[@<ref>][#<dir>]`, an `https://` URL of an archive, or an absolute
+        path to a directory or archive. It is named `name`, or the name `url` ends in where
+        `name` is `""`. Nothing is installed.
 
         Raises:
-            ValueError: The name is taken, reserved or not a valid directory name.
-            OSError: The clone fails.
+            Refused: Another `url`, a name taken, reserved or not a valid directory name, a
+                failed fetch, or no `hmz.toml` of type `flowverse` at its root; nothing is
+                left written.
         """
 
     def fetch(self, name: str) -> Flowverse:
-        """Fetch the index, discarding local changes; installed flows are unchanged.
+        """Fetch it again, discarding changes to a clone; installed flows are unchanged.
+
+        Git clones are separate per source, including the ref and subdirectory.
+        The tags of its refs' repositories are asked again when it is next listed.
 
         Raises:
-            ValueError: An unknown name, or `local` or `user`.
-            OSError: git fails.
+            Refused: An unknown name, `local`, `user`, or the fetch fails.
         """
 
     def remove(self, name: str) -> bool:
-        """Delete the index and every flow installed from it; return whether it existed.
+        """Delete its ref, what was fetched and every flow installed from it.
+
+        Returns whether it existed.
 
         Raises:
-            ValueError: `official`, `local` or `user`.
+            Refused: `official`, `local` or `user`; 409 while an epic is going.
         """
 
     def holds(self, one: Flowverse) -> list[Offer]:
         """What it offers to run, each imported: installed flows, or the files of `local`/`user`."""
 
     def index(self, name: str) -> Index:
-        """What the index lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
+        """What it lists as last fetched; empty for `local`, `user`, unfetched or unknown."""
+
+    def skipped(self) -> list[Skipped]:
+        """Every ref to a flowverse of the user's or the workspace's passed over: its name taken."""
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Install a release and its dependencies; return all touched, the asked-for flow last.
+        """Install a version of a flow; return the one flow installed.
 
-        `version=""` is the newest non-prerelease, else the newest prerelease. Another
-        installed version is switched. Installing copies files and executes none.
+        `version=""` is the default: the newest `v<semver>` or `<id>-v<semver>` tag that is
+        not a prerelease, else the newest prerelease, else the one version there is. Another
+        installed version is switched. A change of source, including a different Git
+        ref or subdirectory, requires uninstalling first. Login details do not affect
+        source identity. Installing copies files and executes none.
 
         Raises:
-            ValueError: An unknown flowverse, flow or release, an unfetched index, a
-                dependency cycle, an unsatisfiable range, or a range of another
-                installed flow broken.
-            OSError: Fetching or copying fails.
+            Refused: A change of source, an unknown or unfetched flowverse, flow or
+                version, a version with no `hmz.toml` of type `flow` and that id, or a failed
+                fetch or copy. 409 while an epic is going.
         """
 
     def uninstall(self, flow: str) -> bool:
         """Remove an installed flow; return whether it was installed.
 
         Raises:
-            ValueError: Another installed flow depends on it.
-            OSError: It cannot be removed.
+            Refused: It cannot be removed; 409 while an epic is going.
         """
 
     def installed(self) -> list[Installed]:
-        """Every installed flow, by flowverse then name."""
+        """Every installed flow, by flowverse then id."""
 
     def updates(self) -> list[Update]:
-        """Every installed flow whose index, as last fetched, lists a newer release."""
+        """Every installed flow at a `v<semver>` tag with a newer one from the same source."""
 
     def edited(self, one: Flowverse) -> bool:
-        """Whether the clone holds changes a fetch would discard; `False` for a non-clone."""
-
-    def standing(self, one: Flowverse) -> str:
-        """The commit the clone stands at, or `""`."""
-
-    def where(self, name: str) -> Path:
-        """The index's directory, fetched or not."""
+        """Whether its clone holds changes a fetch would discard; `False` for a non-clone."""
 
     def plain(self, url: str) -> str:
         """`url` with credentials removed."""
@@ -470,100 +593,186 @@ class Flowverses:
     def whence(self, one: Flowverse, nowhere: str = "-") -> str:
         """The credential-free URL, or where the flows are.
 
-        `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, a
-        leading home written `~`; `nowhere` for a directory with no readable origin.
+        `local`: `your own flows in .hmz/flows`; `user`: `your own flows in <dir>`, the
+        user's flows in this machine's data directory, a leading home written `~`; `nowhere`
+        for a directory nothing names any more.
+        """
+
+class EnvDrivers:
+    """The env drivers of a workspace and its daemon's machine (`envdrivers.*`).
+
+    An env driver is a directory or archive whose root `hmz.toml` says
+    `type = "env-driver"`. An id resolves in order to a user driver (`user`), one installed
+    from a flowverse (`flowverse`) or one shipped in hmz (`builtin`). A project source
+    under `.hmz/envdrivers` requires `install` first. Reinstall after editing the source.
+    Every member raises `OSError` where the daemon cannot be reached or started.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
+    def all(self) -> list[EnvDriverRecord]:
+        """The driver each id is answered by, by id."""
+
+    def find(self, id: str) -> EnvDriverRecord | None:  # noqa: A002
+        """The driver `id` is answered by, or `None` for one no place holds."""
+
+    def install(self, source: str, version: str = "") -> EnvDriverRecord:
+        """Install a driver and the Python packages its `dependencies` name; return it.
+
+        `source` is `@<verse>/<id>`, one the fetched flowverse lists, installed into that
+        flowverse's drivers, `version` being one of its versions or `""` for the default; or
+        an absolute path to a directory or archive on the daemon's machine,
+        `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
+        drivers, `version` being `""`. An installed one of the same id is replaced. Installing
+        copies files and runs `uv pip install --target`; it executes no file of the driver.
+
+        Raises:
+            Refused: No env driver there, a `version` for a source that is no flowverse's, a
+                `requires-python` excluding the daemon's Python, `uv` missing, or a failed
+                fetch or install; 409 while an epic is going.
+        """
+
+    def remove(self, id: str) -> bool:  # noqa: A002
+        """Remove the nearest installed copy of `id`, or `@<verse>/<id>`'s; return whether one was.
+
+        Raises:
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
+        """
+
+class HarnessDrivers:
+    """The harness drivers of a workspace and its daemon's machine (`harnessdrivers.*`).
+
+    A harness driver drives one coding agent CLI. A harness driver package is a directory or
+    archive whose root `hmz.toml` says `type = "harness-driver"`. Names resolve in order to
+    user drivers (`user`), drivers installed from a flowverse (`flowverse`) and those shipped
+    in hmz (`builtin`). Project sources under `.hmz/harnessdrivers` require `install` first.
+    Reinstall after edits. Listing can import active and shadowed drivers on the daemon.
+    Every member raises `OSError` where the daemon cannot be reached or started.
+    """
+
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
+    def all(self) -> list[HarnessDriverPackage]:
+        """Every driver: the package each id is answered by, by id."""
+
+    def find(self, id: str) -> HarnessDriverPackage | None:  # noqa: A002
+        """The driver `id` -- its id or any alias -- is answered by, or `None` for none."""
+
+    def install(self, source: str) -> HarnessDriverPackage:
+        """Install a harness driver package and the Python packages its `dependencies` name.
+
+        `source` is an absolute path to a directory or archive on the daemon's machine,
+        `git+<url>[@<ref>][#<dir>]` or an `https://` archive URL, installed into the user
+        harness drivers. An installed one of the same id is replaced. The daemon
+        attempts to load the installed driver and the other active and shadowed packages
+        when building its response. Returns the installed package.
+
+        Raises:
+            Refused: No harness driver there, `@<verse>/<id>`, a `requires-python` excluding
+                the daemon's Python, `uv` missing, or a failed fetch or install; 409 while an
+                epic is going.
+        """
+
+    def remove(self, id: str) -> bool:  # noqa: A002
+        """Remove the user's installed copy of `id`; return whether there was one.
+
+        Raises:
+            Refused: A project source or a driver without an install record.
+                Also refused with 409 while an epic is going.
         """
 
 class Accounts:
-    """Accounts per backend.
+    """Accounts per backend, as this machine's daemon holds them.
 
-    A `cli` is any backend name or alias; `name=""` is this machine's own sign-in of it.
+    A `cli` is a backend's name; `name=""` is the daemon's machine's own sign-in of it. No
+    member hands back the value of an account's variable. Every member but `asks` and `env`
+    calls the daemon, started where none runs, and raises `OSError` where it cannot be reached.
     """
 
-    GATEWAY: str
-    """`"LiteLLM"`: the group of the ways in through the local LiteLLM gateway."""
-
     def all(self, cli: str = "") -> list[Provider]:
-        """Every account, or every account of `cli`, by backend then name."""
+        """Every account somebody made, or every one of `cli`, by backend then name."""
 
     def ways(self, cli: str) -> tuple[Way, ...]:
-        """Every way the backend can be signed into, in offer order."""
-
-    def wants(self, cli: str) -> str:
-        """The command adding the `litellm` extra where gateway ways wait on it, else `""`."""
+        """Every way the backend can be signed into, in offer order; `()` for an unknown one."""
 
     def way(self, cli: str, name: str) -> Way | None: ...
-    def find(self, cli: str, name: str) -> Provider | None: ...
-    def where(self, cli: str, name: str) -> Path:
-        """The account's credentials directory.
+    def find(self, cli: str, name: str) -> Provider | None:
+        """The account; for `name=""`, the machine's own sign-in of a backend the daemon drives."""
 
-        Raises:
-            ValueError: An unknown backend or invalid name.
-        """
-
-    def write(
+    def make(
         self,
         cli: str,
         name: str,
-        way: str = "",
-        env: Mapping[str, str] | None = None,
-        args: tuple[str, ...] = (),
+        way: Way | str,
+        answers: Mapping[str, str] | None = None,
     ) -> Provider:
-        """Write the account, replacing `env` and `args` and keeping its credentials.
-
-        Empty `args` with a `way` that adds arguments are filled from `env`.
+        """Have the daemon make an account from a way, or a way's name, and its answers.
 
         Raises:
-            ValueError: An invalid backend or name.
-            OSError: The write fails.
+            Refused: An unknown way, one that runs the backend's own sign-in (`terminal`),
+                a variable left unanswered or an invalid name (`code` 400); a name taken
+                (409).
         """
 
-    def make(
-        self, cli: str, name: str, way: Way, answers: Mapping[str, str] | None = None
+    def correct(
+        self, cli: str, name: str, answers: Mapping[str, str] | None = None
     ) -> Provider:
-        """Write an account from a way's answers and make its directory.
+        """Have the daemon write the account again, each variable not answered unchanged.
 
         Raises:
-            ValueError: An invalid backend or name.
-            OSError: The write fails.
+            Refused: No such account (`code` 404); a variable its way does not ask, or a way
+                that is `terminal` (400).
         """
 
     def sign_in(
-        self, provider: Provider, way: Way, answers: Mapping[str, str] | None = None
+        self,
+        provider: Provider,
+        way: Way | str,
+        answers: Mapping[str, str] | None = None,
     ) -> int:
-        """Run the backend's own sign-in under the account's paths; return its exit status."""
+        """Sign the account in by the backend's own sign-in, on this process's terminal.
+
+        The daemon makes the account where there is none of that name and says what the
+        sign-in runs (`accounts.login`), which runs here with this process's streams.
+        Returns its exit status, 128 plus a signal that ended it, or 0 for a way that is not
+        `terminal`.
+
+        Raises:
+            Refused: An unknown way, a variable left unanswered or an invalid name (`code`
+                400); a name taken by an account made another way (409).
+        """
 
     def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
-        """The way's variables `given` leaves unanswered."""
+        """The way's variables that `given` leaves unanswered and that have no `fixed` value."""
 
     def serves(self, one: Provider) -> tuple[str, ...]:
         """The other backends the account's credentials can run."""
 
-    def copies(self, one: Provider, cli: str, name: str = "") -> Provider:
-        """Write the same account for another backend.
+    def copies(self, one: Provider, cli: str) -> Provider:
+        """Have the daemon write the same account, under its name, for another backend.
 
         Raises:
-            ValueError: That backend cannot use it.
+            Refused: No such account (`code` 404); a backend that cannot use it (400).
         """
 
     def remove(self, cli: str, name: str) -> bool:
-        """Delete the account and its credentials; return whether it existed.
+        """Have the daemon delete the account and its credentials; return whether it existed.
 
         Raises:
-            ValueError: `name` is `""`.
+            Refused: `name` is `""` (`code` 400).
         """
 
     def env(self, said: str) -> dict[str, str]:
-        """`NAME=VALUE` lines as a mapping."""
+        """`NAME=VALUE` lines as a mapping; blank and `#` lines are skipped.
 
-    def environ(self, provider: Provider | None) -> dict[str, str]:
-        """The environment a turn run as the account receives; `{}` for `None`."""
+        Raises:
+            ValueError: A line that is not `NAME=VALUE`.
+        """
 
     def models(self, cli: str, provider: str = "") -> tuple[Model, ...]:
         """What the backend last reported it runs as the account; `()` if never asked."""
 
     def asked(self, cli: str, provider: str = "") -> str:
-        """When `models` was last asked, or `""`."""
+        """When `models` was last asked, as `YYYY-MM-DDTHH:MM:SSZ`, or `""`."""
 
     def stale(self, cli: str, provider: str = "") -> bool:
         """Never asked, or last asked over a week ago."""
@@ -571,84 +780,98 @@ class Accounts:
     def ask(
         self, cli: str, provider: str = "", seconds: float | None = None
     ) -> tuple[Model, ...]:
-        """Have the backend list its models, keep and return them; `()` past `seconds`."""
+        """Have the daemon ask the backend for its models, keep and return them.
 
-class Runtimes:
-    """Saved runtimes; a `backend` is `ssh`, `docker`, `swarm`, `apple-container` or `slurm`."""
-
-    def kinds(self) -> list[str]:
-        """Every backend an environment can be put on, as `-e` spells it, `local` first."""
-
-    def all(self, backend: str = "") -> list[Runtime]:
-        """Every saved runtime, or every one of `backend`, by backend then name."""
-
-    def find(self, backend: str, name: str) -> Runtime | None: ...
-    def saved(self, backend: str, name: str) -> bool:
-        """Whether a runtime is written under the name, readable or not.
+        `()` for a backend that does not answer, or not within `seconds`; the daemon keeps
+        what it says after `seconds` all the same.
 
         Raises:
-            ValueError: An unknown backend, or a name no runtime can have.
+            Refused: No such account (`code` 404).
         """
 
-    def new(self, backend: str, name: str, **fields: Any) -> Runtime:
-        """Build and validate a runtime without saving; `new(**r.held())` equals `r`.
+class Runtimes:
+    """Saved runtimes, as this machine's daemon holds them.
+
+    A `driver` is the id of an env driver the daemon finds -- `ssh`, `docker`, `swarm`,
+    `apple-container`, `slurm`, or one installed as a package -- and every runtime is the
+    same record whatever its driver: its `config`, which that driver's `Config` checks, and
+    its `workdir` and `fallback`. What a driver finds and every runtime reached are the
+    daemon's machine's. Every member calls the daemon, started where none runs, and raises
+    `OSError` where it cannot be reached.
+    """
+
+    def kinds(self) -> list[str]:
+        """Every driver an environment can be put on, as `-e` spells it, `local` first."""
+
+    def drivers(self) -> list[RuntimeDriver]:
+        """Every driver a runtime may be saved for, all but `local`, with its `Config`'s schema."""
+
+    def all(self, driver: str = "") -> list[Runtime]:
+        """Every saved runtime, or every one of `driver`, by driver then name."""
+
+    def find(self, driver: str, name: str) -> Runtime | None: ...
+    def new(
+        self,
+        driver: str,
+        name: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
+    ) -> Runtime:
+        """Build a runtime without saving it; a field of `config` left out is its default.
+
+        Values are checked by the driver's `Config`, through the daemon, when the runtime is
+        saved or checked.
 
         Raises:
-            ValueError: An unknown field or invalid value.
+            ValueError: A driver no runtime may be saved for, or a field its schema has not.
         """
 
     def add(self, runtime: Runtime) -> Runtime:
-        """Save a new runtime.
+        """Have the daemon save a new runtime; return it as saved.
 
         Raises:
-            ValueError: The name is taken.
-            OSError: The write fails.
+            Refused: An invalid runtime (`code` 400, the `Config`'s message); the name is
+                taken (409).
         """
 
     def write(self, runtime: Runtime) -> Runtime:
-        """Save the runtime, replacing any of its name.
+        """Have the daemon save the runtime, replacing any of its name; return it as saved.
 
         Raises:
-            OSError: The write fails.
+            Refused: An invalid runtime (`code` 400, the `Config`'s message).
         """
 
-    def remove(self, backend: str, name: str) -> bool:
-        """Delete the runtime; return whether it existed."""
+    def remove(self, driver: str, name: str) -> bool:
+        """Have the daemon delete the runtime; return whether it existed."""
 
-    def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
-        """Every `Host` of an ssh config (`~/.ssh/config` by default), as `ssh -G` resolves it.
+    def discover(self, driver: str, source: str | None = None) -> list[Discovered]:
+        """The runtimes `driver` finds set up on the daemon's machine, as it would save them.
+
+        `source` is where it looks, as it reads it (for `ssh`, an ssh config file), else its
+        default. Save one with `add(new(driver, found.name, found.config))`.
 
         Raises:
-            OSError: `ssh` is absent or the config cannot be read.
+            OSError: The driver cannot be found or started, or failed looking.
         """
-
-    def import_ssh(
-        self,
-        config: str | os.PathLike[str] | None = None,
-        names: Iterable[str] | None = None,
-        *,
-        update: bool = False,
-    ) -> list[SSHRuntime]:
-        """Save an `ssh` runtime per `Host` of the config, or per name in `names`.
-
-        Existing runtimes are kept unless `update`.
-
-        Raises:
-            ValueError: A name the config does not hold.
-        """
-
-    def resolve(self, runtime: SSHRuntime) -> SSHHost:
-        """What `ssh -G` makes of an ssh runtime, without reaching it."""
 
     def check(self, runtime: Runtime, seconds: float = 30.0) -> Checked:
-        """Reach the runtime, by the route an epic takes, and report what it has.
+        """Have the daemon reach the runtime as given, saved or not, by its driver's check.
 
-        Takes at most `seconds`, never prompts for a password and never raises: a
-        runtime that does not answer is reported unreached, with why.
+        Waits at most `seconds` for the answer, never prompts for a password and raises
+        only `OSError`: a runtime that does not answer, or is invalid, is reported
+        unreached, with why.
         """
 
 class NousBook:
-    """The nous of the settings: `<backend>[@<provider>]/<model>[:<effort>]`, or virtual."""
+    """The nous this machine's daemon has written.
+
+    A nous is `<backend>[@<provider>]/<model>[:<effort>]`, or virtual. Every member that
+    reads or writes what is written asks the daemon (`nous.*`) in a session of its own;
+    `spec`, `reads`, `graph` and `shown` ask nothing. A nous is looked up as `reads`
+    spells it, so one named by another name of its backend is not found.
+    """
 
     @property
     def default(self) -> str:
@@ -662,19 +885,14 @@ class NousBook:
 
     def named(self, policy: str) -> Policy | None: ...
     def strategies(self) -> tuple[Strategy, ...]:
-        """The built-in strategies, then those added."""
-
-    def strategy(
-        self, name: str, about: str, picks: Callable[[Sequence[Member]], str]
-    ) -> Strategy:
-        """Add a strategy for this process; `picks` returns the member to try next.
-
-        Raises:
-            ValueError: A built-in name, or one not matching `[A-Za-z][A-Za-z0-9_.-]*`.
-        """
+        """The strategies the daemon's balance nodes pick by."""
 
     def reads(self, said: str) -> str:
-        """The canonical spelling of a concrete nous, a virtual one's name, or `""`."""
+        """The canonical spelling of a concrete nous, a virtual one's name, or `""`.
+
+        Read from its words alone: `auto` is no effort, and a backend is not checked
+        against those hmz drives nor its other names resolved.
+        """
 
     def spec(
         self, backend: str, model: str, provider: str = "", effort: str = ""
@@ -695,7 +913,11 @@ class NousBook:
         """The graph as `{start, nodes}`, or `None` for `None`."""
 
     def check(self, nous: Nous, among: Sequence[Nous] | None = None) -> Nous:
-        """The nous as `put` would write it beside `among` (default: all); writes nothing."""
+        """The nous as `put` would write it beside `among` (default: all); writes nothing.
+
+        Names are read as `reads` reads them, so `put` may still be refused what this
+        passes, as a virtual nous named as a backend is.
+        """
 
     def checked(self, name: str, graph: Graph) -> Graph:
         """As `check`, for one graph of the nous `name`."""
@@ -706,7 +928,7 @@ class NousBook:
         `write`, `retrying` and `then` do the same.
 
         Raises:
-            ValueError: The settings refuse the nous or its graph.
+            ValueError: The daemon refuses the nous or its graph (`Refused`).
         """
 
     def write(
@@ -742,109 +964,255 @@ class NousBook:
         """
 
 class Epics:
-    """The epics of a workspace; every `epic` argument is an epic directory."""
+    """The epics of a workspace, as this machine's daemon holds them, by name.
 
-    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
-    def under(self) -> Path:
-        """The directory this workspace's epics are written in."""
+    Every `epic` argument is an epic's name. Each call is a session with this machine's
+    daemon, started where none runs; the SDK reads no epic's files. Every method but `read`
+    raises `Refused` (code 404) for a name no epic has, and every one raises `OSError`
+    where the daemon cannot be reached or started, and `Refused` with data `{lost: true}`
+    where its answer was lost. For an epic whose record is there and
+    cannot be read now, `read`, `standing` and `picks_up` raise `OSError`, `going` says
+    `True`, and the others raise `Refused` (code 503).
+    """
 
-    def all(self) -> list[Path]:
-        """Every epic of the workspace, oldest first."""
+    def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None:
+        """`workspace` `None` is the current directory at each call."""
 
-    def every(self) -> list[Path]:
-        """Every epic of every workspace on this machine, oldest first."""
+    def all(self) -> list[str]:
+        """The name of every epic of the workspace, oldest first.
 
-    def read(self, epic: Path) -> Ran | None:
-        """The epic, or `None` for a directory holding none."""
+        One whose record cannot be read now among them, kept where the workspace's epics
+        are (`read` raises `OSError` for it): which workspace it is of cannot be read. Raises
+        `Refused` (code 503) where the directory the workspace's epics are kept in cannot be
+        listed, and `OSError` where the epics changed while they were being listed, each of
+        a few listings, or the daemon says not which epics it cannot read.
+        """
 
-    def tree(self, epic: Path) -> tuple[Called, ...]:
+    def every(self) -> list[str]:
+        """The name of every epic of every workspace the daemon holds, oldest first.
+
+        One whose record cannot be read now among them; `OSError` as for `all`.
+        """
+
+    def read(self, epic: str) -> Ran | None:
+        """The epic, or `None` for a name no epic has."""
+
+    def tree(self, epic: str) -> tuple[Called, ...]:
         """Every flow call of the epic, as a tree."""
 
-    def sessions(self, epic: Path) -> list[Session]:
-        """Every session of the epic, across its records."""
+    def sessions(self, epic: str) -> list[Session]:
+        """Every session of the epic, across its records, oldest first."""
 
-    def opened(self, epic: Path) -> dict[str, list[str]]:
+    def opened(self, epic: str) -> dict[str, list[str]]:
         """Each agent's name to the ids of the sessions it opened."""
 
-    def resumed(self, flow: str) -> Path | None:
-        """The epic `resume=True` of `flow` would pick up, or `None`."""
+    def resumed(self, flow: str) -> str | None:
+        """The epic `resume=True` of `flow` would pick up, or `None`.
 
-    def picks_up(self, epic: Path) -> bool:
-        """Whether it holds a journal entry, is not going, and `foreign` is `""`."""
+        Asked of the flow as it is on offer, and chosen by its canonical ref as `Hmz.run`
+        chooses one: what else stands in the way of picking that one up (`barred`)
+        refuses the run, never an older epic in its place.
 
-    def foreign(self, epic: Path) -> str:
+        Raises:
+            Refused: 404, `flow` is not on offer or cannot be loaded.
+        """
+
+    def attempt(self, attempt: str) -> tuple[str, str]:
+        """Where one start of an epic of the workspace is, by what it is called (`Run.attempt`).
+
+        `("present", <epic>)` for the epic it made; `("pending", "")` for one reserved by
+        a starter still attached, or taken by a host whose run has not put its epic in place
+        nor ended; `("absent", "")` for one neither under way nor made, as far as every host
+        of the workspace and every epic kept for it could say; `("unknown", "")` where one of
+        them could not, or more than one epic says it, or where the attempt names another
+        daemon than this machine's (on another machine, store or directory), which cannot
+        have seen it -- though the one epic in place that says it is `present` all the same.
+        Of the epics of this machine's daemon.
+        """
+
+    def standing(self, epic: str) -> Standing:
+        """Whether it can be picked up now, every part of it from one reading (`runs.get`).
+
+        Raises:
+            OSError: Its record cannot be read now.
+        """
+
+    def picks_up(self, epic: str) -> bool:
+        """Whether a run can pick it up now, as `standing(epic).picks_up` says.
+
+        Raises:
+            OSError: Its record cannot be read now.
+        """
+
+    def foreign(self, epic: str) -> str:
         """Why an imported epic cannot be picked up here, or `""`."""
 
-    def going(self, epic: Path) -> bool:
-        """Whether the epic is still going, in any process."""
+    def going(self, epic: str) -> bool:
+        """Whether the epic may still be going, in any process.
 
-    def ending(self, ran: Ran) -> str:
-        """How the epic ended, or `running`."""
+        Its `standing`'s `liveness` is not `stopped`, or its record cannot be read now.
+        """
 
-    def state(self, epic: Path, flow: str = "") -> dict[str, Any]:
-        """The `ctx.state` kept by the epic's flow, or by the flow of canonical ref `flow`."""
+    def ending(self, epic: str) -> str:
+        """`done`, `failed`, `stopped`, `running` or `unfinished`, as `going` reads it.
+
+        `running` while it may be going, as one closing may be; `unfinished` if abandoned.
+        """
+
+    def state(self, epic: str) -> dict[str, Any]:
+        """The `ctx.state` the epic's own flow kept, `{}` for none.
+
+        Raises `OSError` where what it kept cannot be told: its journal cannot be read
+        whole, or is not there for a flow that keeps one.
+        """
 
     def traced(
         self,
-        epic: Path,
+        epic: str,
         *,
         output: str | os.PathLike[str] | None = None,
         start: str | None = None,
         end: str | None = None,
     ) -> tuple[Path, dict[str, Any]]:
-        """Gather the epic's sessions into a trace; return the path written and its summary.
+        """Have the daemon gather the epic's sessions into a Chrome trace; return path and trace.
 
-        Written to `output`, or into the epic's `traces/`. `start` and `end` take any
-        wording `dateparser` reads.
+        Written to `output` alone, its directories made; for `None`, by the daemon into
+        the epic's `traces/`, the path returned being on the daemon's machine. `start`
+        and `end` take any wording `dateparser` reads.
+
+        Raises:
+            Refused: A time that cannot be read (code 400).
+            OSError: `output` cannot be written.
         """
 
-    def transcripts(self, epic: Path) -> list[dict[str, Any]]:
+    def transcripts(self, epic: str) -> list[dict[str, Any]]:
         """What each session said and did, from its logs; writes nothing."""
 
-    def timeline(self, epic: Path) -> Timeline:
-        """The epic as an Exomyth timeline, from what `traced` gathers; writes nothing."""
+    def timeline(self, epic: str) -> Timeline:
+        """The epic as an Exomyth timeline; writes nothing."""
 
     def bundled(
-        self,
-        epic: Path,
-        *,
-        output: str | os.PathLike[str],
-        transcript: str | None = None,
+        self, epic: str, *, output: str | os.PathLike[str]
     ) -> tuple[Path, dict[str, Any]]:
         """Write the epic, credentials struck out, as one `.hmzepic`; return its path and manifest.
 
-        `output` is the file, or a directory to write it into.
+        `output` is the file, or a directory to write `<name>.hmzepic` into: one there
+        is, or a path ending in a separator. Its directories are made; a file already
+        there is replaced.
         """
 
-    def imported(self, archive: str | os.PathLike[str]) -> Path:
-        """Read a `.hmzepic` back as an epic of the workspace it ran in; return its directory.
+    def imported(self, archive: str | os.PathLike[str]) -> str:
+        """Have the daemon read a `.hmzepic` back as an epic of where it ran; return its name.
 
         Raises:
-            ValueError: Not a `.hmzepic`, an unsafe member, or the epic already present.
-        """
-
-    def trace(
-        self,
-        *,
-        sessions: str | Iterable[str] | None = None,
-        agents: Mapping[str, Iterable[str]] | None = None,
-        output: str | os.PathLike[str] | None = None,
-        start: str | None = None,
-        end: str | None = None,
-        profile: str | os.PathLike[str] | None = None,
-        flow_profile: str | os.PathLike[str] | None = None,
-        kept: Iterable[str | os.PathLike[str]] | None = None,
-    ) -> dict[str, Any]:
-        """Gather a trace of any sessions.
-
-        `sessions=None` is every session of the workspace, an empty iterable none;
-        `kept=None` reads every place hmz keeps sessions.
+            Refused: Not a `.hmzepic` or an unsafe member (code 400), or the epic already
+                present (code 409).
+            OSError: `archive` cannot be read.
         """
 
 # Returned types: not offered names, and not importable from here.
 
 @type_check_only
-class Settings: ...
+class EnvDriverInstall:
+    """What an installed driver's `.installed.json` says: `url` is credential-free."""
+
+    version: str
+    commit: str
+    url: str
+    path: str
+
+@type_check_only
+class EnvDriverRecord:
+    """One env driver.
+
+    `origin` is `user`, `flowverse` or `builtin`; `verse` is its flowverse or `""`;
+    `at` its directory or archive and `site` the directory its dependencies are installed in,
+    `""` for none, both on the daemon's machine; `object` is `<module>:<attr>`; `pool` is
+    `accelerated`, `compute` or `none`; `installed` is `None` for one no install put there;
+    `ready` is whether `site` is `""` or there.
+    """
+
+    id: str
+    name: str
+    description: str
+    origin: str
+    verse: str
+    at: str
+    object: str
+    env_mixins: tuple[str, ...]
+    pool: str
+    here_default: bool
+    dependencies: tuple[str, ...]
+    requires_python: str
+    url: str
+    installed: EnvDriverInstall | None
+    site: str
+    ready: bool
+
+@type_check_only
+class HarnessDriverInstall:
+    """What an installed driver package's `.installed.json` says: `url` is credential-free."""
+
+    version: str
+    commit: str
+    url: str
+    path: str
+
+@type_check_only
+class HarnessDriverPackage:
+    """One harness driver.
+
+    `name` is the product it drives; `origin` is `user`, `flowverse` or `builtin`;
+    `verse` is its flowverse or `""`; `at` its directory or archive and `site` the directory
+    its dependencies are installed in, `""` for none, both on the daemon's machine; `object`
+    is `<module>:<attr>`; `aliases` every other name `-a` may call it; `agent_mixins` the
+    agent mixins it serves as `agent-mixins` spells them; `reflective` the modes of a
+    reflective tool it takes; `environment` whether its turns work in an environment;
+    `installed` is `None` for one no install put there; `ready` is whether `site` is `""` or
+    there; `loads` whether its object imports and is a harness driver, `error` why not or `""`.
+    """
+
+    id: str
+    name: str
+    description: str
+    origin: str
+    verse: str
+    at: str
+    object: str
+    aliases: tuple[str, ...]
+    agent_mixins: tuple[str, ...]
+    reflective: tuple[str, ...]
+    environment: bool
+    dependencies: tuple[str, ...]
+    requires_python: str
+    url: str
+    installed: HarnessDriverInstall | None
+    site: str
+    ready: bool
+    loads: bool
+    error: str
+
+@type_check_only
+class Settings:
+    """`Hmz.workspace`'s settings and its machine's, as `settings.*` of the daemon has them.
+
+    Each call is a session of its own; the workspace is sent as a whole path.
+    """
+
+    def get(self) -> dict[str, Any]:
+        """What `settings.get` answers for the workspace."""
+
+    def set(self, **settings: Any) -> dict[str, Any]:
+        """Write the settings given, as `settings.set` takes them; answer as `get`.
+
+        Raises:
+            Refused: A value the setting does not take, or a workspace that is no
+                directory; nothing is written.
+            TypeError: A setting `settings.set` has no parameter for.
+        """
+
+    def forget(self) -> bool:
+        """Forget what the workspace was set up with; whether there was anything."""
 
 @type_check_only
 class Runner: ...
@@ -878,53 +1246,84 @@ class OutworlderDriver(Protocol):
 
 @type_check_only
 class Backups:
+    """This machine's daemon's backup targets; every `epic` argument is an epic's name.
+
+    Every method raises `OSError` where the daemon cannot be reached or started.
+    """
+
     def targets(self) -> tuple[Target, ...]:
         """Every backup target in the settings, in order."""
 
     def defaults(self) -> tuple[str, ...]:
         """The names of the default targets."""
 
-    def push(
-        self, ran: Ran | Path, names: Iterable[str] | None = None
-    ) -> tuple[str, ...]:
-        """Queue backups to `names`, else the epic's own targets, else the defaults; return them.
+    def push(self, epic: str, names: Iterable[str] | None = None) -> tuple[str, ...]:
+        """Have the daemon queue backups of the epic; return the targets queued for.
+
+        To `names`, else the epic's own targets, else the defaults; `()` where there is no
+        target at all.
 
         Raises:
-            ValueError: A name no target has.
+            Refused: A name no target has (code 400), or no epic (code 404).
         """
 
-    def state(self, ran: Ran | Path) -> dict[str, dict[str, Any]]:
+    def state(self, epic: str) -> dict[str, dict[str, Any]]:
         """Each target ever used to `at`, `ok`, `error` and `why` of its last backup."""
 
-    def where(self, ran: Ran | Path) -> str:
-        """`<machine>/<workspace>/<epic>`, the epic's place in a target."""
-
     def wait(self, seconds: float | None = None) -> bool:
-        """Wait at most `seconds` for this process's queued backups; return whether none is left."""
+        """Wait at most `seconds` for what `push` queued here; return whether none is left."""
 
     def listed(self, name: str) -> list[Stored]:
-        """Fetch the target and return every epic and chat it holds, oldest first.
+        """Have the daemon fetch the target; return every epic and chat it holds, oldest first.
 
         Raises:
-            ValueError: An unknown target.
+            Refused: An unknown target (code 400).
             OSError: git fails or times out.
         """
 
-    def pulled(self, name: str, key: str) -> Path:
-        """Download the epic (or chat) at `key` as an import does; return its directory.
+    def pulled(self, name: str, key: str) -> str:
+        """Have the daemon download the epic (or chat) at `key`; return its name.
+
+        It lands as an import would.
 
         Raises:
-            ValueError: An unknown target, a key naming nothing, a bad layout, or the
-                epic already present.
+            Refused: An unknown target, a key naming nothing, a bad layout, or the epic
+                already present (code 400).
             OSError: git fails.
         """
 
 @type_check_only
-class Target: ...
+@dataclass(frozen=True)
+class Target:
+    """`policies` of `session`, `interval`, `end`; `every` in minutes."""
+
+    name: str
+    url: str
+    branch: str
+    policies: tuple[str, ...]
+    every: int
+    default: bool
 
 @type_check_only
+@dataclass(frozen=True)
 class Stored:
+    """An epic (or chat) a target holds; `key` is `<machine>/<workspace>/<epic>`.
+
+    `epic` is a chat's name where `chat`; `here` whether the daemon's machine holds it.
+    """
+
+    key: str
+    machine: str
+    workspace: str
+    epic: str
+    flow: str
+    task: str
+    began: str
+    ended: str
+    how: str
+    head: str
     chat: bool
+    here: bool
 
 @type_check_only
 class Daemons:
@@ -967,12 +1366,6 @@ class Daemons:
             LookupError: A host the config does not name.
             OSError: The config cannot be read or the file written.
         """
-
-@type_check_only
-class Profile:
-    name: str
-    aliases: tuple[str, ...]
-    efforts: tuple[str, ...]
 
 @type_check_only
 class Line(NamedTuple):
@@ -1018,32 +1411,52 @@ class EnvSpec:
     """`str()` is the text `-e` takes after `<role>=`; `provider` is `""` for this machine."""
 
     role: str
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     workdir: PurePosixPath
 
 @type_check_only
 class Provider:
+    """An account as the daemon lists it.
+
+    `sets` names the variables it sets, never their values; `made` is `""` for the
+    machine's own sign-in; `models` and `asked` are what `Accounts.models` and
+    `Accounts.asked` said when it was listed; `serves` is `Accounts.serves`; `usable` is
+    whether a turn of its harness runs under it, as the harness's driver says, and always
+    true for the machine's own sign-in.
+    """
+
     cli: str
     name: str
     way: str
-    env: Mapping[str, str]
-    args: tuple[str, ...]
+    sets: tuple[str, ...]
     made: str
-    @property
-    def at(self) -> Path: ...
+    models: tuple[str, ...]
+    asked: str
+    serves: tuple[str, ...]
+    usable: bool
 
 @type_check_only
 class Way:
-    """`argv` is the way's sign-in command, empty for none."""
+    """One way into a backend.
+
+    `terminal` is whether the way runs the backend's own sign-in, which only a terminal can
+    make and `Accounts.make` refuses.
+    """
 
     name: str
     about: str
-    argv: tuple[str, ...]
-    asks: tuple[Any, ...]
-    sets: tuple[tuple[str, str], ...]
-    args: tuple[str, ...]
-    stdin: str
+    terminal: bool
+    asks: tuple[Asked, ...]
+
+@type_check_only
+class Asked:
+    """One variable a way asks for; `fixed` is its value left unanswered, `""` where required."""
+
+    env: str
+    about: str
+    secret: bool
+    fixed: str
 
 @type_check_only
 class Model:
@@ -1051,7 +1464,6 @@ class Model:
 
     name: str
     efforts: tuple[str, ...]
-    swarms: bool
 
 @type_check_only
 class Nous:
@@ -1089,43 +1501,12 @@ class Strategy:
     about: str
 
 @type_check_only
-class Member:
-    name: str
-    weight: int
-    busy: int
-    latency: float
-    tokens: int
-    price: float | None
-    cooling: bool
-
-@type_check_only
 class Offer:
     """`whose` is a flowverse, `local` or `user`; `name` is the text `-f` takes."""
 
     whose: str
     name: str
     about: str
-
-@type_check_only
-class Declaration:
-    """`params` is the flow's `FlowParams` type; `agent`, `env` and `pool` look a role up.
-
-    `pools` holds one `PoolRole` per pool role; `PoolRole.env` is the pool's environment
-    type as an environment role of the pool's name.
-    """
-
-    name: str
-    ref: str
-    description: str | None
-    hidden: bool
-    resumable: bool
-    agents: tuple[AgentRole, ...]
-    envs: tuple[EnvRole, ...]
-    params: type[FlowParams]
-    pools: tuple[PoolRole, ...]
-    def agent(self, name: str) -> AgentRole | None: ...
-    def env(self, name: str) -> EnvRole | None: ...
-    def pool(self, name: str) -> PoolRole | None: ...
 
 @type_check_only
 class AgentRole:
@@ -1140,38 +1521,67 @@ class AgentRole:
     grant: Any
 
 @type_check_only
-class EnvRole:
+class Declared:
+    """A flow as `flows.get` answers it: what it declares, and what the workspace last set.
+
+    `params` is its params as a JSON Schema; `resumes` whether an epic of it in the workspace
+    is to be picked up now; `resumed` the epic `resume=True` chooses, by name (`""` for
+    none), which `Epics.standing` may yet say stands in the way (`barred`); `remembered`
+    what the workspace last set it up with: `agents`,
+    `envs`, `params`, `budget`, `profile_flow`, `profile_environment` and `backup`. A pool
+    role is one of `envs`, its `pool` true.
+    """
+
     name: str
-    declared: type
-    required: bool
-    auto: bool
-    capabilities: frozenset[type]
-    cpu_count: int
-    memory: int
-    gpu_count: int
-    gpu_memory: int
-    image: str
-    grant: Any
-    resources: bool
-    backend: EnvBackendKind | None
+    ref: str
+    description: str
+    resumable: bool
+    resumes: bool
+    resumed: str
+    agents: tuple[DeclaredAgent, ...]
+    envs: tuple[DeclaredEnv, ...]
+    params: dict[str, Any]
+    remembered: dict[str, Any]
 
 @type_check_only
-class PoolRole:
+class DeclaredAgent:
+    """`harness` is `""` for any; `clis` those installed on the daemon's machine that fill it.
+
+    `permission` holds `preset`, `network` and `granular`.
+    """
+
     name: str
-    declared: Any
     required: bool
-    env: EnvRole
-    max_cpu_count: int | None
-    total_cpu_count: int | None
-    max_memory: int | None
-    total_memory: int | None
-    max_gpu_count: int | None
-    total_gpu_count: int | None
-    max_gpu_memory: int | None
+    auto: bool
+    harness: str
+    permission: dict[str, Any]
+    skills: tuple[str, ...]
+    clis: tuple[str, ...]
+
+@type_check_only
+class DeclaredEnv:
+    """`driver` is `""` for any; the `max_*` and `total_*` limits are a pool's, else `None`."""
+
+    name: str
+    required: bool
+    auto: bool
+    cpu: Any
+    memory: Any
+    gpu: Any
+    image: Any
+    pool: bool
+    max_cpu: Any
+    total_cpu: Any
+    max_memory: Any
+    total_memory: Any
+    max_gpu: Any
+    total_gpu: Any
+    max_gpu_memory: Any
+    driver: str
 
 @type_check_only
 class LiveCall:
-    """`depth` is 1 for the epic's flow; `since` is in monotonic seconds; `id` 0 for none."""
+    """`depth` is 1 for the epic's flow; `since` the daemon's monotonic seconds; `id` 0 for none."""
 
     ref: str
     name: str
@@ -1184,65 +1594,97 @@ class LiveCall:
 
 @type_check_only
 class Flowverse:
-    """`url` is `""` for `local` and `user`."""
+    """`url` is credential-free, and `""` for `local` and `user`.
+
+    `error` is why it lists no flow -- no `hmz.toml` at its root, or one of another type --
+    and `""` for none. `source` is `git`, `archive` (an `https://` archive) or `local` (a
+    directory or archive on the daemon's machine). `origin` is `builtin` for `official`,
+    `workspace` for one a ref to a flowverse in the workspace's `.hmz/flows` names, and `user` for
+    any other: a ref to a flowverse in the user's flows, `add`'s or hand-written alike, or one
+    nothing names any more. Both are `""` for `local` and `user`, and `source` for one nothing
+    names any more.
+    """
 
     name: str
     url: str
-    at: Path
     fetched: bool
     fixed: bool
+    error: str
+    source: str
+    origin: str
 
 @type_check_only
 class Index(NamedTuple):
+    """`error` is why it lists nothing, `""` for none."""
+
     verse: str
-    releases: tuple[Release, ...]
+    flows: tuple[Listed, ...]
     skipped: tuple[Skipped, ...]
-    def flows(self) -> list[str]: ...
-    def versions(self, flow: str) -> list[Release]: ...
-    def release(self, flow: str, version: str) -> Release | None: ...
-    def newest(self, flow: str, spec: str = "") -> Release | None: ...
+    error: str
+    def find(self, flow: str) -> Listed | None: ...
 
 @type_check_only
-class Release:
+class Listed:
+    """A flow a flowverse lists: `kind` is `flow` for one it holds, `ref` for one it points at.
+
+    `url` is credential-free; `path` the directory of the flowverse it is in, `""` for a
+    ref to a flow. `versions` are the `v<semver>` versions newest first, then the rest; a
+    ref to a flow at `#<dir>` without `@<ref>` has no tag `<other>-v<semver>` of another directory.
+    `entries` are the entry points its `hmz.toml` declares, by key: always for a flow it
+    holds, and for a ref to a flow only where its default version is on the daemon's machine
+    already, `()` otherwise.
+    """
+
+    id: str
+    kind: str
     name: str
-    version: str
     description: str
-    repo: str
+    url: str
+    path: str
+    versions: tuple[Version, ...]
+    chosen: str
+    entries: tuple[Entry, ...]
+    def version(self, said: str) -> Version | None: ...
+    def default(self) -> Version | None: ...
+
+@type_check_only
+class Entry:
+    """An entry point, called `<id>:<key>`; `name` and `description` are `""` where undeclared."""
+
+    key: str
+    name: str
+    description: str
+
+@type_check_only
+class Version:
+    """`version` is a tag, the ref a ref to a flow names, or `current`.
+
+    `semver` is whether it is `v<semver>` or `<id>-v<semver>`; `commit` is `""` where unknown.
+    """
+
+    version: str
+    semver: bool
+    prerelease: bool
     ref: str
     commit: str
-    subdir: str
-    license: str
-    dependencies: dict[str, str]
-    owner: str
-    @property
-    def listed(self) -> str: ...
-    @property
-    def owned(self) -> str: ...
-    @property
-    def semver(self) -> Any: ...
-    @property
-    def url(self) -> str: ...
 
 @type_check_only
 class Installed:
-    """`skills` maps each skill URL the roles name to the skills fetched from it at install."""
+    """`skills` maps each skill URL the roles name to the skills fetched from it at install.
+
+    `version` is a tag, a ref or `current`; `commit` is `""` for what is no repository; `url`
+    is credential-free; `called` is the name it is offered under, which `install` and
+    `uninstall` take.
+    """
 
     verse: str
-    name: str
+    id: str
     version: str
     commit: str
-    repo: str
-    ref: str
-    subdir: str
-    dependencies: dict[str, str]
+    url: str
+    path: str
     skills: dict[str, list[str]]
-    owner: str
-    @property
-    def listed(self) -> str: ...
-    @property
-    def called(self) -> str: ...
-    @property
-    def at(self) -> Path: ...
+    called: str
 
 @type_check_only
 class Update(NamedTuple):
@@ -1250,13 +1692,64 @@ class Update(NamedTuple):
     version: str
 
 @type_check_only
+class Standing(NamedTuple):
+    """Whether one epic can be picked up now, as one reading of it says (`Epics.standing`).
+
+    `picks_up`: whether a run can pick it up now: nothing stands in its way and its run saved
+    progress.
+
+    `barred`: what stands in the way of picking it up now, in words, or `""`. Copied as
+    history, imported from what is not here (`Epics.foreign`), running or not known not to
+    be (`liveness`), saved progress that cannot be read whole, or picked up already, naming
+    the epic that did and the newest of its line, or, where more than one picked it up, each
+    of them -- or whether it was picked up that cannot be told, where its claim, or an epic
+    beside it, cannot be read. `""` also for an epic whose run saved no progress and that
+    nothing else stands in the way of, which a run started afresh is not stood in the way
+    of, and which `picks_up` tells apart; an epic of a resumable flow whose journal is not
+    there, or holds no line, has lost what it saved, which stands in the way.
+
+    `line`: the epics of its line, oldest first, each picked up by the next, as far as each
+    can be read and while one alone picked it up: at an epic two picked up -- as an older
+    Humanize let happen, and as an import going on from an epic another claimed does -- it
+    stops. The last is the one to pick up, where `barred` says nothing stands in its way.
+
+    `liveness`: `running`, `stopped` or `unknown`, whether its run is going, as its lock
+    says: running while its lock is held, stopped once it is free; where its lock cannot
+    say, as its record settles it, else `unknown`. Never read as ended.
+    """
+
+    picks_up: bool
+    barred: str
+    line: tuple[str, ...]
+    liveness: str
+
+@type_check_only
 class Skipped(NamedTuple):
+    """`at` is the entry's directory or archive on the daemon's machine."""
+
     at: Path
     why: str
 
 @type_check_only
 class Ran(tuple[Any, ...]):
-    """An epic as its record holds it, a named tuple; `ended` is `""` while going or abandoned."""
+    """An epic as the daemon reads it, a named tuple.
+
+    `at` is its directory on the daemon's machine; `ended` and `how` are `""` while going
+    or abandoned; `error` is the exception class of `hmz.flows` it ended with, by name, as
+    `Run.raised` reads one, `""` for none; `spent` is what each time it was opened spent
+    as its last figure says (its `usage` as it ended, else its last `spending`: as it
+    began, or as a turn of it last began or ended), or `None` where none says one: its
+    `output_tokens` and `seconds` summed over those that say them, and its `cost`, in US
+    dollars, only where every time it was opened says one -- a figure says no cost
+    while a turn of it is under way, nor once it has spent what could not be priced --
+    so that one without `cost` spent what is not known; `spent_before` is what its line
+    spent before it, in US dollars, as its `began` says (`0.0` for an epic that picked
+    none up, `None` for one that picked one up without counting it); `backed` is as
+    `Backups.state` says it; `unread` says why not every session it opened can be read --
+    a record of it that cannot be read whole, or a line of one opening a session or
+    calling a flow that is not one, or that the daemon says nothing of it -- `""` for
+    none: `sessions` are then those that could be read.
+    """
 
     at: Path
     flow: str
@@ -1276,6 +1769,12 @@ class Ran(tuple[Any, ...]):
     picked_up: str
     profile_flow: bool
     profile_environment: bool
+    spent: dict[str, Any] | None
+    backup: tuple[str, ...]
+    backed: dict[str, dict[str, Any]]
+    error: str
+    spent_before: float | None
+    unread: str
     @property
     def name(self) -> str: ...
 
@@ -1318,27 +1817,60 @@ class Session:
 
 @type_check_only
 class Timeline:
-    """One epic laid out as the daemon's `runs.timeline` answers it; no member is API."""
+    """One epic laid out as the daemon's `runs.timeline` answers it."""
+
+    document: dict[str, Any]
+    def span(self, ident: int | str) -> dict[str, Any]:
+        """One span of this layout, whole.
+
+        Raises:
+            Refused: No such span (code 404), or the epic laid out again since (code 409).
+        """
 
 @type_check_only
+@dataclass(frozen=True)
 class Runtime:
-    """A runtime's backend fields, `at`, and `held()`, its fields as a mapping."""
+    """A runtime as the daemon lists it: the same record whatever its driver.
 
+    `config` is its settings as its driver's `Config` reads them, but its name, every field
+    as JSON holds it; `made` is its config's `made` -- `"typed"`, or `"imported"` by a
+    driver's `discover` -- or `""` for a driver that keeps none.
+    """
+
+    driver: str
+    name: str
+    config: dict[str, Any]
+    workdir: str = ""
+    fallback: tuple[str, ...] = ()
     @property
-    def at(self) -> Path: ...
-    def held(self) -> dict[str, Any]: ...
+    def made(self) -> str: ...
 
 @type_check_only
-class SSHRuntime(Runtime): ...
+@dataclass(frozen=True)
+class RuntimeDriver:
+    """An env driver a runtime may be saved for.
+
+    `schema` is the JSON Schema of its `Config`, field hints (`label`, `order`, `secret`,
+    `file`, `textarea`, `advanced`) in it, or None where its host could not say; `said` is
+    everything the daemon answered of it.
+    """
+
+    id: str
+    name: str
+    description: str
+    source: str
+    schema: dict[str, Any] | None
+    discovers: bool
+    said: dict[str, Any]
 
 @type_check_only
-class SSHHost:
-    alias: str
-    host: str
-    user: str
-    port: int
-    identity_files: tuple[str, ...]
-    proxy_jump: str
+@dataclass(frozen=True)
+class Discovered:
+    """A runtime a driver found; `saved` is whether one of its name is saved already."""
+
+    name: str
+    config: dict[str, Any]
+    saved: bool
 
 @type_check_only
 @dataclass(frozen=True)
@@ -1355,6 +1887,20 @@ class Checked:
     version: str
     short: tuple[str, ...]
     nodes: tuple[str, ...]
+
+@type_check_only
+@dataclass(frozen=True)
+class StrictCostCaps:
+    """Whether strict cost caps are in effect, and which layer of the settings decided it.
+
+    `on` is the machine's `strict_cost_caps` setting as a run reads it. `by` is
+    `"settings"` where `settings.toml` says `true` or `false`, and `"default"` where it
+    says neither; a distribution of hmz may decide it in a layer of its own and name
+    that layer instead, such as the path of a policy file, so `by` is any non-empty text.
+    """
+
+    on: bool
+    by: str
 
 @type_check_only
 @dataclass(frozen=True)

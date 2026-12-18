@@ -8,6 +8,8 @@ it drives the real CLI. It answers a prompt as a model would be asked to:
 - `fail: <words>` fails the turn saying the words;
 - `/goal <words>` answers `goal met: <words>`;
 - `silent` answers nothing;
+- a prompt beginning `cached: ` is answered as any other, but read 3 tokens from a cache as
+  well, which it reports beside the rest;
 - `tool: <name> <json>` starts the MCP server its `--mcp-config` names, lists its tools and
   calls `<name>` with the JSON, answering `tools: <names>; said: <what the tool said>`;
 - `run: <json>` runs each argv of the JSON list from its own shell's PATH, answering a JSON list
@@ -47,6 +49,9 @@ AGENT = f"claude/{MODEL}"
 
 #: The output tokens every turn of the stand-in reports.
 TOKENS = 7
+
+#: What `priced` lists the stand-in's model at, in US dollars per million tokens.
+RATES = {"input": 1.0, "output": 2.0}
 
 CLAUDE = r"""
 import datetime, json, os, pathlib, re, sys, uuid
@@ -163,8 +168,11 @@ def answer(said):
     if schema:
         return json.dumps({"done": True, "notes": "reviewed"})
     if "Write" not in flags.get("--disallowedTools", "").split(","):
-        with pathlib.Path("landed.txt").open("a") as landed:
-            landed.write(said + "\n")
+        # Renamed into place whole: a test may read it as soon as it is there.
+        landed = pathlib.Path("landed.txt")
+        kept = landed.read_text() if landed.exists() else ""
+        pathlib.Path("landed.txt.part").write_text(kept + said + "\n")
+        pathlib.Path("landed.txt.part").replace(landed)
     return "did: " + said
 
 
@@ -186,6 +194,11 @@ for line in sys.stdin:
         sys.exit(1)
     spent["in"] += 10
     spent["out"] += TOKENS
+    cached = 3 if text.startswith("cached: ") else 0
+    spent["cached"] = spent.get("cached", 0) + cached
+    usage = {"input_tokens": 10, "output_tokens": TOKENS}
+    if cached:
+        usage["cache_read_input_tokens"] = cached
     # And what it answered, as Claude Code logs an answer: what a trace reads a turn out of.
     with transcript.open("a") as kept:
         kept.write(json.dumps({
@@ -195,12 +208,23 @@ for line in sys.stdin:
             "message": {"id": str(uuid.uuid4()), "model": model, "role": "assistant",
                         "content": [{"type": "text", "text": answered or " "}],
                         "usage": {"input_tokens": 10, "output_tokens": TOKENS}}}) + "\n")
-    out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
-         "content": [{"type": "text", "text": answered or " "}],
-         "usage": {"input_tokens": 10, "output_tokens": TOKENS}}})
+    # One request, said as Claude Code streams it where asked to: opened, written, and closed
+    # with what it came to, which is what says its spending exactly.
+    request = str(uuid.uuid4())
+    streams = "--include-partial-messages" in flags
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_start", "message": {
+             "id": request, "model": model,
+             "usage": {"input_tokens": 10, "output_tokens": 1}}}})
+    out({"type": "assistant", "message": {"id": request, "model": model,
+         "content": [{"type": "text", "text": answered or " "}], "usage": usage}})
+    if streams:
+        out({"type": "stream_event", "event": {"type": "message_delta",
+             "usage": {"output_tokens": TOKENS}}})
     out({"type": "result", "subtype": "success", "is_error": False, "session_id": session,
-         "result": answered, "modelUsage": {model: {"inputTokens": spent["in"],
-                                                     "outputTokens": spent["out"]}}})
+         "result": answered, "modelUsage": {model: {
+             "inputTokens": spent["in"], "outputTokens": spent["out"],
+             **({"cacheReadInputTokens": spent["cached"]} if spent["cached"] else {})}}})
 """.replace("TOKENS", str(TOKENS))
 
 
@@ -230,6 +254,33 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return project
 
 
+def priced(*models: str) -> None:
+    """Prices models on the price list kept on this machine, as a fetch keeps it, at `RATES`.
+
+    So that what a run of them spends is known: a model nobody lists spends what is not
+    known, which no cost cap holds, nor a line of epics carries.
+
+    Args:
+      models: The models, the stand-in's own where none is named.
+    """
+    from hmz.coganchor import prices
+
+    kept = prices.where()
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    listed = {"provider": "anthropic", "name": "", "per_million": RATES}
+    kept.write_text(
+        json.dumps(
+            {
+                "source": "",
+                "etag": "",
+                "fetched": 0,
+                "date": "2026-12-01",
+                "models": dict.fromkeys(models or (MODEL,), listed),
+            }
+        )
+    )
+
+
 def started(tmp_path: Path) -> list[dict[str, Any]]:
     """Every start of the stand-in `claude` under `tmp_path`, oldest first."""
     log = tmp_path / "claude" / "standin.log"
@@ -243,13 +294,52 @@ def write_flow(under: Path, name: str, source: str) -> str:
     at = under / name
     at.mkdir(parents=True)
     (at / "__init__.py").write_text(source)
+    declare(at, source)
     return str(at)
 
 
-def hmz_exec(*argv: str) -> subprocess.CompletedProcess[str]:
-    """Runs `hmz exec` as a program, in the working directory, and answers with how it went."""
+def declare(at: Path, source: str, id_: str = "") -> None:
+    """Writes the `hmz.toml` of a flow whose `__init__.py` is `source`.
+
+    One entry point per function `source` decorates with `@flow`, keyed by the name `@flow`
+    gives it and described by the first line of its docstring; the flow's id is its
+    directory's name unless one is given.
+    """
+    import ast
+
+    keys: list[tuple[str, str]] = []
+    lines: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+            continue
+        for decorator in node.decorator_list:
+            called = decorator.func if isinstance(decorator, ast.Call) else decorator
+            if not (isinstance(called, ast.Name) and called.id == "flow"):
+                continue
+            named = [
+                one.value.value
+                for one in getattr(decorator, "keywords", [])
+                if one.arg == "name" and isinstance(one.value, ast.Constant)
+            ]
+            keys.append((str(named[0]) if named else node.name, node.name))
+            doc = (ast.get_docstring(node) or "").strip().splitlines()
+            lines.append(doc[0].strip() if doc else "")
+    said = (
+        f'format = "0"\ntype = "flow"\nid = "{id_ or at.name}"\n'
+        f'name = "{id_ or at.name}"\n'
+    )
+    said += "".join(
+        f'\n[entries."{key}"]\nfunction = "__init__:{attr}"\n'
+        + (f"description = {json.dumps(line)}\n" if line else "")
+        for (key, attr), line in zip(keys, lines, strict=True)
+    )
+    (at / "hmz.toml").write_text(said)
+
+
+def hmz_run(*argv: str) -> subprocess.CompletedProcess[str]:
+    """Runs `hmz run` as a program, in the working directory, and answers with how it went."""
     return subprocess.run(
-        [sys.executable, "-m", "hmz", "exec", *argv],
+        [sys.executable, "-m", "hmz", "run", *argv],
         capture_output=True,
         text=True,
         stdin=subprocess.DEVNULL,

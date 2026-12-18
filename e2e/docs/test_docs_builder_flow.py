@@ -1,9 +1,9 @@
 """The pictures of `docs/builder/flow.md`: one flow of the project's own, named and run.
 
-The flow is the page's own, as the page prints it: a module `tidy` holding two flows, the one
-named after it and one inside it. It is put among the project's own flows, run with
-`hmz exec`, picked in the app's New epic and set up in the terminal. Run it by naming it:
-`uv run pytest e2e/docs/test_docs_builder_flow.py`.
+The flow is the page's own, as the page prints it: a flow `tidy` whose module holds two
+functions, declared as its entry points `main` and `once`. It is put among the project's own
+flows, run with `hmz run`, picked in the app's New epic and set up in the terminal. Run it by
+naming it: `uv run pytest e2e/docs/test_docs_builder_flow.py`.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import on, shows
 
@@ -75,8 +75,8 @@ async def tidy_once(
     return await coder.run(task, session=await coder.spawn())
 '''
 
-#: The same flow written wrong: its function does not take `ctx`.
-_WRONG = _TIDY.replace(", ctx: FlowContext\n) -> str:", "\n) -> str:", 1)
+#: The same flow without a positional task parameter.
+_WRONG = _TIDY.replace("task: str, *,", "*,", 1)
 
 #: What the agent says when told the task, and when told to read it again.
 _SAYS = {
@@ -109,17 +109,28 @@ _SAYS = {
 
 
 def _written(world: World, source: str = _TIDY) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/tidy/`, the project's only."""
+    """Writes the flow where the page says to: `.hmz/flows/tidy/`, the project's only.
+
+    Its `hmz.toml` declares the two entry points the page does, `main` and `once`.
+    """
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     (flows / "tidy").mkdir(parents=True)
-    (flows / "tidy" / "__init__.py").write_text(source.lstrip())
+    write_flow(
+        flows / "tidy",
+        source.lstrip(),
+        name="Tidy",
+        description="Do the task, then read it over and fix it.",
+        about={"once": "Do the task in one turn."},
+        main="tidy",
+        once="tidy_once",
+    )
 
 
 def _exec(flow: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         flow,
         "-a",
@@ -133,12 +144,12 @@ def _exec(flow: str) -> list[str]:
 def test_the_flow_runs_by_its_name(world: World) -> None:
     _written(world)
     world.says(_SAYS)
-    shots.cli(_exec("tidy"), f"{_PAGE}-exec")
+    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-exec")
 
 
 def test_a_flow_written_wrong_is_refused_saying_why(world: World) -> None:
     _written(world, _WRONG)
-    shots.cli(_exec("tidy"), f"{_PAGE}-wrong")
+    shots.cli(_exec("@local/tidy:main"), f"{_PAGE}-wrong")
 
 
 def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> None:
@@ -147,17 +158,17 @@ def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> N
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)
         picker.click()
-        flow = page.get_by_text("@local/tidy", exact=True)
+        flow = page.get_by_text("@local/tidy:main", exact=True)
         expect(flow).to_be_visible()
         expect(page.get_by_text("@local/tidy:once", exact=True)).to_be_visible()
         reel.web(page, hold=2.6, pointer=flow, click=True)
         flow.click()
-        expect(picker.locator("b")).to_have_text("@local/tidy")
+        expect(picker.locator("b")).to_have_text("@local/tidy:main")
         expect(view.get_by_role("spinbutton", name="rounds")).to_have_value("1")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=4, poster=True)
@@ -165,12 +176,12 @@ def test_the_app_offers_both_flows_and_asks_what_one_declares(world: World) -> N
 
 
 async def test_the_terminal_sets_the_flow_up_by_its_name(world: World) -> None:
-    from hmz.tui.flows import Flows
+    from hmz.tui.flows.menu import Flows
 
     _written(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow tidy", "enter")
+        await pilot.press(*"/flow @local/tidy:main", "enter")
         await on(pilot, Flows)
         await shows(pilot, "coder")
         await pilot.pause(0.5)

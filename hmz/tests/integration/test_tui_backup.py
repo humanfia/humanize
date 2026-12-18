@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config
+from hmz.places import config
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic, chats, epics, read
 from hmz.tui import Humanize
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Backing, Does, Epics, Targets
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.backups import Backing, Targets
+from hmz.tui.pick.epics import Does, Epics
 from hmz.tui.settings import Adjusts
 from hmz.tui.stored import Stored
 from tests.homes import QUIET
@@ -41,6 +42,7 @@ from tests.integration.doubles_tui import (
     stand_in,
     typed,
     until,
+    worked,
     wrapped,
 )
 
@@ -110,7 +112,7 @@ async def test_a_target_added_on_the_backup_page_is_written_to_settings(
         await pilot.click("#act-done")
 
         await on(pilot, Adjusts)
-        await shows(pilot, "lab ✔", "On epic end")
+        await wrapped(pilot, "lab ✔", "On epic end")
         await leaves(pilot)
         await shows(pilot, "1 backup target saved")
 
@@ -129,51 +131,48 @@ async def test_a_target_added_on_the_backup_page_is_written_to_settings(
     }
 
 
-async def test_flow_offers_the_defaults_and_starts_the_epic_on_the_targets_chosen(
+async def test_a_url_typed_with_a_sign_in_is_drawn_struck(workspace: Path) -> None:
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings backup")
+        await on(pilot, Adjusts)
+        await pilot.click("#act-add")
+        await on(pilot, Backing)
+        await onto(pilot, "name")
+        await pilot.press(*"lab", "enter")
+        await pilot.press(*"https://you:sekrit@example.com/epics.git", "enter")
+        await pilot.click("#act-done")
+
+        await on(pilot, Adjusts)
+        await shows(pilot, "https://***@example.com/epics.git")
+        await leaves(pilot)
+        await shows(pilot, "1 backup target saved")
+
+    saved = tomllib.loads((config() / "settings.toml").read_text())["backup"]
+    assert saved["targets"][0]["url"] == "https://you:sekrit@example.com/epics.git"
+
+
+async def test_a_flow_turned_to_opens_on_what_it_was_remembered_with(
     workspace: Path, tmp_path: Path
 ) -> None:
-    lab, spare = _bare(tmp_path, "lab"), _bare(tmp_path, "spare")
+    signed = "https://you:sekrit@example.com/epics.git"
     _targets(
-        {"name": "lab", "url": str(lab), "policies": ["end"]},
-        {"name": "spare", "url": str(spare), "policies": ["end"]},
+        {"name": "lab", "url": str(_bare(tmp_path, "lab"))},
+        {"name": "spare", "url": signed},
         defaults=("lab",),
     )
+    Hmz().settings.remember("goal", {}, backup=["spare"], profile_environment=True)
     own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:
         await set_up_own_flow(pilot)
         await typed(pilot, "/flow")
         await on(pilot, Flows)
-        await opens(pilot, OWN)
-        await shows(pilot, "where each epic is backed up (the defaults)")
+        await opens(pilot, "goal")
+        await shows(pilot, "where each epic is backed up", "spare")
 
         await opens(pilot, "\x1ebackup")
         await on(pilot, Targets)
-        await picks(pilot, "spare", "on")
-        await pilot.click("#act-done")
-        await on(pilot, Flows)
-        await shows(pilot, "lab, spare")
-        await leaves(pilot)
-
-        # A flow, which a chat is not: its epic goes where the flow menu said.
-        await typed(pilot, f"${OWN} hello")
-        await shows(pilot, "Flow done")
-        await until(pilot, lambda: _ended(workspace), "the epic to end")
-
-    assert Hmz().backups.wait(60)
-    (epic,) = epics(workspace)
-    ran = read(epic)
-    assert ran is not None
-    assert ran.backup == ("lab", "spare")
-    assert _log(lab) == [f"Back up epic {epic.name} (end)"]
-    assert _log(spare) == [f"Back up epic {epic.name} (end)"]
-    # Remembered for the flow here, and opened on next time.
-    assert Hmz().settings.backup(OWN) == ("lab", "spare")
-    async with Humanize().run_test(size=SIZE) as pilot:
-        await opened(pilot)
-        await typed(pilot, "/flow")
-        await on(pilot, Flows)
-        await opens(pilot, OWN)
-        await shows(pilot, "lab, spare")
+        await shows(pilot, "https://***@example.com/epics.git")
 
 
 async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
@@ -189,6 +188,8 @@ async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
         await gives_a_budget(pilot)
         await leaves(pilot)
         await shows(pilot, f"◉ {RUNS}")
+        # Shown as soon as it is held here; written down on the daemon a moment after.
+        await worked(pilot, "sets-up")
 
     assert Hmz().settings.profile_environment("goal")
     assert Hmz().settings.backup("goal") is None

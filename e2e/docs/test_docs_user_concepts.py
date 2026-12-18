@@ -15,7 +15,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -34,7 +34,7 @@ def test_a_flow_is_set_up_in_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new?flow=rlar")
         view = page.locator("[data-hmz=new-epic]")
-        expect(view.locator("[data-hmz=flow-picker] b")).to_have_text("rlar")
+        expect(view.locator("[data-hmz=start] [data-hmz=flow] b")).to_have_text("rlar")
         expect(view.get_by_text("reviewer", exact=True)).to_be_visible()
         expect(view.get_by_text("Asking…")).to_have_count(0)
         view.get_by_label("Most it may cost, in dollars").fill("5")
@@ -63,7 +63,7 @@ def test_a_flow_is_run_from_the_command_line(world: World) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "rlar",
             "-a",

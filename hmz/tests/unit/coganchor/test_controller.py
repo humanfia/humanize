@@ -9,12 +9,14 @@ import json
 import os
 import signal
 import subprocess
+from concurrent.futures import Future
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.coganchor import binary, controller
+from hmz.reach import ssh
 from hmz.rpc import RpcError
 from tests.homes import setting
 
@@ -89,11 +91,11 @@ class Dialer:
 
 
 def answers(**by_method: Any) -> Callable[[FakePeer, str, dict[str, Any]], Any]:
-    """Answers each method as given, a callable being called; `session.hello` as 1.0.0."""
+    """Answer `session.hello` with the current protocol and other methods as given."""
 
     def answer(peer: FakePeer, method: str, params: dict[str, Any]) -> Any:
         if method == "session.hello":
-            return {"version": "x", "protocol": "1.0.0", "pid": 7}
+            return {"version": "x", "protocol": controller.PROTOCOL, "pid": 7}
         said = by_method.get(method.replace(".", "_"), {})
         return said(peer, params) if callable(said) else said
 
@@ -109,7 +111,7 @@ def test_says_hello_with_its_protocol_and_kind() -> None:
     held, dial = opened()
     assert dial.peer.calls[0] == (
         "session.hello",
-        {"protocol": "1.0.0", "client": {"name": "test", "kind": "daemon"}},
+        {"protocol": "2.3.0", "client": {"name": "test", "kind": "daemon"}},
     )
     assert held.hello["pid"] == 7
 
@@ -223,6 +225,66 @@ def test_a_dropped_session_is_opened_again_on_the_next_call() -> None:
     assert dial.peer.calls[0][0] == "session.hello"
 
 
+def numbered(peer: FakePeer, _: dict[str, Any]) -> dict[str, Any]:
+    """`callbacks.open` answered `callbacks-<n>`, counted from 1 on each session.
+
+    Each session stands for a controller started anew, which names its handles from 1 again.
+    """
+    opened = sum(method == "callbacks.open" for method, _ in peer.calls)
+    return {"callbacks": f"callbacks-{opened}"}
+
+
+def called(peer: FakePeer, handle: str) -> str:
+    """The line a `callbacks.call` of `handle` that came on `peer` is answered with."""
+    answered: Future[dict[str, Any]] = Future()
+    peer.serve(
+        SimpleNamespace(
+            id=1,
+            method="callbacks.call",
+            params={
+                "callbacks": handle,
+                "turn": "turn-1",
+                "kind": "hook",
+                "line": "{}",
+            },
+            answer=answered.set_result,
+            fail=answered.set_exception,
+        )
+    )
+    return answered.result(timeout=10)["line"]
+
+
+def test_a_handle_name_given_again_is_answered_on_its_own_session() -> None:
+    held, dial = opened(callbacks_open=numbered)
+    stale = held.serving(lambda kind, line: "stale")
+    assert stale.handle() == "callbacks-1"
+    first = dial.peer
+    first.close()
+    live = held.serving(lambda kind, line: "live")
+    assert live.handle() == "callbacks-1"
+
+    assert stale.handle() == "callbacks-2"
+
+    assert called(dial.peer, "callbacks-1") == "live"
+    with pytest.raises(RpcError) as refused:
+        called(first, "callbacks-1")
+    assert refused.value.code == 404
+
+
+def test_closing_a_stale_handle_leaves_the_live_one_of_its_name() -> None:
+    held, dial = opened(callbacks_open=numbered)
+    stale = held.serving(lambda kind, line: "stale")
+    stale.handle()
+    dial.peer.close()
+    live = held.serving(lambda kind, line: "live")
+    live.handle()
+
+    stale.close()
+
+    assert called(dial.peer, "callbacks-1") == "live"
+    assert ("callbacks.close", {"callbacks": "callbacks-1"}) not in dial.peer.calls
+
+
 def test_procs_run_is_shaped_as_subprocess_run() -> None:
     held, dial = opened(
         procs_run={"exit_code": 3, "stdout": b64(b"out"), "stderr": b64(b"err")}
@@ -263,6 +325,21 @@ def test_a_turn_reads_as_a_popen() -> None:
             "env": {"A": "1"},
         },
     )
+
+
+def test_a_launch_the_controller_refuses_fails_to_start_as_a_command_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.launch import Launch, popen
+
+    def refused(peer: FakePeer, _: dict[str, Any]) -> RpcError:
+        return RpcError(503, "box cannot be reached: no route")
+
+    held, _ = opened(turns_start=refused)
+    monkeypatch.setattr(controller, "shared", lambda: held)
+    with pytest.raises(OSError, match="box cannot be reached") as raised:
+        popen(Launch(["claude"], cog={"harness": "claude"}))
+    assert isinstance(raised.value.__cause__, RpcError)
 
 
 def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
@@ -434,10 +511,12 @@ def test_ensure_starts_one_where_none_runs(
     assert starts.told == [b'{"ice_servers": []}\n']
 
 
-def test_ensure_hands_on_the_settings(tmp_path: Path, starts: type[FakeStart]) -> None:
+def test_ensure_hands_on_the_settings(
+    tmp_path: Path, starts: type[FakeStart], monkeypatch: pytest.MonkeyPatch
+) -> None:
     servers = [{"urls": "stun:stun.example:3478"}]
     setting("ice_servers", value=servers)
-    setting("ssh_reuse", value=False)
+    monkeypatch.setattr(ssh, "reused", lambda: False)
     controller.ensure(tmp_path)
     assert starts.lines[0][1:3] == ["--no-ssh-reuse", "controller"]
     assert json.loads(starts.told[0]) == {"ice_servers": servers}

@@ -1,127 +1,127 @@
 {
  "entries": [
   {
-   "wants": "summary of the command group `hmz skills`: install, list and remove the hmz skill, which teaches a harness to use the hmz command line; say 'the hmz skill', no backticks; must name what the skill is for",
+   "wants": "summary of the command group `hmz skill`: install, list and remove the hmz skill, which teaches a harness to use the hmz command line; say 'the hmz skill', no backticks; must name what the skill is for",
    "where": "command summary in a --help listing",
    "text": "install, list and remove the hmz skill for using the CLI"
   },
   {
-   "wants": "paragraph for `hmz skills`: the hmz skill is a `SKILL.md` that tells a harness how to use the `hmz` command line; hmz installs no other skill and changes none of yours; keep the backticks; AT MOST 28 WORDS",
+   "wants": "paragraph for `hmz skill`: the hmz skill is a `SKILL.md` that tells a harness how to use the `hmz` command line; hmz installs no other skill and changes none of yours; keep the backticks; AT MOST 28 WORDS",
    "where": "paragraph of --help; at most 28 words in all, count them",
    "text": "The hmz skill is a `SKILL.md` telling a harness how to use the `hmz` command line. `hmz` installs no other skill and changes none of yours."
   },
   {
-   "wants": "summary of `hmz skills add`: write the hmz skill into the user-level skills folder of each installed harness",
+   "wants": "summary of `hmz skill add`: write the hmz skill into the user-level skills folder of each installed harness",
    "where": "command summary in a --help listing",
    "text": "write the hmz skill into each installed harness's skills folder"
   },
   {
-   "wants": "paragraph for `hmz skills add`: writes the folder `hmz` into the user-level skills folder of every installed harness, or of those named; running it again replaces it; a skill named hmz that hmz did not write is never replaced; keep the backticks; AT MOST 28 WORDS",
+   "wants": "paragraph for `hmz skill add`: writes the folder `hmz` into the user-level skills folder of every installed harness, or of those named; running it again replaces it; a skill named hmz that hmz did not write is never replaced; keep the backticks; AT MOST 28 WORDS",
    "where": "paragraph of --help; at most 28 words in all, count them",
    "text": "Writes the folder `hmz` into the user-level skills folder of every installed harness, or those named. Running it again replaces it, unless `hmz` did not write it."
   },
   {
-   "wants": "summary of `hmz skills list`: show, per harness, where its user-level skills folder is and whether the hmz skill is installed there and current",
+   "wants": "summary of `hmz skill list`: show, per harness, where its user-level skills folder is and whether the hmz skill is installed there and current",
    "where": "command summary in a --help listing",
    "text": "show each harness's skills folder and the hmz skill's state"
   },
   {
-   "wants": "summary of `hmz skills remove`: remove the hmz skill that `hmz skills add` wrote; keep the backticks",
+   "wants": "summary of `hmz skill rm`: remove the hmz skill that `hmz skill add` wrote; keep the backticks",
    "where": "command summary in a --help listing",
-   "text": "remove the hmz skill that `hmz skills add` wrote"
+   "text": "remove the hmz skill that `hmz skill add` wrote"
   },
   {
-   "wants": "paragraph for `hmz skills remove`: removes the hmz skill wherever `hmz skills add` wrote it, or only from the harnesses named; asks first unless `--yes` is given; never removes a skill hmz did not write; keep the backticks; AT MOST 28 WORDS",
+   "wants": "paragraph for `hmz skill rm`: removes the hmz skill from every folder `hmz skill list` lists, or the places named; asks unless `--yes` is given; never removes a skill hmz did not write; keep the backticks",
    "where": "paragraph of --help; at most 28 words in all, count them",
-   "text": "Removes the hmz skill wherever `hmz skills add` wrote it, or from the harnesses named. Asks first unless `--yes` is given. Never removes a skill `hmz` did not write."
+   "text": "Removes the hmz skill from every folder `hmz skill list` lists, or the places named. Asks unless `--yes` is given; never removes a skill `hmz` did not write."
   },
   {
-   "wants": "summary of `hmz skills show`: print the `SKILL.md` that `hmz skills add` would write, without writing anything; keep the backticks",
+   "wants": "summary of `hmz skill show`: print the `SKILL.md` that `hmz skill add` would write, without writing anything; keep the backticks",
    "where": "command summary in a --help listing",
-   "text": "print the `SKILL.md` that `hmz skills add` would write"
+   "text": "print the `SKILL.md` that `hmz skill add` would write"
   },
   {
-   "wants": "the `--for HARNESS` option of `hmz skills add`: install for this harness only, by the name `hmz skills list` prints (for example claude or codex), whether or not it is installed; keep the backticks",
+   "wants": "the `--for HARNESS` option of `hmz skill add`: install for this harness only, by the name `hmz skill list` prints (for example claude or codex), whether or not it is installed; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "install for this harness only, by the name `hmz skills list` prints (such as claude or codex), whether or not it is installed"
+   "text": "install for this harness only, by the name `hmz skill list` prints (such as claude or codex), whether or not it is installed"
   },
   {
-   "wants": "the `--for HARNESS` option of `hmz skills list` and `hmz skills remove`: only this harness, by the name `hmz skills list` prints; keep the backticks",
+   "wants": "the `--for HARNESS` option of `hmz skill list` and `hmz skill rm`: only this harness, by the name `hmz skill list` prints; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "only this harness, by the name `hmz skills list` prints"
+   "text": "only this harness, by the name `hmz skill list` prints"
   },
   {
-   "wants": "the `--dir PATH` option of `hmz skills add`, `list` and `remove`: a skills folder to use instead of any harness's own; the skill is the folder `hmz` inside it; keep the backticks",
+   "wants": "the `--dir PATH` option of `hmz skill add`, `list` and `rm`: a skills folder to use, besides the folders of the harnesses `--for` names; without `--for`, no harness's own is used; the skill is the folder `hmz` inside it; keep the backticks",
    "where": "option description, lower case start, no full stop",
-   "text": "a skills folder to use instead of any harness's own; the skill is the folder `hmz` inside it"
+   "text": "a skills folder to use, besides the folders of the harnesses `--for` names; without `--for`, no harness's own is used; the skill is the folder `hmz` inside it"
   },
   {
-   "wants": "the `-y, --yes` option of `hmz skills remove`: remove without asking first",
+   "wants": "the `-y, --yes` option of `hmz skill rm`: remove without asking first",
    "where": "option description, lower case start, no full stop",
    "text": "remove without asking first"
   },
   {
-   "wants": "example `hmz skills add`: install the skill for every harness installed on this machine",
+   "wants": "example `hmz skill add`: install the skill for every harness installed on this machine",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "install the skill for every harness installed on this machine"
   },
   {
-   "wants": "example `hmz skills add --for claude --for codex`: install the skill for Claude Code and Codex only",
+   "wants": "example `hmz skill add --for claude --for codex`: install the skill for Claude Code and Codex only",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "install the skill for Claude Code and Codex only"
   },
   {
-   "wants": "example `hmz skills add --dir ~/.agents/skills`: install the skill into the skills folder several harnesses share",
+   "wants": "example `hmz skill add --dir ~/.agents/skills`: install the skill into the skills folder several harnesses share",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "install the skill into the skills folder several harnesses share"
   },
   {
-   "wants": "example `hmz skills list`: show where each harness keeps its skills and whether the hmz skill is there",
+   "wants": "example `hmz skill list`: show where each harness keeps its skills and whether the hmz skill is there",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "show where each harness keeps its skills and whether the hmz skill is there"
   },
   {
-   "wants": "example `hmz skills list --json | jq -r '.harnesses[] | select(.state == \"older\") | .harness'`: print the harnesses whose hmz skill was written by another version of hmz",
+   "wants": "example `hmz skill list --json | jq -r '.harnesses[] | select(.state == \"older\") | .harness'`: print the harnesses whose hmz skill was written by another version of hmz",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "print the harnesses whose hmz skill was written by another version of hmz"
   },
   {
-   "wants": "example `hmz skills remove`: remove the hmz skill from every harness, asking first",
+   "wants": "example `hmz skill rm`: remove the hmz skill from every harness, asking first",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "remove the hmz skill from every harness, asking first"
   },
   {
-   "wants": "example `hmz skills remove --for codex --yes`: remove the hmz skill from Codex without asking",
+   "wants": "example `hmz skill rm --for codex --yes`: remove the hmz skill from Codex without asking",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "remove the hmz skill from Codex without asking"
   },
   {
-   "wants": "example `hmz skills show`: print the skill without installing it",
+   "wants": "example `hmz skill show`: print the skill without installing it",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "print the skill without installing it"
   },
   {
-   "wants": "example `hmz skills show --json | jq -r '.files[].name'`: print the names of the files the skill is made of",
+   "wants": "example `hmz skill show --json | jq -r '.files[].name'`: print the names of the files the skill is made of",
    "where": "what an example command line does, lower case start, no full stop",
    "text": "print the names of the files the skill is made of"
   },
   {
-   "wants": "what `hmz skills add` prints: one line per skill written, naming the harness and the path of its `SKILL.md`; keep the backticks",
+   "wants": "what `hmz skill add` prints: one line per skill written, naming the harness and the path of its `SKILL.md`; keep the backticks",
    "where": "what the command prints without --json, one sentence",
    "text": "One line per skill written, naming the harness and the path of its `SKILL.md`."
   },
   {
-   "wants": "what `hmz skills list` prints: one line per harness: its name, its user-level skills folder, and whether the hmz skill there is current, older, not installed, or not written by hmz",
+   "wants": "what `hmz skill list` prints: one line per harness: its name, its user-level skills folder, and whether the hmz skill there is current, older, not installed, or not written by hmz",
    "where": "what the command prints without --json, one sentence",
    "text": "One line per harness: its name, its user-level skills folder, and whether the hmz skill there is current, older, not installed, or not written by hmz."
   },
   {
-   "wants": "what `hmz skills remove` prints: one line per skill removed, with its path",
+   "wants": "what `hmz skill rm` prints: one line per skill removed, with its path",
    "where": "what the command prints without --json, one sentence",
    "text": "One line per skill removed, with its path."
   },
   {
-   "wants": "what `hmz skills show` prints: the text of `SKILL.md` as it would be written; keep the backticks",
+   "wants": "what `hmz skill show` prints: the text of `SKILL.md` as it would be written; keep the backticks",
    "where": "what the command prints without --json, one sentence",
    "text": "The text of `SKILL.md` as it would be written."
   },
@@ -221,34 +221,34 @@
    "text": "the request was refused and the reason was printed"
   },
   {
-   "wants": "message of `hmz skills add`: the skill was installed for the harness {harness} at {path}; short, like 'Installed for {harness}: {path}'; keep {harness} and {path}",
+   "wants": "message of `hmz skill add`: the skill was installed for the harness {harness} at {path}; short, like 'Installed for {harness}: {path}'; keep {harness} and {path}",
    "where": "message printed by the command, one sentence, no full stop",
    "text": "Installed for {harness}: {path}"
   },
   {
-   "wants": "message of `hmz skills add --dir`: the skill was installed at {path}; short, like 'Installed: {path}'; keep {path}",
+   "wants": "message of `hmz skill add --dir`: the skill was installed at {path}; short, like 'Installed: {path}'; keep {path}",
    "where": "message printed by the command, one sentence, no full stop",
    "text": "Installed: {path}"
   },
   {
-   "wants": "message of `hmz skills remove`: the skill at {path} was removed; short, like 'Removed: {path}'; keep {path}",
+   "wants": "message of `hmz skill rm`: the skill at {path} was removed; short, like 'Removed: {path}'; keep {path}",
    "where": "message printed by the command, one sentence, no full stop",
    "text": "Removed: {path}"
   },
   {
-   "wants": "message of `hmz skills remove` when the hmz skill is installed nowhere it looked: there is no hmz skill to remove",
+   "wants": "message of `hmz skill rm` when the hmz skill is installed nowhere it looked: there is no hmz skill to remove",
    "where": "message printed by the command, one sentence",
    "text": "No hmz skill is installed."
   },
   {
-   "wants": "error of `hmz skills add` when no harness is installed on this machine: says so and tells the person to name a harness with `--for` or a folder with `--dir`; keep the backticks",
+   "wants": "error of `hmz skill add` when no harness is installed on this machine: says so and tells the person to name a harness with `--for` or a folder with `--dir`; keep the backticks",
    "where": "message printed by the command, one sentence or two",
    "text": "No harness is installed here. Name a harness with `--for` or a folder with `--dir`."
   },
   {
-   "wants": "error: there is no harness named {name}; tells the person `hmz skills list` prints the names; keep {name} and the backticks",
+   "wants": "error: there is no harness named {name}; tells the person `hmz skill list` prints the names; keep {name} and the backticks",
    "where": "message printed by the command, one sentence or two",
-   "text": "There is no harness named {name}. `hmz skills list` prints the names."
+   "text": "There is no harness named {name}. `hmz skill list` prints the names."
   },
   {
    "wants": "error: the harness {name} loads no skills from a folder of its own, so there is nowhere to install the skill for it; suggests giving a folder with `--dir`; keep {name} and the backticks",
@@ -261,12 +261,12 @@
    "text": "{path} holds a skill named hmz that hmz did not write, so it was left as it is."
   },
   {
-   "wants": "error of `hmz skills remove` run with nobody at a terminal to ask and without `--yes`: removing asks first, so run it again with `--yes`; keep the backticks",
+   "wants": "error of `hmz skill rm` run with nobody at a terminal to ask and without `--yes`: removing asks first, so run it again with `--yes`; keep the backticks",
    "where": "message printed by the command, one sentence or two",
    "text": "Removing asks first. Run it again with `--yes`."
   },
   {
-   "wants": "state word in the list of `hmz skills list` for a folder holding a skill named hmz that hmz did not write; two to four words, sentence case, like 'Not written by hmz'",
+   "wants": "state word in the list of `hmz skill list` for a folder holding a skill named hmz that hmz did not write; two to four words, sentence case, like 'Not written by hmz'",
    "where": "cell of a table printed in a terminal, beside the cells 'Current', 'Older' and 'Not installed'",
    "text": "Not written by hmz"
   },
@@ -306,14 +306,14 @@
    "text": "Conventions"
   },
   {
-   "wants": "convention: pass `--json` to any command to get exactly one JSON document on standard output and nothing else there; prefer it when a program reads the answer; keep the backticks",
+   "wants": "convention: pass `--json` to any command to get one JSON document on standard output and nothing else there, or one object a line where its `--help` says so; prefer it when a program reads the answer; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one or two sentences",
-   "text": "Pass `--json` to any command to get one JSON document on standard output and nothing else there. Prefer it when a program reads the answer."
+   "text": "Pass `--json` to any command to get one JSON document on standard output and nothing else there, or one object a line where its `--help` says so. Prefer it when a program reads the answer."
   },
   {
-   "wants": "convention: under `--json` a command that fails prints this document instead, and exits with a status other than 0 (the document is shown after the sentence, so end with a colon)",
+   "wants": "convention: under `--json`, a refusal, a daemon not reached or a command line found wrong once read prints this document (shown after the sentence) instead, and exits with a status other than 0, unless the command's `--help` says otherwise; ends with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "Under `--json`, a command that fails prints this document instead and exits with a status other than 0:"
+   "text": "Under `--json`, a refusal, a daemon not reached or a line found wrong once read prints this document instead, and exits with a status other than 0, unless the command's `--help` says otherwise:"
   },
   {
    "wants": "convention: `--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list; keep the backticks",
@@ -321,9 +321,9 @@
    "text": "`--daemon NAME` asks another daemon than this machine's, by the name it is kept under in the daemon list."
   },
   {
-   "wants": "sentence introducing the list of exit statuses every command ends with; ends with a colon",
+   "wants": "sentence introducing the list of exit statuses every command ends with, besides those a command's `--help` lists as its own; ends with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "Every command ends with one of these exit statuses:"
+   "text": "Every command ends with one of these exit statuses, or with one its `--help` lists as its own:"
   },
   {
    "wants": "sentence under the heading 'Commands' of the skill: each line below is one command's usage and what it does; run the command with `--help` for its options, examples and JSON fields; keep the backticks",
@@ -366,10 +366,19 @@
    "text": "List the runs and export one"
   },
   {
-   "wants": "convention, an exception to the ones before it: these commands only read and write files on this machine, so they ask no daemon, take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
+   "wants": "convention, an exception to the ones before it: these commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse; the commands follow the sentence, so end with a colon; keep the backticks",
    "where": "prose of a SKILL.md file read by an AI coding agent that is learning to use the hmz command line; one sentence ending with a colon",
-   "text": "These commands only read and write files on this machine, so they ask no daemon, take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+   "text": "These commands only read and write this user's files on this machine, so they take no `--daemon`, never exit with status 3, and exit with 1 when they refuse:"
+  },
+  {
+   "wants": "sentence before the conventions of the hmz skill: they hold for every command it lists but a group named alone, which prints its commands; the commands named in {commands} read their own line, and their `--help` says what each takes; keep {commands} and the backticks",
+   "where": "a sentence of the generated SKILL.md, before its list of conventions",
+   "text": "These hold for every command listed here but a group named alone, which prints its commands; {commands} read their own line, and their `--help` says what each takes."
+  },
+  {
+   "wants": "convention: a command line the parser refuses is a usage error on standard error, with status 2, under `--json` too; keep the backticks",
+   "where": "a line of the conventions of the generated SKILL.md",
+   "text": "A line the parser refuses is a usage error on standard error, with status 2, under `--json` too."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

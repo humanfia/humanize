@@ -15,7 +15,7 @@ Every epic records a trace by default. Flow calls come from the epic record, and
 
 Two profiling switches add sampling data to the trace:
 
-| Switch | Flag of `hmz exec` | What it adds |
+| Switch | Flag of `hmz run` | What it adds |
 | --- | --- | --- |
 | Profile flow | `--profile-flow` | Call stacks of the flow's Python code, sampled every 1 ms. Shows as a `python` process under the flow. |
 | Profile environment | `--profile-environment` | Programs the agents start, sampled every 50 ms. Each program shows as a process with one row per thread. |
@@ -44,17 +44,17 @@ On **New epic**, tick **Profile flow**, **Profile environment** or both, then st
 
 ### From the command line {#profile-from-the-command-line}
 
-Pass `--profile-flow` or `--profile-environment` to `hmz exec`:
+Pass `--profile-flow` or `--profile-environment` to `hmz run`:
 
 ```sh
-hmz exec -f rlar \
+hmz run -f rlar \
   -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
   -p budget.output_tokens=20000 \
   --profile-flow --profile-environment \
   "Add a discount code to checkout"
 ```
 
-![The output of hmz exec for a run started with both profiling flags](/shots/user-tracing-exec.svg)
+![The output of hmz run for a run started with both profiling flags](/shots/user-tracing-exec.svg)
 
 The terminal output does not change. The profiles are saved in the epic for you to read in Exomyth.
 
@@ -161,21 +161,21 @@ The flame view and slices table measure the selected stretch of time, or the vis
 
 ## Read a trace from the command line {#from-the-command-line}
 
-`hmz runs timeline NAME` prints what Exomyth draws: one line per process, and under it one line per track with its span count. `NAME` is the epic's name, as `hmz runs list` prints it.
+`hmz epic timeline NAME` prints what Exomyth draws: one line per process, and under it one line per track with its span count. `NAME` is the epic's name, as `hmz epic list` prints it.
 
 ```console
-$ hmz runs timeline 20261012T091500.123Z-1a2b3c --spans
-$ hmz runs span 20261012T091500.123Z-1a2b3c 42
+$ hmz epic timeline 20261012T091500.123Z-1a2b3c --spans
+$ hmz epic span 20261012T091500.123Z-1a2b3c 42
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runs timeline NAME` | Prints the processes and tracks, with start and end in seconds. |
+| `hmz epic timeline NAME` | Prints the processes and tracks, with start and end in seconds. |
 | `--spans` | Also prints every span under its track: id, start, duration, category, name. |
-| `hmz runs span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
-| `hmz runs trace NAME` | Prints each session and its actions in order, without the layout. |
+| `hmz epic span NAME ID` | Prints one span whole, with what it carried: a model call's prompt and answer, a tool call's input and output. |
+| `hmz epic trace NAME` | Prints each session and its actions in order, without the layout. |
 
-Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](/reference/cli#hmz-runs).
+Span ids hold for one layout of the timeline. While an epic runs, it is laid out again on each read; pass `--layout` with the `layout` of the timeline you read the id from, and the daemon refuses if it has changed. Add `--json` for the whole document. See [The hmz command](/reference/cli#hmz-epic).
 
 ## Export a Chrome trace
 
@@ -193,7 +193,7 @@ where, trace = epics.traced(epics.all()[-1])
 print(where)
 ```
 
-Each call writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. See [The Python SDK](/builder/sdk).
+The daemon gathers the trace and writes a timestamped file under `traces/` in the epic, keeping earlier exports intact. Pass `output=` to write it to a file of your own instead. See [The Python SDK](/builder/sdk).
 
 In the app, **Export** packs only the trace files the epic already has. It does not gather a new one.
 
@@ -204,7 +204,7 @@ Traces read session logs from `agy`, `claude`, `codex`, `dsh`, `grok`, `kimi`, `
 ## Good to know
 
 - Only epics have Exomyth. Chats do not.
-- The app and terminal remember the two profiling switches per flow and folder. `hmz exec` ignores those saved settings and profiles only when you pass the flags.
+- The app and terminal remember the two profiling switches per flow and folder. `hmz run` ignores those saved settings and profiles only when you pass the flags.
 - The flow profile is written when the epic ends. The environment profile is written as each program runs.
 - The environment profile holds only programs started after the epic began. A program already running when the epic starts, and anything that program starts later, is left out.
 - An unreadable agent log omits that agent without failing the trace.

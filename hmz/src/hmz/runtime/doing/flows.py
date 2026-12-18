@@ -26,6 +26,7 @@ if TYPE_CHECKING:
         Offer,
         Update,
     )
+    from hmz.runtime.flowing.manifest import Skipped
 
 __all__ = ["Flows", "Flowverses"]
 
@@ -57,7 +58,7 @@ class Flowverses:
             return verses.flowverses()
 
     def nearest(self) -> list[Flowverse]:
-        """The same places, in the order a flow's name is looked up in."""
+        """The places a bare name searches, in lookup order."""
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
 
@@ -71,19 +72,21 @@ class Flowverses:
             return verses.named(name)
 
     def add(self, url: str, name: str = "") -> Flowverse:
-        """Fetches an index, and offers what is installed out of it under a name.
+        """Names a flowverse with a ref to a flowverse in your own flows, and fetches it.
 
         Args:
-          url: A URL, a path, or `owner/repo` for one on GitHub.
-          name: What to keep it under, defaulting to the repository's own name.
+          url: `git+<url>[@<ref>][#<dir>]`, an archive's `https://` URL, or an absolute path
+            to a directory or an archive.
+          name: What to keep it under, defaulting to the name its URL ends in.
 
         Returns:
           The flowverse, fetched.
 
         Raises:
-          ValueError: If the name is taken, is one of the ones always there, or is not one a
-            directory may be called.
-          OSError: If it cannot be cloned or kept.
+          ValueError: If the URL is none of those, the name is taken, is one of the ones
+            always there, or is not one a directory may be called, or what is there is no
+            flowverse.
+          OSError: If it cannot be fetched or kept.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
@@ -101,7 +104,7 @@ class Flowverses:
 
         Raises:
           ValueError: If no place answers to that name, or it is one nothing fetches.
-          OSError: If git refused.
+          OSError: If git or the download refused.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
@@ -109,7 +112,7 @@ class Flowverses:
             return verses.fetch(name)
 
     def remove(self, name: str) -> bool:
-        """Takes one away: its index, and every flow installed out of it.
+        """Takes one away: the ref naming it, what was fetched, and every flow installed out of it.
 
         Args:
           name: What it is listed under.
@@ -145,14 +148,15 @@ class Flowverses:
             return offers(one)
 
     def index(self, name: str) -> Index:
-        """Every release one place's index lists, as it was last fetched.
+        """Every flow one place lists, with its versions, as it was last fetched.
 
         Args:
           name: The flowverse.
 
         Returns:
-          Its releases, newest first within each flow, and the manifests that did not read
-          with why. Nothing for a place that is not an index or has not been fetched.
+          Its flows by id, each with every version, what could not be listed with why, and
+          why it lists nothing where something is wrong with it. Nothing for a place that has
+          not been fetched.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing.index import index
@@ -160,26 +164,25 @@ class Flowverses:
             return index(name)
 
     def install(self, flow: str, version: str = "") -> list[Installed]:
-        """Installs one release of a flow out of its index, and what it needs.
+        """Installs one version of a flow a flowverse lists.
 
         Args:
-          flow: The name it is offered under once installed: `ralph_loop` or `alice/kernel` for
-            one of `official`'s, `@<flowverse>/<flow>` or `@<flowverse>/<user>/<flow>`
-            for one of another index's.
-          version: The release, or "" for the newest that is not a prerelease. Naming another
-            release of a flow that is installed switches it to that one.
+          flow: The name it is offered under once installed: `ralph_loop` for one of
+            `official`'s, `@<flowverse>/<id>` for one of another's.
+          version: The version, or "" for the newest `v<semver>` that is not a prerelease.
+            Naming another version of a flow that is installed switches it to that one.
 
         Returns:
-          What is installed now of each flow the install came to, the one asked for last.
+          What is installed now: the one flow.
 
         Raises:
-          ValueError: If that is no flow's name, the index lists no such release, or what it
-            needs cannot be had without a cycle or without breaking another installed flow.
-          OSError: If a repository cannot be fetched, or the flow cannot be copied.
+          ValueError: If that is no flow's name, the flowverse lists no such version, or the
+            version holds no flow of that id.
+          OSError: If a repository or archive cannot be fetched, or the flow cannot be copied.
         """
         with _within(self._workspace):
+            from hmz.model.verses import split
             from hmz.runtime.flowing.index import install
-            from hmz.runtime.flowing.verses import split
 
             return install(*split(flow), version)
 
@@ -193,24 +196,24 @@ class Flowverses:
           Whether there was one to take away.
 
         Raises:
-          ValueError: If that is no flow's name, or another installed flow needs it.
+          ValueError: If that is no flow's name.
           OSError: If it will not go.
         """
         with _within(self._workspace):
+            from hmz.model.verses import split
             from hmz.runtime.flowing.index import uninstall
-            from hmz.runtime.flowing.verses import split
 
             return uninstall(*split(flow))
 
     def installed(self) -> list[Installed]:
-        """Every flow installed out of an index, and the release each is at."""
+        """Every flow installed out of a flowverse, and the version each is at."""
         with _within(self._workspace):
             from hmz.runtime.flowing.index import installed
 
             return installed()
 
     def updates(self) -> list[Update]:
-        """Every installed flow its index lists a newer release of, as last fetched."""
+        """Every installed flow its flowverse lists a newer `v<semver>` version of."""
         with _within(self._workspace):
             from hmz.runtime.flowing.index import updates
 
@@ -228,12 +231,50 @@ class Flowverses:
 
         Returns:
           Whether there is anything of somebody's own in it, and False for one that is not a
-          clone at all -- there being no fetch to take anything away.
+          clone of a repository -- there being no fetch to take anything away.
         """
         with _within(self._workspace):
             from hmz.runtime.flowing import verses
 
-            return verses.edited(one.at)
+            return one.kind == "git" and verses.edited(one.at)
+
+    def problem(self, one: Flowverse) -> str:
+        """Why one lists nothing, or "": no `hmz.toml` at its root, one no flowverse's.
+
+        Args:
+          one: The flowverse.
+
+        Returns:
+          The reason in a line, "" for one not fetched yet and for your own two.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.problem(one)
+
+    def origin(self, one: Flowverse) -> str:
+        """Who named one: `builtin`, `workspace` or `user`, "" for your own two.
+
+        `builtin` for `official`, `workspace` for one a ref in this project's `.hmz/flows`
+        names, `user` for any other -- one in your own flows, `hmz flowverse add`'s or your own
+        hand's, and one nothing names any more.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.origin(one)
+
+    def skipped(self) -> list[Skipped]:
+        """Every ref to a flowverse of your own, or of this project's, that names no flowverse.
+
+        Returns:
+          Each with why: a name another names already, one always listed, or one that is no
+          directory's.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing import verses
+
+            return verses.skipped()
 
     def standing(self, one: Flowverse) -> str:
         """Which commit its clone stands at, which a fetch moves only where it brought something.
@@ -265,10 +306,9 @@ class Flowverses:
 
     def plain(self, url: str) -> str:
         """A URL with whatever was signed into it taken out, as it may be printed."""
-        with _within(self._workspace):
-            from hmz.runtime.flowing import verses
+        from hmz.model.verses import plain
 
-            return verses.plain(url)
+        return plain(url)
 
     def whence(self, one: Flowverse, nowhere: str = _NOWHERE) -> str:
         """Where a place came from, as it may be shown to somebody.
@@ -291,7 +331,8 @@ class Flowverses:
           token in the log of every job that ran it.
         """
         with _within(self._workspace):
-            from hmz.runtime.flowing.verses import MINE, plain, shown
+            from hmz.model.verses import MINE, plain
+            from hmz.runtime.flowing.verses import shown
 
             if one.name in MINE:
                 return f"your own flows in {shown(one.name)}"
@@ -322,6 +363,18 @@ class Flows:
 
             return found()
 
+    def skipped(self) -> list[tuple[str, Skipped]]:
+        """What looks like a flow where flows are kept and is not taken, and why.
+
+        Returns:
+          Each with the flowverse it is in: a directory or archive whose `hmz.toml` cannot be
+          read, is of a type not taken there, or repeats an id.
+        """
+        with _within(self._workspace):
+            from hmz.runtime.flowing.finding import skipped
+
+            return skipped()
+
     def find(self, named: str) -> str:
         """The file one flow is written in.
 
@@ -341,6 +394,13 @@ class Flows:
 
             return find(named)
 
+    def missing(self, named: str, *, own: bool) -> str:
+        """Why a name is missing in this workspace, as the runner reports it."""
+        with _within(self._workspace):
+            from hmz.runtime.flowing.finding import missing
+
+            return missing(named, own=own)
+
     def about(self, named: str) -> str:
         """The line a flow says about itself, and "" for one that says nothing."""
         with _within(self._workspace):
@@ -358,24 +418,27 @@ class Flows:
           named: The flow, by the name `-f` takes, a path, or a ref.
 
         Returns:
-          The declaration.
+          The declaration, named and described as its entry point is in the flow's
+          `hmz.toml` where it says.
 
         Raises:
           FlowException: If the flow cannot be loaded -- not there, not a ref, written wrong
             -- as the flow API names what went wrong.
         """
         with _within(self._workspace):
-            from hmz.runtime.flowing import resolved
+            from hmz.runtime.flowing import described
             from hmz.runtime.flowing.verses import spelled
 
-            return resolved(spelled(named)).describe()
+            return described(spelled(named))
 
     def resumes(self, named: str | os.PathLike[str]) -> bool:
         """Whether a flow says it can be picked up where the last run of it left off."""
         with _within(self._workspace):
             return self.declared(named).resumable
 
-    def fork(self, named: str, into: str | os.PathLike[str] | None = None) -> str:
+    def fork(
+        self, named: str, into: str | os.PathLike[str] | None = None
+    ) -> tuple[str, str]:
         """Copies a flow into this project's own flows, whole -- what it imports and all.
 
         Args:
@@ -383,11 +446,8 @@ class Flows:
           into: Where to put it, defaulting to this project's own flows.
 
         Returns:
-          The directory it was copied to, spelled as it was reached -- this project's own
-          flows are named from the project, so a copy that went there is named from there
-          too. The name it is offered under from now on is the one it already had, yours
-          being looked in first: `@theirs/rlar` forked is `@local/rlar`, which a bare
-          `rlar` means from then on.
+          The directory and qualified name of the copy. A custom destination has no
+          offered name and returns an empty string for it.
 
         Raises:
           ValueError: If nothing of that name is a flow, or there is already one of that
@@ -416,6 +476,6 @@ def _within(
     workspace: str | os.PathLike[str] | None,
 ) -> contextlib.AbstractContextManager[None]:
     """Where `here` is while flows are asked about: the workspace, where one was named."""
-    from hmz import working_in
+    from hmz.places import working_in
 
     return contextlib.nullcontext() if workspace is None else working_in(workspace)

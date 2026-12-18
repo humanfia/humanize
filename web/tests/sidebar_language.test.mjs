@@ -74,11 +74,11 @@ test('what is said before a chat is deleted, and why it has no worktree, say a w
 })
 
 test('a count is said with no plural form of its own, and the texts English tells apart by number are held', () => {
-  assert.equal(t('{n} flows have a newer release', { n: 1 }), '1 個流程有新版本')
+  assert.equal(t('{n} flows have a newer version', { n: 1 }), '1 個流程有新版本')
   assert.equal(t('{n} sessions', { n: 2 }), '2 個工作階段')
   document.documentElement.lang = 'en'
-  assert.equal(t('{n} flows have a newer release', { n: 1 }), '1 flow has a newer release')
-  assert.equal(t('{n} flows have a newer release', { n: 3 }), '3 flows have a newer release')
+  assert.equal(t('{n} flows have a newer version', { n: 1 }), '1 flow has a newer version')
+  assert.equal(t('{n} flows have a newer version', { n: 3 }), '3 flows have a newer version')
   assert.equal(t('{n} sessions', { n: 1 }), '1 session')
   assert.equal(t('{n} sessions', { n: 0 }), '0 sessions')
   assert.equal(t('None@@group'), 'None')

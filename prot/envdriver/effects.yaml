@@ -1,0 +1,111 @@
+# ${NAME} is an environment variable; ${TMPDIR} stands for its default (/tmp) where unset.
+# {source:name} is a value known only at run time: {arg:driver} and {arg:runtime} what a
+# driver passes `sharing.held`, {label:pid} the `humanize.pid` label of a machine it passes
+# `sharing.stale`, {arg:package} the directory holding a driver's hmz.toml and {arg:site} the
+# directory what it depends on is installed into -- as the process importing it finds them,
+# and as the bridge is started with them (PACKAGE, --site DIR) -- {rpc:source} the `source`
+# a driver's `discover` is given, {settings:runtimes} a runtime's endpoint, as settings.toml
+# keeps it, and {rpc:runtime} one `runtimes.check` is given unsaved.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in
+# whichever process imports a driver: each process of hmz's that opens environments of it --
+# the daemon and its flow runners, whose manifest prot/daemon/effects.yaml declares every one
+# of these as its own -- and the bridge (`python -Pm hmz.envdrivers.bridge`,
+# hmz-envdriver-bridge(1)), an exec:// target's {target:argv} in prot/coganchor/effects.yaml.
+# A driver has no process of its own. What a driver installed from elsewhere (user,
+# flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and is in
+# no manifest of hmz's; what Humanize's own drivers do is declared here (below). The bridge's
+# standard input and output carry those of its command: an inbound interface, not
+# observability.
+# Humanize's own drivers (hmz/src/hmz/envdrivers/builtin/<id>/) are imported the same way, so
+# what each of them does is declared here too, each line annotated with the driver using it.
+version: 1
+unit: envdriver
+
+filesystem:
+  read:
+    - "{arg:package}/hmz.toml"  # the process importing the driver and the bridge, for [driver] object
+    - "{arg:package}/**"  # the driver's modules, imported
+    - "{arg:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${HOME}/.ssh/config  # used by hmz's built-in ssh driver: discover, and the files it includes; never an identity file
+    - "{rpc:source}"  # used by hmz's built-in ssh driver: the ssh config discover is given, and the files it includes
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # used by hmz's built-in ssh driver: ssh_reuse, whether check's ssh shares a connection; used by hmz's built-in swarm driver: the saved ssh runtimes a manager or a node is reached by; used by hmz's built-in docker driver: the ssh runtime an ssh:<name> endpoint names, and the setting coganchor
+    - bin/*/coganchor  # used by hmz's built-in docker driver: the build shipped into a container, beside the package hmz.coganchor
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the ssh control directory: whether it is this user's alone, before a control socket goes in it
+    - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
+    - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same
+  write:
+    - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock  # sharing.held: opened to append, nothing written, flock'd
+    - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes
+    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker driver: the coganchor controller it asks a new container of, started where none runs
+    - ${TMPDIR}/hmz-{uid}/**
+  create:
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: check's ssh ControlPath directory, mode 0700
+    - ${TMPDIR}/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR is not set
+    - /tmp/hmz-ssh-{uid}/  # used by hmz's built-in ssh driver: the same, where XDG_RUNTIME_DIR leaves too short a socket path
+    - ${XDG_RUNTIME_DIR}/hmz/  # the machine directory, mode 0700, where missing
+    - ${TMPDIR}/hmz-{uid}/
+    - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock
+    - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror and the --cidfile docker writes; used by hmz's built-in slurm driver: the directory a job's anchor keeps its mirror in
+    - ${XDG_RUNTIME_DIR}/hmz/**  # used by hmz's built-in docker driver: the coganchor controller it asks a new container of, started where none runs
+    - ${TMPDIR}/hmz-{uid}/**
+  delete:
+    - ${TMPDIR}/hmz.*/**  # used by hmz's built-in docker driver: a container's private mirror, with the container; used by hmz's built-in slurm driver: that directory, as its job is cancelled
+    - ${XDG_STATE_HOME}/hmz/envs/mirrors/**  # used by hmz's built-in slurm driver: the mirrors of a job a dead run left, on sweep
+    - ~/.local/state/hmz/envs/mirrors/**  # used by hmz's built-in slurm driver, where XDG_STATE_HOME names no absolute path
+  tmpdir: true  # used by hmz's built-in swarm driver: ${TMPDIR}/hmz.* per service, made and removed with it; used by hmz's built-in docker driver: a container's private mirror, hmz.* in it
+
+network:
+  outbound:
+    - docker+{settings:runtimes}  # used by hmz's built-in swarm driver, by `docker`: a swarm's manager, and its nodes' daemons; used by hmz's built-in docker driver: a runtime's daemon, tcp://, ssh://, a context or a Unix socket
+    - ssh://{settings:runtimes}:*  # used by hmz's built-in ssh driver: check, over ssh to a saved runtime's host
+    - ssh://{rpc:runtime}:*  # used by hmz's built-in ssh driver: the same, for one runtimes.check is given unsaved
+  listen: []
+
+env:
+  read:
+    - XDG_RUNTIME_DIR  # sharing.held, for the machine directory
+    - TMPDIR  # where XDG_RUNTIME_DIR names none, as Python's temporary directory is found
+    - TEMP
+    - TMP
+    - XDG_STATE_HOME  # used by hmz's built-in slurm driver: where a dead run's job's mirrors are kept
+    - XDG_CONFIG_HOME  # used by hmz's built-in swarm driver: where settings.toml is; used by hmz's built-in docker driver: the same
+    - HOME  # hmz's built-in apple-container driver: a `~/...` workdir read as this Mac's home; hmz's built-in ssh driver: ~ of an ssh config, as ssh reads it; used by hmz's built-in swarm driver: a `~/...` workdir and TLS directory; used by hmz's built-in docker driver: a ~/ workdir on docker's default here, and a TLS directory; used by hmz's built-in slurm driver: a workdir under ~/, and the state directory without XDG_STATE_HOME
+    - PATH  # used by hmz's built-in swarm driver: where `docker` is; used by hmz's built-in docker driver: the same, and the front of it a daemon's ssh shim goes on; used by hmz's built-in slurm driver: where sbatch and squeue are found
+  write:
+    - SSH_ASKPASS_REQUIRE  # used by hmz's built-in ssh driver: "never", in check's ssh only; used by hmz's built-in docker driver: "never", for the `docker` that checks a runtime
+    - PATH  # used by hmz's built-in docker driver: an ssh shim first on it, for a daemon reached over ssh with options
+    - DOCKER_HOST  # used by hmz's built-in docker driver: removed by `env -u`, for a daemon other than the default
+    - DOCKER_CONTEXT
+    - DOCKER_TLS
+    - DOCKER_TLS_VERIFY
+    - DOCKER_CERT_PATH
+
+subprocess:
+  exec:
+    - docker  # used by hmz's built-in swarm driver: info, node ls/inspect, service create/ls/inspect/ps/rm, inspect --type task, and run --rm to ask whose a remote workspace is; used by hmz's built-in docker driver: info, ps, inspect, run, rm, and run --entrypoint nvidia-smi asking which GPUs answer
+    - env  # used by hmz's built-in docker driver: `env -u DOCKER_HOST ... docker`, for a daemon other than the default
+    - coganchor  # used by hmz's built-in docker driver: the controller, started where none runs, which checks a container it brought up
+    - sbatch  # used by hmz's built-in slurm driver: a job submitted
+    - squeue  # used by hmz's built-in slurm driver: its jobs, and how one waits
+    - scancel  # used by hmz's built-in slurm driver: a job given up, closed or left by a dead run
+    - sinfo  # used by hmz's built-in slurm driver: check, which nodes may take a job
+    - container  # hmz's built-in apple-container driver: system status, list, run, delete --force
+    - ssh  # used by hmz's built-in ssh driver: check, one sh script down the runtime's target, in a session of its own
+  ipc:
+    - signal:0  # sharing.stale, to {label:pid}: whether that process still exists, nothing sent
+    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # used by hmz's built-in docker driver: the coganchor controller, asked to reach a new container
+    - signal:SIGKILL  # used by hmz's built-in ssh driver: check's ssh, where it outlives its time or is cancelled
+    - pipe:ssh  # used by hmz's built-in ssh driver: check's output, read; and `ssh -G`'s, which connection sharing reads
+
+system:
+  clock: true  # used by hmz's built-in swarm driver: how long a manager has taken to answer; used by hmz's built-in docker driver: how long a daemon has taken to answer a check; used by hmz's built-in slurm driver: how long a job has waited, against max_wait
+  random: true  # used by hmz's built-in swarm driver: 8 hex digits of a service's name; used by hmz's built-in docker driver: 8 hex digits of a container's name, where no request names it; used by hmz's built-in slurm driver: the 8 hex characters a job's name ends in
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: true  # the bridge: why it could not run a command, and whatever the driver prints
+  endpoints: []

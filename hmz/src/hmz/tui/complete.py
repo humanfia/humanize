@@ -24,8 +24,8 @@ beside it (:func:`tagged`), since a skill and a flow of one name are two things 
 
 from __future__ import annotations
 
-import functools
 import os
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +36,10 @@ from hmz.words import t
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
 
-    from hmz.coganchor.agents.native import NativeCommand
-    from hmz.runtime.flowing import Offer
+    from hmz.model.agents import NativeCommand
 
     from .app import Humanize
+    from .interface.prompt import _Prompt
 
 __all__ = ["VIEWS", "Command", "flow_names", "hinted", "offered", "paths", "tagged"]
 
@@ -84,15 +84,15 @@ class Command:
     #: before a sent line is carried out, so that a command is offered exactly while it would
     #: do something and is turned down, saying why, the rest of the time. None for one that
     #: works whatever is happening.
-    refuses: Callable[[Humanize], str] | None = None
+    refuses: Callable[[_Prompt], str] | None = None
     #: Whether it is left out of the list though a line naming it is still carried out: for
     #: one whose having nothing to do is only known as of a while ago, and which looks again
     #: for itself when it is run. None for one listed whenever it is not refused.
-    unlisted: Callable[[Humanize], bool] | None = None
+    unlisted: Callable[[_Prompt], bool] | None = None
     #: What it is for as things stand, where that changes with them, or "" for `about`: the
     #: flow menu opened during a run sets up that run's agents rather than switching flows.
     #: None for one whose line never changes.
-    now: Callable[[Humanize], str] | None = None
+    now: Callable[[_Prompt], str] | None = None
 
 
 #: A command and the word being typed after it -- `/flow` and a flow, `/settings` and a
@@ -147,7 +147,7 @@ def offered(
             *(
                 named
                 for one in (_flows() if flows else ())
-                if (named := f"${one.name}") not in skills
+                if (named := f"${one}") not in skills
             ),
         ]
     elif typed.startswith("@") and len(words) == 1:
@@ -174,7 +174,7 @@ def offered(
     # already names one is a finished line.
     elif len(words) == _FLOW_AND_NAME:
         offers = (
-            ([one.name for one in _flows()] if flows else [])
+            (list(_flows()) if flows else [])
             if words[0] == "/flow"
             else next(
                 (list(one.offers) for one in commands if words[0] == f"/{one.name}"),
@@ -188,13 +188,18 @@ def offered(
     return [offer for offer in offers if offer.startswith(tail) and offer != tail]
 
 
-#: How long one reading of the flows stands for. Reading them means importing and running
-#: every flow file there is, and a `$` asks for them on every keystroke of the name after it
-#: -- twice, since the offers are reconsidered when the cursor moves as well as when the text
-#: does. A moment's cache is the difference between a list that keeps up with typing and one
-#: that does not, and the flows there are change when a flow is installed or a file is
-#: written, neither of which happens between two keystrokes.
+#: How long one reading of the flows stands for. Reading them means asking this machine's
+#: daemon, which imports and runs every flow file there is, and a `$` asks for them on every
+#: keystroke of the name after it -- twice, since the offers are reconsidered when the cursor
+#: moves as well as when the text does. A moment's cache is the difference between a list
+#: that keeps up with typing and one that does not, and the flows there are change when a
+#: flow is installed or a file is written, neither of which happens between two keystrokes.
 _FOR = 2.0
+
+#: The last reading of the flows: the directory it was read in, which bucket of `_FOR`
+#: seconds, and the names -- and whether a reading of them is under way off the event loop.
+_HELD: dict[str, tuple[int, tuple[str, ...]]] = {}
+_READING = threading.Lock()
 
 
 def flow_names() -> tuple[str, ...]:
@@ -204,39 +209,61 @@ def flow_names() -> tuple[str, ...]:
       Each as it is offered, read as the offers are -- up to a moment ago -- since what a
       line typed in a chat is depends on them, and that is asked of every line.
     """
-    return tuple(one.name for one in _flows())
+    return _flows()
 
 
-def _flows() -> tuple[Offer, ...]:
-    """Every flow there is to run, read where it is offered rather than kept here.
+def _flows() -> tuple[str, ...]:
+    """Every flow there is to run, by name, read where it is offered rather than kept here.
+
+    Asked of this machine's daemon, `flows.list` -- the one place that works out what each is
+    called, since a name that drifted is a name nothing would take. As it was up to a moment
+    ago rather than as it is this instant: once a reading is older than that, the next one is
+    made off the event loop and this answers with the last until it lands. Only the first in
+    a directory is waited for, there being nothing to offer before it -- and the interface
+    asks for that one off the loop as it opens.
 
     Returns:
-      One per flow, as `hmz.runtime.flowing` lists them -- the one place that works out what
-      each is called, since a name that drifted is a name nothing would take. As it was up to
-      a moment ago, rather than as it is this instant.
+      One name per flow, in the order the daemon lists them.
     """
-    return _found(int(time.monotonic() / _FOR), str(Path.cwd()))
+    where, moment = str(Path.cwd()), int(time.monotonic() / _FOR)
+    held = _HELD.get(where)
+    if held is None:
+        return _read(where, moment)
+    if held[0] != moment and _READING.acquire(blocking=False):
+
+        def again() -> None:
+            try:
+                _read(where, moment)
+            finally:
+                _READING.release()
+
+        threading.Thread(target=again, name="flows-offered", daemon=True).start()
+    return held[1]
 
 
-@functools.lru_cache(maxsize=1)
-def _found(_moment: int, _where: str) -> tuple[Offer, ...]:
-    """One reading of the flows, kept under the moment and the directory it was read in.
-
-    The arguments are the cache rather than the question: one bucket of `_FOR` seconds and one
-    working directory is one answer, and the next bucket evicts it. Kept by directory as well,
-    since `local` flows are this project's and a process that changed directory changed the
-    list.
+def _read(where: str, moment: int) -> tuple[str, ...]:
+    """One reading of the flows on offer in a directory, kept as the last.
 
     Args:
-      _moment: Which bucket of time this is.
-      _where: The directory the flows were looked for from.
+      where: The directory, whose own flows are among them.
+      moment: Which bucket of time it is kept under.
 
     Returns:
-      One per flow.
+      Their names, or nothing for a daemon that was not reached -- which is kept for the
+      moment too, so that it is asked again once that has passed rather than at every
+      keystroke, the last names read standing meanwhile.
     """
-    from hmz.runtime.flowing import found
+    from .pick.calls import flows_here
 
-    return tuple(found())
+    names = flows_here(where)
+    if names is None:
+        was = _HELD.get(where)
+        names = was[1] if was is not None else ()
+    # The new reading in before the others go, so that a keystroke never finds none.
+    _HELD[where] = (moment, names)
+    for other in [one for one in _HELD if one != where]:
+        _HELD.pop(other, None)
+    return names
 
 
 def tagged(

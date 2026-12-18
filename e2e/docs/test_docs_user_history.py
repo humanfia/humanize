@@ -30,7 +30,8 @@ from hmz import where
 from hmz.runtime import Hmz
 from hmz.runtime.epic import Epic
 from hmz.tui.epic import Graph, SessionRead
-from hmz.tui.pick import Does, Epics, RemoteEpics
+from hmz.tui.pick.epics import Does, Epics
+from hmz.tui.pick.remote import RemoteEpics
 from tests.homes import homed
 from tests.integration.doubles_ssh import faked
 from tests.integration.doubles_tui import on, onto, shows, typed
@@ -369,7 +370,7 @@ def server(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             with Epic(flow, task, project):
                 pass
             time.sleep(1.1)
-    Hmz().daemons.write("server", {"routes": ["stdio:ssh://server.example"]})
+    Hmz().daemons.write("server", {"routes": ["ssh://server.example"]})
     yield
     # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
     pid = where.held(found.tmp / f"humanize-{os.getuid()}").get("pid")

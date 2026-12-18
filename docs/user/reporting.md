@@ -58,7 +58,7 @@ Select **What is sent** below it to view what a report includes without changing
 
 ### From the command line
 
-`hmz exec` never prompts you. It sends reports only if reporting is already turned on.
+`hmz run` never prompts you. It sends reports only if reporting is already turned on.
 
 In CI and scripted installs, write the answer into [settings.toml](/reference/settings) before `hmz` first starts, and `hmz` does not ask:
 
@@ -87,9 +87,9 @@ Error reports never include your run. To have someone inspect a failure, check [
    ![hmz --version prints the version](/shots/user-reporting-version.svg)
 
 2. The steps you took, whether a command or actions in the app or `hmz`. The form also asks for your operating system, the coding agents involved, and the flow.
-3. The run. Open the ended epic and click **Export** in its header, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](/user/export).
+3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](/user/export).
 
-   ![The header of a finished epic, with the pointer on its Export button](/shots/user-reporting-export.svg)
+   ![The menu of a finished epic, with the pointer on Export](/shots/user-reporting-export.svg)
 
 4. The logs, if the run did not start or the daemon failed. The `.hmzepic` archive does not include them. Attach `host.log` from the epic's directory for the run process output, and `daemon.log` for the daemon's output. See [Files on disk](/reference/files) for their locations.
 
@@ -103,6 +103,6 @@ Do not report a vulnerability in a public issue. Report it privately at [github.
 - Logs are not scrubbed. Remove keys, tokens, and private data before sharing them.
 - Each unique crash location is reported once per process. A halted epic is reported at most once.
 - Processes read the reporting setting at startup. If you change it in the app, running processes keep the old setting until they restart.
-- Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, skills, and flowverses to a report. Other processes describe only the running flow and its agents.
-- Only processes that initialize reporting send reports: `hmz`, `hmz exec`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
+- Only the `hmz` terminal interface adds the machine's installed coding agents, accounts, and flowverses to a report, as the daemon on this machine lists them; any of these the daemon does not answer within two seconds is left out. Other processes describe only the running flow and its agents.
+- Only processes that initialize reporting send reports: `hmz`, `hmz run`, runs managed by the daemon, and scripts that call `Hmz().reports()`.
 - See [settings.toml](/reference/settings) and [Environment variables](/reference/environment) for configuration details, and [Security](/user/security) for what agents can access.

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 
 if TYPE_CHECKING:
     from e2e.docs.conftest import World
@@ -90,7 +91,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
     human = fakes.FakeOutworlder(reply={"ship": True})
 
     result = await fakes.run_fake(
-        "fix",
+        "@local/fix",
         "add a discount code to checkout",
         agents={"coder": coder},
         local=workspace,
@@ -110,7 +111,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
 async def test_it_gives_up_after_its_rounds() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (1, "1 failed", "")})
 
-    result = await fakes.run_fake("fix", "x", local=workspace, params={"rounds": 2})
+    result = await fakes.run_fake("@local/fix", "x", local=workspace, params={"rounds": 2})
 
     assert result == "gave up"
     assert len(workspace.commands) == 2
@@ -119,14 +120,14 @@ async def test_it_gives_up_after_its_rounds() -> None:
 async def test_nobody_there_means_held() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (0, "5 passed", "")})
 
-    assert await fakes.run_fake("fix", "x", local=workspace) == "held"
+    assert await fakes.run_fake("@local/fix", "x", local=workspace) == "held"
 
 
 async def test_wrong_params_are_refused_before_anything_runs() -> None:
     coder = fakes.FakeAgentDriver()
 
     with pytest.raises(ParamsError):
-        await fakes.run_fake("fix", "x", agents={"coder": coder}, params={"rounds": "many"})
+        await fakes.run_fake("@local/fix", "x", agents={"coder": coder}, params={"rounds": "many"})
 
     assert coder.sessions == []
 """
@@ -141,7 +142,7 @@ asyncio_mode = "auto"
 def test_the_tests_of_a_flow_pass_on_fakes(world: World) -> None:
     flow = world.workspace / ".hmz" / "flows" / "fix"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_FIX)
+    write_flow(flow, _FIX)
     with (world.workspace / "pyproject.toml").open("a") as project:
         project.write(_ASYNC)
     (world.workspace / "tests" / "test_fix.py").write_text(_TESTS)

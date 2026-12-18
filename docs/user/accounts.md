@@ -5,11 +5,33 @@ description: Give a coding agent a named set of credentials, keep several per CL
 
 # Accounts
 
-An account is a named set of credentials for one coding agent CLI. Humanize isolates each account from the CLI's own sign-in and from other accounts, so two agents of the same CLI can run at the same time under different accounts.
+An account is a named set of credentials for one coding agent CLI. Humanize supplies the selected account's variables and redirects the CLI's credential files. Two agents using the same CLI can sign in to different accounts at the same time.
 
 ![Three agents of one CLI: two run as the named accounts work and personal, kept under ~/.local/share/hmz/providers, and one runs as Local, the CLI's own sign-in](/diagrams/user-accounts-1.svg)
 
 An agent without an account name runs as **Local**, using the CLI's existing sign-in on your machine. Humanize stores no credentials for Local, so you cannot edit or remove it.
+
+With **Read only** or **Edit this folder**, the [Humanize fence](/user/sandbox) blocks access to Humanize's cache directory and to other accounts in its store. The CLI and its commands can use the selected credentials. They can also read other CLIs' homes and the rest of the files your user can read outside the [fence's exclusions](/user/permissions#permission-presets). Unrestricted **Full access** and sessions where `sandbox.native` replaces the fence with the CLI's own sandbox are outside this protection. Cutting the network or restricting paths also fences **Full access**. The same store exclusions and [Landlock write limits](/user/permissions#permission-presets) then apply.
+
+## What a turn can change
+
+The fence gives the CLI access to the selected account's credential files or token directories.
+**This release does not isolate successive turns of the same account.** Changes can affect
+even turns that run without a fence. Until Humanize isolates CLI homes, the following grants
+apply.
+
+Static credential files are normally read-only. When a CLI needs write access to a directory
+to replace or lock a credential, it can change any file there, including static credentials.
+
+- Claude Code, Codex, Grok, Devin, Antigravity and Cursor can write to the **parent directory** of a file with a refresh token so the CLI can rename a replacement into place. For a Claude subscription, `home/.claude.json` is writable. The separate `user/.claude.json` copy stays read-only. Changes to Devin's `credentials.toml` can affect what later turns of that account use.
+- Grok's provider-command sign-in can renew an access token without a refresh token. It can update `home/auth.json` in place. A refreshable `mcp_credentials.json` beside it also gets an individual file grant. The account's settings directory stays protected, so replacing either file by rename is unavailable.
+- When Claude's `config/anthropic/` is mapped as a credential directory, the entire directory is writable.
+- Every named Pi account gets a writable `home/`. Pi creates `auth.json` if missing and takes `auth.json.lock` even to read or reload a static key.
+- OpenCode and MiMo Code get read-only access to the stored `home/auth.json` when it holds only API keys. If any provider in that file uses OAuth, token refresh needs write access to the file. That grant covers every entry in it. The separate `mcp-auth.json` keeps its own write grant.
+- In OpenCode, a DigitalOcean API entry with bearer metadata cannot save router cache updates to a read-only `auth.json`. GitLab cannot save its instance URL backfill there either. Both updates are optional.
+- Cursor can read the stored `home/cli-config.json` account display. The copy stays read-only unless another credential grants its parent. The CLI's own home remains writable.
+
+A change left in a writable settings or credential file can run commands in a later turn. Choose which tasks can share a sign-in accordingly.
 
 ## Use an account
 
@@ -62,7 +84,7 @@ Click **More options** on a row, or right-click it, for more actions:
 
 Type `/settings accounts`. Accounts appear under a heading for each CLI, with `Local` listed last in each group. Press <kbd>/</kbd> to search the list.
 
-The page lists and changes the accounts of the daemon that `/settings` manages, which is this machine's unless you choose another. Steps that need this machine's terminal or files run only on this machine's daemon: adding an account through the CLI's own sign-in, `Sign in again`, editing an account made by the CLI's own sign-in or by `env`, and **Add CLI**. On another daemon's accounts the page says so instead.
+The page lists and changes the accounts of the daemon that `/settings` manages, which is this machine's unless you choose another, through that daemon's methods: the page is handed the names of the variables an account sets, never their values, on this machine as on any other. Steps that need this machine's terminal or files run only on this machine's daemon: adding an account through the CLI's own sign-in, `Sign in again`, editing an account made by the CLI's own sign-in, and **Add CLI**. On another daemon's accounts the page says so instead.
 
 ![The Accounts page of the terminal interface: under claude, the accounts personal and work with their method and variable, then Local](/shots/user-accounts-terminal.svg)
 
@@ -84,7 +106,7 @@ Press <kbd>enter</kbd> on an account to open its menu.
 
 | Item | What it does |
 | --- | --- |
-| `Edit` | Prompts for the setup fields again. Leave a secret blank to keep its current value. The `Also for <cli>` rows update the copies for other CLIs. |
+| `Edit` | Prompts for the setup fields again. Leave a field blank to keep its current value. For an account of variables of your own (`env`), the lines typed replace what it sets. For an account made by the CLI's own sign-in, editing signs it in again. The `Also for <cli>` rows update the copies for other CLIs. |
 | `Sign in again` | For an account made by the CLI's own sign-in: runs that sign-in immediately, taking over the terminal until it finishes. Other accounts have no command to run; edit their settings instead. |
 | **Remove** | Marks the account and its credentials for deletion. Choose **Keep account** to undo. |
 
@@ -107,20 +129,20 @@ To create an account from here, press <kbd>tab</kbd> and choose **Add account**.
 
 ## From the command line
 
-`hmz accounts` manages accounts through the daemon, for scripts and agents.
+`hmz account` manages accounts through the daemon, for scripts and agents.
 
 ```sh
-hmz accounts ways claude              # sign-in methods, and the answers each asks for
-hmz accounts add claude work --way key --env ANTHROPIC_API_KEY
-hmz accounts list
-hmz accounts models claude work       # ask the CLI which models the account runs
-hmz accounts copy claude work pi
-hmz accounts remove claude work
+hmz account ways claude              # sign-in methods, and the answers each asks for
+hmz account add claude work --way key --env ANTHROPIC_API_KEY
+hmz account list
+hmz account models claude work       # ask the CLI which models the account runs
+hmz account copy claude work pi
+hmz account rm claude work
 ```
 
 Give a credential with `--env NAME`, which reads the environment variable `NAME` (or `--env NAME=VAR` for another variable), or with `--stdin NAME`, which reads standard input. `--set NAME=VALUE` is for answers that are not credentials, such as a URL or a region, and refuses a credential, because a command line is saved in shell history and visible to other processes. No command prints a credential.
 
-`hmz accounts correct CLI NAME` changes the answers you give and keeps the rest. Sign-in methods that `ways` marks `(at a terminal)` run the CLI's own sign-in and can only be used from `/settings accounts`. See the [CLI reference](/reference/cli#hmz-accounts).
+`hmz account correct CLI NAME` changes the answers you give and keeps the rest. Sign-in methods that `ways` marks `(at a terminal)` run the CLI's own sign-in and can only be used from `/settings accounts`. See the [CLI reference](/reference/cli#hmz-account).
 
 ## Sign-in methods
 
@@ -133,16 +155,18 @@ Each CLI offers its own list of sign-in methods. The main kinds:
 | Gateway | `anthropic-gateway`, `openai-gateway`, `gemini-gateway` | The address and key of an endpoint that speaks a vendor's API. |
 | Cloud | `bedrock`, `vertex`, `azure`, `foundry` | The profile, project, region or key of your cloud account. |
 | Variables of your own | `env` | Any variables, typed as `NAME=VALUE` lines in the terminal form. The app's form asks nothing for this kind, so an account made there sets no variables. |
-| Through LiteLLM | `litellm-openai-key` and others | Credentials for a local LiteLLM gateway that the CLI is pointed at. |
 
-See [Agents and harnesses](/reference/agents) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](/user/gateways) for gateway and LiteLLM setup.
+See [Agents and harnesses](/reference/agents) for the methods each CLI supports, and [Gateways, LiteLLM and custom CLIs](/user/gateways) for gateway setup.
 
 ## Good to know
 
 - Account names must start with a letter or digit and contain only letters, digits, `.`, `-`, and `_`. Names must be unique within each CLI.
-- Accounts are stored in `~/.local/share/hmz/providers/<cli>/<name>/`.
+- Accounts are stored in `$XDG_DATA_HOME/hmz/providers/<cli>/<name>/`, normally `~/.local/share/hmz/providers/<cli>/<name>/`.
 - Running under an account swaps only the credentials. The CLI keeps its sessions, settings, and skills.
 - During a turn under an account, Humanize unsets other credential variables from your shell, such as a stray `ANTHROPIC_API_KEY`.
 - You can add a key account before installing its CLI. The account works once you install the CLI.
-- On macOS, a turn or a sign-in under a named account fails for a CLI that stores credential files, which is every built-in CLI except `dsh`, `omp`, `qwen` and `litellm`. The error is `hmz internal cred: nothing could supervise it: the tracer needs Linux`. Use Local on macOS, or run on Linux.
+- On macOS, a turn or a sign-in under a named account fails for a CLI that stores credential files, which is every built-in CLI except `dsh`, `omp`, `qwen` and `litellm`. The error is `coganchor cog: nothing could supervise it: answering a program's paths needs Linux on x86-64 or aarch64`. Use Local on macOS, or run on Linux.
+- On Linux, turns that mirror a workspace and named-account turns or sign-ins that redirect credential files can fail with `cannot start the supervisor in this PID namespace`. If `/proc/self/status` has no `NSpid` field, use Linux 4.1 or later with `CONFIG_PID_NS` enabled. If `/proc` is unreadable or belongs to another PID namespace, mount procfs at `/proc` for the cog's PID namespace or run Humanize outside the container or sandbox that created that namespace.
+- On Linux, the programs the supervisor runs on this machine for those turns and sign-ins must use the native 64-bit system call interface, so 32-bit programs are not supported there. `clone3` and `io_uring_setup` fail with `ENOSYS`, as on a kernel without them, and a `clone` with `CLONE_UNTRACED` fails with `EPERM`.
+- Qwen Code's own subscription sign-in (`qwen-subscription`, chosen in `qwen` with `/auth`) works only as the Local account; a named `qwen` account uses a key or a gateway. Qwen OAuth's free tier has been discontinued and is not offered.
 - To manage accounts from Python, see [The Python SDK](/builder/sdk).

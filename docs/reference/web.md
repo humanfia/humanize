@@ -22,7 +22,7 @@ An empty address opens `#/new/chat`. An unrecognized first word opens `#/new`. E
 | Address | Opens |
 | --- | --- |
 | `#/new/chat` | A new chat. Query: `workspace` (the folder), `scratch=1` (no folder), `agent` (the agent spec the nous picker starts on). |
-| `#/new` | The new epic form. Query: `workspace`, `scratch=1`, `flow` (the flow picked), `resume` (the name of the epic to resume). |
+| `#/new` | The new epic form. Query: `workspace`, `scratch=1`, `flow` (the flow picked, as `[@<verse>/]<id>[:<key>]`: a flow of several entry points is picked by one of them), `resume` (the name of the epic to resume). |
 | `#/chats/<id>` | One chat. |
 | `#/epics/<name>` | One epic, running or ended, as a graph or a list of its agents. |
 | `#/epics/<name>/agents/<agent>` | The same epic with that agent picked out. |
@@ -32,7 +32,7 @@ An empty address opens `#/new/chat`. An unrecognized first word opens `#/new`. E
 | `#/epics/import?path=<file>` | Imports the `.hmzepic` file at that path: at once in Humanize Desktop, after you press **Import** in a browser. It then replaces itself with the address of what was imported. |
 | `#/live?workspace=<dir>&slot=<slot>` | The run a host holds right now. The address changes to `#/epics/<name>` or `#/chats/<id>` once the run is written down. |
 | `#/envs/live?workspace=<dir>&slot=<slot>` | The environments of that run. Query: `chat` (the id of the chat, for a chat), `env` (the environment shown), `tab` (`files`, `terminal` or `changes`). |
-| `#/flows` | The Flows page. Query: `flow` (the flow opened), or `tab=verses` with `verse` (the flowverse opened). |
+| `#/flows` | The Flows page. Query: `flow` (the entry point opened, as `[@<verse>/]<id>[:<key>]`), or `tab=verses` with `verse` (the flowverse opened). |
 | `#/harness/<harness>/<id>?workspace=<dir>` | One session a coding CLI had on its own, read-only. |
 
 ### Dialogs
@@ -43,7 +43,7 @@ Open a dialog address to draw the dialog over the current view. Closing it retur
 | --- | --- |
 | `#/search` | Search. Query: `kind` (`chat` or `flow`; empty for all), `status` (`running`, `done`, `failed`, `stopped` or `unfinished`), `flow`, `workspace`, `q` (the text), `offset`. |
 | `#/download` | Download from a backup target. Query: `target` (the first target when left out). |
-| `#/settings/<page>` | Settings. `<page>` is `themes`, `daemons`, `notifications`, `language`, `general`, `accounts`, `nous`, `runtimes`, `backup` or `usage`. Any other word opens `general`. `#/settings/themes/<id>` opens the editor of one custom theme. Query: `days` (`7`, `30`, `90` or `365`; default `30`, for `usage`). `usage` is everything the daemon shown ran. The pages from `general` on are of the daemon the address names, as every address is. |
+| `#/settings/<page>` | Settings. `<page>` is `themes`, `daemons`, `notifications`, `language`, `general`, `accounts`, `nous`, `runtimes`, `env-drivers`, `backup` or `usage`. Any other word opens `general`. `#/settings/themes/<id>` opens the editor of one custom theme. Query: `days` (`7`, `30`, `90` or `365`; default `30`, for `usage`). `usage` is everything the daemon shown ran. The pages from `general` on are of the daemon the address names, as every address is. |
 | `#/workspace/<page>` | Workspace settings, of one folder. `<page>` is `setup`, `usage` or `archived`; any other word opens `setup`. Query: `workspace` (the folder), `scratch=1` (**No folder**, which has `archived` alone), `days` (as above, for `usage`). With neither `workspace` nor `scratch`, the first folder the daemon offers. |
 | `#/delete/<id>` | The confirmation before a chat is deleted. |
 | `#/hosts/stop` | The confirmation before a folder's hosts are stopped. Query: `workspace` (the folder). |

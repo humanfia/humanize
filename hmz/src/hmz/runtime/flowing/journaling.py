@@ -52,12 +52,13 @@ import itertools
 import json
 import logging
 import os
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 import pydantic_core
 
-from hmz.flows import FlowCancelled, StateNotSerializable
+from hmz.flows import FlowCancelled, FlowRuntimeError, StateNotSerializable
+from hmz.runtime.epic.lines import synced
+from hmz.runtime.epic.replay import LOST, VERSION, Past, replayable
 
 if TYPE_CHECKING:
     import asyncio
@@ -75,9 +76,6 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
-
-#: The journal format, written as its first line.
-VERSION = 1
 
 #: How long a record other than a state write may wait to be written, in seconds.
 BATCH = 0.1
@@ -131,97 +129,13 @@ def digest(ref: str, task: str, roles: list[str], params: bytes) -> str:
     return hashlib.blake2b(said + b"\0" + params, digest_size=16).hexdigest()
 
 
-@dataclass(slots=True)
-class _Kept:
-    """One call as a journal left it."""
-
-    id: int
-    parent: int
-    digest: str
-    seq: int
-    ref: str
-    state: dict[str, Any] = field(default_factory=dict[str, Any])
-    ended: bool | None = None
-    extra: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
-
-
-@dataclass(slots=True)
-class Past:
-    """What an earlier run left in its journal, as a resumed run matches calls against it.
-
-    Attributes:
-      root: The id of the call at the top, or None for a journal with none.
-      calls: Every call, by id.
-      under: The calls under each parent with each digest, by `seq`.
-    """
-
-    root: int | None = None
-    calls: dict[int, _Kept] = field(default_factory=dict[int, _Kept])
-    under: dict[tuple[int, str], dict[int, int]] = field(
-        default_factory=dict[tuple[int, str], dict[int, int]]
-    )
-
-    @property
-    def next_id(self) -> int:
-        """The first id no call of the earlier run had."""
-        return max(self.calls, default=0) + 1
-
-    def claim(self, parent: int, said: str, seq: int) -> _Kept | None:
-        """The earlier call under `parent` with this digest and `seq`, if there was one."""
-        found = self.under.get((parent, said))
-        if found is None:
-            return None
-        kept = found.get(seq)
-        return None if kept is None else self.calls[kept]
-
-
-def _lines(path: Path) -> Iterator[dict[str, Any]]:
-    """Every record a journal holds, skipping any a killed run left half-written."""
-    with path.open("rb") as reading:
-        for line in reading:
-            try:
-                said = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(said, dict):
-                yield said
-
-
 def _read(path: Path) -> Past:
-    """What a journal holds, replayed."""
-    past = Past()
-    for said in _lines(path):
-        kind = said.get("t")
-        try:
-            if kind == "call":
-                kept = _Kept(
-                    int(said["id"]),
-                    int(said["parent"]),
-                    str(said["digest"]),
-                    int(said["seq"]),
-                    str(said.get("ref", "")),
-                )
-                past.calls[kept.id] = kept
-                past.under.setdefault((kept.parent, kept.digest), {})[kept.seq] = (
-                    kept.id
-                )
-                if kept.parent == 0 and past.root is None:
-                    past.root = kept.id
-                continue
-            kept = past.calls.get(int(said["id"]))
-            if kept is None:
-                continue
-            if kind == "set":
-                kept.state[str(said["key"])] = said["value"]
-            elif kind == "del":
-                kept.state.pop(str(said["key"]), None)
-            elif kind == "end":
-                kept.ended = bool(said.get("ok", True))
-            elif kind in ("session", "tmp"):
-                kept.extra.append(said)
-        except (KeyError, TypeError, ValueError):
-            continue
-    return past
+    """What a journal holds, replayed as whatever checked it before it was picked up did.
+
+    Raises:
+      ValueError: For a journal that is not one a run goes on from, which nothing picks up.
+    """
+    return replayable(path.read_bytes())
 
 
 def _dumped(value: Any, conversations: Conversations | None = None) -> bytes:
@@ -254,9 +168,20 @@ class Journal:
       path: Where it is.
       records: How many records have been appended, which a test counts.
       writes: How many times the file has been written to.
+      lost: Why the run's progress is kept no more, or "": every record asked for since
+        is refused (:meth:`stop`).
     """
 
-    __slots__ = ("_buffer", "_fd", "_loop", "_timer", "path", "records", "writes")
+    __slots__ = (
+        "_buffer",
+        "_fd",
+        "_loop",
+        "_timer",
+        "lost",
+        "path",
+        "records",
+        "writes",
+    )
 
     def __init__(self, path: Path, loop: asyncio.AbstractEventLoop, fd: int) -> None:
         """Takes a journal opened by :meth:`opened`."""
@@ -267,6 +192,7 @@ class Journal:
         self._timer: asyncio.TimerHandle | None = None
         self.records = 0
         self.writes = 0
+        self.lost = ""
 
     @classmethod
     def opened(
@@ -280,12 +206,18 @@ class Journal:
           resume: Whether to pick up what is there rather than start over.
 
         Returns:
-          The journal, and what the earlier run left in it -- None where there was nothing
-          to pick up.
+          The journal, and what the earlier run left in it, or None where it is not
+          resumed.
+
+        Raises:
+          OSError: Where it is resumed and there is no journal to read.
+          ValueError: Where it is resumed and the journal holds nothing to go on from, or
+            is not one a run goes on from.
         """
-        past = _read(path) if resume and path.is_file() else None
+        past = _read(path) if resume else None
         if past is not None and past.root is None:
-            past = None
+            # Asked to go on from what is not there: refused, never started afresh.
+            raise ValueError(f"{path} holds no call to go on from")
         from hmz import atomic
 
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -293,41 +225,75 @@ class Journal:
             path,
             itertools.chain((_header(),), _compacted(past) if past is not None else ()),
         )
+        # Named on disk too, before anything kept in it is said to be kept.
+        synced(path.parent)
         fd = os.open(path, os.O_WRONLY | os.O_APPEND)
         return cls(path, loop, fd), past
 
     # ------------------------------------------------------------------- the records
 
     def call(self, jid: int, parent: int, said: str, seq: int, ref: bytes) -> None:
-        """Writes down a call, batched. `ref` is already JSON."""
+        """Writes down a call, batched: nothing, once stopped. `ref` is already JSON.
+
+        Never in the way of the call: what it keeps is refused as it is written.
+        """
+        if self.lost:
+            return
         self._batched(
             b'{"t":"call","id":%d,"parent":%d,"digest":"%s","seq":%d,"ref":%s}\n'
             % (jid, parent, said.encode(), seq, ref)
         )
 
     def end(self, jid: int, *, ok: bool) -> None:
-        """Writes down that a call ended, batched."""
+        """Writes down that a call ended, batched: nothing, once the journal is stopped.
+
+        Never in the way of what ended the call being raised.
+        """
+        if self.lost:
+            return
         self._batched(
             b'{"t":"end","id":%d,"ok":%s}\n' % (jid, b"true" if ok else b"false")
         )
 
     def set(self, jid: int, key: str, value: bytes) -> None:
-        """Writes down a state write, now. `value` is already JSON."""
+        """Writes down a state write, now. `value` is already JSON.
+
+        Raises:
+          FlowRuntimeError: Where it was not written down, nor will anything be.
+        """
         self._kept(
             b'{"t":"set","id":%d,"key":%s,"value":%s}\n'
             % (jid, pydantic_core.to_json(key), value)
         )
-        self.flush()
+        self._flushed()
 
     def delete(self, jid: int, key: str) -> None:
-        """Writes down a state key forgotten, now."""
+        """Writes down a state key forgotten, now.
+
+        Raises:
+          FlowRuntimeError: Where it was not written down, nor will anything be.
+        """
         self._kept(
             b'{"t":"del","id":%d,"key":%s}\n' % (jid, pydantic_core.to_json(key))
         )
-        self.flush()
+        self._flushed()
+
+    def stop(self, why: str) -> None:
+        """Keeps no more of the run's progress: every state write from now on is refused.
+
+        What a run whose spending could not be written down goes on with: none of what it
+        did since can be what a run picking it up goes on from. Calls, their ends and what
+        they opened are written down no more, and are never in the way.
+
+        Args:
+          why: Why, which each refusal says.
+        """
+        self.lost = self.lost or why
 
     def note(self, record: dict[str, Any]) -> None:
-        """Writes down a session or a temporary directory, batched."""
+        """Writes down a session or a temporary directory, batched: nothing, once stopped."""
+        if self.lost:
+            return
         self._batched(pydantic_core.to_json(record) + b"\n")
 
     def _batched(self, line: bytes) -> None:
@@ -346,8 +312,27 @@ class Journal:
             raise FlowCancelled(
                 f"the run has ended, and its journal {self.path} with it"
             )
+        if self.lost:
+            raise FlowRuntimeError(self.lost)
         self._buffer.append(line)
         self.records += 1
+
+    def _flushed(self) -> None:
+        """Writes whatever is waiting, now and on disk, and says where it could not be.
+
+        What a state write is, which lasts a crash of the machine before it returns.
+
+        Raises:
+          FlowRuntimeError: Where it was not.
+        """
+        self.flush()
+        if not self.lost:
+            try:
+                os.fsync(self._fd)
+            except OSError as why:
+                self._loses(f"its journal could not be synced ({why.strerror or why})")
+        if self.lost:
+            raise FlowRuntimeError(self.lost)
 
     def flush(self) -> None:
         """Writes whatever is waiting, in the order it was written down."""
@@ -362,10 +347,29 @@ class Journal:
             while data:
                 data = data[os.write(self._fd, data) :]
                 self.writes += 1
-        except OSError:
-            # A journal that can no longer be written is a run that can no longer be
-            # picked up, which is worse than one that could, and better than one stopped.
+        except OSError as why:
             log.exception("the journal at %s could not be written", self.path)
+            self._loses(f"its journal could not be written ({why.strerror or why})")
+
+    def _loses(self, why: str) -> None:
+        """Gives up keeping the run's progress, which nothing then picks the run up from.
+
+        The journal is put aside (:data:`hmz.runtime.epic.replay.LOST`): what made it to disk
+        is not all the run kept, and a run going on from it would go on from less than the
+        flow was told it kept. One that cannot be put aside is emptied, which reads as no
+        progress at all; one that can be neither is left as it is, every write after it
+        refused -- and may hold the one that failed, as the flow API says.
+        """
+        self.stop(f"the run's progress is kept no more: {why}")
+        try:
+            self.path.rename(self.path.with_name(LOST))
+            synced(self.path.parent)
+        except OSError:
+            # Not put aside: emptied, which reads as no progress at all, rather than as
+            # the progress it got to.
+            with contextlib.suppress(OSError):
+                os.ftruncate(self._fd, 0)
+                os.fsync(self._fd)
 
     def close(self) -> None:
         """Writes what is waiting, syncs the file, and closes it. Idempotent.
@@ -375,10 +379,14 @@ class Journal:
         self.flush()
         if self._fd < 0:
             return
-        fd, self._fd = self._fd, -1
-        with contextlib.suppress(OSError):
-            os.fsync(fd)
-        os.close(fd)
+        try:
+            os.fsync(self._fd)
+        except OSError as why:
+            # Before it is closed: what empties it, where it cannot be put aside, writes it.
+            self._loses(f"its journal could not be synced ({why.strerror or why})")
+        finally:
+            fd, self._fd = self._fd, -1
+            os.close(fd)
 
 
 def _header() -> bytes:
@@ -387,14 +395,14 @@ def _header() -> bytes:
 
 def _compacted(past: Past) -> Iterator[bytes]:
     """An earlier run's journal, as the fewest records that say the same."""
-    for jid in sorted(past.calls):
-        kept = past.calls[jid]
+    # In the order they were written, a call's parent before it, which replay holds them to.
+    for kept in past.calls.values():
         yield (
-            b'{"t":"call","id":%d,"parent":%d,"digest":"%s","seq":%d,"ref":%s}\n'
+            b'{"t":"call","id":%d,"parent":%d,"digest":%s,"seq":%d,"ref":%s}\n'
             % (
                 kept.id,
                 kept.parent,
-                kept.digest.encode(),
+                pydantic_core.to_json(kept.digest),
                 kept.seq,
                 pydantic_core.to_json(kept.ref),
             )

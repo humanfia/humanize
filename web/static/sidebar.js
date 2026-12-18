@@ -148,13 +148,13 @@ const EPIC_ABOUT = () => t('An epic runs a flow on a task: the agents in its rol
 
 export function mountSidebar(root, context, where) {
   const list = h('nav', { class: 'side-runs', 'aria-label': t('Chats and epics'), 'data-hmz': 'epics' }, h('p', { class: 'side-quiet', role: 'status' }, t('Loading…')))
-  // How many installed flows have a newer release, as the indexes were fetched as it started.
+  // How many installed flows have a newer version, as the flowverses were fetched as it started.
   const updates = h('span', { class: 'side-badge', 'data-hmz': 'updates', hidden: true })
   poll('flowverses.list', {}, 60000, (answer) => {
     const count = answer ? answer.updates.length : 0
     updates.hidden = !count
     updates.textContent = String(count)
-    updates.title = count ? t('{n} flows have a newer release', { n: count }) : ''
+    updates.title = count ? t('{n} flows have a newer version', { n: count }) : ''
   })
   const bar = daemonBar()
   // The keys the shortcuts are pressed with, as this system writes them: at a row's end a key
@@ -823,6 +823,11 @@ export function mountSidebar(root, context, where) {
     seen()
     if (data) draw()
   })
+  // The daemon has said what its harnesses are called (`harnessdrivers.list`): a harness's row
+  // drawn before it said so is drawn again by name.
+  window.addEventListener('hmz:harnesses', () => {
+    if (data) draw()
+  })
   // The view drawn took another address -- a chat just started, an epic going, named -- whose
   // row is marked.
   window.addEventListener('hmz:renamed', () => {
@@ -881,7 +886,7 @@ function awaiting() {
  */
 export function epicMenu(run, { rename = null } = {}) {
   const base = hash(pathOf(run))
-  // Going, whether a host holds it or another process does -- `hmz exec`, say.
+  // Going, whether a host holds it or another process does -- `hmz run`, say.
   const going = run.held || run.how === 'running'
   // A chat is its conversation alone: no log of every session, no timeline, no archive to
   // export, and never stopped from here; it is carried on by saying something in it, not resumed

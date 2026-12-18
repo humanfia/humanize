@@ -16,8 +16,9 @@ To set a goal:
 1. Add `GoalCommandAgentMixin` to the role's type.
 2. Start the `run` prompt with `/goal`, followed by the objective.
 
-```python
-# .hmz/flows/aim/__init__.py
+::: code-group
+
+```python [.hmz/flows/aim/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -51,6 +52,18 @@ async def aim(
     return await worker.run(f"/goal {task}", session=session)
 ```
 
+```toml [.hmz/flows/aim/hmz.toml]
+format = "0"
+type = "flow"
+id = "aim"
+name = "Aim"
+
+[entries.aim]
+function = "__init__:aim"
+```
+
+:::
+
 Humanize passes the objective to the harness's native goal command instead of sending `/goal` to the model as text. The harness runs for as many turns as it needs, and `run` returns the agent's last message when the goal is met.
 
 The mixin has no methods. It declares that the role may send `/goal`, so only a harness with a goal command can fill it.
@@ -72,12 +85,12 @@ Start the flow from **New epic** (see [Flows](/user/flows)), then open the epic 
 ### From the command line
 
 ```sh
-hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
+hmz run -f @local/aim -a worker=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 \
     "checkout takes a coupon code, and pytest -q passes"
 ```
 
-![hmz exec running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
+![hmz run running the aim flow: the worker edits, runs the tests, edits again, and ends on its last message](/shots/builder-goals-exec.svg)
 
 ## Check harness support
 
@@ -89,9 +102,9 @@ hmz exec -f @local/aim -a worker=claude/claude-haiku-4-5 \
 | `dsh` | yes | no |
 | `acp`, `agy`, `cursor-agent`, `grok`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | no | no |
 
-A harness without the command cannot fill a role that declares the mixin. `hmz exec` refuses before the epic starts:
+A harness without the command cannot fill a role that declares the mixin. `hmz run` refuses before the epic starts:
 
-![hmz exec refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
+![hmz run refusing the aim flow for pi: 'worker' needs GoalCommandAgentMixin, which pi does not support](/shots/builder-goals-refused.svg)
 
 In the terminal, the role picker lists only compatible harnesses. In Python, this raises `CapabilityMissing`.
 
@@ -140,7 +153,7 @@ from hmz.sdk import fakes
 async def test_the_task_becomes_a_goal() -> None:
     worker = fakes.FakeAgentDriver()
 
-    await fakes.run_fake("aim", "ship it", agents={"worker": worker})
+    await fakes.run_fake("@local/aim", "ship it", agents={"worker": worker})
 
     assert worker.prompts == ["/goal ship it"]
 
@@ -149,7 +162,7 @@ async def test_a_harness_without_goals_is_refused() -> None:
     pi = fakes.FakeAgentDriver("pi")
 
     with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("aim", "ship it", agents={"worker": pi})
+        await fakes.run_fake("@local/aim", "ship it", agents={"worker": pi})
 ```
 
 ## Good to know

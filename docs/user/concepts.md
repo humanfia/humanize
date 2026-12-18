@@ -16,7 +16,7 @@ Humanize is infrastructure for running flows, not a flow itself: a flow is a pro
 | Word | Meaning |
 | --- | --- |
 | Flow | A Python program that decides what to ask each agent, in what order, and when to stop. Humanize ships no flows; you install them or write your own. See [Find and install flows](/user/flows). |
-| Flowverse | A git repository that indexes flows. The `official` one lists `ralph_loop`, `stateful_ralph`, `continue_loop`, `goal`, `flame_chase` and `rlar` at [humanfia.ai/flows](https://humanfia.ai/flows/). Flows in your own project use the name `@local/<flow>`. |
+| Flowverse | A git repository that indexes flows. The `official` one lists Ralph Loop (`ralph_loop`), Stateful Ralph Loop (`stateful_ralph`), Continue Loop (`continue_loop`), Goal (`goal`), Flame-Chase (`flame_chase`) and RLAR (`rlar`) at [humanfia.ai/flows](https://humanfia.ai/flows/). Flows in your own project use the name `@local/<flow>`. |
 | Epic | One recorded run of a flow on one task. Every epic has a budget. You cannot reopen an ended epic; running the flow again creates a new one, which a resumable flow can start from where the last one stopped. See [Start an epic](/user/epics), [Budgets](/user/budgets) and [Resume a run](/user/resuming). |
 | Chat | A direct conversation with one agent, with no flow and no budget. A chat is not an epic and works with no flow installed. See [Chat with an agent](/user/chat). |
 
@@ -64,10 +64,10 @@ See [The terminal interface](/user/terminal).
 
 ## From the command line
 
-Run `hmz exec` to start an epic with one command:
+Run `hmz run` to start an epic with one command:
 
 ```sh
-hmz exec -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
 | Part | Word |
@@ -77,7 +77,7 @@ hmz exec -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude
 | `-p budget.output_tokens=20000` | The budget of the epic |
 | The quoted text | The task |
 
-![The command hmz exec running the flow rlar: the actor answers, then the reviewer](/shots/user-concepts-cli.svg)
+![The command hmz run running the flow rlar: the actor answers, then the reviewer](/shots/user-concepts-cli.svg)
 
 *One epic, run from the command line.*
 
@@ -85,6 +85,6 @@ See [The command line](/user/command-line).
 
 ## Good to know
 
-- The terminal and `hmz exec --help` call a harness a `CLI`. `hmz exec --help` also calls an account a `PROVIDER`.
+- The terminal and `hmz run --help` call a harness a `CLI`. `hmz run --help` also calls an account a `PROVIDER`.
 - In the app, an omitted effort appears as `Default`, and the working directory for an epic or chat is called **Folder**.
-- You never pass an outworlder role with `-a`; under `hmz exec`, the flow treats you as away and does not wait for your answers.
+- You never pass an outworlder role with `-a`; under `hmz run`, the flow treats you as away and does not wait for your answers.

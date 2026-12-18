@@ -57,6 +57,7 @@ def cog(config: AnchorConfig) -> dict[str, Any]:
         ("hush", config.hushes),
         ("private", config.private),
         ("path", config.paths),
+        ("target-path", config.target_paths),
     ):
         if values:
             said[key] = list(values)
@@ -111,6 +112,6 @@ def _keeping(token: str) -> Path:
     """Where :func:`kept` keeps a secret, whether or not it is there yet."""
     import hashlib
 
-    from hmz import machine
+    from hmz.places import machine
 
     return machine() / "tokens" / hashlib.sha256(token.encode()).hexdigest()[:32]

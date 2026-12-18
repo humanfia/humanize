@@ -11,8 +11,9 @@ An environment role is one machine, picked before the flow starts. A pool is whe
 
 A pool role is typed as `EnvPool[E]`, where `E` is an `Env` subclass. `E`'s mixins say what every environment from the pool can do, and its resource attributes the least each one has. The pool's own mixins cap what one acquire, and every acquire held at once, may ask for.
 
-```python
-# .hmz/flows/tune/__init__.py
+::: code-group
+
+```python [.hmz/flows/tune/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -57,6 +58,18 @@ async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
     return await asyncio.gather(*(bench(gpus) for gpus in (2, 4, 4, 8)))
 ```
 
+```toml [.hmz/flows/tune/hmz.toml]
+format = "0"
+type = "flow"
+id = "tune"
+name = "Tune"
+
+[entries.tune]
+function = "__init__:tune"
+```
+
+:::
+
 `benches: Benches` declares a pool role named `benches`. Pools can also be grouped in an `EnvPoolCollection` subclass, taken as one parameter or given to `@flow` as `pools=`.
 
 | Mixin | Attributes | Caps |
@@ -67,7 +80,7 @@ async def tune(task: str, repo: Repo, benches: Benches) -> list[str]:
 
 Every cap is `None` by default, which is no cap. `E` cannot be a `LocalEnv`: that is the workspace the run started in, and there is only one.
 
-`ComputeEnvPoolMixin` bundles the CPU and memory caps, and `AcceleratedEnvPoolMixin` adds the GPU caps. To bind a pool to one backend, type it as that backend's pool type, such as `class Jobs(SlurmEnvPool[Job])`: it includes the caps, and `-e jobs=` then takes `slurm` only. See [Environments](/reference/environments#backend-typed-roles).
+`ComputeEnvPoolMixin` bundles the CPU and memory caps, and `AcceleratedEnvPoolMixin` adds the GPU caps. To bind a pool to one driver, type it as that driver's pool type, such as `class Jobs(SlurmEnvPool[Job])`: it includes the caps, and `-e jobs=` then takes `slurm` only. See [Environments](/reference/environments#driver-typed-roles).
 
 ## Acquire and release
 
@@ -86,7 +99,7 @@ An acquire that would take the pool over a `total_` cap waits until enough is re
 A pool role is filled the way an environment role is, with `-e`. Environment roles and pool roles share one set of names.
 
 ```bash
-hmz exec -f tune -a writer=claude/sonnet -e benches=slurm@cluster -p budget.duration=2h "make it faster"
+hmz run -f @local/tune -a writer=claude/sonnet -e benches=slurm@cluster -p budget.duration=2h "make it faster"
 ```
 
 Every acquire is brought up on that runtime with the amounts it asks for, and moves down the runtime's fallback list where it cannot be held, as an environment role does. A machine with less than the acquire asked for raises `ResourceUnmet`.

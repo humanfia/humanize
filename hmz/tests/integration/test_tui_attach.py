@@ -11,7 +11,7 @@ import pytest
 from hmz.daemon import linked
 from hmz.runtime import Holding, Host
 from hmz.tui import Humanize
-from hmz.tui.pick import DETACHES, Leaves
+from hmz.tui.pick.questions import DETACHES, Leaves
 from tests.integration.doubles_tui import (
     PATIENCE,
     RUNS,
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.daemon import Link
+    from hmz.reach.link import Link
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon")

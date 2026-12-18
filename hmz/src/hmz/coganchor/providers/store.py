@@ -16,39 +16,41 @@ import contextlib
 import datetime
 import json
 import os
-import re
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import atomic, data
+from hmz import atomic
 from hmz.coganchor import backends
+from hmz.model.accounts import Provider, Way, name_refused
+from hmz.places import data
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from hmz.coganchor.harnessed import Accounting
     from hmz.coganchor.launch import Launch
 
 __all__ = [
     "ENV",
     "LOCAL",
-    "Provider",
+    "Stored",
+    "accounting",
     "add",
+    "at",
+    "command",
     "composed",
     "copies",
     "find",
+    "grants",
     "hushed",
     "providers",
-    "routed",
     "serves",
+    "swaps",
     "ways",
     "where",
 ]
-
-#: What a provider may be called: a name that is one path component, holds nothing a shell or
-#: a filesystem reads as something else, and cannot climb out of the directory it names.
-_NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 #: What the file a provider is written down in is called.
 _HELD = "provider.json"
@@ -64,136 +66,232 @@ LOCAL = ""
 #: one of these CLIs reads a key out of the environment under some name of its own -- pi has
 #: one per provider it knows, opencode has one for each of a hundred and eighty -- and a list
 #: of all of them would be a list to keep in step with six vendors. So the names are typed.
-ENV = backends.Way(
+ENV = Way(
     name="env",
     about="variables of your own: whatever this CLI reads a key or an endpoint under",
 )
 
 
-def ways(cli: str) -> tuple[backends.Way, ...]:
-    """Every way there is of getting credentials into one backend.
+def accounting(cli: str) -> Accounting:
+    """How accounts of one backend are made, as its harness driver says.
 
     Args:
       cli: The backend, by any name it answers to.
 
     Returns:
-      What that backend offers, in the order it offers them, and variables of your own last
-      where that backend accepts arbitrary credentials. DeepSeek Harness takes only the ways
-      it names -- its key and its gateways, and the gateway below -- and so does litellm,
-      whose turns are calls in this process and are handed the account rather than an
-      environment to read it from. Every way litellm has in besides, through a local
-      gateway, for a backend that can be spoken to through one -- while the gateway can be
-      started here at all. Nothing at all for a name no backend answers to.
+      What its driver says, or what is true of every CLI's accounts where it says nothing.
     """
-    from hmz.coganchor.gateway import gatewayable
+    from hmz.coganchor import harnessed
 
+    packaged = harnessed.capable(cli, harnessed.CanAccount)
+    return packaged.accounting() if packaged is not None else harnessed.Accounting()
+
+
+def ways(cli: str, said: Accounting | None = None) -> tuple[Way, ...]:
+    """Every way there is of getting credentials into one backend.
+
+    Args:
+      cli: The backend, by any name it answers to.
+      said: What :func:`accounting` says of it, where that was asked already.
+
+    Returns:
+      What that backend offers, in the order it offers them, and variables of your own last
+      where that backend accepts arbitrary credentials -- as its driver's
+      :class:`~hmz.coganchor.harnessed.Accounting` says: one whose ways are `own` takes only
+      those it names. Nothing at all for a name no backend answers to.
+    """
     profile = backends.named(cli)
     if profile is None:
         return ()
-    if profile.name == "litellm":
+    if (said or accounting(profile.name)).ways == "own":
         return profile.ways
-    through = backends.routed(profile) if gatewayable() else ()
-    if profile.name == "dsh":
-        return (*profile.ways, *through)
-    return (*profile.ways, *through, ENV)
+    return (*profile.ways, ENV)
 
 
-@dataclass(frozen=True, slots=True)
-class Provider:
-    """One named set of credentials for one backend.
+@dataclass(frozen=True, slots=True, eq=False)
+class Stored(Provider):
+    """An account as this store reads it back: the record, and where it is kept.
 
-    What a flow chooses between when two agents drive the same CLI as two different accounts:
-    an agent is configured with a name, and a turn of it runs with this provider's variables
-    and reads its credentials out of this provider's own directory rather than the CLI's.
-
-    Attributes:
-      cli: The backend this is for, under the name that backend is called here.
-      name: What this provider is called, which is what an agent is configured with.
-      way: The way it was made by, as :class:`hmz.coganchor.backends.Way` names them.
-      env: What a turn run under it is given on top of the environment it inherits.
-      args: What to add to the backend's own command line for such a turn.
-      made: When it was made, as the moment written down.
-
-    Where a turn goes when an account fails is not written here: that is a thing about the
-    place a turn runs at -- the CLI, the account and the model together -- rather than about
-    the credentials it runs with, and `hmz.coganchor.nous` is where it is said.
+    What every one of this store's answers is, so that whoever holds one can say where its
+    credentials are without asking the store again.
     """
-
-    cli: str
-    name: str
-    way: str = ENV.name
-    env: Mapping[str, str] = field(default_factory=dict[str, str])
-    args: tuple[str, ...] = ()
-    made: str = ""
 
     @property
     def at(self) -> Path:
-        """The directory this account's credentials are kept in.
+        """The directory its credentials are kept in, as :func:`at` says."""
+        return at(self)
 
-        Which for one Humanize made is its own directory, and for the account this machine is
-        already signed into is the CLI's own home: those credentials are the CLI's, which is
-        what makes that account the one nobody has to make.
-        """
-        if not self.name:
-            profile = backends.named(self.cli)
-            return profile.directory() if profile is not None else Path()
-        return where(self.cli, self.name)
 
-    def swaps(self) -> tuple[tuple[str, str], ...]:
-        """Every path a turn under this provider reads and writes somewhere else instead.
+def at(provider: Provider) -> Path:
+    """The directory an account's credentials are kept in.
 
-        The backend's own credential paths, mapped onto this provider's copies of them. Only
-        those: a turn under a provider keeps the sessions, the settings and the skills the CLI
-        already has, and takes nothing but the account from here.
+    Which for one Humanize made is its own directory, and for the account this machine is
+    already signed into is the CLI's own home: those credentials are the CLI's, which is what
+    makes that account the one nobody has to make.
 
-        Returns:
-          One `(the path the CLI names, the path it gets instead)` pair per credential, and
-          nothing at all for a backend that has none written down.
-        """
-        profile = backends.named(self.cli)
-        # Nothing at all for the account this machine is already signed into: what it reads is
-        # what the CLI reads, and answering those paths with themselves is a supervisor for
-        # nothing.
-        if profile is None or not self.name:
-            return ()
-        held: list[tuple[str, str]] = []
-        for real, under in profile.credentials():
-            instead = str(self.at / under)
-            held.append((real, instead))
-            # And the same path with the links in it followed, where that is a different
-            # spelling: a home reached through one -- `/home` pointing at `/homes` -- is the
-            # same file under two names, and a CLI that settles a path before opening it
-            # would otherwise name one this table had never heard of.
-            settled = os.path.realpath(real)
-            if settled != real:
-                held.append((settled, instead))
-        return tuple(held)
+    Args:
+      provider: The account.
+    """
+    if not provider.name:
+        profile = backends.named(provider.cli)
+        return profile.directory() if profile is not None else Path()
+    return where(provider.cli, provider.name)
 
-    def command(self, argv: list[str] | tuple[str, ...]) -> Launch:
-        """Says what runs `argv` under this provider's own paths.
 
-        Args:
-          argv: The backend to run and its own arguments.
+def swaps(provider: Provider) -> tuple[tuple[str, str], ...]:
+    """Every path a turn under an account reads and writes somewhere else instead.
 
-        Returns:
-          `argv`, with the paths the controller answers for it -- held under nothing where
-          there is nothing to point anywhere else, so that a provider which is only variables
-          costs no supervisor at all. Started with :mod:`hmz.coganchor.launch`.
-        """
-        from .redirect import command
+    The backend's own credential paths, mapped onto this account's copies of them. Only
+    those: a turn under an account keeps the sessions, the settings and the skills the CLI
+    already has, and takes nothing but the account from here.
 
-        return command(self.swaps(), argv)
+    Args:
+      provider: The account.
 
-    def held(self) -> dict[str, Any]:
-        """This provider as it is written down."""
-        return {
-            "cli": self.cli,
-            "name": self.name,
-            "way": self.way,
-            "env": dict(self.env),
-            "args": list(self.args),
-            "made": self.made,
-        }
+    Returns:
+      One `(the path the CLI names, the path it gets instead)` pair per credential, and
+      nothing at all for a backend that has none written down.
+    """
+    profile = backends.named(provider.cli)
+    # Nothing at all for the account this machine is already signed into: what it reads is
+    # what the CLI reads, and answering those paths with themselves is a supervisor for
+    # nothing.
+    if profile is None or not provider.name:
+        return ()
+    held: list[tuple[str, str]] = []
+    for real, under_it in profile.credentials():
+        instead = str(at(provider) / under_it)
+        held.append((real, instead))
+        # And the same path with the links in it followed, where that is a different
+        # spelling: a home reached through one -- `/home` pointing at `/homes` -- is the
+        # same file under two names, and a CLI that settles a path before opening it
+        # would otherwise name one this table had never heard of.
+        settled = os.path.realpath(real)
+        if settled != real:
+            held.append((settled, instead))
+    return tuple(held)
+
+
+def _auth(path: Path) -> dict[str, object]:
+    """The credential document, or no entries that can justify a write."""
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError):
+        return {}
+    return cast("dict[str, object]", entries) if isinstance(entries, dict) else {}
+
+
+def _opencode_refreshes(path: Path) -> bool:
+    """OpenCode and MiMo keep all providers in one file. A key can contain a refresh marker."""
+    return any(
+        isinstance(entry, dict)
+        and cast("dict[str, object]", entry).get("type") == "oauth"
+        for entry in _auth(path).values()
+    )
+
+
+def grants(provider: Provider) -> tuple[list[Path], list[Path]]:
+    """The selected sign-in's read and write grants for a fenced turn.
+
+    Login runs separately. A turn needs no place to create a new sign-in.
+    Read a virtual home's settings from the store. A refresh can replace
+    a token by renaming a sibling over it (the suffix rule in `policy.answered`),
+    and a lock directory must be removable. Where either requires a directory
+    grant, it also covers the settings in that same directory.
+    """
+    from hmz.coganchor import _lending
+
+    profile = backends.named(provider.cli)
+    if profile is None or not provider.name:
+        return [], []
+    root = at(provider)
+    store = under()
+    resolved = store.resolve()
+    copied = {root / "home" / name for name in profile.rewrites}
+    copied.update(root / "user" / name for _, name in profile.outside)
+    read: list[Path] = []
+    write: list[Path] = []
+    paths = dict.fromkeys(Path(dest) for _, dest in swaps(provider))
+    for path in paths:
+        # Granting a file directly follows its links. A link left by a
+        # previous turn must not turn that grant into another account's.
+        if path.resolve() != resolved / path.relative_to(store):
+            raise PermissionError(f"cannot grant a linked account path: {path}")
+    # A Grok provider command can renew an access token without a
+    # refresh token. Never grant the settings directory for this account,
+    # even when a second credential in it also needs updating.
+    grok = root / "home/auth.json"
+    external = (
+        profile.name == "grok"
+        and grok in paths
+        and grok.is_file()
+        and _auth(grok).get("auth_mode") == "external"
+    )
+    for path in paths:
+        if path.suffix == ".lock":
+            # Pi locks even a static key on reload and creates auth.json
+            # on first use. Keep both mappings for every named account.
+            write.append(path.parent)
+        elif path.is_dir():
+            # The directory is itself the mapped credential (Anthropic,
+            # Kimi, MiniMax). It holds the token files and their locks.
+            write.append(path)
+        elif path.is_file():
+            if path in copied or (
+                profile.name == "cursor-agent" and path.parent == root / "home"
+            ):
+                # Claude's two settings spellings, MiniMax's config, and
+                # Cursor's account display. The actual tokens live elsewhere.
+                read.append(path)
+            elif profile.name in {"opencode", "mimo"}:
+                # These CLIs update the file in place. MCP sign-ins
+                # refresh independently in mcp-auth.json.
+                if path.name == "auth.json" and not _opencode_refreshes(path):
+                    read.append(path)
+                else:
+                    write.append(path)
+            elif external and path == grok:
+                write.append(path)
+            elif _lending.refreshes(str(path)):
+                # A rotated token may be saved by renaming a sibling.
+                write.append(path if external else path.parent)
+            else:
+                read.append(path)
+    # A separate file mount under its writable directory would pin the file
+    # on bubblewrap, preventing the very replacement that directory permits.
+    return (
+        [path for path in read if path.parent not in write],
+        [path for path in write if path.parent not in write],
+    )
+
+
+def command(provider: Provider, argv: list[str] | tuple[str, ...]) -> Launch:
+    """Says what runs `argv` under an account's own paths.
+
+    Args:
+      provider: The account.
+      argv: The backend to run and its own arguments.
+
+    Returns:
+      `argv`, with the paths the controller answers for it -- held under nothing where
+      there is nothing to point anywhere else, so that an account which is only variables
+      costs no supervisor at all. Started with :mod:`hmz.coganchor.launch`.
+    """
+    from .redirect import command as redirected
+
+    return redirected(swaps(provider), argv)
+
+
+def _held(provider: Provider) -> dict[str, Any]:
+    """An account as it is written down."""
+    return {
+        "cli": provider.cli,
+        "name": provider.name,
+        "way": provider.way,
+        "env": dict(provider.env),
+        "args": list(provider.args),
+        "made": provider.made,
+    }
 
 
 def under() -> Path:
@@ -222,11 +320,8 @@ def where(cli: str, name: str) -> Path:
     profile = backends.named(cli)
     if profile is None:
         raise ValueError(f"{cli}: unknown agent")
-    if not _NAMED.match(name):
-        raise ValueError(
-            f"{name!r} is not a valid account name: letters, digits, dot, dash "
-            "and underscore, starting with a letter or a digit"
-        )
+    if why := name_refused(name):
+        raise ValueError(why)
     return under() / profile.name / name
 
 
@@ -253,7 +348,7 @@ def providers(cli: str = "") -> list[Provider]:
         held.extend(
             provider
             for named in sorted(_directories(folder))
-            if _NAMED.match(named.name)
+            if not name_refused(named.name)
             and (provider := _read(whose.name, named)) is not None
         )
     return held
@@ -363,8 +458,8 @@ def find(cli: str, name: str) -> Provider | None:
         # nothing will ever read back.
         return None
     if name == LOCAL:
-        return Provider(cli=profile.name, name=LOCAL, way="")
-    if not _NAMED.match(name):
+        return Stored(cli=profile.name, name=LOCAL, way="")
+    if name_refused(name):
         return None
     return _read(profile.name, under() / profile.name / name)
 
@@ -418,7 +513,7 @@ def add(
     at = where(cli, name)
     profile = backends.named(cli)
     assert profile is not None  # noqa: S101 -- `where` has already refused anything else
-    provider = Provider(
+    provider = Stored(
         cli=profile.name,
         name=name,
         way=way,
@@ -433,7 +528,7 @@ def add(
     _kept(at)
     # Whole and then moved into place, and kept to its owner: it holds keys, and keys are not
     # for the rest of the machine.
-    _writes(at / _HELD, json.dumps(provider.held(), indent=2) + "\n")
+    _writes(at / _HELD, json.dumps(_held(provider), indent=2) + "\n")
     ready(provider)
     return provider
 
@@ -448,7 +543,7 @@ def ready(provider: Provider) -> None:
     Args:
       provider: The provider.
     """
-    for _, instead in provider.swaps():
+    for _, instead in swaps(provider):
         _kept(Path(instead).parent)
 
 
@@ -524,7 +619,7 @@ def _read(cli: str, at: Path) -> Provider | None:
     held = cast("dict[str, Any]", said)
     env = held.get("env")
     args = held.get("args")
-    return Provider(
+    return Stored(
         cli=cli,
         name=at.name,
         way=str(held.get("way") or ENV.name),
@@ -550,31 +645,6 @@ def _directories(at: Path) -> list[Path]:
         return [path for path in at.iterdir() if path.is_dir()]
     except OSError:
         return []
-
-
-def env_of(said: str) -> dict[str, str]:
-    """Reads variables of your own out of the lines they were typed as.
-
-    Args:
-      said: `NAME=VALUE` a line at a time, as somebody typed them. Blank lines and lines
-        starting with `#` are nothing; a line with no `=` in it is a line to correct.
-
-    Returns:
-      The variables, in the order they were given.
-
-    Raises:
-      ValueError: If a line is not a variable.
-    """
-    held: dict[str, str] = {}
-    for line in said.splitlines():
-        said_line = line.strip()
-        if not said_line or said_line.startswith("#"):
-            continue
-        name, sep, value = said_line.partition("=")
-        if not sep or not name.strip():
-            raise ValueError(f"{line!r} is not NAME=VALUE")
-        held[name.strip()] = value.strip()
-    return held
 
 
 def filled(said: str, answers: Mapping[str, str]) -> str:
@@ -621,31 +691,10 @@ def hushed(
 
     Returns:
       The variables to take away: nothing at all where there is no provider or no backend.
-      For an account held by a local gateway, what the account sets as well: those are the
-      gateway's, and the CLI is handed the gateway instead.
     """
     if provider is None or profile is None:
         return frozenset()
-    if routed(provider):
-        return profile.hushes() | set(provider.env)
     return profile.hushes() - set(provider.env)
-
-
-def routed(provider: Provider | None) -> bool:
-    """Whether a turn under this account goes through a local LiteLLM gateway.
-
-    Args:
-      provider: The account, or None for none.
-
-    Returns:
-      Whether it was made by one of the ways :func:`hmz.coganchor.backends.routed` makes, for
-      a backend other than litellm itself.
-    """
-    return (
-        provider is not None
-        and provider.cli != "litellm"
-        and bool(backends.upstream(provider.way))
-    )
 
 
 def composed(
@@ -663,10 +712,9 @@ def composed(
       profile: The backend, or None for a CLI nothing is written down about.
 
     Returns:
-      The variables. For an account held by a local gateway, none of the account's: the CLI
-      reaches the gateway on loopback, which is the agent's to add where it starts one.
+      The variables.
     """
     gone = hushed(provider, profile)
-    return {name: value for name, value in os.environ.items() if name not in gone} | (
-        {} if routed(provider) else environ(provider)
-    )
+    return {
+        name: value for name, value in os.environ.items() if name not in gone
+    } | environ(provider)

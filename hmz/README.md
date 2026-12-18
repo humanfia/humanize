@@ -32,18 +32,18 @@ first time.
 
 ### Humanize CLI
 
-Humanize CLI needs Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), and a coding agent
+Humanize CLI needs Python 3.13 or newer, [uv](https://docs.astral.sh/uv/), and a coding agent
 CLI you are signed in to, such as Claude Code or Codex.
 
 ```sh
-uv tool install hmz
+uv tool install --python '>=3.13' hmz
 ```
 
 Three backends need a package of their own: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi
 Code, `[litellm]` for litellm, `[all]` for all three.
 
 ```sh
-uv tool install 'hmz[all]'
+uv tool install --python '>=3.13' 'hmz[all]'
 ```
 
 `hmz update` moves it to the newest release, keeping the extras it was installed with.
@@ -51,8 +51,8 @@ uv tool install 'hmz[all]'
 Or run it without installing, from a copy uv caches -- `@latest` asks for the newest release:
 
 ```sh
-uvx hmz@latest
-uvx --from 'hmz[all]' hmz web
+uvx --python '>=3.13' hmz@latest
+uvx --python '>=3.13' --from 'hmz[all]' hmz web
 ```
 
 ## Usage
@@ -78,23 +78,28 @@ hmz chat start -a claude/claude-opus-5:high "What does this repository do?"
 
 Humanize ships no flow: install one from the official
 [flowverse](https://github.com/humanfia/flowverse) in `/flow`, under **Flowverses**, or write
-your own. Then run it from your shell, under a budget:
+your own in `.hmz/flows/` with Python and an `hmz.toml` manifest. Use `@local/<id>` for
+a project flow. To run the installed `ralph_loop` from your shell with a budget:
 
 ```sh
-hmz exec -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
+hmz run -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
 ```
 
-Or name a release by its repository, with nothing installed:
+Or name a version by its repository and tag, with nothing installed:
 
 ```sh
-hmz exec -f git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop \
+hmz run -f git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop \
     -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
 ```
+
+A flow's environments can be put on another machine with `-e`: an ssh host, a docker container,
+a Slurm job, or any [env driver](https://humanfia.ai/humanize/builder/env-drivers) installed
+with `hmz driver env install`.
 
 Or teach your coding agents the `hmz` command line, as a skill in each one's own folder:
 
 ```sh
-hmz skills add
+hmz skill add
 ```
 
 Agents run with approvals bypassed, so start in a scratch repository. The

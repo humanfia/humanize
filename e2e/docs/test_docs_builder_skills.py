@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: a coder that may change the project but
 not what is vendored in it, and a reviewer that reads only and carries a skill the flow
-brings. It is run with `hmz exec`, shown in the app's New epic form, and refused where a
+brings. It is run with `hmz run`, shown in the app's New epic form, and refused where a
 role names a skill the flow has not got or widens what it was granted.
 
 Nothing a picture shows of a write refused or of a skill carried is scripted. The stand-in
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def _own(world: World, source: str = _GUARDED, *, skill: bool = True) -> None:
     """Puts the flow among the project's own, as `@local/guarded`, with its skill."""
     flow = world.workspace / ".hmz" / "flows" / "guarded"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source.lstrip())
+    write_flow(flow, source.lstrip())
     if skill:
         at = flow / "skills" / "house-style"
         at.mkdir(parents=True)
@@ -173,7 +173,7 @@ def _bash(command: str) -> dict[str, object]:
 def _exec() -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/guarded",
         "-a",
@@ -220,7 +220,7 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
         page.get_by_text("@local/guarded", exact=True).click()
@@ -231,14 +231,14 @@ def test_the_app_says_what_each_role_is_held_to(world: World) -> None:
         name.hover()
         expect(page.get_by_text("skills: house-style")).to_be_visible()
         page.wait_for_timeout(300)
-        whole, top = view.bounding_box(), picker.bounding_box()
+        # The flow's setup is a panel beside the box: from its top down to Budget.
+        whole = view.locator("aside[data-hmz=flow-setup]").bounding_box()
         bottom = view.get_by_text("Budget", exact=True).bounding_box()
         assert whole is not None
-        assert top is not None
         assert bottom is not None
         part = _Part(
             whole["x"],
-            top["y"] - 14,
+            whole["y"],
             whole["x"] + whole["width"],
             bottom["y"] + bottom["height"] + 8,
         )

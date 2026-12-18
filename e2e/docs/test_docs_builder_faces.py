@@ -14,10 +14,11 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import MODEL
+from e2e.docs.conftest import MODEL, flow_files
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Configures, Confirms
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.flowsetup import Configures
+from hmz.tui.pick.form import Confirms
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -173,7 +174,7 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
     coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
     result = asyncio.run(
         fakes.run_fake(
-            "gate", "add a discount code", agents={"coder": coder}, outworlder=you
+            "@local/gate", "add a discount code", agents={"coder": coder}, outworlder=you
         )
     )
     assert result == "approved"
@@ -231,7 +232,7 @@ def _own(world: World, face: str = _FACE) -> None:
     world.committed(
         "Add the gate flow",
         {
-            ".hmz/flows/gate/__init__.py": _FLOW,
+            **flow_files(".hmz/flows/gate", _FLOW),
             ".hmz/flows/gate/review.html": face,
         },
     )
@@ -244,7 +245,7 @@ async def _settled(pilot: Pilot[None], seconds: float = 0.4) -> None:
 
 async def _budgeted(pilot: Pilot[None]) -> None:
     """Gives `gate` ten minutes on its page of `/flow`, and saves it."""
-    await pilot.press(*"/flow gate", "enter")
+    await pilot.press(*"/flow @local/gate", "enter")
     await on(pilot, Flows)
     await shows(pilot, "an epic needs one")
     await onto(pilot, "\x1ebudget")
@@ -263,7 +264,7 @@ async def _budgeted(pilot: Pilot[None]) -> None:
     await pilot.press("escape")
     await on(pilot, Confirms)
     await pilot.press("enter")
-    await shows(pilot, "Flow set up; `/flow gate <task>` starts it.")
+    await shows(pilot, "Flow set up; `/flow @local/gate <task>` starts it.")
 
 
 def test_the_face_asks_in_the_app(world: World) -> None:
@@ -295,9 +296,11 @@ def test_the_person_switches_to_the_plain_form_and_back(world: World) -> None:
         expect(frame.get_by_role("button", name="Approve")).to_be_visible()
         # The list of sessions in place of the graph, which is what a reel of it weighs.
         page.get_by_role("button", name="List", exact=True).click()
+        # The panel beside the epic put away: the epic's own column is then the whole view.
+        page.locator("[data-hmz=pane-details]").click()
         page.wait_for_timeout(800)
         switch = card.get_by_role("button", name="Plain form")
-        reel = shots.Reel(f"{_PAGE}-switch", clip=page.locator(".work"), pad=0)
+        reel = shots.Reel(f"{_PAGE}-switch", clip=page.locator(".view-epic"), pad=0)
         reel.web(page, hold=2.4, pointer=switch, click=True, poster=True)
         switch.click()
         expect(card.get_by_role("radio", name="approve")).to_be_visible()
@@ -334,7 +337,7 @@ async def test_the_terminal_asks_the_form(world: World) -> None:
     async with world.tui(size=(100, 40)) as (app, pilot):
         await shows(pilot, MODEL)
         await _budgeted(pilot)
-        await pilot.press(*f"/flow gate {_TASK}", "enter")
+        await pilot.press(*f"/flow @local/gate {_TASK}", "enter")
         await shows(pilot, "Ship this change?", "The custom view is in the web page")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-terminal")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any, cast
@@ -13,12 +14,14 @@ from hmz.flows import (
     Agent,
     AgentCollection,
     BashEnvMixin,
+    Budget,
     CapabilityMissing,
     CapabilityNotGranted,
     ClaudeCodeAgent,
+    CostUnknown,
     Env,
-    EnvBackendKind,
     EnvCollection,
+    EnvDriverKind,
     EnvError,
     FilesEnvMixin,
     FlowContext,
@@ -73,6 +76,7 @@ from hmz.runtime.flowing.viewing import (
     OutworlderView,
     SessionView,
     Source,
+    Uncounted,
     limits_of,
 )
 
@@ -133,8 +137,8 @@ def _env(
 async def test_an_env_view_says_what_its_driver_is() -> None:
     view, _ = _env()
 
-    assert (view.backend, view.provider, view.workdir, view.role) == (
-        EnvBackendKind.LOCAL,
+    assert (view.driver, view.provider, view.workdir, view.role) == (
+        EnvDriverKind.LOCAL,
         "",
         PurePosixPath("/work"),
         "repo",
@@ -147,7 +151,7 @@ async def test_an_env_view_says_what_its_driver_is() -> None:
     )
     assert view.available
     assert view.chain == "repo=local/work"
-    assert isinstance(view.driver, FakeEnvDriver)
+    assert isinstance(view.spi, FakeEnvDriver)
     assert repr(view) == "<env repo: repo=local/work>"
 
 
@@ -355,12 +359,12 @@ async def test_what_is_derived_is_a_view_of_the_same_role_named_by_how_it_was_de
     assert [one.made for one in node.run.held] == [
         None,
         None,
-        (id(view.driver), "temp_clone", "t"),
-        (id(view.driver), "scratch", "s"),
+        (id(view.spi), "temp_clone", "t"),
+        (id(view.spi), "scratch", "s"),
     ]
     assert node.run.forgot == [
-        (view.driver, "temp_clone", "t"),
-        (view.driver, "scratch", "s"),
+        (view.spi, "temp_clone", "t"),
+        (view.spi, "scratch", "s"),
     ]
 
 
@@ -1229,12 +1233,12 @@ class Remote(FakeEnvDriver):
     """A fake environment on a machine of its own, reached through an anchor at `target`."""
 
     def __init__(self, target: str, workdir: str = "/box") -> None:
-        super().__init__(workdir=workdir, backend=EnvBackendKind.DOCKER, provider="d")
+        super().__init__(workdir=workdir, driver=EnvDriverKind.DOCKER, provider="d")
         self.target = target
 
     def placement(self) -> Placement:
         machine: Any = Anchored(Anchor(self.target))
-        return Placement(self.backend, self.provider, self.workdir, machine)
+        return Placement(self.driver, self.provider, self.workdir, machine)
 
 
 def _on(driver: FakeEnvDriver) -> EnvView:
@@ -1334,7 +1338,7 @@ async def _placements(case: str) -> list[Placement]:
             Harnessing(
                 "machine",
                 Placement(
-                    EnvBackendKind.DOCKER,
+                    EnvDriverKind.DOCKER,
                     "d",
                     PurePosixPath("/box"),
                     cast("Any", Anchored(Anchor("docker://a"))),
@@ -1400,3 +1404,46 @@ async def test_whoever_is_outside_the_run_runs_no_harness_anywhere() -> None:
 
     with pytest.raises(UnsupportedOperation, match="no harness"):
         await view.run("x", session=session, harness_runtime=_env()[0].machine)
+
+
+# ------------------------------------------------------------------- strict cost caps
+
+
+@dataclass
+class Strict:
+    """A run held to strict cost caps, as far as a turn under one of its limits reads it."""
+
+    lock: threading.Lock
+    capped: dict[int, object]
+
+    def uncountable(self, said: str) -> CostUnknown:
+        return CostUnknown(said)
+
+
+@dataclass
+class Counted:
+    """A flow call, as far as a turn under it is held to its limits."""
+
+    run: Strict
+    own: Budget | None
+    complete: bool
+    parent: Counted | None = None
+
+
+def test_a_turn_under_a_limit_that_counts_no_more_is_held_back_before_it_is_sent() -> (
+    None
+):
+    # What another turn spent under the epic's cost landed after this turn was checked.
+    run = Strict(threading.Lock(), {})
+    epic = Counted(run, Budget(cost=1), complete=False)
+    held = Uncounted(
+        cast("Any", Counted(run, None, False, epic)),
+        cast("Any", object()),
+        None,
+        "worker",
+    )
+
+    assert held.fired
+    assert run.capped == {}
+    with pytest.raises(CostUnknown, match="worker: stopped"):
+        held.check()

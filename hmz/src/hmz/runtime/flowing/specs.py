@@ -1,179 +1,81 @@
-"""What a command line says a run is given: its agents, environments, params and budget.
+"""What a command line says a run is given: its agents and environments.
 
-Three flags, each taking any number of occurrences and each occurrence a comma-separated
-list::
+Two flags, each taking any number of occurrences and each occurrence a comma-separated list,
+split as :func:`hmz.model.role_items` splits them, each role given once::
 
     -a coder=claude/opus:high,reviewer=codex@work/gpt-5:medium
     -e repo=ssh@gpu-box/home/me/repo -e scratch=local/tmp/scratch
     -e box=docker/srv/x -e far=ssh@[me@far.host:2222]/srv/x
-    -p rounds=3 -p tags=a,b,c
-    -p budget.duration=1h30m,budget.cost=5 -p budget.output_tokens=200k
 
-A comma separates two items only where what follows it -- spaces aside -- is a key and `=`,
-so a value may hold commas of its own -- `tags=a,b,c` is one param -- and may not hold
-`,<key>=`. What a run may spend is given as params too, one `budget.<limit>` apiece, which is
-why no flow may have a param called `budget`.
+The third, `-p`, the run's params and its budget, needs nothing of the runtime to read, and
+is read by :mod:`hmz.model.budget`.
 """
 
 from __future__ import annotations
 
-import decimal
-import math
 import re
-from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-import pydantic
-
-from hmz.flows import Budget, EnvBackendKind, Graceful, HarnessKind
-from hmz.model import (
-    AgentSpecError,
-    BudgetSpecError,
-    EnvSpecError,
-    ParamSpecError,
-    SpecError,
-    parse_duration,
-)
+from hmz.model import AgentSpecError, EnvSpecError, role_items
+from hmz.model.kinds import AgentSpec, EnvDriverKind, EnvSpec, where
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Mapping, Sequence
+
+    from hmz.model.nous import Nous
+    from hmz.runtime.envdriving.known import Kind
 
 __all__ = [
     "AgentSpec",
     "EnvSpec",
     "fallbacks",
     "parse_agents",
-    "parse_budget",
     "parse_envs",
-    "parse_params",
     "spelled",
-    "where",
 ]
 
 
-@dataclass(frozen=True, slots=True)
-class AgentSpec:
-    """One agent, as `-a` names it.
-
-    Attributes:
-      role: The role it fills.
-      harness: Which CLI it is; `ACP` for one added by hand.
-      provider: The account its turns run as, or "" for whoever the CLI is logged in as.
-      model: The model.
-      effort: The effort in the CLI's own words, or "" for the CLI's default.
-      cli: The name the CLI is known by: the harness's own, or the name one added by hand
-        was added under.
-      nous: The virtual nous it was named by, or "" for one named by its concrete nous. The
-        rest is then the concrete nous that virtual one starts at.
-    """
-
-    role: str
-    harness: HarnessKind
-    provider: str
-    model: str
-    effort: str
-    cli: str
-    nous: str = ""
-
-    def __str__(self) -> str:
-        """The spec written back as `-a` takes it."""
-        from hmz.coganchor.backends import AUTO
-
-        if self.nous:
-            return f"{self.role}={self.nous}"
-        account = f"@{self.provider}" if self.provider else ""
-        return f"{self.role}={self.cli}{account}/{self.model}:{self.effort or AUTO}"
-
-
-@dataclass(frozen=True, slots=True)
-class EnvSpec:
-    """One environment, as `-e` names it.
-
-    Attributes:
-      role: The role it fills.
-      backend: Which kind of machine.
-      provider: The runtime saved under this name for that backend; for ssh alone, a host
-        nobody saved, in the brackets `-e` writes one in -- `[me@gpu-box:2222]`; or "" for
-        this machine: a directory here, docker's default here, the swarm this machine
-        manages, this Mac's Apple containers.
-      workdir: The directory there: absolute, or `~/...` under the home of whoever ssh
-        logs in as. A docker one is a directory of the daemon's host, and a swarm one a
-        directory of whichever node its task lands on.
-    """
-
-    role: str
-    backend: EnvBackendKind
-    provider: str
-    workdir: PurePosixPath
-
-    def __str__(self) -> str:
-        """The spec written back as `-e` takes it."""
-        return f"{self.role}={where(self.backend, self.provider, self.workdir)}"
-
-
-#: The param a run's budget is given under, a limit apiece as `budget.<limit>`: the run's,
-#: and so never a flow's.
-BUDGET = "budget"
-
-#: What a key is: a param's, or one limit of the budget, or whether one limit is graceful.
-_WORD = rf"(?:{BUDGET}\.(?:graceful\.)?)?[A-Za-z_][\w-]*"
-
-#: Where one item of a flag ends and the next begins: a comma followed by a key and `=`,
-#: with any spaces between them, which are the separator's rather than the next item's. A
-#: comma inside `[...]` is never one: cursor-agent's models carry their own `key=value`
-#: lists there, as `gemini-4-carbon[context=1m,reasoning_effort=high]`.
-_ITEMS = re.compile(rf",(?![^\[\]]*\])\s*(?={_WORD}=)")
-
-#: What a key is, which is what `_ITEMS` splits before.
-_KEY = re.compile(_WORD)
-
-#: `-e` read whole: the role, the backend, the provider after an `@` -- a name, or a host in
+#: `-e` read whole: the role, the driver, the provider after an `@` -- a name, or a host in
 #: brackets, which may hold an `@` of its own as `user@host` does --, and the workdir from the
 #: first `/` after it.
 _ENV = re.compile(
-    r"(?P<role>[^=]*)=(?P<backend>[^@/\[\]]*)"
+    r"(?P<role>[^=]*)=(?P<driver>[^@/\[\]]*)"
     r"(?:@(?P<provider>\[[^\]/]*\]|[^/]*))?(?P<at>/.*)?"
-)
-
-#: What an ssh host nobody saved may be, inside its brackets: `host`, `user@host`, either with
-#: `:port`, or an alias of the user's ssh config. Never beginning with `-`, which `ssh` would
-#: read as an option.
-DESTINATION = re.compile(
-    r"(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?"
 )
 
 #: What docker, the swarm and Apple's containers called their default here, before an `-e`
 #: naming no provider was one on this machine: still how their machines here are known.
 _HERE = "local"
 
-#: The backends that have a default here as well as runtimes saved under names.
-_HERES = (
-    EnvBackendKind.DOCKER,
-    EnvBackendKind.SWARM,
-    EnvBackendKind.APPLE_CONTAINER,
-    EnvBackendKind.SLURM,
-)
 
-
-def _items(values: Sequence[str], flag: str, refused: type[SpecError]) -> Iterator[str]:
-    """Every item of every occurrence of one flag, in the order they were written.
+def _driver(said: str, written: str, there: Mapping[str, Kind]) -> EnvDriverKind:
+    """The driver an `-e` names, which must be one there is.
 
     Raises:
-      SpecError: `refused`, for an empty item.
+      EnvSpecError: For one there is none of, listing those there are.
     """
-    for value in values:
-        for item in _ITEMS.split(value):
-            if not item.strip():
-                raise refused(f"{flag} {value!r}: an item is empty")
-            yield item
+    named = written.strip()
+    if named in there:
+        return EnvDriverKind(named)
+    from hmz.runtime.envdriving.finding import project
+
+    if sources := project("env-driver", named):
+        raise EnvSpecError(f"-e {said!r}: {sources[0].why}")
+    raise EnvSpecError(
+        f"-e {said!r}: {written!r} is not a driver; one of {', '.join(there)}"
+    )
 
 
-def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
+def parse_agents(
+    values: Sequence[str], *, rules: Mapping[str, Nous] | None = None
+) -> list[AgentSpec]:
     """Reads every `-a`.
 
     Args:
       values: What each `-a` was given.
+      rules: The reading of the nous book (`hmz.coganchor.nous.book`) a virtual nous is read
+        in, which is the one its run walks it through; or None for the book as it now stands.
 
     Returns:
       One spec per agent, in the order they were written.
@@ -184,13 +86,12 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
     """
     from hmz.coganchor import backends, nous
 
-    harnesses = {kind.value for kind in HarnessKind} - {HarnessKind.ACP.value}
+    from .spi import harness_of
+
     specs: list[AgentSpec] = []
-    roles: set[str] = set()
-    for item in _items(values, "-a", AgentSpecError):
+    for role, item in role_items(values, "-a", AgentSpecError):
         said = item.strip()
-        role, written, _ = said.partition("=")
-        if not written or not role.strip():
+        if not role:
             raise AgentSpecError(
                 f"-a {said!r}: expected <role>=<harness>[@<provider>]/<model>[:<effort>] "
                 "or <role>=<nous>"
@@ -198,17 +99,12 @@ def parse_agents(values: Sequence[str]) -> list[AgentSpec]:
         named = said.partition("=")[2].strip()
         virtual = "/" not in named and nous.virtual(named)
         try:
-            role, profile, model, effort, provider = backends.read(
-                f"{role.strip()}={nous.entry(named)}" if virtual else said
+            _, profile, model, effort, provider = backends.read(
+                f"{role}={nous.entry(named, rules)}" if virtual else said
             )
         except ValueError as error:
             raise AgentSpecError(f"-a {said!r}: {error}") from error
-        if role in roles:
-            raise AgentSpecError(f"-a: the role {role!r} is given twice")
-        roles.add(role)
-        harness = (
-            HarnessKind(profile.name) if profile.name in harnesses else HarnessKind.ACP
-        )
+        harness = harness_of(profile.name)
         specs.append(
             AgentSpec(
                 role,
@@ -227,7 +123,7 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     """Reads every `-e`.
 
     An `@` is written only before a provider, and a provider is a runtime saved for that
-    backend: `ssh@gpu-box/home/me/repo` is a directory of the ssh host saved as `gpu-box`, and
+    driver: `ssh@gpu-box/home/me/repo` is a directory of the ssh host saved as `gpu-box`, and
     `ssh@gpu-box/~/repo` one under the home directory there; `docker@gpubox/srv/repo` one of
     the host of the docker daemon saved as `gpubox`, which hands the role a container of its
     own; `swarm@cluster/srv/repo` one of whichever node of the swarm saved as `cluster` places
@@ -236,8 +132,9 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
     none is this machine: `local/home/me/repo` is a directory here -- `local` takes no provider
     at all --, `docker/srv/repo` one of docker's default here, `swarm/srv/repo` one of the
     swarm this machine manages, and `apple-container/Users/me/repo` one an Apple container
-    holds with nothing saved. ssh always names one, and alone takes a host nobody saved, in
-    brackets: `ssh@[me@gpu-box:2222]/srv/repo`. `ssh@gpu-box`, `docker@gpubox`,
+    holds with nothing saved. ssh always names one, and takes a host nobody saved in
+    brackets: `ssh@[me@gpu-box:2222]/srv/repo` -- as does any driver whose package says what
+    it takes there (`[driver] address`). `ssh@gpu-box`, `docker@gpubox`,
     `swarm@cluster` or `apple-container@mac` alone is the workdir that runtime was saved with.
 
     What `-e` took before an `@` was a provider's alone -- `local@/...`, `docker@local/...`,
@@ -253,13 +150,14 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
 
     Raises:
       EnvSpecError: For an item that is not an environment, names a runtime nobody saved or a
-        host nobody saved for a backend other than ssh, or is spelled the old way; and for a
+        machine nobody saved for a driver that takes none, or is spelled the old way; and for a
         role given twice.
     """
     specs: list[EnvSpec] = []
-    roles: set[str] = set()
-    backends = ", ".join(kind.value for kind in EnvBackendKind)
-    for item in _items(values, "-e", EnvSpecError):
+    from hmz.runtime.envdriving.known import kinds
+
+    there = kinds()
+    for _, item in role_items(values, "-e", EnvSpecError):
         said = item.strip()
         read = _ENV.fullmatch(said)
         if read is None:
@@ -267,105 +165,120 @@ def parse_envs(values: Sequence[str]) -> list[EnvSpec]:
         role = read["role"].strip()
         if not role.isidentifier():
             raise EnvSpecError(f"-e {said!r}: the role {role!r} is not an identifier")
-        try:
-            backend = EnvBackendKind(read["backend"].strip())
-        except ValueError:
-            raise EnvSpecError(
-                f"-e {said!r}: {read['backend']!r} is not a backend; one of {backends}"
-            ) from None
-        provider = _provider(said, role, backend, read["provider"], read["at"])
-        at = read["at"] or _workdir_of(backend, provider)
+        driver = _driver(said, read["driver"], there)
+        # Those whose package says `here-default = true` have a default here as well as
+        # runtimes saved under names: `-e <id>/<path>`, naming none, is one on this machine.
+        here = there[driver].here_default
+        provider = _provider(
+            said,
+            role,
+            driver,
+            read["provider"],
+            read["at"],
+            here=here,
+            address=there[driver].address,
+        )
+        at = read["at"] or _workdir_of(driver, provider)
         if at is None:
             raise EnvSpecError(
                 f"-e {said!r}: expected {_SPELLING}; /<workdir> may be left off only "
                 "for a runtime saved with one"
             )
         workdir = PurePosixPath(at[1:] if at[1:].startswith("~") else at)
-        if role in roles:
-            raise EnvSpecError(f"-e: the role {role!r} is given twice")
-        roles.add(role)
-        specs.append(EnvSpec(role, backend, provider, workdir))
+        specs.append(EnvSpec(role, driver, provider, workdir))
     return specs
 
 
 #: What `-e` takes, as a message says it.
-_SPELLING = "<role>=<backend>[@<provider>][/<workdir>]"
+_SPELLING = "<role>=<driver>[@<provider>][/<workdir>]"
 
 
 def _provider(
-    said: str, role: str, backend: EnvBackendKind, written: str | None, at: str | None
+    said: str,
+    role: str,
+    driver: EnvDriverKind,
+    written: str | None,
+    at: str | None,
+    *,
+    here: bool,
+    address: re.Pattern[str] | None = None,
 ) -> str:
-    """The provider one `-e` names, held to what its backend takes, or "" for this machine.
+    """The provider one `-e` names, held to what its driver takes, or "" for this machine.
 
     Args:
       said: The item, as it was written.
       role: Its role.
-      backend: Its backend.
+      driver: Its driver.
       written: What followed its `@`, or None for no `@`.
       at: Its workdir from the `/`, or None for none written.
+      here: Whether the driver has a default on this machine, which naming no provider is.
+      address: What the driver takes in brackets for a machine nobody saved -- as its
+        package's `[driver] address` says --, or None for nothing.
 
     Returns:
-      A runtime's name, a host in brackets, or "".
+      A runtime's name, an address in brackets, or "".
 
     Raises:
-      EnvSpecError: For a provider its backend does not take, saying how to write it where
+      EnvSpecError: For a provider its driver does not take, saying how to write it where
         it is one spelled the old way.
     """
     provider = (written or "").strip()
     rest = at or "/<workdir>"
 
     def instead(one: str) -> str:
-        return f"write {role}={where(backend, one)}{rest}"
+        return f"write {role}={where(driver, one)}{rest}"
 
     bracketed = len(provider) > 1 and provider[0] == "[" and provider[-1] == "]"
     if not bracketed and ("[" in provider or "]" in provider):
         raise EnvSpecError(f"-e {said!r}: expected {_SPELLING}")
-    if backend is EnvBackendKind.LOCAL:
+    if driver is EnvDriverKind.LOCAL:
         if written is not None:
             raise EnvSpecError(f"-e {said!r}: local takes no provider; {instead('')}")
         return ""
     if bracketed:
-        if backend is not EnvBackendKind.SSH:
+        if address is None:
             raise EnvSpecError(
-                f"-e {said!r}: only ssh takes a host nobody saved; {backend}@<name> "
-                f"names a {backend} runtime saved on the runtimes page of /settings"
+                f"-e {said!r}: {driver} takes no machine nobody saved; {driver}@<name> "
+                f"names a {driver} runtime saved on the runtimes page of /settings"
             )
         host = provider[1:-1].strip()
-        if not DESTINATION.fullmatch(host):
+        if not address.fullmatch(host):
             raise EnvSpecError(
-                f"-e {said!r}: {host!r} is not an ssh host, as [user@]host[:port]"
+                f"-e {said!r}: {host!r} is not an address {driver} takes in brackets"
             )
         return f"[{host}]"
-    if backend is EnvBackendKind.SSH and not provider:
-        raise EnvSpecError(
-            f"-e {said!r}: ssh needs a host: ssh@<saved host>{rest}, or "
-            f"ssh@[user@host:port]{rest} for a host not saved"
-        )
+    unsaved = f", or {driver}@[<address>]{rest} for one not saved" if address else ""
     if not provider:
         if written is not None:
             raise EnvSpecError(
                 f"-e {said!r}: an @ is written only before a provider; {instead('')}"
             )
+        if not here:
+            raise EnvSpecError(
+                f"-e {said!r}: {driver} has nothing on this machine; name a runtime "
+                f"saved for it: {instead('<name>')}{unsaved}"
+            )
         return ""
-    if _saved(backend, provider):
+    if _saved(driver, provider):
         return provider
-    if backend is EnvBackendKind.SSH:
+    if address is not None and address.fullmatch(provider):
         raise EnvSpecError(
-            f"-e {said!r}: no ssh host is saved as {provider!r}; "
-            f"{instead(f'[{provider}]')} for a host not saved"
+            f"-e {said!r}: no {driver} runtime is saved as {provider!r}; "
+            f"{instead(f'[{provider}]')} for one not saved"
         )
-    if provider == _HERE and backend in _HERES:
+    if provider == _HERE and here:
         raise EnvSpecError(
-            f"-e {said!r}: {backend} on this machine names no provider; {instead('')}"
+            f"-e {said!r}: {driver} on this machine names no provider; {instead('')}"
         )
+    otherwise = f", or {instead('')} for {driver} on this machine" if here else ""
     raise EnvSpecError(
-        f"-e {said!r}: no {backend} runtime is saved as {provider!r}; save one on the "
-        f"runtimes page of /settings, or {instead('')} for {backend} on this machine"
+        f"-e {said!r}: no {driver} runtime is saved as {provider!r}; save one "
+        f"on the runtimes page of /settings{otherwise}{unsaved}"
     )
 
 
-def _saved(backend: str, name: str) -> bool:
-    """Whether a runtime of a backend is written down under a name, whether or not it reads.
+def _saved(driver: str, name: str) -> bool:
+    """Whether a runtime of a driver is written down under a name, whether or not it reads.
 
     One that cannot be read is still one: what opens it says that it cannot be, rather than
     this taking the name for a host nobody saved.
@@ -373,42 +286,25 @@ def _saved(backend: str, name: str) -> bool:
     from hmz.coganchor.machines import store
 
     try:
-        return store.saved(str(backend), name)
+        return store.saved(str(driver), name)
     except ValueError:
-        return False  # a backend nothing is saved for, or a name no runtime may have
+        return False  # a driver nothing is saved for, or a name no runtime may have
 
 
-def _workdir_of(backend: str, provider: str) -> str | None:
+def _workdir_of(driver: str, provider: str) -> str | None:
     """The workdir the saved runtime an `-e` names was written down with, as `/...`.
 
     None where it names no provider, or one with no workdir of its own.
     """
     from hmz.coganchor.machines import store
 
-    found = store.find(str(backend), provider)
-    if found is None or not found.workdir:
+    saved = store.workdir_of(str(driver), provider) if provider else ""
+    if not saved:
         return None
-    return found.workdir if found.workdir.startswith("/") else f"/{found.workdir}"
+    return saved if saved.startswith("/") else f"/{saved}"
 
 
-def where(backend: str, provider: str, workdir: str | PurePosixPath = "") -> str:
-    """Where an environment is, as `-e` spells it after `<role>=`.
-
-    Args:
-      backend: Which kind of machine.
-      provider: Which one: a saved runtime's name, an ssh host in brackets, or "" for this
-        machine.
-      workdir: The directory there -- absolute, or `~/...` --, or "" for none written.
-
-    Returns:
-      `<backend>[@<provider>][/<workdir>]`.
-    """
-    named = f"@{provider}" if provider else ""
-    at = str(workdir).lstrip("/")
-    return f"{backend}{named}/{at}" if workdir else f"{backend}{named}"
-
-
-def spelled(backend: str, provider: str, workdir: str | PurePosixPath = "") -> str:
+def spelled(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:
     """Where a driver works, as `-e` spells it, for a message or a record to say.
 
     A machine calls itself what `-e` once did: `local` for docker's default here, the swarm
@@ -417,16 +313,16 @@ def spelled(backend: str, provider: str, workdir: str | PurePosixPath = "") -> s
     which turns on what is saved here.
 
     Args:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: What the machine calls itself.
       workdir: The directory there, or "" for none.
 
     Returns:
-      `<backend>[@<provider>][/<workdir>]`.
+      `<driver>[@<provider>][/<workdir>]`.
     """
     from hmz.coganchor.machines.store import respelled
 
-    return respelled(where(backend, provider, workdir))
+    return respelled(where(driver, provider, workdir))
 
 
 def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
@@ -448,16 +344,17 @@ def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
       The specs to try after it, which are none where its runtime has no list.
     """
     from hmz.coganchor.machines import store
+    from hmz.runtime.envdriving.known import kinds
 
+    there = kinds()
+    heres = {id_ for id_, one in there.items() if one.here_default}
     onward: list[EnvSpec] = []
-    for backend, name in store.fallbacks(str(spec.backend), spec.provider):
-        found = store.find(backend, name)
-        saved = found.workdir if found is not None else ""
-        try:
-            kind = EnvBackendKind(backend)
-        except ValueError:
-            continue  # a backend of the store's no environment is put on
-        here = kind in _HERES and name == _HERE and not _saved(kind, name)
+    for driver, name in store.fallbacks(str(spec.driver), spec.provider):
+        if driver not in there:
+            continue  # a driver there is none of, which holds nothing
+        kind = EnvDriverKind(driver)
+        saved = store.workdir_of(driver, name)
+        here = kind in heres and name == _HERE and not _saved(kind, name)
         onward.append(
             EnvSpec(
                 spec.role,
@@ -467,158 +364,3 @@ def fallbacks(spec: EnvSpec) -> list[EnvSpec]:
             )
         )
     return onward
-
-
-def parse_params(values: Sequence[str]) -> dict[str, str]:
-    """Reads every `-p` that is a param of the flow's.
-
-    Args:
-      values: What each `-p` was given.
-
-    Returns:
-      Each key and its value, exactly as written after the `=`. What the value means is the
-      flow's params model's to say. A `budget.<limit>` is the run's rather than the flow's,
-      and is left to :func:`parse_budget`.
-
-    Raises:
-      ParamSpecError: For an item that is not `<key>=<value>`, for `budget` with no limit,
-        and for a key given twice.
-    """
-    return {
-        key: value
-        for key, value in _params(values).items()
-        if not key.startswith(f"{BUDGET}.")
-    }
-
-
-def _params(values: Sequence[str]) -> dict[str, str]:
-    """Every `-p`, the flow's params and the budget's limits alike, by key.
-
-    Raises:
-      ParamSpecError: For an item that is not `<key>=<value>`, for `budget` with no limit,
-        and for a key given twice.
-    """
-    params: dict[str, str] = {}
-    for item in _items(values, "-p", ParamSpecError):
-        key, written, value = item.partition("=")
-        key = key.strip()
-        if not written or not _KEY.fullmatch(key):
-            raise ParamSpecError(f"-p {item!r}: expected <key>=<value>")
-        if key == BUDGET:
-            raise ParamSpecError(
-                f"-p {item!r}: a budget is given a limit at a time, as budget.cost=5"
-            )
-        if key in params:
-            raise ParamSpecError(f"-p: {key!r} is given twice")
-        params[key] = value
-    return params
-
-
-#: The limits a budget sets.
-_LIMITS = ("duration", "cost", "output_tokens")
-
-#: What a budget takes, each as `-p budget.<name>=`, and nothing else: its limits, whether
-#: every limit is graceful, and whether one limit is, which overrides that.
-_BUDGET = (*_LIMITS, "graceful", *(f"graceful.{one}" for one in _LIMITS))
-
-#: A count of tokens, as `200000`, `200_000`, `200k` or `1.5m`.
-_TOKENS = re.compile(r"(\d+(?:\.\d+)?)([km]?)")
-
-_YES = frozenset({"1", "true", "yes", "on"})
-_NO = frozenset({"0", "false", "no", "off"})
-
-
-def _cost(text: str) -> float:
-    """A cost in USD, with or without a `$`, `inf` for no limit."""
-    try:
-        cost = float(text.strip().removeprefix("$"))
-    except ValueError:
-        raise ValueError(f"{text!r} is not a valid USD cost") from None
-    if math.isnan(cost) or cost < 0:
-        raise ValueError(f"{text!r} is not a valid USD cost")
-    return cost
-
-
-def _tokens(text: str) -> int:
-    """A count of tokens: a whole number, or thousands and millions as `k` and `m`."""
-    said = text.strip().lower().replace("_", "")
-    read = _TOKENS.fullmatch(said)
-    if read is None:
-        raise ValueError(
-            f"{text!r} is not a valid token count: expected a number like 200000 "
-            "or 200k"
-        )
-    # Decimal rather than float, so that 1.001k is 1001 and a long count stays exact.
-    count = decimal.Decimal(read[1]) * {"": 1, "k": 1_000, "m": 1_000_000}[read[2]]
-    if count != count.to_integral_value():
-        raise ValueError(f"{text!r} must be a whole number of tokens")
-    return int(count)
-
-
-def _flag(text: str) -> bool:
-    """A yes or no."""
-    said = text.strip().lower()
-    if said in _YES:
-        return True
-    if said in _NO:
-        return False
-    raise ValueError(f"{text!r} must be true or false")
-
-
-def parse_budget(values: Sequence[str]) -> Budget | None:
-    """Reads every `-p budget.<limit>=` into one budget.
-
-    Args:
-      values: What each `-p` was given: of which `budget.duration=`, `budget.cost=`,
-        `budget.output_tokens=`, `budget.graceful=` and `budget.graceful.<limit>=` are
-        read, each at most once across all of them, and the flow's own params left alone.
-
-    Returns:
-      The budget, or None where no `-p` named a limit.
-
-    Raises:
-      ParamSpecError: For a `-p` that cannot be read at all.
-      BudgetSpecError: For an unknown limit, a value that cannot be read, or a budget that
-        limits nothing.
-    """
-    said = {
-        key.removeprefix(f"{BUDGET}."): value
-        for key, value in _params(values).items()
-        if key.startswith(f"{BUDGET}.")
-    }
-    if not said:
-        return None
-    for key in said:
-        if key not in _BUDGET:
-            raise BudgetSpecError(
-                f"-p {BUDGET}.{key}: not a limit; one of "
-                f"{', '.join(f'{BUDGET}.{one}' for one in _BUDGET)}"
-            )
-    readers = {
-        "duration": parse_duration,
-        "cost": _cost,
-        "output_tokens": _tokens,
-        "graceful": _flag,
-    }
-    fields: dict[str, Any] = {}
-    graces: dict[str, bool] = {}
-    for key, value in said.items():
-        _, graceful, limit = key.partition("graceful.")
-        try:
-            if graceful:
-                graces[limit] = _flag(value)
-            else:
-                fields[key] = readers[key](value)
-        except ValueError as error:
-            raise BudgetSpecError(f"-p {BUDGET}.{key}: {error}") from error
-    if graces:
-        every = fields.get("graceful", True)
-        fields["graceful"] = Graceful.model_validate(
-            dict.fromkeys(_LIMITS, every) | graces
-        )
-    try:
-        return Budget.model_validate(fields)
-    except pydantic.ValidationError as error:
-        raise BudgetSpecError(
-            f"-p {BUDGET}.*: {'; '.join(one['msg'] for one in error.errors())}"
-        ) from error

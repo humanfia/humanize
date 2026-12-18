@@ -98,6 +98,11 @@ class FlowContext(Protocol):
     """What a flow knows about its own call."""
 
     @property
+    def attempt(self) -> str:
+        """What the start of the epic this call is part of is called: one start, or one resume."""
+        ...
+
+    @property
     def budget(self) -> Budget:
         """The budget this call runs under: the tighter of its own and its caller's."""
         ...
@@ -356,14 +361,15 @@ def load(ref: str) -> Flow:
 
     A ref is one of:
 
-    - `:<subflow>`, a flow in the same module as the flow asking;
-    - `<flow>` or `<flow>:<subflow>`, a flow beside the flow asking -- the bare form being
-      the flow named after the directory, else the one visible flow it holds;
-    - `<user>/<flow>` or `<user>/<flow>:<subflow>`, a flow `official` lists under that GitHub
-      user -- for an installed flow asking, one its own flowverse lists, installed beside it;
+    - `:<subflow>`, a flow in the same module as the flow asking.
+    - `<id>[:<key>]`, a flow beside the flow asking, falling back to user and installed
+      flows in lookup order.
+    - `@<verse>/<id>[:<key>]`, a flow in that flowverse alone. Use `@local/` for a
+      project flow.
+    - A path to a flow directory or archive, optionally followed by `:<key>`.
     - `<pip-style-vcs-url>[#<subdir>][:<subflow>]`, a flow of a repository, in the directory
       after the `#` or at its root, such as
-      `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`.
+      `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`.
 
     A resumed flow's subflows resume too, where they are called with the same task, agents,
     environments and params as before.

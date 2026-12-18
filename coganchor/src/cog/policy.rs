@@ -1,4 +1,4 @@
-//! What a redirect answers a path with, shared by the cog and the cred tracer. Port of
+//! What a redirect answers a path with, shared by the cog's router and its callers. Port of
 //! `answered`, `head` and `parents` in `hmz.coganchor.policy`. [Unit 8]
 //!
 //! A path an agent names may be answered with another one: the credentials of the provider a
@@ -8,9 +8,10 @@
 //! wildcard there is, so that a home whose path holds a `[` or a `?` is still the path it
 //! spells.
 
-use std::fs;
+#[cfg(target_os = "linux")]
 use std::io;
 
+#[cfg(target_os = "linux")]
 use crate::cog::statepaths::dirname;
 
 /// What makes a name a pattern rather than a name (`_WILDCARD`).
@@ -116,13 +117,21 @@ pub fn answered(redirects: &[(String, String)], path: &str) -> Option<String> {
 /// Where a session is kept is not made until something is written into it, and a CLI making
 /// its own directory with `mkdir -p` would otherwise be told there is nowhere to make it.
 /// Python suppresses the error; it is returned here for the caller to drop.
-pub fn parents(path: &str) -> io::Result<()> {
+///
+/// Made where its links lead, from `/` through no link: each directory missing is made only
+/// where `may` lets the cog write it for the program, in the directory before it as held.
+#[cfg(target_os = "linux")]
+pub fn parents(path: &str, may: &crate::beneath::May) -> io::Result<()> {
     let parent = dirname(path);
     if parent.is_empty() {
         // `os.makedirs("")` fails; there is nothing to make.
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
-    fs::create_dir_all(parent)
+    let led = crate::fence::seatbelt::realpath(parent);
+    crate::beneath::unlinked(std::path::Path::new(&led), &|at, held| {
+        may(at, &[held], true)
+    })
+    .map(drop)
 }
 
 #[cfg(test)]
@@ -217,19 +226,48 @@ mod tests {
         assert_eq!(answered(&table, "/h/y"), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn parents_makes_the_directory_a_path_is_in() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("a/b/file");
-        parents(path.to_str().unwrap()).unwrap();
+        parents(path.to_str().unwrap(), &|_, _, _| true).unwrap();
         assert!(tmp.path().join("a/b").is_dir());
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn parents_says_why_it_cannot_make_a_directory() {
         let tmp = tempfile::tempdir().unwrap();
         let blocker = tmp.path().join("file");
-        fs::write(&blocker, "").unwrap();
-        assert!(parents(blocker.join("below/x").to_str().unwrap()).is_err());
+        std::fs::write(&blocker, "").unwrap();
+        let below = blocker.join("below/x");
+        assert!(parents(below.to_str().unwrap(), &|_, _, _| true).is_err());
+    }
+
+    /// The directories a target is answered in are made as the links on the way lead, where
+    /// the fence lets the program make them: one planted on the way makes nothing outside, and
+    /// one of the user's own leading into what the fence grants is followed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn parents_are_made_only_where_the_links_on_the_way_lead_within_the_fence() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        let (kept, outside) = (root.join("kept"), root.join("outside"));
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, kept.join("a")).unwrap();
+        std::os::unix::fs::symlink(&kept, root.join("home")).unwrap();
+        let fence = crate::fence::Fence {
+            write: vec![kept.to_str().unwrap().into()],
+            ..crate::fence::Fence::default()
+        };
+        let may =
+            |at: &str, _: &[std::os::fd::BorrowedFd<'_>], write: bool| fence.allows(at, write);
+
+        assert!(parents(kept.join("a/b/c/file").to_str().unwrap(), &may).is_err());
+        assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+        parents(root.join("home/new/er/file").to_str().unwrap(), &may).unwrap();
+        assert!(kept.join("new/er").is_dir());
     }
 }

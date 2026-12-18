@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.backends import SWARM
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
+from hmz.model.accounts import SWARM
+from hmz.model.board import ANYONE, FLOW, USER, WHOSE
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 
 from .acp import AcpAgent, AcpAgentConfig, AcpSession, McpServer
-from .agy import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
-    AntigravityCLISession,
-)
 from .allowance import (
     MILLION,
     Allowance,
@@ -27,10 +23,8 @@ from .base import (
     SessionBase,
     StreamSessionBase,
 )
-from .board import ANYONE, FLOW, USER, WHOSE, Board, Item, Refused
-from .claude import ClaudeCodeAgent, ClaudeCodeAgentConfig, ClaudeCodeSession
+from .board import Board, Item, Refused
 from .clis import Shelf
-from .codex import CodexAgent, CodexAgentConfig, CodexSession
 from .config import (
     CUTOFFS,
     OUTCOMES,
@@ -41,8 +35,6 @@ from .config import (
     Unserved,
     anchored,
 )
-from .cursor import CursorAgent, CursorAgentConfig, CursorSession
-from .dsh import DshAgent, DshAgentConfig, DshSession
 from .event import (
     KINDS,
     Event,
@@ -53,7 +45,6 @@ from .event import (
     Unrecoverable,
     Usage,
 )
-from .grok import GrokBuildAgent, GrokBuildAgentConfig, GrokBuildSession
 from .hooks import (
     EVERYWHERE,
     SUBAGENTS,
@@ -67,60 +58,38 @@ from .hooks import (
     Verdict,
 )
 from .human import HumanAgent, HumanSession
-from .kimi import KimiCodeCLIAgent, KimiCodeCLIAgentConfig, KimiCodeCLISession
-from .litellm import LiteLLMAgent, LiteLLMAgentConfig, LiteLLMSession
-from .mimo import MimoCodeAgent, MimoCodeAgentConfig, MimoCodeSession
-from .minimax import MiniMaxCodeAgent, MiniMaxCodeAgentConfig, MiniMaxCodeSession
-from .omp import OhMyPiAgent, OhMyPiAgentConfig, OhMyPiSession
-from .opencode import OpencodeAgent, OpencodeAgentConfig, OpencodeSession
-from .pi import PiAgent, PiAgentConfig, PiSession
-from .qwen import QwenCodeAgent, QwenCodeAgentConfig, QwenCodeSession
 from .tools import Toolbox
 
-#: What each coding agent CLI is driven by here, under the name a command line calls it --
-#: and litellm, which is a model called from this process rather than a CLI.
-#: One table rather than one apiece: whoever reads an `-a` builds an agent from it, and
-#: whoever offers the backends at a prompt asks what each of them can do, and neither should
-#: have to know that `kimi` is a `KimiCodeCLIAgent` for itself.
-DRIVEN: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
-    "agy": (AntigravityCLIAgent, AntigravityCLIAgentConfig),
-    "claude": (ClaudeCodeAgent, ClaudeCodeAgentConfig),
-    "codex": (CodexAgent, CodexAgentConfig),
-    "cursor-agent": (CursorAgent, CursorAgentConfig),
-    "dsh": (DshAgent, DshAgentConfig),
-    "grok": (GrokBuildAgent, GrokBuildAgentConfig),
-    "kimi": (KimiCodeCLIAgent, KimiCodeCLIAgentConfig),
-    "litellm": (LiteLLMAgent, LiteLLMAgentConfig),
-    "mcode": (MiniMaxCodeAgent, MiniMaxCodeAgentConfig),
-    "mimo": (MimoCodeAgent, MimoCodeAgentConfig),
-    "omp": (OhMyPiAgent, OhMyPiAgentConfig),
-    "opencode": (OpencodeAgent, OpencodeAgentConfig),
-    "pi": (PiAgent, PiAgentConfig),
-    "qwen": (QwenCodeAgent, QwenCodeAgentConfig),
-}
 
-
-def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
+def driver(
+    backend: str, *, prepare: bool = True
+) -> tuple[type[AgentBase], type[AgentConfig]]:
     """What drives one backend, whether Humanize wrote the driver or somebody added the CLI.
 
     Args:
       backend: The backend, by the name a command line calls it.
+      prepare: Whether what its harness driver depends on is installed where it is not yet,
+        as what is about to drive it does; False for whoever only asks what it is, which a
+        driver missing what it depends on refuses (:func:`hmz.coganchor.harnessed.driven`).
 
     Returns:
-      The agent class and the config class to build it from. A CLI added by hand is driven by
-      the one class that speaks the Agent Client Protocol, since the protocol is the whole of
+      The agent class and the config class to build it from: the harness driver's own that
+      answers the name (:mod:`hmz.coganchor.harnessed`). A CLI added by hand is driven by the
+      one class that speaks the Agent Client Protocol, since the protocol is the whole of
       what is known about it.
 
     Raises:
       KeyError: If nothing here drives it and nobody has added it.
-      ValueError: If it was written down as an added CLI that cannot be read as one.
+      ValueError: If it was written down as an added CLI that cannot be read as one, or a
+        harness driver answers it that will not load, or with `prepare` False, whose
+        dependencies are not installed.
     """
-    from hmz.coganchor import backends
+    from hmz.coganchor import backends, harnessed
 
-    held = DRIVEN.get(backend)
-    if held is not None:
-        return held
-    if backend in backends.speaking():
+    packaged = harnessed.driven(backend, prepare=prepare)
+    if packaged is not None:
+        return (packaged.agent, packaged.config)
+    if backend in backends.unclaimed():
         return (AcpAgent, AcpAgentConfig)
     why = backends.broken(backend)
     if why is not None:
@@ -131,7 +100,6 @@ def driver(backend: str) -> tuple[type[AgentBase], type[AgentConfig]]:
 __all__ = [
     "ANYONE",
     "CUTOFFS",
-    "DRIVEN",
     "EVERYWHERE",
     "FLOW",
     "KEEPING",
@@ -150,66 +118,24 @@ __all__ = [
     "AgentBase",
     "AgentConfig",
     "Allowance",
-    "AntigravityCLIAgent",
-    "AntigravityCLIAgentConfig",
-    "AntigravityCLISession",
     "Board",
     "Budget",
-    "ClaudeCodeAgent",
-    "ClaudeCodeAgentConfig",
-    "ClaudeCodeSession",
-    "CodexAgent",
-    "CodexAgentConfig",
-    "CodexSession",
     "CommandSessionBase",
-    "CursorAgent",
-    "CursorAgentConfig",
-    "CursorSession",
-    "DshAgent",
-    "DshAgentConfig",
-    "DshSession",
     "Event",
     "Failed",
     "Gate",
-    "GrokBuildAgent",
-    "GrokBuildAgentConfig",
-    "GrokBuildSession",
     "Hook",
     "Hooks",
     "HumanAgent",
     "HumanSession",
     "Hung",
     "Item",
-    "KimiCodeCLIAgent",
-    "KimiCodeCLIAgentConfig",
-    "KimiCodeCLISession",
     "Ledger",
-    "LiteLLMAgent",
-    "LiteLLMAgentConfig",
-    "LiteLLMSession",
     "McpServer",
     "Meter",
-    "MimoCodeAgent",
-    "MimoCodeAgentConfig",
-    "MimoCodeSession",
-    "MiniMaxCodeAgent",
-    "MiniMaxCodeAgentConfig",
-    "MiniMaxCodeSession",
     "Moment",
     "Occasion",
-    "OhMyPiAgent",
-    "OhMyPiAgentConfig",
-    "OhMyPiSession",
-    "OpencodeAgent",
-    "OpencodeAgentConfig",
-    "OpencodeSession",
-    "PiAgent",
-    "PiAgentConfig",
-    "PiSession",
     "Question",
-    "QwenCodeAgent",
-    "QwenCodeAgentConfig",
-    "QwenCodeSession",
     "Reading",
     "ReflectiveCommand",
     "ReflectiveTool",

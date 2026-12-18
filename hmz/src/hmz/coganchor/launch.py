@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Generator, Iterable, Mapping, Sequence
     from typing import IO
 
     from hmz.coganchor.controller import Turn
@@ -57,11 +57,15 @@ class Launch(list[str]):
         None for none.
       fence: The fence it is held to, as `{"policy": <fence>, "sandbox": <backend>}`, the
         backend there only where this machine's settings name one; None for none.
+      callbacks: Where the callbacks of a program under it are answered, as the controller's
+        `turns.start` takes them: `{"callbacks": <handle>, "clis": [...], "preload": <var>}`;
+        None for a program that makes none.
     """
 
     cog: dict[str, Any] | None
     cred: dict[str, list[list[str]]] | None
     fence: dict[str, Any] | None
+    callbacks: dict[str, Any] | None
 
     def __init__(
         self,
@@ -70,11 +74,13 @@ class Launch(list[str]):
         cog: Mapping[str, Any] | None = None,
         cred: Mapping[str, list[list[str]]] | None = None,
         fence: Mapping[str, Any] | None = None,
+        callbacks: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(argv)
         self.cog = dict(cog) if cog is not None else None
         self.cred = dict(cred) if cred is not None else None
         self.fence = dict(fence) if fence is not None else None
+        self.callbacks = dict(callbacks) if callbacks is not None else None
 
     @classmethod
     def of(cls, argv: Iterable[str]) -> Launch:
@@ -86,7 +92,12 @@ class Launch(list[str]):
     @property
     def held(self) -> bool:
         """Whether coganchor holds it under anything, and so whether the controller runs it."""
-        return self.cog is not None or self.cred is not None or self.fence is not None
+        return (
+            self.cog is not None
+            or self.cred is not None
+            or self.fence is not None
+            or self.callbacks is not None
+        )
 
     def fenced(self, fence: Fence) -> Launch:
         """This launch, held inside `fence` as well, by the backend the settings choose."""
@@ -96,7 +107,15 @@ class Launch(list[str]):
         wrap: dict[str, Any] = {"policy": json.loads(fence.dumps())}
         if backend != AUTO:
             wrap["sandbox"] = backend
-        return Launch(self, cog=self.cog, cred=self.cred, fence=wrap)
+        return Launch(
+            self, cog=self.cog, cred=self.cred, fence=wrap, callbacks=self.callbacks
+        )
+
+    def calling(self, callbacks: Mapping[str, Any] | None) -> Launch:
+        """This launch, its callbacks answered where `callbacks` says, or by none."""
+        return Launch(
+            self, cog=self.cog, cred=self.cred, fence=self.fence, callbacks=callbacks
+        )
 
     def spec(self) -> dict[str, Any]:
         """What the controller's `turns.start` is asked, less where and with what."""
@@ -105,10 +124,14 @@ class Launch(list[str]):
             "argv": list(self),
             "cred": self.cred,
             "fence": self.fence,
+            "callbacks": self.callbacks,
         }
 
     def __repr__(self) -> str:
-        return f"Launch({list(self)!r}, cog={self.cog!r}, cred={self.cred!r}, fence={self.fence!r})"
+        return (
+            f"Launch({list(self)!r}, cog={self.cog!r}, cred={self.cred!r}, "
+            f"fence={self.fence!r}, callbacks={self.callbacks!r})"
+        )
 
 
 def spawnable(argv: Sequence[str]) -> list[str]:
@@ -138,10 +161,10 @@ def spawnable(argv: Sequence[str]) -> list[str]:
         spec["cog"] = cog
     # The controller this process reaches, whatever the spawned process's environment says:
     # an SDK may hand it another `TMPDIR`, or none.
-    from hmz import machine
+    from hmz.places import machine
 
     spec["machine"] = str(machine())
-    return [sys.executable, "-m", "hmz.coganchor.launch", json.dumps(spec)]
+    return [sys.executable, "-Pm", "hmz.coganchor.launch", json.dumps(spec)]
 
 
 def popen(
@@ -174,6 +197,10 @@ def popen(
 
     Returns:
       The process, a :class:`Carried` for a launch the controller runs.
+
+    Raises:
+      OSError: Where it could not be started, as `Popen` raises it: the controller's refusal
+        too (:func:`_refused`).
     """
     launch = Launch.of(argv)
     if not launch.held:
@@ -244,8 +271,8 @@ def run(
         )
     texted = bool(text or encoding or errors)
     fed = input.encode(encoding or "utf-8") if isinstance(input, str) else input
-    if launch.cog is not None:
-        # Anchored: a turn like any other, since only a turn has a cog.
+    if launch.cog is not None or launch.callbacks is not None:
+        # Anchored, or calling back: a turn like any other, as only a turn has either.
         started = popen(
             launch,
             stdin=subprocess.PIPE if fed is not None else subprocess.DEVNULL,
@@ -457,7 +484,8 @@ class Carried(subprocess.Popen[Any]):
 
     def send_signal(self, sig: int) -> None:
         if self.poll() is None:
-            self._turn.send_signal(sig)
+            with _refused():
+                self._turn.send_signal(sig)
 
     def terminate(self) -> None:
         self.send_signal(signal.SIGTERM)
@@ -557,16 +585,33 @@ def _started(
 
     # A turn with no cog to anchor it is a program of the controller's own machine, under
     # the cred or the fence it is held to.
-    return controller.shared().start_turn(
-        launch.cog,
-        list(launch),
-        cred=launch.cred,
-        fence=launch.fence,
-        env=dict(env) if env is not None else dict(os.environ),
-        cwd=os.fspath(cwd)
-        if cwd is not None
-        else (None if launch.cog else str(Path.cwd())),
-    )
+    with _refused():
+        return controller.shared().start_turn(
+            launch.cog,
+            list(launch),
+            cred=launch.cred,
+            fence=launch.fence,
+            callbacks=launch.callbacks,
+            env=dict(env) if env is not None else dict(os.environ),
+            cwd=os.fspath(cwd)
+            if cwd is not None
+            else (None if launch.cog else str(Path.cwd())),
+        )
+
+
+@contextlib.contextmanager
+def _refused() -> Generator[None]:
+    """The controller's refusal of what a launch is asked, raised as a process's own failure.
+
+    An `OSError`, as `Popen` raises one: whoever starts or signals a launch handles it as it
+    handles a command's, and none of the controller's protocol reaches it.
+    """
+    from hmz.rpc import RpcError
+
+    try:
+        yield
+    except RpcError as error:
+        raise OSError(error.message) from error
 
 
 def _pumped(
@@ -641,9 +686,9 @@ def main(argv: Sequence[str]) -> int:
     (spec,) = argv
     said = json.loads(spec)
     if isinstance(at := said.get("machine"), str):
-        import hmz
+        from hmz import places
 
-        hmz._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        places._INSTEAD["machine"] = Path(at)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     cog = said.get("cog")
     if cog is not None and "token-file" in cog:
         # Named by the file :func:`spawnable` kept it in; the controller is told the secret
@@ -654,9 +699,13 @@ def main(argv: Sequence[str]) -> int:
         cog=cog,
         cred=said.get("cred"),
         fence=said.get("fence"),
+        callbacks=said.get("callbacks"),
     )
     return carried(launch)
 
 
 if __name__ == "__main__":
+    from hmz import memory
+
+    memory.withheld()
     sys.exit(main(sys.argv[1:]))

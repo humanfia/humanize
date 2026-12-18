@@ -31,6 +31,15 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Drive Humanize from Python', link: '/tutorials/drive-from-python' },
       ],
     },
+    {
+      text: 'Extending Humanize',
+      collapsed: false,
+      items: [
+        { text: 'Plug in your own env driver', link: '/tutorials/custom-env-driver' },
+        { text: 'Plug in your own coding agent CLI', link: '/tutorials/custom-harness-driver' },
+        { text: 'Write a client in another language', link: '/tutorials/custom-client' },
+      ],
+    },
   ],
   '/user/': [
     { text: "User Guide", link: '/user/' },
@@ -187,6 +196,8 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Worktrees, clones and scratch', link: '/builder/worktrees' },
         { text: 'Machines and moving sessions', link: '/builder/machines' },
         { text: 'Pools', link: '/builder/pools' },
+        { text: 'Env drivers', link: '/builder/env-drivers' },
+        { text: 'Harness drivers', link: '/builder/harness-drivers' },
       ],
     },
     {
@@ -229,6 +240,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Events and records', link: '/reference/events' },
         { text: 'Trace formats', link: '/reference/tracing' },
         { text: 'settings.toml', link: '/reference/settings' },
+        { text: 'hmz.toml', link: '/reference/hmz-toml' },
         { text: 'Environment variables', link: '/reference/environment' },
         { text: 'Files on disk', link: '/reference/files' },
       ],

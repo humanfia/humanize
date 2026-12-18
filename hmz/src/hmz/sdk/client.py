@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 from hmz.reach.daemons import Client as Session
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from hmz.reach.daemons import Remotes
     from hmz.rpc import Kind
 
@@ -23,11 +25,14 @@ if TYPE_CHECKING:
     from .families.backups import Backups
     from .families.btw import SideQuestions
     from .families.chats import Chats
+    from .families.envdrivers import EnvDrivers
     from .families.envs import Envs
     from .families.epics import Epics
     from .families.files import Files
     from .families.flows import Flows
     from .families.flowverses import Flowverses
+    from .families.harnessdrivers import HarnessDrivers
+    from .families.harnesses import Harnesses
     from .families.hosts import Hosts
     from .families.notices import Notices
     from .families.nous import Nous
@@ -47,12 +52,49 @@ _PATIENCE = 10.0
 _AGAIN = 0.2
 
 
+def _listens(start: Callable[[], object]) -> None:
+    """Starts this machine's daemon until one listens, for as long as one is given to.
+
+    A daemon that is going holds the machine until its process ends, and none started meanwhile
+    can: started again until one is up, or its patience is spent.
+
+    Args:
+      start: What starts this machine's daemon where none listens.
+
+    Raises:
+      OSError: If none came up in time, as the last start said; at once where a daemon of
+        another release, or another user's, holds the machine.
+    """
+    import errno
+    import time
+
+    from hmz import where
+
+    ending = time.monotonic() + _PATIENCE
+    while True:
+        try:
+            start()
+        except where.NotOurs:
+            raise
+        except OSError as why:
+            if why.errno == errno.EADDRINUSE or time.monotonic() > ending:
+                raise
+            time.sleep(_AGAIN)
+            continue
+        return
+
+
 class Client(Session):
     """One session with one daemon; a context manager, closed to end it."""
 
     @classmethod
-    def local(cls, *, name: str = "", kind: Kind = "sdk") -> Client:
+    def local(
+        cls, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+    ) -> Client:
         """A session with this machine's daemon over `unix:`, started where none runs.
+
+        One that goes as it is reached -- found and then gone, or closing as hello is said, as
+        an idle daemon does -- is reached once more, once a daemon listens again.
 
         Ai-chan (`kind` `ai-chan`) reaches it over the scoped link `HUMANIZE_AICHAN_LINK`
         names instead, and starts no daemon.
@@ -60,6 +102,8 @@ class Client(Session):
         Args:
           name: What this client is called, "" for this machine's host name.
           kind: What it is: `sdk`, `cli`, `tui`, `ai-chan`.
+          newest: Whether hello asks the daemon to learn the newest release first, where it
+            never did, so that `newer` says which is: a few seconds at most.
 
         Raises:
           OSError: If the daemon cannot be reached or started, or speaks another protocol --
@@ -68,16 +112,30 @@ class Client(Session):
         from hmz.rpc.pipe import SocketPipe
 
         if kind == "ai-chan":
-            from hmz.runtime.doing.aichan import linked
+            from hmz.reach.unix import linked
 
             one = linked()
         else:
-            from hmz import daemon, where
+            from hmz import where
+            from hmz.reach.local import start
 
-            daemon.start()
+            start()
+            try:
+                one = where.connects(where.at(), _PATIENCE)
+                one.settimeout(None)
+                return cls.over(
+                    SocketPipe(one, trusted=True), name=name, kind=kind, newest=newest
+                )
+            except (ConnectionResetError, ConnectionRefusedError, FileNotFoundError):
+                # Gone as it was reached: found and then closed, or closing as this said
+                # hello. Once more, once a daemon listens again -- the one that went having
+                # let go of the machine, or one another client started in its place.
+                _listens(start)
             one = where.connects(where.at(), _PATIENCE)
         one.settimeout(None)
-        return cls.over(SocketPipe(one, trusted=True), name=name, kind=kind)
+        return cls.over(
+            SocketPipe(one, trusted=True), name=name, kind=kind, newest=newest
+        )
 
     #: What reached the daemon of a client made by :meth:`named`, closed with it.
     _remotes: Remotes | None = None
@@ -196,6 +254,13 @@ class Client(Session):
         return Flowverses(self)
 
     @functools.cached_property
+    def envdrivers(self) -> EnvDrivers:
+        """Env drivers (`envdrivers.*`)."""
+        from .families.envdrivers import EnvDrivers
+
+        return EnvDrivers(self)
+
+    @functools.cached_property
     def workspaces(self) -> Workspaces:
         """Workspaces (`workspaces.*`)."""
         from .families.workspaces import Workspaces
@@ -229,6 +294,20 @@ class Client(Session):
         from .families.nous import Nous
 
         return Nous(self)
+
+    @functools.cached_property
+    def harnesses(self) -> Harnesses:
+        """The harnesses of the daemon's machine (`harnesses.*`)."""
+        from .families.harnesses import Harnesses
+
+        return Harnesses(self)
+
+    @functools.cached_property
+    def harnessdrivers(self) -> HarnessDrivers:
+        """Harness drivers (`harnessdrivers.*`)."""
+        from .families.harnessdrivers import HarnessDrivers
+
+        return HarnessDrivers(self)
 
     @functools.cached_property
     def runtimes(self) -> Runtimes:

@@ -5,14 +5,13 @@
 //! recording fake answers in tests.
 
 use std::io::Write;
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde_json::Value;
 
 use crate::client::{Event, Exchange, RemoteClient};
@@ -21,7 +20,7 @@ use crate::proto::{CHUNK_SIZE, Meta, RemoteError, Stream};
 /// How long a short command may take (`_SETTLING`): generous, since each is a round trip to a
 /// machine that may be far away, and bounded, since a target that stopped answering must read
 /// as one that has rather than hang the turn.
-pub(super) const SETTLING: Duration = Duration::from_secs(120);
+pub(crate) const SETTLING: Duration = Duration::from_secs(120);
 
 /// What a status has added to it to say a signal ended the command (`_SIGNALLED`).
 const SIGNALLED: i64 = 128;
@@ -222,10 +221,15 @@ pub(super) fn drives(
     cwd: &str,
     environ: Meta,
     fence: Option<&Meta>,
+    callback: Option<String>,
     io: &mut Io<'_>,
 ) -> anyhow::Result<i32> {
     let seen = remote.interrupts();
-    let running = remote.exec(request(argv, cwd, environ, fence))?;
+    let mut asked = request(argv, cwd, environ, fence);
+    if let Some(callback) = callback {
+        asked.insert("callback".into(), Value::from(callback));
+    }
+    let running = remote.exec(asked)?;
     let onward = remote.onward(running.feed.clone())?;
     let done = Arc::new(AtomicBool::new(false));
     let (over, ended) = mpsc::channel::<()>();
@@ -301,172 +305,67 @@ fn upward(fd: RawFd, feed: &dyn Feed, done: &AtomicBool) {
 
 // ---------------------------------------------------------------- signals
 
-/// The write end of the pipe the signal handler notes each signal in: made once and never
-/// closed, so a handler running as a turn ends never writes into a descriptor reused since.
-static WAKE: OnceLock<RawFd> = OnceLock::new();
-
-/// The turn the signals noted are for, if one is listening.
-static LISTENING: Mutex<Option<Arc<Shared>>> = Mutex::new(None);
-
-extern "C" fn caught(number: libc::c_int) {
-    let saved = nix::errno::Errno::last_raw();
-    if let Some(&fd) = WAKE.get() {
-        let byte = number as u8;
-        // SAFETY: write(2) is async-signal-safe; one byte from the stack.
-        unsafe { libc::write(fd, (&byte as *const u8).cast(), 1) };
-    }
-    nix::errno::Errno::set_raw(saved);
-}
-
-/// The pipe and the thread reading it, made the first time a turn takes a signal.
-fn wake() -> std::io::Result<()> {
-    if WAKE.get().is_some() {
-        return Ok(());
-    }
-    let (read, write) = nix::unistd::pipe()?;
-    for fd in [&read, &write] {
-        nix::fcntl::fcntl(
-            fd,
-            nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
-        )?;
-    }
-    thread::Builder::new()
-        .name("hmz-anchor-signals".into())
-        .spawn(move || {
-            let mut byte = [0u8; 1];
-            loop {
-                match nix::unistd::read(&read, &mut byte) {
-                    Ok(1) => {}
-                    Err(nix::errno::Errno::EINTR) => continue,
-                    _ => return,
-                }
-                let listening = LISTENING
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone();
-                if let (Some(shared), Ok(signal)) =
-                    (listening, Signal::try_from(i32::from(byte[0])))
-                {
-                    shared.heard(signal);
-                }
-            }
-        })?;
-    let _ = WAKE.set(write.as_raw_fd());
-    std::mem::forget(write);
-    Ok(())
-}
-
-/// The disposition sending a signal to [`caught`].
-fn taking() -> SigAction {
-    SigAction::new(
-        SigHandler::Handler(caught),
-        SaFlags::SA_RESTART,
-        SigSet::empty(),
-    )
-}
+/// The CLI a turn's signals go on to: what queues them for the thread that sends them there,
+/// and the signals sent on to it already.
+type Onwards = (mpsc::Sender<i32>, Vec<i32>);
 
 /// What a turn's signals are, and where they go.
 #[derive(Default)]
 struct Shared {
-    /// `SIGINT`s that were not sent on to the CLI: each gives the turn up.
+    /// Signals that gave the turn up rather than being sent on to the CLI.
     interrupts: AtomicUsize,
-    /// The CLI while it runs.
-    cli: Mutex<Option<Cli>>,
-}
-
-/// The CLI signals are sent on to, what each signal did before it was taken for it, and
-/// which were sent on already.
-struct Cli {
-    feed: Arc<dyn Feed>,
-    before: Vec<(Signal, SigAction)>,
-    forwarded: Vec<Signal>,
+    /// While the CLI runs, what queues its signals for its thread, and the signals sent on to
+    /// it already: the first of each alone, so that the queue holds one of each at most.
+    cli: Mutex<Option<Onwards>>,
 }
 
 impl Shared {
-    /// One signal, as the handler noted it (`onward` in `_drives`, and `KeyboardInterrupt`).
+    /// One signal sent to the turn (`onward` in `_drives`, and `KeyboardInterrupt`).
     ///
     /// While the CLI runs, the first of each is sent on to it, which is what stops a turn
-    /// stopped by hand, and what it did before is put back, so the second goes where it went
-    /// before: for `SIGINT` under its default, that is giving the turn up. Any other `SIGINT`
-    /// gives the turn up.
-    fn heard(&self, signal: Signal) {
-        let feed = {
+    /// stopped by hand; a second `SIGINT` or `SIGTERM`, or one before the CLI runs or after it
+    /// ended, gives the turn up. Any other signal no CLI is there to take is nothing to it.
+    ///
+    /// Never waits: one sent on is queued, in the order heard, for the CLI's own thread to
+    /// send ([`Signals::onward`]), since sending may wait for room on the command's channel and
+    /// a turn's control channel hears its signals on a thread of its runtime, which may not.
+    fn heard(&self, signal: i32) {
+        {
             let mut cli = self
                 .cli
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match cli.as_mut() {
-                Some(cli) if !cli.forwarded.contains(&signal) => {
-                    cli.forwarded.push(signal);
-                    if let Some((_, was)) = cli.before.iter().find(|(one, _)| *one == signal)
-                        && !(signal == Signal::SIGINT
-                            && matches!(was.handler(), SigHandler::SigDfl))
-                    {
-                        // SAFETY: putting back what was there.
-                        let _ = unsafe { sigaction(signal, was) };
-                    }
-                    Some(cli.feed.clone())
-                }
-                _ => None,
+            if let Some((queue, forwarded)) = cli.as_mut()
+                && !forwarded.contains(&signal)
+            {
+                forwarded.push(signal);
+                let _ = queue.send(signal);
+                return;
             }
-        };
-        match feed {
-            Some(feed) => {
-                if let Err(why) = feed.signal(signal as i32) {
-                    tracing::debug!("could not forward signal {signal} to remote command: {why}");
-                }
-            }
-            None if signal == Signal::SIGINT => {
-                self.interrupts.fetch_add(1, Ordering::SeqCst);
-            }
-            None => {}
+        }
+        if signal == libc::SIGINT || signal == libc::SIGTERM {
+            self.interrupts.fetch_add(1, Ordering::SeqCst);
         }
     }
 }
 
-/// A turn's signals: `SIGINT` taken for the whole of it, so that `^C` gives it up tidied
-/// rather than leaving a credential on the target, and `SIGINT` and `SIGTERM` both while the
-/// CLI runs ([`Signals::onward`]).
-pub(crate) struct Signals {
+/// A turn's signals: those its control channel's `turn.signal` sends it, taken from no
+/// process-wide handler -- the cog runs other turns beside it -- and the CLI they go on to
+/// while it runs ([`Signals::onward`]).
+#[derive(Clone, Default)]
+pub struct Signals {
     shared: Arc<Shared>,
-    /// Whether this takes signals at all; a test's takes none.
-    taking: bool,
-    /// What `SIGINT` did before, where this took it.
-    before: Option<SigAction>,
 }
 
 impl Signals {
-    /// Signals that are never taken, whose interrupts a test says.
-    #[cfg(test)]
-    pub fn quiet() -> Signals {
-        Signals {
-            shared: Arc::default(),
-            taking: false,
-            before: None,
-        }
+    /// The signals of a turn about to start.
+    pub fn handed() -> Signals {
+        Signals::default()
     }
 
-    /// Takes `SIGINT` for a turn, unless it is ignored, which a turn leaves as it is.
-    pub fn taken() -> std::io::Result<Signals> {
-        wake()?;
-        let shared = Arc::<Shared>::default();
-        *LISTENING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(shared.clone());
-        // SAFETY: the handler only writes to a pipe.
-        let was = unsafe { sigaction(Signal::SIGINT, &taking()) }?;
-        let before = if matches!(was.handler(), SigHandler::SigIgn) {
-            // SAFETY: putting back what was there.
-            unsafe { sigaction(Signal::SIGINT, &was) }?;
-            None
-        } else {
-            Some(was)
-        };
-        Ok(Signals {
-            shared,
-            taking: true,
-            before,
-        })
+    /// One signal sent to the turn.
+    pub fn heard(&self, signal: i32) {
+        self.shared.heard(signal);
     }
 
     /// How many times the turn was given up on so far.
@@ -480,73 +379,39 @@ impl Signals {
         self.shared.interrupts.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Takes `SIGINT` and `SIGTERM` for the CLI `feed` reaches, until what this answers is
-    /// dropped.
-    pub fn onward(&self, feed: Arc<dyn Feed>) -> std::io::Result<Onward> {
-        let mut before = Vec::new();
-        let mut installed = Vec::new();
-        if self.taking {
-            for signal in [Signal::SIGINT, Signal::SIGTERM] {
-                match (signal, self.before) {
-                    (Signal::SIGINT, Some(was)) => before.push((signal, was)),
-                    _ => {
-                        // SAFETY: the handler only writes to a pipe.
-                        let was = match unsafe { sigaction(signal, &taking()) } {
-                            Ok(was) => was,
-                            Err(why) => {
-                                Onward::undo(&installed);
-                                return Err(why.into());
-                            }
-                        };
-                        before.push((signal, was));
-                        installed.push((signal, was));
+    /// Sends the turn's signals on to the CLI `feed` reaches, until what this answers is
+    /// dropped: by a thread of the CLI's own, one at a time in the order they were heard.
+    pub(crate) fn onward(&self, feed: Arc<dyn Feed>) -> std::io::Result<Onward> {
+        let (queue, queued) = mpsc::channel::<i32>();
+        thread::Builder::new()
+            .name("hmz-anchor-signals".into())
+            .spawn(move || {
+                // Every signal heard while the CLI ran, a turn's stop too, which may give the
+                // turn up before it is sent: the queue ends with the CLI, and the thread once
+                // it has sent what it holds.
+                for signal in queued {
+                    if let Err(why) = feed.signal(signal) {
+                        tracing::debug!(
+                            "could not forward signal {signal} to remote command: {why}"
+                        );
                     }
                 }
-            }
-        }
+            })?;
         *self
             .shared
             .cli
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Cli {
-            feed,
-            before,
-            forwarded: Vec::new(),
-        });
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((queue, Vec::new()));
         Ok(Onward {
             shared: self.shared.clone(),
-            installed,
         })
     }
 }
 
-impl Drop for Signals {
-    fn drop(&mut self) {
-        if let Some(was) = &self.before {
-            // SAFETY: putting back what was there.
-            let _ = unsafe { sigaction(Signal::SIGINT, was) };
-        }
-        if self.taking {
-            *LISTENING
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        }
-    }
-}
-
-/// The signals taken for the CLI while it runs; put back as they were when dropped.
+/// The CLI the turn's signals go on to while it runs; none once dropped, after which nothing
+/// more is queued for it: what was heard while it ran is still sent, and its thread then ends.
 pub(crate) struct Onward {
     shared: Arc<Shared>,
-    installed: Vec<(Signal, SigAction)>,
-}
-
-impl Onward {
-    fn undo(installed: &[(Signal, SigAction)]) {
-        for (signal, was) in installed {
-            // SAFETY: putting back what was there.
-            let _ = unsafe { sigaction(*signal, was) };
-        }
-    }
 }
 
 impl Drop for Onward {
@@ -556,7 +421,6 @@ impl Drop for Onward {
             .cli
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-        Onward::undo(&self.installed);
     }
 }
 
@@ -590,11 +454,34 @@ impl Remote for Watched<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Condvar;
+
     use super::*;
 
-    /// Remembers the signals it was sent.
+    /// Remembers the signals it was sent, in order; while it holds, a `SIGSTOP` waits to be let
+    /// go, as a send waits for room on a command's channel.
     #[derive(Default)]
-    struct Signalled(Mutex<Vec<i32>>);
+    struct Signalled {
+        sent: Mutex<Vec<i32>>,
+        holding: Mutex<bool>,
+        let_go: Condvar,
+    }
+
+    impl Signalled {
+        /// What it was sent, once that is `count` signals, or after ten seconds.
+        fn sent(&self, count: usize) -> Vec<i32> {
+            let until = Instant::now() + Duration::from_secs(10);
+            while self.sent.lock().unwrap().len() < count && Instant::now() < until {
+                thread::sleep(Duration::from_millis(5));
+            }
+            self.sent.lock().unwrap().clone()
+        }
+
+        fn hold(&self, holding: bool) {
+            *self.holding.lock().unwrap() = holding;
+            self.let_go.notify_all();
+        }
+    }
 
     impl Feed for Signalled {
         fn send(&self, _: &[u8]) -> Result<(), RemoteError> {
@@ -606,30 +493,96 @@ mod tests {
         }
 
         fn signal(&self, signal: i32) -> Result<(), RemoteError> {
-            self.0.lock().unwrap().push(signal);
+            if signal == libc::SIGSTOP {
+                let mut holding = self.holding.lock().unwrap();
+                while *holding {
+                    holding = self.let_go.wait(holding).unwrap();
+                }
+            }
+            self.sent.lock().unwrap().push(signal);
             Ok(())
+        }
+    }
+
+    /// Sends the signals it is sent on as a command's exchange does: waiting for room on a
+    /// channel of the edge's runtime, which no thread of a runtime may do.
+    struct Queued(tokio::sync::mpsc::Sender<i32>);
+
+    impl Feed for Queued {
+        fn send(&self, _: &[u8]) -> Result<(), RemoteError> {
+            Ok(())
+        }
+
+        fn end(&self) -> Result<(), RemoteError> {
+            Ok(())
+        }
+
+        fn signal(&self, signal: i32) -> Result<(), RemoteError> {
+            self.0
+                .blocking_send(signal)
+                .map_err(|_| RemoteError::new(libc::EPIPE, "the command is gone"))
         }
     }
 
     #[test]
     fn the_first_signal_goes_to_the_cli_and_a_second_interrupt_gives_the_turn_up() {
-        let signals = Signals::quiet();
+        let signals = Signals::handed();
         let feed = Arc::new(Signalled::default());
         // Before the CLI runs, ^C gives the turn up.
-        signals.shared.heard(Signal::SIGINT);
+        signals.heard(libc::SIGINT);
         assert_eq!(signals.interrupts(), 1);
         let onward = signals.onward(feed.clone()).unwrap();
-        for signal in [Signal::SIGINT, Signal::SIGTERM, Signal::SIGINT] {
-            signals.shared.heard(signal);
+        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGINT] {
+            signals.heard(signal);
         }
-        assert_eq!(*feed.0.lock().unwrap(), [libc::SIGINT, libc::SIGTERM]);
         assert_eq!(signals.interrupts(), 2);
+        assert_eq!(feed.sent(2), [libc::SIGINT, libc::SIGTERM]);
         drop(onward);
-        signals.shared.heard(Signal::SIGTERM);
+        signals.heard(libc::SIGTERM);
         assert_eq!(
-            feed.0.lock().unwrap().len(),
-            2,
+            signals.interrupts(),
+            3,
             "nothing goes to a CLI that is over"
         );
+    }
+
+    #[tokio::test]
+    async fn signals_go_on_to_the_cli_in_the_order_heard_however_long_one_takes() {
+        let signals = Signals::handed();
+        let feed = Arc::new(Signalled::default());
+        let onward = signals.onward(feed.clone()).unwrap();
+        feed.hold(true);
+        let letting_go = {
+            let feed = feed.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                feed.hold(false);
+            })
+        };
+        // Heard on a thread of a runtime, as by the turn's control channel: a pause, a continue,
+        // and `turn.stop`'s two SIGINTs, which give the turn up at once and end it before the
+        // first is sent.
+        signals.heard(libc::SIGSTOP);
+        signals.heard(libc::SIGCONT);
+        signals.heard(libc::SIGINT);
+        signals.heard(libc::SIGINT);
+        assert_eq!(signals.interrupts(), 1);
+        drop(onward);
+        letting_go.join().unwrap();
+        assert_eq!(
+            feed.sent(3),
+            [libc::SIGSTOP, libc::SIGCONT, libc::SIGINT],
+            "all it heard while it ran, in order"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_signal_heard_on_a_thread_of_a_runtime_still_reaches_the_cli() {
+        let signals = Signals::handed();
+        let (sender, mut received) = tokio::sync::mpsc::channel(1);
+        let _onward = signals.onward(Arc::new(Queued(sender))).unwrap();
+        signals.heard(libc::SIGTERM);
+        let got = tokio::time::timeout(Duration::from_secs(10), received.recv()).await;
+        assert_eq!(got.unwrap(), Some(libc::SIGTERM));
     }
 }

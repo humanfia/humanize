@@ -19,28 +19,33 @@ no *--daemon* and never exits 3.
 
 *hmz help* writes the help of *hmz*, as *hmz --help* does: its usage, what it
 is, every command there is with its summary, exactly once, under its group;
-what declared commands share; and what to run next. The groups, in order, are:
-*Chats and epics* (*chat*, *exec*, *epic*, *hosts*); *Past work and backups*
-(*runs*, *backup*); *Environments* (*env*); *Setting things up* (*flows*,
-*flowverses*, *workspaces*, *settings*, *accounts*, *nous*, *runtimes*);
-*Daemons* (*daemon*, *daemons*, *web*); *Notices and questions* (*notices*,
-*ai*, *btw*); *This program* (*skills*, *help*, *update*, *internal*); and last
-*Other commands* for any other. A group with no command is left out.
+what commands share; and what to run next. The groups, in order, are:
+*Chats and epics* (*chat*, *run*, *epic*, *host*, *backup*); *Environments*
+(*env*); *Questions and notices* (*aside*, *ai*, *notice*); *Setting things up*
+(*flow*, *flowverse*, *workspace*, *settings*, *account*, *nous*, *runtime*,
+*driver*); *Daemons* (*daemon*, *remote*, *secret*, *web*); *This program*
+(*skill*, *help*, *update*, *migrate*); and last *Other commands* for any
+other. A group with no command is left out.
 
 *hmz help* _COMMAND_... writes what *hmz* _COMMAND_... *--help* writes and exits
-with its status; words that name no command are a usage error naming the first.
-With *--all*, the help of *hmz*, or of _COMMAND_, then of every command under it
-in order, each after an empty line, a line of hyphens and an empty line.
+with its status; words that name no command are a usage error naming the first,
+and an old spelling names its new one (see *hmz*(1)). A command that reads its
+own line is named by its first word alone; a word after it is a usage error,
+but in the old spelling *daemon secrets*.
+
+With *--all*, the help of *hmz*, or of _COMMAND_, then of every command under
+it in order, each after an empty line, a line of hyphens and an empty line.
 
 *hmz help completions* _SHELL_ writes a completion script for the shell, built
 from the commands there are when asked. It completes command names, the commands
-of a group, the options of the command being written, and closed sets of
-values, and never runs *hmz* while completing. Any other _SHELL_, none, or a
+of a group, the options of the declared command being written and their closed
+sets of values, and file names after a command that reads its own line; it
+never runs *hmz* while completing. Any other _SHELL_, none, or a
 further word is a usage error.
 
 Under *--json*, the document is *prot/cli/schemas/help.schema.json*: the help of
-*hmz* and of every command, or with _COMMAND_ of that command alone; of
-*completions*, *{"shell":* _SHELL_*, "script":* _SCRIPT_*}*.
+*hmz* and of every command, or with _COMMAND_ of that command alone, *--all*
+changing nothing; of *completions*, *{"shell":* _SHELL_*, "script":* _SCRIPT_*}*.
 
 A help written to a terminal is as wide as it, from 40 to 100 columns, and
 otherwise 80; it may write headings in bold and no other escape, and none with
@@ -78,8 +83,8 @@ None.
 # EXAMPLES
 
 ```
-hmz help daemons add
-hmz help --json daemons
+hmz help remote add
+hmz help --json remote
 hmz help completions bash > ~/.local/share/bash-completion/completions/hmz
 hmz help completions zsh > ~/.zfunc/_hmz
 hmz help completions fish > ~/.config/fish/completions/hmz.fish

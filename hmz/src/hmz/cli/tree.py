@@ -2,7 +2,7 @@
 
 A command is a :class:`Command` in a module of `hmz.cli.commands`, found there by name. What
 is written in it is everything anybody is told about it: the line it parses, its `--help`, the
-fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skills
+fields of its `--json`, the entry `hmz help --json` gives an agent, and the skill `hmz skill
 add` installs are all read off the one declaration, so that none of them can say something the
 others do not.
 
@@ -21,8 +21,10 @@ that parsed and still cannot be read (:class:`Unread`), the workspace a line nam
 (:data:`WORKSPACE`, :func:`workspace`), and asking before something is removed (:data:`YES`,
 :func:`sure`).
 
-But for a command that is `local`, which asks no daemon: what it does is done on this machine,
-to this user's own files, so it takes no `--daemon`, and it is refused here or not at all.
+But for a command that is `local`, which asks no daemon to do anything: what it does is done
+on this machine, to this user's own files, so it takes no `--daemon`, and it is refused here or
+not at all. This machine's daemon is asked at most what it reads, and one not reached is a
+refusal too.
 """
 
 from __future__ import annotations
@@ -194,7 +196,8 @@ class Command:
     passes: Callable[[list[str]], int] | None = None
     commands: tuple[Command, ...] = ()
     local: bool = False
-    """Whether it asks no daemon: it then takes no `--daemon` and never ends unreached."""
+    """Whether it asks no daemon to do anything: it then takes no `--daemon`, never ends
+    unreached, and asks this machine's daemon at most what it reads."""
     several: bool = False
     """Whether it writes the same to every daemon `--daemon` names, given more than once."""
 
@@ -226,7 +229,7 @@ class Command:
 
 #: What every command of the tree takes, after its own.
 COMMON: Final = (
-    Arg(("--json",), "print one JSON document instead of text"),
+    Arg(("--json",), "print JSON instead of text"),
     Arg(
         ("--daemon",),
         "ask the daemon named in the daemon list, or this machine's daemon",
@@ -401,7 +404,7 @@ class Call:
 def reach(daemon: str) -> Client:
     """A session with a daemon: this machine's for `""` or `local`, else the one of that name.
 
-    A name is one of the registry of other machines' daemons (`hmz daemons list`), and its
+    A name is one of the registry of other machines' daemons (`hmz remote list`), and its
     daemon is reached over the routes written there.
 
     Raises:
@@ -708,9 +711,7 @@ def helps(
     output = page.wrapped(t(command.prints), 2) if command.prints else []
     fields = _fields(command)
     if fields:
-        output.extend(
-            page.wrapped(t("With `--json`, prints one object with these fields:"), 2)
-        )
+        output.extend(page.wrapped(t("The fields of what it prints with `--json`:"), 2))
         names = max(len(one.name) for one in fields)
         kinds = max(len(one.kind) for one in fields)
         output.extend(
@@ -858,9 +859,7 @@ def _failed(call: Call | None, path: Sequence[str], code: int, message: str) -> 
         print(f"{' '.join(['hmz', *path])}: {message}", file=sys.stderr)
 
 
-def named(
-    words: Sequence[str], top: Mapping[str, Command] | None = None
-) -> tuple[tuple[str, ...], Command, list[str]]:
+def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     """The command a line names, and the words left for it.
 
     Down the groups by name, so that a group's help is its own and a command's is its own. It
@@ -868,16 +867,15 @@ def named(
     the words left.
 
     Args:
-      words: The words after `hmz`, the first naming one of `top`.
-      top: The commands the first word names; None for :func:`commands`.
+      words: The words after `hmz`, the first naming one of :func:`commands`.
 
     Returns:
       The words that named it, its declaration, and the rest of the line.
 
     Raises:
-      KeyError: If the first word names none of `top`.
+      KeyError: If the first word names no command.
     """
-    command = (commands() if top is None else top)[words[0]]
+    command = commands()[words[0]]
     path: tuple[str, ...] = (words[0],)
     rest = list(words[1:])
     while command.commands and rest and not rest[0].startswith("-"):
@@ -888,31 +886,29 @@ def named(
     return path, command, rest
 
 
-def runs(argv: Sequence[str], top: Mapping[str, Command] | None = None) -> int:
-    """Runs the command a line names, which begins with the name of one of `top`.
+def runs(argv: Sequence[str]) -> int:
+    """Runs the command a line names, which begins with the name of one of :func:`commands`.
 
     Args:
       argv: The words after `hmz`.
-      top: The commands the first word names; None for :func:`commands`. A command that
-        reads its own line declares the commands under it here.
 
     Returns:
       Its exit status.
     """
-    passes = (commands() if top is None else top)[argv[0]].passes
+    passes = commands()[argv[0]].passes
     if passes is not None:
         return passes(list(argv[1:]))
     try:
-        return _runs(argv, top)
+        return _runs(argv)
     except KeyboardInterrupt:
         # Whatever it was waiting on, letting go of its session included: nothing more is
         # said, and what a daemon holds goes on.
         return INTERRUPTED
 
 
-def _runs(argv: Sequence[str], top: Mapping[str, Command] | None) -> int:
+def _runs(argv: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
-    path, command, rest = named(argv, top)
+    path, command, rest = named(argv)
     plain = "--no-color" in rest
     reads = _parser(path, command, plain=plain)
     if command.commands:

@@ -181,7 +181,7 @@ class DockerConfig(MachineConfig):
         )
 
     def create(self) -> Docker:
-        """Builds the backend, without starting a container yet."""
+        """Builds the machine, without starting a container yet."""
         return Docker(self)
 
 
@@ -542,7 +542,7 @@ class Docker(MachineBase):
     _config: DockerConfig
 
     def __init__(self, config: DockerConfig) -> None:
-        """Initializes a backend holding no container.
+        """Initializes a machine holding no container.
 
         Args:
           config: The image, the workspace and the daemon the container is started with.

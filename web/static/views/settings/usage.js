@@ -69,7 +69,8 @@ export function draw(holder, query, parts, scope) {
         'section',
         { class: 'panel' },
         h('header', {}, h('h2', {}, t('Cost by day')), h('span', { class: 'kicker' }, 'UTC')),
-        top
+        // A range whose cost is not known is no range where nothing was spent, nought dollars counted or not.
+        top || whole.cost_complete === false
           ? [
               h(
                 'div',
@@ -77,7 +78,7 @@ export function draw(holder, query, parts, scope) {
                 data.days.map((one) =>
                   h('div', {
                     class: ['bar', !one.cost && 'none'],
-                    style: { height: `${Math.max(1, (one.cost / top) * 100)}%` },
+                    style: { height: `${Math.max(1, (one.cost / (top || 1)) * 100)}%` },
                     title: t('{day}: {money}, {n} epics, {tokens} output tokens', { day: one.day, money: one.money || '$0', n: one.runs, tokens: one.tokens }),
                   }),
                 ),

@@ -19,14 +19,20 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz import config
+from hmz import settings as kept
 from hmz.coganchor import backends, nous
-from hmz.coganchor import settings as kept
 from hmz.coganchor.machines import store
+from hmz.daemon.api import settings as written
+from hmz.model import machines
+from hmz.model.look import APPEARANCES
+from hmz.model.notices import KINDS
+from hmz.model.nous import POLICIES as WAITS
+from hmz.model.nous import Graph, Node, Nous, chain
+from hmz.places import config
 from hmz.reach.daemons import Daemons
+from hmz.runtime import Hmz
 from hmz.runtime.kept import Runs
 from hmz.runtime.settings import POLICIES, Settings, Target
-from hmz.runtime.watching import notices
 from hmz.tui import own
 from hmz.words import LANGUAGES
 
@@ -46,11 +52,12 @@ UNWRITTEN = {
     "fallbacks": "hmz.coganchor.nous",
     "releases": "hmz.coganchor.releases",
     "prices": "hmz.coganchor.prices",
+    "strict_cost_caps": "hmz.runtime.runner",
     "scan_harnesses": "hmz.daemon.api.nous",
     "sessions_in_epic": "hmz.coganchor.agents.base",
     "watchdog": "hmz.coganchor.agents.watchdog",
-    "name": "hmz.daemon.link",
-    "ssh_reuse": "hmz.coganchor.transport",
+    "name": "hmz.reach.link",
+    "ssh_reuse": "hmz.reach.ssh",
     "coganchor": "hmz.coganchor.binary",
 }
 
@@ -107,20 +114,20 @@ def _written(workspace: Path) -> dict[str, Any]:
     other = workspace.parent / "other"
     other.mkdir()
     Settings(other).keeps()
-    nous.put(nous.Nous("claude/opus", tries=2, then=nous.chain(["codex/gpt-5"])))
+    nous.put(Nous("claude/opus", tries=2, then=chain(["codex/gpt-5"])))
     nous.put(
-        nous.Nous(
+        Nous(
             "pool",
-            graph=nous.Graph(
+            graph=Graph(
                 "a",
                 (
-                    nous.Node(
+                    Node(
                         "a",
                         balance="shuffle",
                         among=(("claude/opus", 2), ("codex/gpt-5", 1)),
                         on=(("*", "b"),),
                     ),
-                    nous.Node("b", use="claude/sonnet"),
+                    Node("b", use="claude/sonnet"),
                 ),
             ),
         )
@@ -138,14 +145,17 @@ def _written(workspace: Path) -> dict[str, Any]:
         )
     )
     backends.remember("", ["my-agent", "--acp"])
-    for backend, fields in (
-        (store.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
-        (store.DOCKER, {"image": "python:3.12", "gpus": ("0",)}),
-        (store.SWARM, {"image": "python:3.12", "constraints": ("node.role==worker",)}),
-        (store.APPLE_CONTAINER, {"image": "python:3.12"}),
-        (store.SLURM, {"partition": "gpu", "time": "1:00:00"}),
+    for driver, fields in (
+        (machines.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
+        (machines.DOCKER, {"image": "python:3.12", "gpus": ["0"]}),
+        (
+            machines.SWARM,
+            {"image": "python:3.12", "constraints": ["node.role==worker"]},
+        ),
+        (machines.APPLE_CONTAINER, {"image": "python:3.12"}),
+        (machines.SLURM, {"partition": "gpu", "time": "1:00:00"}),
     ):
-        store.add(store.new(backend, "r1", **fields))
+        store.add(machines.new(driver, "r1", **fields))
     Daemons().write(
         "box",
         {
@@ -153,8 +163,24 @@ def _written(workspace: Path) -> dict[str, Any]:
             "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
         },
     )
-    notices.prefer({"done": False}, system=True)
-    own.keep(theme="humanize", appearance="dark", language="en")
+    # What a frontend keeps of its own, through the daemon: its notices and its look; and
+    # how a flow given by its path is set up, which only the daemon writes for it.
+    written.write(
+        Hmz(workspace),
+        {
+            "notifications": {"kinds": {"done": False}, "system": True},
+            "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
+            "flow": "./flows/review.py:main",
+            "remembered": {
+                "agents": {"coder": "claude@work/opus:high"},
+                "envs": {"box": "local/srv"},
+                "params": {"rounds": 2},
+                "budget": {"duration": "PT30M", "cost": "Infinity"},
+                "profile_environment": True,
+                "backup": [],
+            },
+        },
+    )
     kept.changes(
         lambda held: held.update(
             listen=["tcp://127.0.0.1:0", "p2p"],
@@ -201,23 +227,46 @@ def test_the_schema_names_the_top_level_keys_the_code_has(tmp_path: Path) -> Non
     assert _props(_schema()) == set(_written(workspace)) | read
 
 
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [
-        (store.SSH, store.SSHRuntime),
-        (store.DOCKER, store.DockerRuntime),
-        (store.SWARM, store.SwarmRuntime),
-        (store.APPLE_CONTAINER, store.AppleContainerRuntime),
-        (store.SLURM, store.SlurmRuntime),
-    ],
-)
-def test_a_runtime_has_the_fields_its_backend_has(backend: str, kind: type) -> None:
-    runtime = _schema()["properties"]["runtimes"]["properties"][backend]
+#: A settings file an earlier release wrote, each runtime as its driver's own record held it.
+_KEPT_BEFORE = """\
+[runtimes.ssh.gpu]
+host = "gpu.lab"
+user = "me"
+port = 2222
+identity_file = ""
+proxy_jump = ""
+options = {}
+alias = ""
+config = ""
+workdir = "/srv/x"
+fallback = ["docker:box"]
+made = "typed"
+harness = "local"
 
-    fields = {one.name for one in dataclasses.fields(kind)} - {"name"}
+[runtimes.docker.box]
+endpoint = "local"
+tls_dir = ""
+gpus = ["0", "1"]
+cpus = 4.0
+memory = 0
+workdir = ""
+fallback = []
+made = "typed"
 
-    # `harness` and `affinity` are read past from an earlier release, and never written.
-    assert _props(runtime["additionalProperties"]) - {"harness", "affinity"} == fields
+[runtimes.toy.t]
+key = "value"
+"""
+
+
+def test_a_runtime_of_any_driver_is_its_config_beside_humanizes_own() -> None:
+    runtimes = _schema()["properties"]["runtimes"]
+    (entry,) = runtimes["patternProperties"].values()
+
+    assert runtimes["additionalProperties"] is False
+    assert entry == {"$ref": "#/$defs/driverRuntimes"}
+    assert _errors(tomllib.loads(_KEPT_BEFORE)) == []
+    assert _errors({"runtimes": {"local": {"x": {}}}}) != []
+    assert _errors({"runtimes": {"toy": {"t": {"workdir": "relative"}}}}) != []
 
 
 def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
@@ -230,13 +279,13 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
 
     assert _props(defs["daemon"]) == set(written["daemons"][0])
     assert _props(cli) == set(written["clis"]["my-agent"])
-    assert _props(top["notifications"]["properties"]["kinds"]) == set(notices.KINDS)
+    assert _props(top["notifications"]["properties"]["kinds"]) == set(KINDS)
     assert _props(top["tui"]) == {one.name for one in dataclasses.fields(own.Kept)}
-    assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(own.APPEARANCES)
+    assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(APPEARANCES)
     assert set(top["tui"]["properties"]["language"]["enum"]) == {"", *LANGUAGES}
-    assert set(defs["policy"]["enum"]) == {one.name for one in nous.POLICIES}
+    assert set(defs["policy"]["enum"]) == {one.name for one in WAITS}
     assert set(defs["target"]["properties"]["policies"]["items"]["enum"]) == set(
         POLICIES
     )
     assert _props(defs["target"]) == set(Target._fields)
-    assert _props(top["runtimes"]) == set(store.BACKENDS)
+    assert "runtimes.drivers" in top["runtimes"]["description"]

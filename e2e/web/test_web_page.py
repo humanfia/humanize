@@ -31,7 +31,7 @@ from e2e.web.doubles_browser import (
     stop,
 )
 from hmz.runtime.doing import hosting
-from tests.integration.doubles_core import AGENT, hmz_exec, install
+from tests.integration.doubles_core import AGENT, hmz_run, install
 from tests.integration.doubles_web import served
 
 if TYPE_CHECKING:
@@ -1191,7 +1191,7 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
     project: Path, engine: str
 ) -> None:
     chasers = ["-a", f"first_chaser={AGENT}", "-a", f"second_chaser={AGENT}"]
-    ran = hmz_exec("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
+    ran = hmz_run("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
     assert ran.returncode == 0, ran.stderr
     (record,) = project.parent.glob("xdg/data/humanize/epics/*/*/epic.jsonl")
     origin = record.parent.name
@@ -2534,7 +2534,7 @@ def _asks_of(page: Page, session: str) -> None:
 
 def _slow_asides(monkeypatch: pytest.MonkeyPatch) -> None:
     """Makes a side question that says `slowly` take long enough to be seen answering."""
-    from hmz.runtime.watching.btw import Btw, FlowSnapshot
+    from hmz.model.btw import Btw, FlowSnapshot
 
     asks = Btw.ask
 
@@ -2842,31 +2842,6 @@ def test_an_earlier_epic_is_read_out_of_its_logs_and_asked_beside(
         expect(page.locator("[data-hmz=btw-log]")).to_contain_text(
             "read-only side copy of the flow session"
         )
-
-
-@pytest.mark.parametrize("gatewayable", [True, False])
-def test_the_ways_through_the_gateway_are_one_group_or_the_line_that_adds_them(
-    project: Path, monkeypatch: pytest.MonkeyPatch, engine: str, *, gatewayable: bool
-) -> None:
-    from hmz.coganchor import backends, gateway
-
-    claude = backends.named("claude")
-    assert claude is not None
-    monkeypatch.setattr(gateway, "gatewayable", lambda: gatewayable)
-    with served() as site, opened(site, engine=engine) as page:
-        go(page, "/settings/accounts")
-        page.locator("#account-cli").select_option("claude")
-        group = page.locator("#account-way optgroup[label=LiteLLM]")
-        wants = page.locator("[data-hmz=gateway-wants]")
-        if gatewayable:
-            expect(group.locator("option")).to_have_count(len(backends.routed(claude)))
-            expect(
-                page.locator("#account-way > option[value^=litellm-]")
-            ).to_have_count(0)
-            expect(wants).to_be_hidden()
-        else:
-            expect(group).to_have_attribute("disabled", "")
-            expect(wants).to_contain_text("litellm is not installed; run: uv pip")
 
 
 #: Drags a file over the page, a step at a time, as one is dragged out of a folder: the file is

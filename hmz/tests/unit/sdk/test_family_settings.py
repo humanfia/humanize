@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from hmz.sdk.families.accounts import Account, Accounts, Ask, Backend, Way
+from hmz.sdk.families.accounts import Account, Accounts, Ask, Backend, Login, Way
 from hmz.sdk.families.nous import Entry, Failed, Graph, Kind, Member, Node, Nous
 from hmz.sdk.families.settings import Backup, Settings, Target
 
@@ -38,7 +38,6 @@ SETTINGS: dict[str, Any] = {
 }
 
 ACCOUNTS: dict[str, Any] = {
-    "gateway": "LiteLLM",
     "accounts": [
         {
             "cli": "claude",
@@ -49,17 +48,17 @@ ACCOUNTS: dict[str, Any] = {
             "models": ["opus"],
             "asked": "2026-01-02T00:00:00Z",
             "serves": ["pi"],
+            "usable": True,
         }
     ],
     "backends": [
         {
             "cli": "claude",
-            "wants": "",
+            "accounting": {"local": "", "unaccounted": ""},
             "ways": [
                 {
                     "name": "key",
                     "about": "an Anthropic API key, from the console",
-                    "group": "",
                     "terminal": False,
                     "asks": [
                         {
@@ -231,17 +230,16 @@ def test_accounts_are_listed_with_the_ways_in(client: mock.Mock) -> None:
         ("opus",),
         "2026-01-02T00:00:00Z",
         ("pi",),
+        usable=True,
     )
     key = Way(
         "key",
         "an Anthropic API key, from the console",
-        "",
         terminal=False,
         asks=(Ask("ANTHROPIC_API_KEY", "the API key", secret=True, fixed=""),),
     )
-    assert listing.gateway == "LiteLLM"
     assert listing.accounts == (work,)
-    assert listing.backends == (Backend("claude", (key,), ""),)
+    assert listing.backends == (Backend("claude", (key,), local="", unaccounted=""),)
     assert listing.account("claude", "work") == work
     assert listing.account("claude", "home") is None
     assert listing.backend("codex") is None
@@ -288,6 +286,26 @@ def test_an_account_is_made_corrected_copied_and_removed(client: mock.Mock) -> N
         mock.call("accounts.models", whose, idem=None, seconds=None),
         mock.call("accounts.remove", whose, idem="r", seconds=None),
     ]
+
+
+def test_an_account_signed_in_at_a_terminal_is_handed_the_command_to_run(
+    client: mock.Mock,
+) -> None:
+    client.call.return_value = {
+        "argv": ["claude", "login"],
+        "env": {"K": "v"},
+        "cwd": "/accounts/claude/sub",
+    }
+
+    said = Accounts(client).login("claude", "sub", "login", idem="l")
+
+    client.call.assert_called_once_with(
+        "accounts.login",
+        {"cli": "claude", "name": "sub", "way": "login", "answers": {}},
+        idem="l",
+        seconds=None,
+    )
+    assert said == Login(("claude", "login"), {"K": "v"}, "/accounts/claude/sub")
 
 
 def test_nous_are_listed_with_their_graphs(client: mock.Mock) -> None:
@@ -377,20 +395,40 @@ def test_a_nous_is_written_in_whichever_shape_its_graph_is_given(
     ]
 
 
+def test_a_nous_is_checked_as_it_would_be_written_with_no_key(
+    client: mock.Mock,
+) -> None:
+    client.call.return_value = NOUS
+    nous = Nous(client)
+
+    book = nous.check("careful", graph=("claude/opus", "codex/sol"), tries=1)
+
+    client.call.assert_called_once_with(
+        "nous.check",
+        {"name": "careful", "tries": 1, "graph": ["claude/opus", "codex/sol"]},
+        idem=None,
+        seconds=None,
+    )
+    assert book.entry("careful") is not None
+
+
 def test_each_family_names_the_methods_it_makes() -> None:
     assert Settings.METHODS == ("settings.get", "settings.set", "settings.forget")
     assert Accounts.METHODS == (
         "accounts.list",
         "accounts.create",
+        "accounts.login",
         "accounts.correct",
         "accounts.remove",
         "accounts.models",
         "accounts.copy",
+        "accounts.preview",
     )
     assert Nous.METHODS == (
         "nous.list",
         "nous.scan",
         "nous.set",
+        "nous.check",
         "nous.rename",
         "nous.clear",
     )

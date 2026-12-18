@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import pickle
 
@@ -13,6 +14,7 @@ from hmz.flows import (
     CapabilityMissing,
     CapabilityNotGranted,
     CostExceeded,
+    CostUnknown,
     DurationExceeded,
     EnvCommandFailed,
     EnvCommandTimeout,
@@ -78,6 +80,7 @@ PARENTS: dict[type[Exception], tuple[type[Exception], ...]] = {
     DurationExceeded: (BudgetExceeded, TimeoutError),
     CostExceeded: (BudgetExceeded,),
     OutputTokensExceeded: (BudgetExceeded,),
+    CostUnknown: (FlowRuntimeError,),
     FlowCancelled: (FlowRuntimeError,),
     StateNotSerializable: (FlowRuntimeError, TypeError),
     OutworlderAway: (FlowRuntimeError,),
@@ -168,3 +171,108 @@ def test_each_error_pickles_and_copies_as_itself(error: type[Exception]) -> None
     ):
         assert type(again) is error
         assert again.args == raised.args
+
+
+def test_the_root_and_a_spent_budget_are_hmz_models_own_classes() -> None:
+    import hmz.model.budget
+
+    assert FlowException is hmz.model.budget.FlowException
+    assert FlowRuntimeError is hmz.model.budget.FlowRuntimeError
+    assert BudgetExceeded is hmz.model.budget.BudgetExceeded
+    with pytest.raises(FlowException):
+        raise hmz.model.budget.BudgetExceeded("spent")
+
+
+@pytest.mark.parametrize("error", EVERY)
+def test_each_error_is_made_again_from_its_name_and_message(
+    error: type[Exception],
+) -> None:
+    named = hmz.flows.errors.named(error("what went wrong"))
+    again = hmz.flows.errors.remade(named, "what went wrong")
+    assert type(again) is error
+    assert str(again) == "what went wrong"
+
+
+def test_a_flows_own_error_is_named_as_the_class_it_comes_from_of_its_branch() -> None:
+    class Unlanded(HarnessThrottled):
+        pass
+
+    class Both(EnvCommandFailed, CostExceeded):
+        pass
+
+    both = Both("no")
+    both.own, both.returncode = True, 17
+
+    assert hmz.flows.errors.named(Unlanded("no")) == "HarnessThrottled"
+    # Named, and carried, as the one class of the branch its end is of.
+    assert (
+        hmz.flows.errors.named(both, BudgetExceeded),
+        hmz.flows.errors.fields(both, BudgetExceeded),
+    ) == ("CostExceeded", {"own": True})
+    assert (hmz.flows.errors.named(both), hmz.flows.errors.fields(both)) == (
+        "EnvCommandFailed",
+        {"returncode": 17},
+    )
+    assert hmz.flows.errors.named(KeyError("no")) == ""
+    assert hmz.flows.errors.remade("KeyError", "no") is None
+    assert hmz.flows.errors.remade("", "no") is None
+    assert (
+        hmz.flows.errors.remade("HarnessThrottled", "no", within=BudgetExceeded) is None
+    )
+
+
+def test_what_an_error_adds_to_its_message_crosses_with_it() -> None:
+    spent = CostExceeded("spent")
+    spent.own = True
+    failed = EnvCommandFailed("make exited 17")
+    failed.returncode, failed.stdout = 17, "what it wrote"
+
+    assert hmz.flows.errors.fields(spent) == {"own": True}
+    assert hmz.flows.errors.fields(failed) == {"returncode": 17}
+    again = hmz.flows.errors.remade(
+        "EnvCommandFailed", "make exited 17", said={"returncode": 17}
+    )
+    assert isinstance(again, EnvCommandFailed)
+    # A command's output is no field to carry: it is the class's own default.
+    assert (again.returncode, again.stdout) == (17, "")
+    # Nor is one of another type, a truth value standing for a number among them.
+    again = hmz.flows.errors.remade(
+        "EnvCommandFailed", "make failed", said={"returncode": True}
+    )
+    assert isinstance(again, EnvCommandFailed)
+    assert again.returncode == 0
+
+
+def test_what_a_flows_own_error_hides_or_retypes_is_not_carried() -> None:
+    class Hidden(CostExceeded):
+        @property
+        def own(self) -> bool:  # pyright: ignore[reportIncompatibleVariableOverride]
+            raise AttributeError("own")
+
+    class Cancelling(CostExceeded):
+        @property
+        def own(self) -> bool:  # pyright: ignore[reportIncompatibleVariableOverride]
+            raise asyncio.CancelledError
+
+    class Retyped(EnvCommandFailed):
+        returncode = "seventeen"  # pyright: ignore[reportAssignmentType]
+
+    assert hmz.flows.errors.fields(Hidden("spent"), BudgetExceeded) == {}
+    assert hmz.flows.errors.fields(Cancelling("spent"), BudgetExceeded) == {}
+    assert hmz.flows.errors.fields(Retyped("failed")) == {}
+
+
+def test_a_flows_own_error_is_named_without_asking_its_class_anything() -> None:
+    class Lying(type):
+        @property
+        def __name__(cls) -> str:  # pyright: ignore[reportIncompatibleVariableOverride]
+            raise ValueError("no name")
+
+        @property
+        def __mro__(cls) -> tuple[type, ...]:
+            raise ValueError("no order")
+
+    class Spent(CostExceeded, metaclass=Lying):
+        pass
+
+    assert hmz.flows.errors.named(Spent("over"), BudgetExceeded) == "CostExceeded"

@@ -13,8 +13,9 @@ An environment is a working directory on a machine. A flow declares one role for
 
 Subclass `EnvCollection` with one key per role. Type each role as `Env` or `LocalEnv`, and add mixins for the methods the flow calls on it.
 
-```python
-# .hmz/flows/tested/__init__.py
+::: code-group
+
+```python [.hmz/flows/tested/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -61,11 +62,24 @@ async def tested(
     return "tests pass" if code == 0 else "tests fail"
 ```
 
+```toml [.hmz/flows/tested/hmz.toml]
+format = "0"
+type = "flow"
+id = "tested"
+name = "Tested"
+
+[entries.tested]
+function = "__init__:tested"
+```
+
+:::
+
 | Role type | Who fills it |
 | --- | --- |
 | `LocalEnv` | Humanize, with the workspace the run started in. You cannot set it with `-e`. |
 | `Env` | The user running the flow. It can be on this machine, an ssh host, a container or a Slurm job. |
-| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that backend only. See [Environments](/reference/environments#backend-typed-roles). |
+| `SshEnv`, `DockerEnv`, `SwarmEnv`, `AppleContainerEnv`, `SlurmEnv` | The user running the flow, on that driver only. See [Environments](/reference/environments#driver-typed-roles). |
+| A `DriverEnv` subclass setting `driver = "<id>"` | The user running the flow, on the env driver installed under that id only. |
 | `Env \| None = None` (or `NotRequired[...]`) | The user running the flow, or nobody. Reads as `None` when omitted. |
 
 `with package:` makes the agents' turns work in `package`. Mixins apply only to methods the flow calls directly. An agent does not need mixins to work in an environment.
@@ -113,7 +127,7 @@ with package:
     await coder.run(task, session=session)
 ```
 
-`subdir` must be a relative path inside the workdir. An absolute path, or one that climbs out of the workdir with `..`, raises `ValueError`. A directory that cannot be created raises `EnvError`.
+`subdir` must be a relative path inside the workdir. An absolute path, or one that climbs out of the workdir with `..`, raises `ValueError`. Humanize creates the directory, and any missing above it, inside the environment's workspace (see [Read and write files](#read-and-write-files)): a symbolic link on the way that leads out of it raises `EnvPermissionDenied`, and a link at `subdir` itself must lead to a directory that exists. The new environment shares that workspace. A directory that cannot be created raises `EnvError`.
 
 ## Run a command
 
@@ -154,7 +168,7 @@ Variables you set belong to the environment, not to one flow call. A flow you ha
 
 ## Read and write files
 
-Add `FilesEnvMixin` to get `read` and `write`. Paths can be relative to the workdir or absolute.
+Add `FilesEnvMixin` to get `read` and `write`. A path is relative to the workdir, absolute, or under `~/` on the environment's machine.
 
 ```python
 await reports.write("tests/latest.txt", (out + err).encode())
@@ -162,6 +176,12 @@ data = await reports.read("tests/latest.txt")
 ```
 
 `read` returns the file's bytes. `write` replaces the file and creates any missing parent directories. A missing file raises `EnvFileNotFound`. Insufficient permissions raise `EnvPermissionDenied`.
+
+A relative path stays inside the environment's workspace: its workdir, or for an environment from `derive_subdir`, the workspace of the environment it came from. Humanize follows a symbolic link on the way only while it stays inside, so a link that an agent working there planted cannot send the flow's reads and writes elsewhere. A `..` or a link that would lead outside raises `EnvPermissionDenied`, and nothing outside is read or written. A link with an absolute target counts as inside only when it names the workspace by the path the environment was given for it.
+
+On this machine, Humanize finds the workspace at its path on every call. On a runtime, it holds open the directory it found at the first such call until the environment it is the workspace of (never one from `derive_subdir`, which shares it) is released or destroyed and the calls in flight through it have ended, or until that environment is closed or the connection is made again; the next such call finds it again. A directory put in the workspace's place while it is held is not seen there. Where Python cannot open a directory only to search it (it can on Linux), Humanize opens each directory on the way to read it, so a relative path through a directory you may search but not read raises `EnvPermissionDenied` there.
+
+An absolute or `~/` path is the flow's own choice: Humanize reads or writes it as given, following every link. To use data that the workspace links to on purpose, name it by its absolute path.
 
 ## Other mixins
 
@@ -179,9 +199,9 @@ The person running the flow sets the location for each `Env` role. `LocalEnv` ro
 
 ### In the app
 
-On the **New epic** page, find **Environment** in the **Flow setup** panel and set the **Backend** and **Directory** for each `Env` role. A backend other than this machine also has a **Runtime** to pick.
+On the **New epic** page, find **Environment** in the **Flow setup** panel and set the **Driver** and **Directory** for each `Env` role. A driver other than this machine also has a **Runtime** to pick.
 
-![The Environment section of the New epic page for the tested flow: the folder shop, then a row for the reports role with Backend set to This machine and Directory ~/reports](/shots/builder-environments-form.svg)
+![The Environment section of the New epic page for the tested flow: the folder shop, then a row for the reports role with Driver set to This machine and Directory ~/reports](/shots/builder-environments-form.svg)
 
 While the epic runs, open the **Epic** panel and click **Open its 3 environments** under **Environments** (the number is how many the epic holds). The Environments view lists each environment by role. Directories created with `derive_subdir` appear nested under their parent environment.
 
@@ -191,29 +211,29 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 
 ### From the command line
 
-Pass `-e ROLE=BACKEND[@PROVIDER][/WORKDIR]` to `hmz exec` for each `Env` role. If you omit a required role, the run fails before starting.
+Pass `-e ROLE=DRIVER[@PROVIDER][/WORKDIR]` to `hmz run` for each `Env` role. If you omit a required role, the run fails before starting.
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=BACKEND[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
+![hmz run refuses the run: tested needs an environment for 'reports'; specify each with -e ROLE=DRIVER[@PROVIDER]/WORKDIR](/shots/builder-environments-refused.svg)
 
 Provide the `reports` directory to run the flow:
 
 ```sh
-hmz exec -f tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
+hmz run -f @local/tested -a coder=claude/claude-haiku-4-5 -e reports=local/~/reports \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec runs the flow with -e reports=local/~/reports: the agent edits checkout.py and answers](/shots/builder-environments-exec.svg)
+![hmz run running the flow with -e reports=local/~/reports: the agent edits checkout.py and answers](/shots/builder-environments-exec.svg)
 
 The flow runs the tests in the workspace and writes the output to `reports`:
 
@@ -227,13 +247,13 @@ Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/repor
 
 Humanize connects to every environment and verifies it before calling the flow function. The first failed check stops the run.
 
-1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one backend's own is given that backend.
+1. Every required `Env` role is filled, no `LocalEnv` role is set by the user, and every role typed as one driver's own is given that driver.
 2. Each machine is reachable and its workdir exists. Otherwise, Humanize raises `EnvConnectionError` or `EnvUnavailable`.
 3. Each machine supports every mixin its role declares. `BashEnvMixin` requires `bash` on the machine's PATH. `GitEnvMixin` and `GitWorktreeEnvMixin` require `git`. The other mixins on this page are always supported; hardware mixins are checked against the machine too, see [Machines and moving sessions](/builder/machines).
 
 If a machine lacks support for a mixin, the run fails with `CapabilityMissing`. Here is the same command on a machine without `bash`:
 
-![hmz exec refuses the run: 'workspace' needs BashEnvMixin, which the workspace's directory on this machine does not support: BashEnvMixin needs bash on the machine's PATH, and it has none](/shots/builder-environments-missing.svg)
+![hmz run refuses the run: 'workspace' needs BashEnvMixin, which the workspace's directory on this machine does not support: BashEnvMixin needs bash on the machine's PATH, and it has none](/shots/builder-environments-missing.svg)
 
 ## Good to know
 

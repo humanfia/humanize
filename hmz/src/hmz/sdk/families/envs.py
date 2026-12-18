@@ -186,7 +186,7 @@ class Env:
     """The `id` of the environment it was derived from, None for a root one."""
     run: int
     """The number of the epic it is of."""
-    backend: str
+    driver: str
     """Its kind: `local`, `docker`, `ssh`, ..."""
     provider: str
     """The runtime it is on."""
@@ -367,7 +367,7 @@ def _env(said: Mapping[str, Any]) -> Env:
         chain=str(said.get("chain") or said.get("role") or ""),
         parent=said.get("parent"),
         run=int(said.get("run") or 0),
-        backend=str(said.get("backend") or ""),
+        driver=str(said.get("driver") or ""),
         provider=str(said.get("provider") or ""),
         workdir=str(said.get("workdir") or ""),
         available=bool(said.get("available")),

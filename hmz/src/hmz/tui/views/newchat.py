@@ -47,6 +47,7 @@ from .chips import (
     harness_name,
     mode_of,
     mode_picked,
+    named,
     nous_picked,
     parted,
     place_picked,
@@ -289,10 +290,19 @@ class NewChat(Screen[None]):
         if folder == self._folder and not self._agent:
             self._agent = agent
             self._draws()
+        self._names()
         if not self._loaded:
             # Listed once the setting is known, which says whether harness sessions are.
             self._loaded = True
             self._lists()
+
+    @work(group="newchat-names", exclusive=True)
+    async def _names(self) -> None:
+        """Draws the chips again once the daemon has said what its harnesses are called."""
+        if await named(self._desk.asks) and self.is_mounted:
+            self._draws()
+            if self._loaded:
+                self._lists()
 
     @work(group="newchat-lists", exclusive=True)
     async def _lists(self) -> None:

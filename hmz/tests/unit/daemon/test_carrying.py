@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from hmz import where
-from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged
+from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged, settles
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -122,6 +122,7 @@ def host() -> mock.Mock:
     held = mock.Mock(closed=False)
     held.attach.return_value = "c1"
     held.status.return_value = {"clients": [{"client": "c1"}, {"client": "c2"}]}
+    held.clients.return_value = ["c1", "c2"]
     held.asked.return_value = {"ok": True, "run": 1}
     return held
 
@@ -147,7 +148,13 @@ def test_attach_takes_a_frontend_on_and_tells_its_messages_up_the_link(
     assert carrier.ever
     name, kind, heard = host.attach.call_args.args
     assert (name, kind) == ("ana", "tui")
+    linked = host.attach.call_args.kwargs.pop("linked")
     assert host.attach.call_args.kwargs == {"replay": False, "since": ("e", 4)}
+    # Bound to the link it came by: one that has closed starts nothing more.
+    link.closed = False
+    assert linked()
+    link.closed = True
+    assert not linked()
     heard({"type": "live"})
     link.notify.assert_called_once_with(
         "told", {"tag": "t1", "message": {"type": "live"}}
@@ -218,3 +225,72 @@ def test_close_closes_the_host(host: mock.Mock) -> None:
 
     assert closed.wait(5)
     assert not call.answered.is_set()
+
+
+def _recorded(
+    monkeypatch: pytest.MonkeyPatch,
+    at: Path,
+    epics: list[Path],
+    started: dict[str, Any],
+    ended: Path | None = None,
+) -> mock.Mock:
+    """Stands a workspace's epics in, `ended` the one that ended; answers `settled`."""
+    from hmz.runtime import epic as kept
+
+    def journal(one: Path) -> Path:
+        return one / "epic.jsonl"
+
+    monkeypatch.setattr(where, "at", mock.Mock(return_value=at))
+    monkeypatch.setattr(where, "recorded", mock.Mock(return_value=started))
+    monkeypatch.setattr(kept, "epics", mock.Mock(return_value=epics))
+    monkeypatch.setattr(kept, "chats", mock.Mock(return_value=[]))
+    monkeypatch.setattr(kept, "journal", journal)
+
+    # Written down, under its own lock, for each but the one that ended already.
+    def settled(one: Path, how: str, *, pid: int, workspace: str) -> bool:
+        del how, pid, workspace
+        return one != ended
+
+    said = mock.Mock(side_effect=settled)
+    monkeypatch.setattr(kept, "settled", said)
+    return said
+
+
+def test_settles_fails_what_a_dead_runner_left_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left, ended, older = tmp_path / "left", tmp_path / "ended", tmp_path / "older"
+    for one in (left, ended, older):
+        one.mkdir()
+        (one / "epic.jsonl").write_text("")
+    os.utime(older / "epic.jsonl", (1.0, 1.0))
+    noted = _recorded(
+        monkeypatch,
+        tmp_path,
+        [left, ended, older],
+        {"started": 100.0, "pid": 4242},
+        ended,
+    )
+
+    settles("/w", "")
+
+    # Each only where the runner's own process opened it last, in its own workspace.
+    assert noted.call_args_list == [
+        mock.call(left, "failed", pid=4242, workspace="/w"),
+        mock.call(ended, "failed", pid=4242, workspace="/w"),
+    ]
+    assert (left / HOST_LOG).read_text() == "the runner running this died\n"
+    assert not (ended / HOST_LOG).exists()
+    assert not (older / HOST_LOG).exists()
+
+
+def test_settles_says_the_status_a_runner_ended_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "epic.jsonl").write_text("")
+    _recorded(monkeypatch, tmp_path, [tmp_path], {"pid": 4242})
+
+    settles("/w", "", 1)
+
+    said = (tmp_path / HOST_LOG).read_text()
+    assert said == "the runner running this died (status 1)\n"

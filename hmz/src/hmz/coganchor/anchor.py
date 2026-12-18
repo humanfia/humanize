@@ -154,8 +154,8 @@ class AnchorConfig:
         when the turn is over. Supervised, it is built on the machine the
         harness runs on, around the CLI the supervisor starts there (:func:`connect`), with
         what its driver manages merged in -- which is how a harness on another machine gets
-        one, its skills having been carried there by the controller; a
-        CLI supervised here is started in one by whoever spawns it instead. Either way what
+        one, its skills linked at the paths this machine has them, which must be readable
+        there; a CLI supervised here is started in one by whoever spawns it instead. Either way what
         the CLI rewrites of its configuration goes with it, and the user's own is never
         written.
       brings: What of a projected directory to bring back here before it is taken away, as
@@ -185,6 +185,9 @@ class AnchorConfig:
         lines are found by a CLI whose environment is not this machine's to give: a PATH said
         from here would name this machine's directories, and is not carried there anyway. A
         native CLI held to a fence may also write them.
+      target_paths: Directories put ahead of the target's resolved `PATH` for a native CLI
+        (after `--callbacks` and `paths`), each absolute or `~`/`~/...` without `:`. Read-only
+        under a fence.
     """
 
     target: str = "local"
@@ -210,6 +213,7 @@ class AnchorConfig:
     installs: str = ""
     fence: Fence | None = None
     paths: tuple[str, ...] = ()
+    target_paths: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         """Refuses what the command line refuses, so both spellings mean the same thing.
@@ -222,7 +226,8 @@ class AnchorConfig:
             kept local nor sent to the target, a path is answered with something that is not
             a path, a variable to run without is not a variable name, a credential or a
             directory is to be put somewhere that is not a place, or a fence is one that
-            cannot be held where this session runs.
+            cannot be held where this session runs, or held beside a supervised turn's
+            virtual home.
         """
         from hmz.coganchor.transport import Target
 
@@ -264,6 +269,13 @@ class AnchorConfig:
                 )
         if self.fence is not None and not self.fence.open:
             self._fenceable(where.scheme)
+            if self.home is not None and not self.native:
+                # Built and written back on this machine outside the fence, which could not
+                # judge it there; a native turn's is built on the target, held as its CLI is.
+                raise ValueError(
+                    "a supervised turn's virtual home is built and written back outside its "
+                    "fence, so --home and --fence are not taken together"
+                )
         if self.tells and not self.tells.startswith("/"):
             raise ValueError(
                 f"unsupported tell {self.tells!r}; expected an absolute path"
@@ -273,6 +285,13 @@ class AnchorConfig:
             if not one.startswith("/") or ":" in one:
                 raise ValueError(
                     f"unsupported path {one!r}; expected an absolute path without a colon"
+                )
+        for one in self.target_paths:
+            valid_root = one == "~" or one.startswith(("/", "~/"))
+            if not valid_root or set(one) & set(":\n\r\0"):
+                raise ValueError(
+                    f"unsupported target-path {one!r}; expected an absolute or ~/ path "
+                    "without a colon"
                 )
         projected = {name for name, _ in self.projects}
         for named, into in self.brings:

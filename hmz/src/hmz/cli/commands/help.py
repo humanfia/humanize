@@ -21,14 +21,12 @@ from hmz.cli import tree
 from hmz.cli.tree import Arg, Command, Example, Field
 from hmz.words import t
 
-from .secrets import DAEMON
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from hmz.cli.tree import Call
 
-__all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "top"]
+__all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "reading", "top"]
 
 #: The line `hmz` itself takes.
 USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
@@ -37,24 +35,24 @@ USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
 #: the one place a command is put in a group; one named in none is listed under `REST`, so
 #: that a command nobody has placed is still a command anybody can find.
 GROUPS: Final = (
-    ("Chats and epics", ("chat", "exec", "epic", "hosts")),
-    ("Past work and backups", ("runs", "backup")),
+    ("Chats and epics", ("chat", "run", "epic", "host", "backup")),
     ("Environments", ("env",)),
+    ("Questions and notices", ("aside", "ai", "notice")),
     (
         "Setting things up",
         (
-            "flows",
-            "flowverses",
-            "workspaces",
+            "flow",
+            "flowverse",
+            "workspace",
             "settings",
-            "accounts",
+            "account",
             "nous",
-            "runtimes",
+            "runtime",
+            "driver",
         ),
     ),
-    ("Daemons", ("daemon", "daemons", "web")),
-    ("Notices and questions", ("notices", "ai", "btw")),
-    ("This program", ("skills", "help", "update", "internal")),
+    ("Daemons", ("daemon", "remote", "secret", "web")),
+    ("This program", ("skill", "help", "update", "migrate")),
 )
 
 #: The heading over every command no group of `GROUPS` names.
@@ -94,13 +92,38 @@ def _about() -> list[str]:
     ]
 
 
+def reading(prefix: str = "") -> str:
+    """The commands that read their own line, as a list in words: `` `run`, `web` and `update` ``.
+
+    Args:
+      prefix: What goes before each name, such as `hmz `.
+    """
+    from hmz.cli import COMMANDS
+
+    own = [f"`{prefix}{name}`" for name in COMMANDS]
+    return f"{', '.join(own[:-1])} and {own[-1]}" if len(own) > 1 else "".join(own)
+
+
 def _shared() -> list[str]:
-    """What is said of `--json` wherever what commands share is said."""
+    """What commands share, wherever it is said: which commands, and what their `--json` is."""
     return [
-        t("With `--json`, a command prints one JSON document on standard output."),
         t(
-            "With `--json`, a command that fails prints one object whose `error` field "
-            "holds a `code` and a `message`."
+            "Every command but {commands} shares these options and exit codes, unless "
+            "its own help says otherwise.",
+            commands=reading(),
+        ),
+        t(
+            "With `--json`, a command prints one JSON document on standard output, or "
+            "one object a line where its help says so."
+        ),
+        t(
+            "With `--json`, a refusal, a daemon not reached or a line found wrong once read "
+            "is one object whose `error` field holds a `code` and a `message`; a command "
+            "that writes to several daemons, given more than one `--daemon`, answers for "
+            "each in `daemons`."
+        ),
+        t(
+            "A line the parser refuses is a usage error on standard error, under `--json` too."
         ),
     ]
 
@@ -135,13 +158,7 @@ def top(*, width: int | None = None, colour: bool | None = None) -> str:
             title, page.listed([(name.ljust(column), said) for name, said in held])
         )
     page.heading(t("Shared conventions"))
-    for said in (
-        t(
-            "Commands share these options and exit codes unless their own help says "
-            "otherwise."
-        ),
-        *_shared(),
-    ):
+    for said in _shared():
         page.says(said, 2)
     shares = _shares()
     page.section(
@@ -228,10 +245,6 @@ def _refuses(message: str) -> NoReturn:
     raise tree.Unread(message)
 
 
-#: The commands that read their own line, with the declared commands under them.
-_UNDER: Final = {"daemon": DAEMON}
-
-
 def _reads(name: str) -> Callable[[list[str]], int] | None:
     """What reads the line of a command that reads its own; None for a declared one."""
     from hmz import cli
@@ -273,7 +286,15 @@ def _completes(call: Call, rest: list[str]) -> None:
 
 
 def _help(call: Call) -> int | None:
-    words: list[str] = list(call.command)
+    from hmz.cli import spellings
+
+    try:
+        # The help of a spelling of the release before this one is that of its new spelling.
+        words, old = spellings.respelled(call.command)
+    except spellings.Unlisted as why:
+        _refuses(t("no command named {name}", name=why.word))
+    if old is not None and not call.json:
+        print(f"hmz: {spellings.notice(old)}", file=sys.stderr, flush=True)
     if words[:1] == [_COMPLETIONS]:
         _completes(call, words[1:])
         return None
@@ -288,11 +309,6 @@ def _help(call: Call) -> int | None:
         if _reads(words[0]) is None:
             path, command, rest = tree.named(words)
             found = path, command
-        elif rest and words[0] in _UNDER:
-            # A declared command under one that reads its own line: `daemon secrets`.
-            path, command, rest = tree.named(words, _UNDER)
-            found = (path, command) if len(path) > 1 else None
-            rest = rest if found is not None else words[1:]
         if rest:
             _refuses(t("no command named {name}", name=rest[0]))
     if call.json:
@@ -354,15 +370,15 @@ COMMANDS = (
             Example(
                 "hmz help", "show the commands of hmz, grouped by what they are about"
             ),
-            Example("hmz help daemons add", "show everything about `hmz daemons add`"),
+            Example("hmz help remote add", "show everything about `hmz remote add`"),
             Example("hmz help --all", "print the full help of every command"),
             Example(
                 "hmz help --json",
                 "print every command as one JSON document, for an agent to load",
             ),
             Example(
-                "hmz help --json daemons",
-                "print `hmz daemons` and the commands under it as one JSON document",
+                "hmz help --json remote",
+                "print `hmz remote` and the commands under it as one JSON document",
             ),
             Example(
                 "hmz help completions bash > ~/.local/share/bash-completion/completions/hmz",

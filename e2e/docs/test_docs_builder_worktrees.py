@@ -19,7 +19,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, flow_files
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -144,7 +144,7 @@ _BROKEN = (
 
 def _own(world: World, name: str, source: str) -> None:
     """Commits one of the page's flows among the project's own, as `@local/<name>`."""
-    world.committed(f"Add the {name} flow", {f".hmz/flows/{name}/__init__.py": source})
+    world.committed(f"Add the {name} flow", flow_files(f".hmz/flows/{name}", source))
 
 
 @pytest.fixture
@@ -152,9 +152,9 @@ def printing(monkeypatch: pytest.MonkeyPatch) -> None:
     """What a flow prints is said to every frontend, as in a daemon's own host process.
 
     A real daemon holds a workspace's runs in a process of their own, whose `print` is told
-    to whoever follows the run (`hmz.daemon.detached`): `hmz exec` writes it out. The staged
+    to whoever follows the run (`hmz.daemon.detached`): `hmz run` writes it out. The staged
     daemon holds them on threads of the test, where nothing does: this puts the same writer
-    in place once a host is held, so that a picture of `hmz exec` has the lines a flow prints.
+    in place once a host is held, so that a picture of `hmz run` has the lines a flow prints.
     """
     from hmz.daemon.carrying import Printed
     from hmz.runtime import Host
@@ -204,7 +204,7 @@ def test_a_failed_check_is_rewound(world: World, printing: None) -> None:
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/guarded",
             "-a",
@@ -230,7 +230,7 @@ def _listed(home: Path, name: str) -> None:
     shots.cli(
         [
             "find",
-            ".local/state/humanize/envs",
+            ".local/state/hmz/envs",
             "-mindepth",
             "3",
             "-maxdepth",

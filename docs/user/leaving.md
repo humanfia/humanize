@@ -65,14 +65,14 @@ If the epic ended while you were away, `hmz` shows the final state. Run `/resume
 
 ## From the command line
 
-`hmz exec` holds the terminal until its epic ends, then exits.
+`hmz run` holds the terminal until its epic ends, then exits.
 
-![hmz exec printing an epic until it ends](/shots/user-leaving-exec.svg)
+![hmz run printing an epic until it ends](/shots/user-leaving-exec.svg)
 
 Closing the terminal, pressing <kbd>ctrl+c</kbd>, or running `kill` stops the epic. Ignore the hangup signal to keep a command-line run going after you log out:
 
 ```sh
-nohup hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout" &
+nohup hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout" &
 ```
 
 Watch the running epic from the app's sidebar or `/epics`. See [The command line](/user/command-line).

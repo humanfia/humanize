@@ -34,7 +34,15 @@ def _run(workspace: Path, flow: str = "ralph", *, resumable: bool = False) -> Pa
                 "\n".join(
                     json.dumps(said)
                     for said in (
-                        {"t": "call", "id": 1, "parent": 0, "ref": f"official/{flow}"},
+                        {"t": "journal", "v": 1},
+                        {
+                            "t": "call",
+                            "id": 1,
+                            "parent": 0,
+                            "digest": "d",
+                            "seq": 0,
+                            "ref": f"official/{flow}",
+                        },
                         {"t": "set", "id": 1, "key": "round", "value": 4},
                     )
                 )
@@ -400,10 +408,4 @@ def test_a_chat_to_carry_on_is_a_chat_of_this_workspace_by_its_name(
     # until that one is moved among the chats.
     assert epics.chat(flow.name) is None
     assert epics.chat(old.name) is None
-    from hmz.runtime.epic import migrated
-
-    assert migrated() == ([old.name], {})
-    moved = epics.chat(old.name)
-    assert moved is not None
-    assert moved.parent == chat.parent
     assert Epics(elsewhere).chat(chat.name) is None

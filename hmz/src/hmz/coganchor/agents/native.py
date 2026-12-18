@@ -23,29 +23,6 @@ but text: a flow that writes `/compact` into a prompt is talking about compactio
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal
+from hmz.model.agents import How, NativeCommand, Sigil
 
-#: The characters a native entry is typed after.
-Sigil = Literal["/", "$", "!", "@"]
-
-#: How a native entry is served; see the module's docstring.
-How = Literal["pass", "call", "emulate", "refuse"]
-
-
-@dataclass(frozen=True, slots=True)
-class NativeCommand:
-    """One entry of a harness's native catalog.
-
-    Attributes:
-      sigil: What it is typed after.
-      name: What follows the sigil, `compact` for `/compact`; "" for `!` and `@`, whose
-        argument is a command or a path rather than a name.
-      about: One line on what it does, for an offer list.
-      how: How it is served.
-    """
-
-    sigil: Sigil
-    name: str
-    about: str
-    how: How
+__all__ = ["How", "NativeCommand", "Sigil"]

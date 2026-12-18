@@ -13,16 +13,13 @@ import dataclasses
 import json
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import psutil
 import pytest
 
-from hmz import config
-from hmz.coganchor import nous, providers
+from hmz.coganchor import nous
 from hmz.coganchor.agents import (
-    CodexAgent,
-    CodexAgentConfig,
     Event,
     Failed,
     Moment,
@@ -30,22 +27,18 @@ from hmz.coganchor.agents import (
     Question,
     Verdict,
 )
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
-from tests.homes import rehome, setting
+from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
+from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.places import config
+from tests.homes import setting
 from tests.integration.doubles_agents import (
     CODEX,
-    Endpoint,
     Standins,
     kinds,
-    serving,
     standins,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 CONFIG = CodexAgentConfig(model="gpt-stand-in", effort="high")
 
@@ -416,114 +409,6 @@ def test_two_sessions_take_their_turns_at_the_same_time(codex: Standins) -> None
     assert answers == {"a": "a", "b": "b"}
 
 
-# --------------------------------------------------------------- through a LiteLLM gateway
-
-#: A `codex app-server` that asks the provider it was given as settings, in the Responses API
-#: and under the key in the variable it was told of, and says what streamed back.
-ROUTED = r"""
-import urllib.request
-
-note()
-told = dict(one.split("=", 1) for one in argv if one.startswith("model"))
-base = told["model_providers.humanize.base_url"]
-key = os.environ[told["model_providers.humanize.env_key"]]
-threads = {}
-
-for line in sys.stdin:
-    call = json.loads(line)
-    method, params = call.get("method"), call.get("params") or {}
-    if "id" not in call:
-        continue
-    result = {}
-    if method == "thread/start":
-        threads["t-1"] = params.get("model")
-        result = {"thread": {"id": "t-1"}}
-    elif method == "turn/start":
-        result = {"turn": {"id": "turn-1"}}
-    out({"jsonrpc": "2.0", "id": call["id"], "result": result})
-    if method == "thread/start":
-        out({"method": "thread/status/changed",
-             "params": {"threadId": "t-1", "status": {"type": "idle"}}})
-    if method != "turn/start":
-        continue
-    said = params["input"][0]["text"]
-    note(said)
-    asked = urllib.request.Request(
-        base + "/responses",
-        data=json.dumps({"model": threads["t-1"], "stream": True, "input": [
-            {"type": "message", "role": "user",
-             "content": [{"type": "input_text", "text": said}]}]}).encode(),
-        headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(asked, timeout=60) as answer:
-            events = [json.loads(one[5:]) for one in answer.read().decode().splitlines()
-                      if one.startswith("data:") and one[5:].strip() != "[DONE]"]
-        body = "".join(one.get("delta", "") for one in events
-                       if one.get("type") == "response.output_text.delta")
-    except Exception as why:
-        body = repr(why)
-    out({"method": "turn/started", "params": {"threadId": "t-1", "turnId": "turn-1"}})
-    out({"method": "item/completed", "params": {"threadId": "t-1", "turnId": "turn-1",
-         "item": {"id": "m-1", "type": "agentMessage", "text": body}}})
-    out({"method": "turn/completed", "params": {"threadId": "t-1",
-         "turn": {"id": "turn-1", "status": "completed"}}})
-    out({"method": "thread/status/changed",
-         "params": {"threadId": "t-1", "status": {"type": "idle"}}})
-"""
-
-
-@pytest.fixture
-def endpoint() -> Iterator[Endpoint]:
-    # Driven to its end after the test, which is what shuts it.
-    yield from serving()
-
-
-def _unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
-    """No credential path answered by another: see the test that uses it."""
-    return ()
-
-
-@pytest.mark.skipif(not gatewayable(), reason="the [litellm] extra is not installed")
-@pytest.mark.timeout(240)
-def test_codex_under_an_account_a_gateway_holds_asks_it_in_the_responses_api(
-    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    held = standins(tmp_path, monkeypatch, "CODEX_PROVIDER_KEY", "LITELLM_GATEWAY_KEY")
-    held.install("codex", ROUTED)
-    rehome(monkeypatch, tmp_path / "hmz")
-    monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    # A credential path answered by another is the supervisor's, which is tested where it is
-    # written; an account that is variables alone is what is under test here.
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
-    # An endpoint that speaks chat completions alone, as most calling themselves
-    # OpenAI-compatible do: the gateway is what turns codex's Responses API into them.
-    providers.add(
-        "codex",
-        "gw",
-        way="litellm-openai-gateway",
-        env={
-            "LITELLM_GATEWAY_URL": endpoint.url,
-            "LITELLM_GATEWAY_KEY": "upstream-secret",
-            "LITELLM_GATEWAY_API": "openai",
-        },
-    )
-    agent = CodexAgent(CodexAgentConfig(model="stand-in", effort="", provider="gw"))
-    try:
-        said = agent.new(tmp_path)("say hi", suppress=True)
-        through = agent.gateway
-        assert through is not None
-    finally:
-        agent.stop()
-
-    assert said == "say hi"
-    assert [one["model"] for one in endpoint.asked] == ["stand-in"]
-    (launch,) = (one for one in held.calls("codex") if not one.stdin)
-    assert f"model_providers.humanize.base_url={through.url}" in launch.argv
-    assert launch.env["CODEX_PROVIDER_KEY"] == through.key
-    assert launch.env["LITELLM_GATEWAY_KEY"] is None
-    assert not through.running
-
-
 @pytest.mark.parametrize(
     ("unsandboxed", "ruled"),
     [((), None), (("tix",), 'prefix_rule(pattern=["tix"], decision="allow")\n')],
@@ -644,7 +529,7 @@ def test_a_codex_named_in_sandbox_native_is_held_by_its_own_sandbox(
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("hmz.coganchor.agents.codex._starts", lambda: True)
+    monkeypatch.setattr("hmz.harnessdrivers.builtin.codex.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
@@ -690,7 +575,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_its_sandbox_cannot_carv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("hmz.coganchor.agents.codex._starts", lambda: True)
+    monkeypatch.setattr("hmz.harnessdrivers.builtin.codex.agent._starts", lambda: True)
     monkeypatch.setattr("sys.platform", "linux")
 
     def unheld(fence: Fence) -> str | None:
@@ -736,7 +621,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_it_asks_before_a_comman
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("hmz.coganchor.agents.codex._starts", lambda: True)
+    monkeypatch.setattr("hmz.harnessdrivers.builtin.codex.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
@@ -779,7 +664,7 @@ def test_a_codex_its_sandbox_held_is_started_again_inside_the_fence_once_it_asks
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("hmz.coganchor.agents.codex._starts", lambda: True)
+    monkeypatch.setattr("hmz.harnessdrivers.builtin.codex.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")

@@ -16,11 +16,11 @@ command. [Set up a checkout](/maintainer/setup) and [the checks](/maintainer/che
 | `prot/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `prot/` changes only when a maintainer asked for it |
 | `hmz/` | The Python package `hmz`, with its own `pyproject.toml`: its source in `hmz/src/hmz/` -- the command line, the terminal interface, the web page's server, the daemon, the flow API, the SDK, nothing of which runs on a target -- and its tests in `hmz/tests/` (`unit/`, `integration/`: [where a test goes](/maintainer/tests)). `hmz/README.md` and `hmz/LICENSE` are copies of the root's, which a pre-commit hook keeps |
 | `web/` | The web page, the package `@hmz/web`: its files in `web/static/`, which `hmz web` serves and the desktop app carries, their tests in `web/tests/`, and the build of its third-party code in `web/vendor/`. A release copies `web/static/` into the wheel, where `hmz.page` finds it; a checkout serves it where it is |
-| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; it also holds the fence and the credential helper ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
+| `coganchor/` | `coganchor`, one static Rust program: `coganchor controller` is the one door the daemon side has to it, `coganchor cog` runs beside the agent on its harness machine, `coganchor anchor` on the machine its work lands on; both shared, one per machine and user. The cog runs every turn of its machine at once, each held inside its own fence and answered its own credentials; a turn with no target is a plain one, and `procs.run` runs under a plain cog of its own, `coganchor cog --plain` ([below](#coganchor)). `hmz.coganchor` finds the build for a machine and talks to its controller. A release puts a build per platform in the wheel at `hmz/src/hmz/coganchor/bin/<os>-<arch>/coganchor` |
 | `desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on the page of `web/static`, which the build carries into it beside the splash of `desktop/ui/app`, and the pipes that page reaches daemons through (`desktop/src-tauri/`) |
 | `Cargo.toml` | The Cargo workspace of `coganchor/` and `desktop/src-tauri/`: one `Cargo.lock`, one `target/`, and the profiles each is released with: `release` for `coganchor`, `desktop` for the app |
 | `docs/` | The documentation site |
-| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)) |
+| `e2e/` | The end-to-end tests: real agents on real tasks, and the web page in real browsers; never in CI ([where a test goes](/maintainer/tests)). `e2e/envdrivers/` holds the two env drivers the [builder guide](/builder/env-drivers) prints, which `e2e/test_env_drivers.py` installs and runs; `e2e/harnessdrivers/` the harness driver the [harness driver guide](/builder/harness-drivers) prints, which `hmz/tests/integration/test_agents_harness_driver.py` drives |
 | `tools/` | The scripts maintainers run by hand: the CLI reference's writer, and the checks and the writer of the interfaces' texts |
 | `pyproject.toml`, `uv.lock`, `conftest.py` | The uv workspace of `hmz/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree; and the plugin every test of `hmz/tests/` and `e2e/` starts from, `hmz/tests/homes.py`, which `conftest.py` loads |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `web/`, `desktop/` and `docs/`, on one `pnpm-lock.yaml` |
@@ -45,9 +45,12 @@ texts), is not in it.
 | `prot/coganchor/` | the `coganchor` program: its command lines (`coganchor.1.scd`), its controller's methods (`openrpc.json`), what its nodes say to each other (`node.proto`) |
 | `prot/cli/` | one man page per command (`hmz.1.scd`, `hmz-<command>.1.scd`) |
 | `prot/web/` | every path `hmz web` serves (`openapi.yaml`) |
+| `prot/connector/` | the network connector, which `hmz daemon serve` runs as its child to listen on the network for the daemon: its effects alone; what it speaks is stated by the `tcp`, `p2p` and `ingress` servers of `prot/daemon/asyncapi.yaml` |
 | `prot/tui/`, `prot/desktop/` | the terminal interface and Humanize Desktop: their effects alone |
-| `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi` |
+| `prot/flow/` | the flow API `hmz.flows`, which a flow is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a ref to a flow, a flowverse or an env driver (`schemas/ref.schema.json`) |
 | `prot/sdk/` | the SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `hmz/**/*.pyi` |
+| `prot/envdriver/` | the env driver API `hmz.envdrivers`, which an env driver is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of an env driver (`schemas/env-driver.schema.json`) |
+| `prot/harnessdriver/` | the harness driver API `hmz.harnessdrivers`, which a harness driver is written against, every public signature in `hmz/**/*.pyi`, and the `hmz.toml` of a harness driver (`schemas/harness-driver.schema.json`) |
 
 Each directory also holds its unit's `effects.yaml`.
 
@@ -59,72 +62,150 @@ build reads it.
 
 ### coganchor
 
-The daemon side (the daemon, its host workers, a flow's runtime) reaches cogs and anchors
+The daemon side (the daemon, its flow runners, a flow's runtime) reaches cogs and anchors
 through one program only: `coganchor controller`, which `hmz.coganchor.controller` starts on
 demand and finds again by the record beside its socket. It is held apart from whatever started
-it, as `coganchor host` is, so that it outlives a daemon its host workers outlive, and it ends
+it, as each flow runner is, so that it outlives a daemon its flow runners outlive, and it ends
 once no client and no node has needed it for ten minutes.
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
-| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`) |
-| control | the controller and each node it starts | the node's standard input and output, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`) |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`); the controller calls `callbacks.call` of a client back |
+| control | the controller and each node it reaches | the standard input and output of `coganchor attach cog` or `coganchor attach anchor`, spliced to the shared cog's or anchor's socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | JSON-RPC 2.0, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `state.*`) |
 | edge | two nodes: a cog and an anchor, two anchors, two cogs | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for file content |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
-its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and started by the controller,
-which tells it its role, its exports and the secret of every edge it is to open. The controller
-schedules them: a cog beside each agent, an anchor beside each environment. The fence and the
-credential helper run inside a cog's turn, as options of `turns.start`, or as `procs.run` on
-the controller's own machine. An edge that closes while its turn runs is brought up again by the next
-way in that order, never an earlier one, and the turn ends once none is left.
+its digest under `~/.cache/hmz`, or a container's `/tmp/hmz`) and reached by the controller,
+which tells it, per control channel, its role and the secret of every edge it is to open, and,
+per scope on that channel, the exports a turn or session is served from. The controller schedules them: a cog on each harness machine, an anchor beside each
+environment. Both are shared and persistent: one per machine and user, listening on `cog.sock`
+and `anchor.sock` in that machine's machine directory, held apart from whatever started them and
+ending once no control channel has been open to them for ten minutes (`coganchor::node::daemon`,
+which the two share). The controller keeps one control channel to each node it reaches, in a
+pool of its own by node, machine and user (`coganchor::controller::nodes`): it runs `coganchor
+attach cog` or `coganchor attach anchor` down the road once, when the first turn or session needs
+the node, which starts the node where none of the same build runs (one of another build is told
+to drain: it serves the channels it has to their end and gives up the socket) and splices its
+standard input and output to the socket; every later turn, `anchors.open` and `targets.check` is
+lent the same channel, and the channel ends once none has held it for the controller's idle time.
+One channel carries all of them at once: every call names the turn, scope, command, tunnel or
+edge it is of. On an anchor's channel each turn, `anchors.open` and `targets.check` is a scope of
+its own (`scope.open`): its exports, and the commands, tunnels and writes started in it, which
+`scope.close` ends without touching the rest of the channel. On a cog's channel a turn ends with
+its own `turn.stop`. A channel lost under its turns ends each of them (status 255) and fails each
+session's calls on it, and the next turn or session to need the node opens another.
+
+Every turn is a turn of its harness machine's cog, on the channel the controller keeps to it: `turn.start` hands
+the cog the turn's options (those of `coganchor cog`, as JSON) and its program, and the cog runs
+it on a thread of its own beside every other turn it runs. A turn with no target is a plain one
+on the controller's own machine: the cog forks its program in a process group of its own, puts
+the fence up around it (Landlock and the socket filter, or bubblewrap, on Linux; Seatbelt on a
+Mac) and, on Linux, answers its credentials with a ptrace supervisor. A turn with a target walls
+its agent in the same way, its supervisor answering the paths in its workspace from the target,
+and its anchor fences each command run there with `coganchor internal fence`. Each supervised
+turn is traced by its own thread, which forks the agent and waits for its own tracees alone
+(`__WNOTHREAD`); one `SIGCHLD` handler wakes every supervisor, and the cog, the subreaper of its
+turns, collects what they leave behind on its main thread. Mirrored and credential-answering
+turns need Linux; on a Mac the cog runs plain and Seatbelt turns. `procs.run` and the
+supervision inside a bubblewrap wall still run under a plain cog of their own, `coganchor cog
+--plain`, a process that stands for its program. A `slurm://` job, whose steps' processes end
+with the step, gets an anchor of its own per turn or `anchors.open` instead, and a `tcp://` target
+is an anchor already listening there, one channel of the pool per target and secret. A turn's
+target edge is shared: one edge between a cog's channel and an anchor's carries every turn
+between them (`coganchor::controller::edges::Shared`), brought up by the first, kept while any
+holds it and closed once none has for the controller's idle time. Each turn rides it in its own
+scope: every request names the turn's scope as its HTTP/2 authority, and the anchor serves it
+from that scope's exports alone, so no turn reaches another's workspace. Before dialing a carrier,
+the controller subscribes to edge status on both nodes, and the recovery task inherits those
+subscriptions, so a close reported after the carrier came up wakes it even when it arrives before
+the task first runs. An edge that closes while turns ride it is brought up again by the next way in
+that order, never an earlier one; when a minute has passed since the edge came up, cleanup after the
+close included, recovery starts again from the first. Every turn on it ends once no way is left.
+`sessions.migrate` copies a turn's state over the edge between the two cogs' channels the same way,
+in a scope of its own (`state.offer`); where the two are one cog it opens a channel of its own to it
+for the copy.
+
+A turn reaches back to the flow that started it through its cog, wherever the cog runs it. A
+flow runner opens a callbacks handle per agent (`callbacks.open`) and starts each turn of the
+agent that offers tools, command lines or hooks with it (`turns.start` `callbacks`); the cog then
+gives the turn a token of its own and puts a directory of the turn's, in `tmp/` of the machine
+directory, first on its `PATH`: `coganchor`, a script per command line shelved, the preload a
+Node CLI loads, and the socket `s`, on which the cog serves that turn's callbacks and nothing
+else; the program gets `HMZ_CALLBACK=<token>:<that socket>`. `coganchor internal tools`, `hook` and `cli`, and the
+preload, connect to it and say `callback.hello` with the token and their kind; the cog relays each
+line as `turn.callback`, naming the turn, on its cog's control channel, the controller as `callbacks.call` to the
+session holding the handle, and the runner answers it with the agent's toolbox, shelf, hooks or
+watch (`hmz.coganchor.agents.callbacks`). A token dies with its turn, and any other token closes
+its connection unanswered. `cog.sock` takes no callbacks, so a turn's fence is widened for them
+by the turn's own directory alone, never by `cog.sock`. A turn of the target's own CLI (`--native`) runs
+where the cog is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
+the turn's directory there with a socket in it, and carries each connection to that socket over
+its own streams to the cog, which serves it as one made to a turn's socket here.
 
 ## The layers of `hmz/src/hmz`
 
 Each top-level package is a layer, and some packages of `runtime` are layers of their own. A
-module may import its own layer and only the layers this table gives it.
+module may import its own layer and only the layers this table gives it, but for the edges still
+to be taken away (`EDGES`, [below](#the-split)) and the hand-offs to a distribution above
+(`HANDOFFS`).
 `hmz/tests/integration/test_core_layering.py` holds the same table as `ALLOWED` and fails the run
 on an import outside it: to add a layer or an edge, edit `ALLOWED` and this table together.
 
 | Layer | Holds | May import |
 | --- | --- | --- |
-| `atomic` | a file written whole, beside itself and then moved over itself | nothing |
-| `where` | where this machine's daemon is, and what is written down beside it | nothing |
+| `atomic` | a file written whole, beside itself and then moved over itself; a line appended whole to a record kept a line at a time, as an epic's is; and what a file holds made to last a crash | nothing |
+| `places` | where Humanize keeps its files: the config, data, state and cache directories, a project's own, the machine directory, and a scratch directory; and where a flow's files are, its `hmz.toml` and its package's entry file | nothing |
+| `settings` | the one settings file, `settings.toml` in the config directory: read forgivingly and fixed, written whole and fixed under a lock, never written by a read | `atomic`, `model.machines`, `places` |
+| `telemetry` | what Humanize reports about itself, once somebody said yes: a crash, and a run that stopped moving; never what anybody typed, an agent said or a file holds | `settings` |
+| `where` | where this machine's daemon is, and what is written down beside it; and the systemd user unit that keeps it running at login, under the configuration directory the user's manager looks in | `places` |
+| `memory` | what a program of Humanize's own keeps out of core files, which each of its entry points does first | nothing |
 | `page` | where the page's files are: the checkout's `web/static`, else the wheel's copy; `web` serves them and `words` reads their catalogs | nothing |
-| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors, `parse_duration` -- types and pure functions only | nothing |
+| `model` | what every layer says to every other: `Refused`, the `-a`/`-e`/`-p` errors and how one flag's items are split, `parse_duration`; `model.agents`, an agent written down, what a chat may type at its prompt, and a session a harness had of its own (`Found`); `model.figures`, how tokens, time, money and bytes are said; `model.budget`, what a run may spend and has spent, the errors a spent budget raises, and `-p` read into params and a budget; `model.kinds`, which harness an agent is and which driver an environment, where an environment is as `-e` spells it, and an `-a` and an `-e` read (`AgentSpec`, `EnvSpec`); `model.asks`, what a role answered by the program or a person is asked (`Ask`); `model.verses`, what a flow and a flowverse are called, where a flowverse is kept, and what an archive downloaded for one is kept as; `model.chat`, what a line typed in a chat is; `model.epics`, an epic as its record reads back and how a list of them is found, the files a run and a chat are written to, the record's beginning and the kind it says, and the event a run copied as history ends with; `model.watching`, a run's graph and bill, and a run read off the figures the daemon tells (`Figures`); `model.flows`, what a flow declares as `flows.get` answers it, its params schema read back into a model; `model.btw`, the snapshot a side question is asked with, and `Btw`, which asks it through the calls it is handed; `model.nous`, a nous, its envelope and its graphs, and how they are carried; `model.machines`, a runtime written down field by field and an ssh config's host; `model.accounts`, an account, the ways into a CLI and what each still asks, a model and its efforts, and when what an account said it runs is too old to offer unasked; `model.board`, whose a board line is; `model.reflective`, the reflective tools a flow hands an agent of its own, `ReflectiveTool` and `ReflectiveCommand` -- types and pure functions, and objects that hold only what they are told and touch nothing else | nothing |
 | `rpc` | NDJSON, and JSON-RPC over any pipe, a socket's among them | nothing |
 | `trust` | named secrets, and TLS 1.3 with a PSK one of them derives | `rpc.pipe` |
 | `p2p` | the p2p carrier: a WebRTC data channel signalled over public media | `rpc`, `trust` |
-| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller | `rpc`, `runtime.telemetry` |
-| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing | `coganchor`, `rpc.pipe` |
-| `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `coganchor`, `p2p`, `reach`, `rpc`, `trust` |
-| `flows` | the flow API: the types, mixins, hooks and errors a flow imports | `coganchor.faking` |
-| `runtime` | the rest of `runtime/` not named below | nothing |
-| `runtime.kept` | | `coganchor.nous`, `coganchor.spelling` |
-| `runtime.settings` | `settings.toml` | `runtime.kept`, `coganchor.machines.store`, `coganchor.settings` |
-| `runtime.telemetry` | | `runtime.settings` |
+| `connector` | the network connector, `hmz daemon serve`'s child: the `tcp` and `p2p` listeners, each client carried as bytes to the daemon's ingress socket | `p2p`, `reach`, `rpc`, `trust` |
+| `coganchor` | how each coding agent CLI is driven, its accounts, models, nous and prices; machines; finding the `coganchor` program and starting and calling its controller; the harness driver interface and the seam its registry registers with (`coganchor.harnessed`) | `harnessdrivers.profile`, `reach.ssh`, `reach.unix`, `rpc` |
+| `harnessdrivers.profile` | what is true of one coding agent CLI, `Profile` and the shapes of its fields: facts, under every layer that reads one | nothing |
+| `harnessdrivers` | the harness driver API: the interface a driver implements, declared in `coganchor.harnessed` and handed out here, and `harnessdrivers.engine`, the engine objects a driver is written with and the session readers a trace is made of | `coganchor`, `runtime.tracing` |
+| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `harnessdrivers` |
+| `reach` | the carriers between a client and a daemon: routes (`unix`, `tcp`, `ssh`, `wsl`, `p2p`), dialing, racing; the ssh line a route's host and the anchor's `ssh://` targets are reached by, with the connections it shares (`reach.ssh`); where a Unix socket goes so that its path fits (`reach.unix`); and the hosts an ssh config names (`reach.sshconfig`) | `rpc.pipe` |
+| `reach.daemons` | the daemons a frontend may switch between, and the client each is reached as over its routes | `reach`, `rpc`, `trust` |
+| `reach.link` | a frontend's end of a workspace's runs, `Link`: through this machine's daemon over its socket, or another machine's over the session it is reached by | `rpc` |
+| `reach.local` | this machine's daemon as a client reaches it: started where none runs, and the hosts it holds asked about and attached to | `reach.link`, `rpc` |
+| `flows` | the flow API: the types, mixins, hooks and errors a flow imports, `model.budget`'s, `model.kinds`' and `model.reflective`'s among them | nothing |
+| `migration` | the plan, verified copies, and receipt for an earlier installation's storage, moved where this one keeps it, which every installation keeps | nothing |
+| `envdrivers` | the env driver API: the interface a driver implements, and sharing a runtime's machines between runs; and the bridge an `exec://` target runs commands through | `flows` |
+| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers`, `flows`, `reach.sshconfig`, `rpc` |
+| `runtime` | the rest of `runtime/` not named below, `runtime.envdriving` among it: env driver packages found, installed, and called through the host each runs in | `envdrivers`, `flows`, `rpc` |
+| `runtime.harnessdriving` | harness drivers found, installed, and loaded into this process: registered with `coganchor.harnessed` when imported, their dependencies installed as an env driver's are | `coganchor`, `runtime.envdriving`, `runtime.flowing.manifest` |
+| `runtime.kept` | an agent read back off this machine's settings, where a harness's name is no virtual nous | `coganchor.backends` |
+| `runtime.settings` | what each workspace was set up to run, and the settings true everywhere, in `settings.toml` through `settings` | `runtime.kept` |
 | `runtime.tracing` | a backend's logs read back as a trace | `coganchor` |
-| `runtime.watching` | a run as it happens, for every interface: who is working, what it has cost | `coganchor` |
+| `runtime.watching` | a run as it happens, worked out where the daemon holds it -- who is working, what it has cost -- and told every interface as figures | `coganchor` |
 | `runtime.epic` | what a run writes down | `coganchor`, `runtime.tracing` |
-| `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.telemetry`, `runtime.tracing` |
+| `runtime.exporting` | | `coganchor`, `runtime.epic`, `runtime.tracing` |
 | `runtime.backing` | an epic backed up to git repositories | `runtime.epic`, `runtime.exporting`, `runtime.settings` |
-| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers | `coganchor`, `flows`, `runtime.epic`, `runtime.telemetry` |
-| `runtime.runner` | the `hmz exec` line | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings`, `.telemetry` |
+| `runtime.flowing` | how a flow runs: the engine, budgets, resuming, the harness and environment drivers; and where flows come from: the `hmz.toml` of flows and flowverses, finding, loading and installing them | `coganchor`, `envdrivers`, `flows`, `runtime.envdriving` (which env drivers there are, and the host each runs in), `runtime.epic`, `migration` (whether a workspace's `.hmz` is an earlier installation's home) |
+| `runtime.runner` | a run: the flow loaded and handed its drivers, and written down | `coganchor`, `flows`, `runtime.backing`, `.epic`, `.flowing`, `.kept`, `.settings` |
 | `runtime.chatting` | a chat: one agent, one conversation | what `runtime.runner` may, and `runtime.runner` |
-| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `reach.daemons`, `rpc`, `flows`, and `runtime.backing`, `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.telemetry`, `.tracing` |
-| `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `p2p`, `reach`, `rpc`, `runtime`, `trust` |
-| `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.routes`, `rpc`, `runtime` |
-| `sdk` | the Python API another program calls: a client of a daemon | `daemon`, `flows`, `reach`, `rpc`, `runtime` |
-| `tui` | the terminal interface | `coganchor`, `flows`, `daemon`, `reach.routes`, `rpc`, and `runtime.flowing`, `.chatting`, `.epic`, `.exporting`, `.kept`, `.telemetry`, `.watching` |
-| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `daemon`, `reach`, `rpc` |
-| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry | `sdk`, `tui`, `web`, `words`, and exactly these modules, each an edge still to be taken away but the first (`CLI_EDGES`): `daemon.serving`, `daemon`, `reach`, `reach.daemons`, `runtime`, `runtime.flowing.specs`, `trust.secrets`, `flows`, `coganchor`, `coganchor.agents`, `.backends`, `.prices`, `.releases` |
+| `runtime.doing` | anything two of `cli`, `tui`, `web` and `daemon` would each need, written once | `coganchor`, `envdrivers`, `reach.daemons`, `reach.unix`, `rpc`, `flows`, and `runtime.backing`, `.envdriving` (a runtime of a driver that is a package, checked and discovered by the driver imported into this process), `.chatting`, `.epic`, `.exporting`, `.flowing`, `.kept`, `.runner`, `.settings`, `.tracing` |
+| `daemon` | runs kept going after the terminal closes, and the one JSON-RPC endpoint every client reaches them through | `coganchor`, `migration` (the notice a daemon logs as it starts), `reach`, `rpc`, `runtime`, `trust` |
+| `daemon.api` | the methods a daemon serves beyond epics and sessions, a module per family naming its own in `METHODS` | `coganchor`, `daemon`, `reach.local`, `reach.routes`, `rpc`, `runtime`, `words` (the languages the terminal interface may be set to) |
+| `sdk` | the Python API another program calls: a client of a daemon, and the `hmz run` line it reads | `flows`, `reach`, `rpc` |
+| `tui` | the terminal interface | `flows`, `reach.daemons`, `reach.link`, `reach.local`, `reach.routes`, `reach.sshconfig`, `rpc`, `words` |
+| `web` | the page under `web/static/`, and its server: `site.py` serves its files, `bridge.py` bridges `/rpc` and `/dial` to daemons | `reach`, `rpc` |
+| `words` | what the command line and the terminal interface say: texts, read from the page's catalogs and its own (`words/argon/`), and nothing that runs | nothing |
+| `cli` | every command, each parsing its line and handing it on; `hmz daemon serve` hands it to `daemon.serving.serve`, the daemon process's one entry, and `hmz daemon install` installs no service where that is not installed | `migration` (`hmz migrate`, and the notice and the offer before a command), `sdk`, `words` |
 
-Naming a layer covers every module inside it, but in `cli`'s `CLI_EDGES`, which name each
-module alone, and a module's layer is the longest one it is under. `atomic`, `where`, `page`
-and `model`, the modules at the top of `hmz/src/hmz/`, are under every layer: any layer may import them,
-as it may `hmz` itself, and they import nothing of Humanize's but `hmz`. A type or a pure
-function two layers would each name goes in `model` rather than in the higher of them; anything
-that keeps state or reaches a file beyond its own stays in its layer. The test also holds that:
+Naming a layer covers every module inside it, and a module's layer is the longest one it is
+under. `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page` and `model`, the modules at the top of
+`hmz/src/hmz/`, are under every layer: any layer may import them, and they import nothing of Humanize's but one
+another, as their rows say. Nothing imports `hmz` itself, which hands `places` through for
+flows, as `hmz.data()` and the rest. A type or a pure
+function two layers would each name goes in `model` rather than in the higher of them, and so
+does an object that holds only what it is told; anything that keeps state of its own or reaches a
+file beyond its own stays in its layer. The test also holds that:
 
 - **No two layers name each other**, and no import, however lazy, closes a cycle across
   layers. `flows` hands `flow`, `load`, `current_env` and `Outworlder.new` to an engine it
@@ -132,19 +213,84 @@ that keeps state or reaches a file beyond its own stays in its layer. The test a
   registers itself there when it is imported. `flows` imports nothing of `runtime`, not even
   inside a function; a program that defines a flow before anything imported the engine has
   it imported by name, `DEFAULT` in `flows/engine.py`, the one place `flows` reaches above
-  itself.
-- **Importing `hmz.flows` loads nothing else of Humanize** but `hmz.coganchor.faking`.
-- **A layer's front door loads no other layer** but `atomic`, `where`, `page` and `model`, and reading an `hmz exec` line loads neither
-  the interface nor the daemon.
-- **Every top-level package is in the table.**
+  itself. Harness drivers are the same shape: `coganchor.harnessed` declares the
+  `HarnessDriver` interface and its `Can*` capabilities, and a `Registry` it only declares;
+  `runtime.harnessdriving`, which finds drivers by reading `hmz.toml` files, registers itself
+  there when it is imported, and the first ask before anything imported it imports it by name,
+  `DEFAULT` in `coganchor/harnessed.py`. Everything `coganchor` and `runtime` need of a
+  harness they ask that seam; nothing in them names a harness of Humanize's own.
+  `harnessdrivers` hands the interface to a driver's author with the engine, and nothing below
+  it names `harnessdrivers` but its `profile`.
+- **Importing `hmz.flows` loads nothing else of Humanize** but `places`, which `hmz` hands
+  through, and `model`, whose budget, errors, kinds and reflective tools the flow API hands a
+  flow as its own.
+- **A layer's front door loads no other layer** but `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page` and `model`, and reading an `hmz run` line loads neither
+  the interface, nor the daemon, nor the migration of earlier storage.
+- **Every top-level package is in the table**, and every layer ships in one distribution; under
+  no layer are `hmz` itself, which imports `places` alone, and `hmz/__main__.py`, which imports
+  the command line alone.
+- **Every layer keeps to the split**: what its row names, and its own subtree, ships in its own
+  distribution or in `core`. An import by name counts where it leaves its own distribution:
+  `import_module` or `__import__` of a name the module writes out, as a string, a name whose every
+  binding is the same string, or an f-string of those; or, given the name alone, a key looked up
+  (`[key]`, or a dict's `.get(key)`) in a table -- a name given a dict, list or tuple of whole names
+  by one plain assignment to it alone, and otherwise only looked up, asked whether it holds a key,
+  or handed to a loader, as a lazy front door's `_WRITTEN` is -- which counts as each of them. Any
+  other lookup in a name, a name that shows it is Humanize's but is computed past what is written, a
+  relative import it cannot read, a call whose arguments are unpacked, and either function taken
+  anywhere but into a call, are refused.
+- **A hand-off reaches an optional distribution above, and only where `HANDOFFS` lists it**: a
+  feature a distribution above ships, which a program that never needs it may not have, is
+  reached the first time it is needed through `import_module` of a name written out, and where
+  it is not installed the error says what to install. `HANDOFFS` lists each by the exact module
+  that makes it and the module it reaches. Another module of the same layer, `__import__`, and
+  an import statement of the same module, even a type-only one, get nothing from it; one no
+  longer made comes off.
+- **`EDGES` only shrinks**: what a layer imports beyond its row is exactly what `EDGES` names for
+  it, so an edge taken away, or one its row allows, comes off it. Nothing is added to it: an
+  import a layer may not make is taken out where it is written, which review holds to.
+  `EDGES` records dependencies still to remove; `HANDOFFS` records the design.
 
 One rule no test checks: import another layer inside the function that needs it, not at the
-top of the module, so that `hmz exec` pays only for what it uses. Ruff's `PLC0415` is off for
+top of the module, so that `hmz run` pays only for what it uses. Ruff's `PLC0415` is off for
 this.
 
-Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the four modules
-under every layer, `atomic.py`, `where.py`, `page.py` and `model.py`. Name a module for what it holds, in
+Nothing sits at the top of `hmz/src/hmz/` but `__init__.py`, `__main__.py` and the eight modules
+under every layer, `atomic.py`, `places.py`, `settings.py`, `telemetry.py`, `where.py`, `memory.py`, `page.py` and the `model/` package. Name a module for what it holds, in
 the words `hmz` and the docs use.
+
+### The split
+
+`hmz` is one distribution today, to be split into a few by what each depends on. `SPLIT` in the
+test says which one each layer ships in; a layer may import its own distribution and `core`,
+and no other, but by a hand-off `HANDOFFS` lists: the flow API in `core` hands a flow defined or
+loaded before any engine registered itself to Humanize's own, in `daemon`, and the SDK in `client`
+hands the driver objects of an epic to a private daemon, a `Flow` made in the program's process
+to the runtime's loader to say where it was loaded from, and its `fakes` to the kit they are,
+all of which `daemon` ships; and the command line hands `hmz` to the terminal interface, `hmz
+web` to the page's server and `hmz daemon serve` to the daemon's process, each in a distribution
+of its own.
+
+| Distribution | Ships |
+| --- | --- |
+| `core` | what every other one stands on: `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page`, `model`, `rpc`, `trust`, `reach`, `words`, `flows`, `migration` |
+| `daemon` | `daemon`, `runtime`, `coganchor`, `envdrivers`, `harnessdrivers`, and the `coganchor` binaries |
+| `client` | `cli`, `sdk` |
+| `tui` | `tui` |
+| `web` | `web` |
+| `network` | the network connector and `p2p`: `connector`, `p2p` |
+
+The driver APIs ship with the daemon, which finds and loads drivers: Humanize's own are inside
+them, and the harness driver API is `coganchor`'s engine. `p2p` is both ends of its carrier in
+one module, the dial and the serving, and ships with the network connector, aiortc and the
+media's clients behind its extra `p2p`. One import reaches it across the split today, in `EDGES`:
+the dial of `reach.daemons`. The daemon imports neither: it listens on no network.
+
+An import across the split passes only where `EDGES` in the test names it, each module a layer
+still imports outside its row, named exactly, with what for; or as a hand-off `HANDOFFS` lists. One its layer no longer imports
+fails the run until it is taken off, so the list only shrinks, and every import across the
+split comes off it before `hmz` is split. Where `words` reads the page's catalogs is a file
+rather than an import, which the test does not see.
 
 ## Where a change goes
 
@@ -156,9 +302,13 @@ the words `hmz` and the docs use.
 | how the daemon side starts and reaches the controller | `coganchor/controller.py` |
 | a type, mixin, hook or error a flow imports | `flows/`, then check the flows flowverse lists still work |
 | how a flow runs | `runtime/flowing/`, then check those flows too |
-| the `hmz exec` line: a flag, a refusal | `runtime/runner.py` |
-| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()` in `coganchor/agents/` |
-| what a run writes down | `runtime/epic.py` |
+| how an environment's machine is reached: directly here, or over an anchor | `runtime/flowing/here.py`, `runtime/flowing/environing_ssh.py` (the anchor transport, whichever driver opened the machine); an ssh host as a runtime names it, `envdrivers/builtin/ssh/`; an env driver's lifecycle, `runtime/flowing/environing_driver.py`; this machine as a driver, `envdrivers/builtin/local/` |
+| how an env driver is loaded and called | `runtime/envdriving/loaded.py` and `importing.py` (shared with harness drivers) import it into the process that opens its environments, `runtime/envdriving/hosting.py` calls it on a loop of its own there, and `envdrivers/bridge.py` runs an `exec://` target's commands through it |
+| the `hmz run` line: a flag, a refusal | its options, `sdk/lines.py`; what `-a` and `-e` take, `runtime/flowing/specs.py`, which the daemon reads them with; a refusal once the flow is checked, `runtime/runner.py` |
+| a chat: what a typed line means, how its turns go | `runtime/chatting/`; what a CLI takes natively is its driver's `natives()`, in its package under `harnessdrivers/builtin/` |
+| one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models, accounts | its harness driver, `harnessdrivers/builtin/<harness>/` |
+| what every harness driver is written against | `harnessdrivers/` and `coganchor/harnessed.py`; finding and loading drivers, `runtime/harnessdriving/` |
+| what a run writes down | `runtime/epic.py`; what an epic reads back as, `model/epics.py` |
 | who is outside a run: claims, away, questions, lines said to agents, asides | `runtime/doing/hosting.py` |
 | what a frontend does in a run's environments: files, terminals, git | `runtime/doing/desk.py`, `runtime/doing/gitdesk.py` |
 | a slash command, a key, a menu of the terminal interface | `tui/` |
@@ -171,40 +321,69 @@ the words `hmz` and the docs use.
 
 ## Adding a backend
 
-A backend is one coding agent CLI Humanize drives. A CLI that speaks the Agent Client Protocol
-needs no code: it is added from the Accounts page of the settings. Otherwise, in this order:
+A backend is one coding agent CLI Humanize drives, and every one is a harness driver
+([Harness drivers](/builder/harness-drivers)). A CLI that speaks the Agent Client Protocol
+needs no code: it is added from the Accounts page of the settings. A driver of somebody else's
+needs no change to hmz: it is installed with `hmz driver harness install`. One shipped with hmz
+is such a package under `harnessdrivers/builtin/<pkg>/`, `<pkg>` its id with `-` written `_`,
+found as `builtin`:
 
-1. **Describe it, in `coganchor/`.** A `Profile` in `backends.py`, added to `PROFILES`. A
-   driver in `agents/<name>.py`, subclassing `CommandSessionBase` when a turn is one run of a
-   command or `StreamSessionBase` when it is one long-lived process. A row of `DRIVEN` in
-   `agents/__init__.py`. A function in `_READING` in `models.py` that asks which models it
-   runs. An `AgentProfile` in `statepaths.py`.
-2. **Offer it to flows.** A `HarnessKind`, a protocol carrying exactly the mixins the CLI
-   serves, and a row of `HARNESS_AGENTS`, in `flows/agents.py`; export the protocol from
-   `flows/__init__.py`.
-3. **Read it back.** A trace reader in `runtime/tracing/readers/<name>.py` and its row in
-   `runtime/tracing/collector.py`. A row of `_KINDS` and a branch of `_spent` in
-   `runtime/watching/tally.py`.
-4. **Name it on the page**: a row in `web/static/names.js`.
-5. **Test it.** Unit tests of the driver in `hmz/tests/unit/coganchor/` with the CLI's process
-   mocked. A fake of the CLI, its flags read off the real `--help`, and
-   `hmz/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST` in
-   `e2e/test_harness_task.py`.
-6. **Say so** in the docs pages that list the backends. Where `prot/` lists them too,
-   propose the change.
+1. **The package.** Its `hmz.toml` -- id, product name, aliases, `agent-mixins`, `reflective`,
+   `environment`, and an `order` in tens among the others -- and `<pkg>_driver.py`, whose
+   object has a `Profile`, an agent subclassing `CommandSessionBase` when a turn is one run of
+   a command or `StreamSessionBase` when it is one long-lived process, and its config. Then
+   each capability it has, each one method answering a record: `CanListModels` to ask which
+   models it runs, `CanReadTraces` to read its logs into a trace, `CanTally` to count what a
+   run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
+   `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
+   and the modules under every layer (`hmz.model`, `hmz.places` and the rest), and nothing else
+   of hmz's. What it needs of this Python is hmz's extra of its id, `hmz[<id>]` in
+   `hmz/pyproject.toml`.
+2. **Offer it to flows.** A constant of `HarnessKind` in `model/kinds.py`, and a protocol
+   carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
+   `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in
+   `prot/flow/`. `hmz/tests/integration/test_agents_harness_driver.py` holds the two to the
+   driver.
+3. **Declare what it does.** Every file, variable, program and host it touches, in
+   `prot/harnessdriver/effects.yaml`, each line saying it is used by hmz's built-in `<id>`
+   driver.
+4. **Test it.** Unit tests of what it does alone in `hmz/tests/unit/harnessdrivers/`, other
+   hmz packages mocked. A fake of the CLI, its flags read off the real `--help`, and
+   `hmz/tests/integration/test_agents_<name>.py` driving it. Its cheapest model in `CHEAPEST`
+   in `e2e/test_harness_task.py`.
+5. **Say so** in the docs pages that list the backends.
 
 ```sh
-uv run pytest hmz/tests/unit/coganchor hmz/tests/unit/flows hmz/tests/unit/runtime \
+uv run pytest hmz/tests/unit/harnessdrivers hmz/tests/integration/test_agents_harness_driver.py \
     hmz/tests/integration/test_agents_<name>.py hmz/tests/integration/test_core_layering.py
 uv run pytest -n0 e2e/test_harness_task.py -k <name>   # real tokens
 ```
+
+## Adding an env driver
+
+An env driver is a kind of machine an environment is brought up on, and needs no change to hmz
+at all: it is a package written against `hmz.envdrivers` and installed with
+`hmz driver env install` ([Env drivers](/builder/env-drivers)). One shipped with hmz is such a
+package under `envdrivers/builtin/<module>/`, found as `builtin`:
+
+1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its
+   `[driver] object` naming the module whole, as one of `hmz.envdrivers.builtin`'s, as a
+   harness driver shipped with hmz does.
+2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass
+   setting `driver` to its id and a `DriverEnvPool[E]` for its pool in `flows/envs.py`,
+   exported from `flows/__init__.py` and stated in `prot/flow/`.
+3. **Test it.** Unit tests in `hmz/tests/unit/envdrivers/` with its platform's commands
+   mocked; `hmz/tests/integration/test_anchor_*.py` against a fake of the platform; an
+   `e2e/test_machines_<id>.py` on the real one.
+4. **Say so** in the docs pages that list the drivers: [Environments and
+   runtimes](/reference/environments#drivers) and the user guide's
+   [Environments](/user/environments).
 
 ## Adding a command
 
 1. A module under `cli/` if it takes a parser of its own, and a thin wrapper in
    `cli/__init__.py`.
-2. An entry in `COMMANDS` there, or in `INTERNAL` for a line Humanize runs for itself, which
-   `hmz internal` routes.
+2. An entry in `COMMANDS` there.
 3. Its output through `cli/output.py` where it has a `--json`.
 4. A terse help: every flag's help, summary, description and epilog is thirty words or fewer.
    A unit test in `hmz/tests/unit/cli/` fails on anything longer.

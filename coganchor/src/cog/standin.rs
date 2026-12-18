@@ -114,12 +114,14 @@ pub(crate) fn restart(syscall: bool, pid: Pid, signal: i32) -> io::Result<()> {
     }
 }
 
-/// A blocking `waitpid(pid, __WALL)`, its raw status.
+/// A blocking `waitpid(pid, __WALL | __WNOTHREAD)`, its raw status: of a child or tracee of
+/// the calling thread alone, never of another thread's supervisor.
 pub(crate) fn wait_raw(pid: libc::pid_t, flags: libc::c_int) -> io::Result<(libc::pid_t, i32)> {
     let mut status = 0;
     loop {
         // SAFETY: `status` is a valid out-pointer.
-        let got = unsafe { libc::waitpid(pid, &mut status, flags | libc::__WALL) };
+        let got =
+            unsafe { libc::waitpid(pid, &mut status, flags | libc::__WALL | libc::__WNOTHREAD) };
         if got >= 0 {
             return Ok((got, status));
         }

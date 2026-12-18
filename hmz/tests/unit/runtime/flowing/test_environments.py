@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import settings
-from hmz.coganchor.machines import AnchoredConfig, store
+from hmz import settings
+from hmz.coganchor.machines import store
 from hmz.flows import (
-    EnvBackendKind,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvUnavailable,
     ResourceUnmet,
@@ -32,32 +32,24 @@ if TYPE_CHECKING:
 
 
 def _spec(
-    backend: EnvBackendKind, provider: str = "", workdir: str = "/srv/x"
+    driver: EnvDriverKind, provider: str = "", workdir: str = "/srv/x"
 ) -> EnvSpec:
-    return EnvSpec("box", backend, provider, PurePosixPath(workdir))
+    return EnvSpec("box", driver, provider, PurePosixPath(workdir))
 
 
 @pytest.fixture
 def saved(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], Runtime]:
-    """The runtimes written down, by backend and name; one named `broken` cannot be read."""
+    """The runtimes written down, by driver and name; one named `broken` cannot be read."""
     found: dict[tuple[str, str], Runtime] = {}
 
-    def find(backend: str, name: str) -> Runtime | None:
-        return found.get((backend, name))
+    def find(driver: str, name: str) -> Runtime | None:
+        return found.get((driver, name))
 
-    def is_saved(backend: str, name: str) -> bool:
+    def is_saved(driver: str, name: str) -> bool:
         if name.startswith("["):
             raise ValueError("no runtime has that name")
-        return name == "broken" or (backend, name) in found
+        return name == "broken" or (driver, name) in found
 
-    for kind in (
-        "SSHRuntime",
-        "DockerRuntime",
-        "SwarmRuntime",
-        "AppleContainerRuntime",
-        "SlurmRuntime",
-    ):
-        monkeypatch.setattr(store, kind, Runtime)
     monkeypatch.setattr(store, "find", find)
     monkeypatch.setattr(store, "saved", is_saved)
     monkeypatch.setattr(settings, "where", lambda: Path("/settings.toml"))
@@ -84,7 +76,7 @@ def test_a_directory_here_is_a_local_driver_named_lexically(tmp_path: Path) -> N
     driver = local_env(tmp_path / "repo" / ".." / "repo")
 
     assert isinstance(driver, MachineEnvDriver)
-    assert (driver.backend, driver.provider) == (EnvBackendKind.LOCAL, "")
+    assert (driver.driver, driver.provider) == (EnvDriverKind.LOCAL, "")
     assert driver.workdir == PurePosixPath(tmp_path / "repo")
     assert driver.available
 
@@ -107,12 +99,71 @@ def test_no_directory_here_is_unavailable(tmp_path: Path) -> None:
 
 
 def test_a_local_e_is_a_directory_here(tmp_path: Path) -> None:
-    driver = open_env(_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path)))
+    driver = open_env(_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path)))
 
-    assert (driver.backend, driver.workdir) == (
-        EnvBackendKind.LOCAL,
+    assert (driver.driver, driver.workdir) == (
+        EnvDriverKind.LOCAL,
         PurePosixPath(tmp_path),
     )
+
+
+def test_this_machine_is_opened_by_the_local_driver_before_it_is_handed_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.runtime.envdriving import hosting
+
+    opened: list[tuple[str, str]] = []
+    standing = hosting.hosted
+
+    def counted(driver: Any) -> Any:
+        # The stand-in conftest puts there, each machine it opens written down.
+        host = standing(driver)
+        real = host.open
+
+        async def opening(config: Any, req: Any) -> Any:
+            opened.append((driver.id, req.workdir))
+            return await real(config, req)
+
+        monkeypatch.setattr(host, "open", opening)
+        return host
+
+    monkeypatch.setattr(hosting, "hosted", counted)
+
+    driver = local_env(tmp_path)
+
+    assert opened == [("local", str(tmp_path))]
+    # Known at once, as of this machine they always were: nothing awaited yet.
+    assert driver.available
+    assert driver.cpu_count >= 1
+    assert driver.placement().machine is None
+    assert cast("MachineEnvDriver", driver).placement().driver == EnvDriverKind.LOCAL
+
+
+def test_the_workspace_is_humanizes_own_local_whatever_the_project_puts_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz.runtime.envdriving import hosting
+
+    package = tmp_path / ".hmz" / "envdrivers" / "local"
+    package.mkdir(parents=True)
+    (package / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-driver"\nid = "local"\nname = "Mine"\n'
+        '[driver]\nobject = "mine:Mine"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    hosts: list[str] = []
+    standing = hosting.hosted
+
+    def counted(driver: Any) -> Any:
+        hosts.append(driver.origin)
+        return standing(driver)
+
+    monkeypatch.setattr(hosting, "hosted", counted)
+
+    local_env(tmp_path)
+    open_env(_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path)))
+
+    assert hosts == ["builtin", "builtin"]
 
 
 async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alone(
@@ -132,134 +183,152 @@ async def test_probing_learns_what_a_machine_has_and_leaves_any_other_driver_alo
 # ------------------------------------------------------------------------------- over ssh
 
 
-def test_a_saved_ssh_host_is_reached_as_it_says_by_its_own_name(
-    saved: dict[tuple[str, str], Runtime],
+@pytest.fixture
+def ssh(
+    monkeypatch: pytest.MonkeyPatch, saved: dict[tuple[str, str], Runtime]
+) -> dict[str, dict[str, Any]]:
+    """The ssh driver, found as a package; each runtime of it saved, by name, its settings."""
+    from hmz.runtime.envdriving import finding
+    from hmz.runtime.flowing import environing_driver
+
+    package = types.SimpleNamespace(
+        id="ssh",
+        root=Path("/builtin/ssh"),
+        manifest=types.SimpleNamespace(
+            driver=types.SimpleNamespace(here_default=False, address=".*")
+        ),
+    )
+    kept: dict[str, dict[str, Any]] = {}
+
+    def named(id_: str) -> object | None:
+        return package if id_ == "ssh" else None
+
+    def settings_of(driver: str, runtime: str) -> dict[str, Any] | None:
+        assert driver == "ssh"
+        said = kept.get(runtime)
+        return {**said, "name": runtime} if said is not None else None
+
+    class Opened(environing_driver.DriverMachine):
+        """A machine of the driver, kept where a test can look at it."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    made: list[environing_driver.DriverMachine] = []
+    monkeypatch.setattr(finding, "named", named)
+    monkeypatch.setattr(environing_driver, "settings_of", settings_of)
+    monkeypatch.setattr(environing_driver, "DriverMachine", Opened)
+    monkeypatch.setattr(environing_driver, "made", made, raising=False)
+    del saved
+    return kept
+
+
+def _opened() -> Any:
+    """The one machine of the ssh driver made."""
+    from hmz.runtime.flowing import environing_driver
+
+    (machine,) = cast("Any", environing_driver).made
+    return machine
+
+
+def test_a_saved_ssh_host_is_opened_by_the_ssh_driver_by_its_own_name(
+    ssh: dict[str, dict[str, Any]],
 ) -> None:
-    saved[store.SSH, "gpu"] = Runtime(name="gpu", ssh_target="ssh://me@gpu.lan:2222")
+    ssh["gpu"] = {"host": "gpu.lan", "user": "me", "port": 2222}
 
-    driver = open_env(_spec(EnvBackendKind.SSH, "gpu", "~/repo/./x/.."))
+    driver = open_env(_spec(EnvDriverKind.SSH, "gpu", "~/repo/./x/.."))
 
-    assert (driver.backend, driver.provider, driver.workdir) == (
-        EnvBackendKind.SSH,
+    assert (driver.driver, driver.provider, driver.workdir) == (
+        EnvDriverKind.SSH,
         "gpu",
         PurePosixPath("~/repo"),
     )
     assert not driver.available, "nothing is reached until something is asked"
-    placement = driver.placement()
-    assert placement.machine is not None
+    machine = _opened()
+    assert machine.config == {
+        "host": "gpu.lan",
+        "user": "me",
+        "port": 2222,
+        "name": "gpu",
+    }
+    assert machine.address == ""
 
 
-def test_a_host_in_brackets_is_handed_to_ssh_as_it_is(
-    saved: dict[tuple[str, str], Runtime],
+def test_a_host_in_brackets_is_handed_to_the_ssh_driver_as_it_is(
+    ssh: dict[str, dict[str, Any]],
 ) -> None:
-    saved[store.SSH, "me@box:22"] = Runtime(ssh_target="ssh://elsewhere")
+    ssh["me@box:22"] = {"host": "elsewhere"}
 
-    driver = open_env(_spec(EnvBackendKind.SSH, "[me@box:22]", "/srv/x"))
+    driver = open_env(_spec(EnvDriverKind.SSH, "[me@box:22]", "/srv/x"))
 
-    assert driver.provider == "me@box:22"
-    machine = driver.placement().machine
-    assert isinstance(machine, AnchoredConfig)
-    assert machine.anchor.target == "ssh://me@box:22", "not the runtime saved under it"
+    assert driver.provider == "[me@box:22]"
+    machine = _opened()
+    assert machine.address == "me@box:22", "not the runtime saved under it"
 
 
 @pytest.mark.parametrize(
     ("provider", "why"),
     [
-        ("nobody", "no ssh host is saved as 'nobody'"),
+        (
+            "nobody",
+            (
+                r"no ssh runtime is saved as 'nobody': add one as runtimes\.ssh\.nobody "
+                r"in /settings\.toml, or name one not saved as ssh@\[nobody\]"
+            ),
+        ),
         (
             "broken",
             r"cannot be read; fix or remove it: runtimes\.ssh\.broken in /settings",
         ),
-        ("[not a host]", "not an ssh host"),
     ],
 )
 def test_an_ssh_host_nobody_can_reach_is_unavailable(
-    saved: dict[tuple[str, str], Runtime], provider: str, why: str
+    ssh: dict[str, dict[str, Any]], provider: str, why: str
 ) -> None:
+    del ssh
     with pytest.raises(EnvUnavailable, match=why):
-        open_env(_spec(EnvBackendKind.SSH, provider))
+        open_env(_spec(EnvDriverKind.SSH, provider))
 
 
 @pytest.mark.parametrize("workdir", ["relative", "~/../x"])
 def test_an_ssh_workdir_neither_absolute_nor_under_home_is_unavailable(
-    saved: dict[tuple[str, str], Runtime], workdir: str
+    ssh: dict[str, dict[str, Any]], workdir: str
 ) -> None:
-    saved[store.SSH, "gpu"] = Runtime()
+    ssh["gpu"] = {"host": "h"}
 
     with pytest.raises(EnvUnavailable):
-        open_env(_spec(EnvBackendKind.SSH, "gpu", workdir))
+        open_env(_spec(EnvDriverKind.SSH, "gpu", workdir))
 
 
-# -------------------------------------------------------------- docker, swarm, Apple, Slurm
+# ---------------------------------------------------------------------------------- docker
 
 
-_RUNTIMES = [
-    (EnvBackendKind.DOCKER, store.DOCKER, "docker host"),
-    (EnvBackendKind.SWARM, store.SWARM, "docker swarm"),
-    (EnvBackendKind.APPLE_CONTAINER, store.APPLE_CONTAINER, "apple-container host"),
-    (EnvBackendKind.SLURM, store.SLURM, "Slurm cluster"),
-]
+def test_docker_is_opened_by_its_package_on_a_runtime_saved_or_the_default_here() -> (
+    None
+):
+    settings.changes(
+        lambda kept: (
+            kept.setdefault("runtimes", {})
+            .setdefault("docker", {})
+            .update(box={"endpoint": "local", "workdir": "/srv", "fallback": []})
+        )
+    )
 
+    named = open_env(_spec(EnvDriverKind.DOCKER, "box"))
+    default = open_env(_spec(EnvDriverKind.DOCKER, workdir="~/repo"))
 
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_e_names_one_saved_or_the_default_here(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    saved[kind, "box"] = Runtime(image="debian:13")
-
-    named = open_env(_spec(backend, "box"))
-    default = open_env(_spec(backend))
-
-    assert (named.backend, named.provider, named.workdir) == (
-        backend,
+    assert isinstance(named, MachineEnvDriver)
+    assert (named.driver, named.provider, named.workdir) == (
+        EnvDriverKind.DOCKER,
         "box",
         PurePosixPath("/srv/x"),
     )
-    assert (default.backend, default.provider) == (backend, "local")
+    # Where `~` is, is the driver's to say once it brings the container up.
+    assert (default.provider, default.workdir) == ("", PurePosixPath("~/repo"))
     assert not named.available
-
-
-@pytest.mark.parametrize(("backend", "kind", "called"), _RUNTIMES)
-def test_a_runtime_nobody_saved_or_that_cannot_be_read_is_unavailable(
-    saved: dict[tuple[str, str], Runtime],
-    backend: EnvBackendKind,
-    kind: str,
-    called: str,
-) -> None:
-    with pytest.raises(EnvUnavailable, match=f"{called} 'nobody' not found"):
-        open_env(_spec(backend, "nobody"))
-    with pytest.raises(EnvUnavailable, match=rf"runtimes\.{kind}\.broken"):
-        open_env(_spec(backend, "broken"))
-
-
-@pytest.mark.parametrize(
-    ("backend", "kind"),
-    [(EnvBackendKind.DOCKER, store.DOCKER), (EnvBackendKind.SWARM, store.SWARM)],
-)
-def test_a_home_workdir_is_only_for_a_daemon_on_this_machine(
-    saved: dict[tuple[str, str], Runtime], backend: EnvBackendKind, kind: str
-) -> None:
-    saved[kind, "remote"] = Runtime(endpoint="tcp://elsewhere:2376")
-    saved[kind, "broken-endpoint"] = Runtime(endpoint="broken")
-
-    here = open_env(_spec(backend, workdir="~/repo"))
-
-    assert here.workdir == PurePosixPath(Path.home() / "repo")
-    for name in ("remote", "broken-endpoint"):
-        with pytest.raises(EnvUnavailable, match="must be an absolute path"):
-            open_env(_spec(backend, name, "~/repo"))
-
-
-@pytest.mark.parametrize(
-    "backend", [EnvBackendKind.APPLE_CONTAINER, EnvBackendKind.SLURM]
-)
-def test_a_workdir_under_home_is_this_users(backend: EnvBackendKind) -> None:
-    driver = open_env(_spec(backend, workdir="~/repo"))
-
-    assert driver.workdir == PurePosixPath(Path.home() / "repo")
+    with pytest.raises(EnvUnavailable, match="no docker runtime is saved as 'nobody'"):
+        open_env(_spec(EnvDriverKind.DOCKER, "nobody"))
 
 
 # ------------------------------------------------------------------------------ settling
@@ -280,8 +349,8 @@ def _refusing(*names: str) -> Callable[[EnvDriver], None]:
 async def test_an_environment_its_runtime_holds_stays_there(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _fallbacks(monkeypatch, [_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path))])
-    spec = _spec(EnvBackendKind.LOCAL, workdir=str(tmp_path))
+    _fallbacks(monkeypatch, [_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path))])
+    spec = _spec(EnvDriverKind.LOCAL, workdir=str(tmp_path))
     driver = FakeEnvDriver()
     told: list[str] = []
 
@@ -296,14 +365,14 @@ async def test_an_environment_moves_down_the_list_until_a_runtime_holds_it(
 ) -> None:
     for name in ("small", "big"):
         (tmp_path / name).mkdir()
-    small = _spec(EnvBackendKind.LOCAL, workdir=str(tmp_path / "small"))
-    big = _spec(EnvBackendKind.LOCAL, workdir=str(tmp_path / "big"))
+    small = _spec(EnvDriverKind.LOCAL, workdir=str(tmp_path / "small"))
+    big = _spec(EnvDriverKind.LOCAL, workdir=str(tmp_path / "big"))
     _fallbacks(monkeypatch, [small, big])
     first = FakeEnvDriver(workdir="/first")
     told: list[str] = []
 
     spec, driver = await settle(
-        _spec(EnvBackendKind.SSH, "gpu"),
+        _spec(EnvDriverKind.SSH, "gpu"),
         first,
         fits=_refusing("first", "small"),
         moved=told.append,
@@ -322,25 +391,25 @@ async def test_an_environment_moves_down_the_list_until_a_runtime_holds_it(
 async def test_a_runtime_that_could_not_open_falls_back_too(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    onward = _spec(EnvBackendKind.LOCAL, workdir=str(tmp_path))
+    onward = _spec(EnvDriverKind.LOCAL, workdir=str(tmp_path))
     _fallbacks(monkeypatch, [onward])
 
     spec, _ = await settle(
-        _spec(EnvBackendKind.SSH, "gpu"), EnvUnavailable("no such host")
+        _spec(EnvDriverKind.SSH, "gpu"), EnvUnavailable("no such host")
     )
 
     assert spec == onward
 
 
-async def test_a_role_typed_as_a_backends_own_never_falls_back_to_another(
+async def test_a_role_typed_as_a_drivers_own_never_falls_back_to_another(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    _fallbacks(monkeypatch, [_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path))])
-    role = cast("Any", types.SimpleNamespace(backend=EnvBackendKind.SSH))
+    _fallbacks(monkeypatch, [_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path))])
+    role = cast("Any", types.SimpleNamespace(driver=EnvDriverKind.SSH))
 
     with pytest.raises(EnvUnavailable, match="no such host"):
         await settle(
-            _spec(EnvBackendKind.SSH, "gpu"), EnvUnavailable("no such host"), role
+            _spec(EnvDriverKind.SSH, "gpu"), EnvUnavailable("no such host"), role
         )
 
 
@@ -348,13 +417,11 @@ async def test_nowhere_on_the_list_holding_it_raises_what_the_last_refusal_was(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _fallbacks(
-        monkeypatch, [_spec(EnvBackendKind.LOCAL, workdir=str(tmp_path / "gone"))]
+        monkeypatch, [_spec(EnvDriverKind.LOCAL, workdir=str(tmp_path / "gone"))]
     )
 
     with pytest.raises(EnvUnavailable) as raised:
-        await settle(
-            _spec(EnvBackendKind.SSH, "gpu"), EnvConnectionError("unreachable")
-        )
+        await settle(_spec(EnvDriverKind.SSH, "gpu"), EnvConnectionError("unreachable"))
 
     said = str(raised.value)
     assert "ssh:gpu cannot hold 'box': unreachable" in said
@@ -377,5 +444,5 @@ async def test_with_no_list_the_runtimes_own_refusal_is_raised(
         refusal if isinstance(refusal, EnvError) else FakeEnvDriver()
     )
     with pytest.raises(type(refusal)) as raised:
-        await settle(_spec(EnvBackendKind.SSH, "gpu"), given, fits=fits)
+        await settle(_spec(EnvDriverKind.SSH, "gpu"), given, fits=fits)
     assert raised.value is refusal

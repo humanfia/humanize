@@ -234,9 +234,9 @@ pub struct Upstream {
 impl Upstream {
     /// Read from this process's environment.
     pub fn from_env() -> Upstream {
-        Upstream::from_vars(std::env::vars_os().filter_map(|(name, value)| {
-            Some((name.into_string().ok()?, value.into_string().ok()?))
-        }))
+        Upstream::from_vars(crate::fence::seat::vars_os().into_iter().filter_map(
+            |(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)),
+        ))
     }
 
     /// Read from variables as `getproxies_environment` reads them: any `*_PROXY` in any

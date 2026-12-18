@@ -273,7 +273,7 @@ async def test_release_lets_go_of_what_the_flow_made_and_refuses_what_it_was_han
         await scratch.release()
         await scratch.release()
         await sub.release()
-        return here.driver.scratches
+        return here.spi.scratches
 
     assert await run_fake(made) == []
 

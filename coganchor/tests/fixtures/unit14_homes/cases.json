@@ -76,7 +76,7 @@
       "lodges": "skills",
       "made": ["sessions"],
       "records": [["state_*.sqlite", "threads", "rollout_path"]],
-      "merges": [["hmz.coganchor.agents.codex:_ruled", ["hmz-git", "café \"q\""]]]
+      "merges": [["hmz.harnessdrivers.builtin.codex.agent:_ruled", ["hmz-git", "café \"q\""]]]
     },
     "user": [
       {"path": "user/.codex/config.toml", "text": "model = \"gpt-5\"\n"},
@@ -132,7 +132,7 @@
       "default": ".gemini/antigravity-cli",
       "lodges": "skills",
       "flag": "--app_data_dir",
-      "merges": [["hmz.coganchor.agents.agy:_agents", null]]
+      "merges": [["hmz.harnessdrivers.builtin.agy.agy_agent:_agents", null]]
     },
     "user": [
       {"path": "user/.gemini/antigravity-cli/agents/mine.md", "text": "the user's own\n"},
@@ -148,7 +148,7 @@
       "variable": "",
       "default": ".gemini/antigravity-cli",
       "flag": "--app_data_dir",
-      "merges": [["hmz.coganchor.agents.agy:_agents", null]]
+      "merges": [["hmz.harnessdrivers.builtin.agy.agy_agent:_agents", null]]
     },
     "user": [],
     "session": []
@@ -161,7 +161,7 @@
       "default": ".grok",
       "rewrites": ["config.toml"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "hmz-0123456789ab/grok-4", "entry": {"model": "grok-4", "base_url": "http://gw.example/v1", "api_backend": "responses", "env_key": "XAI_API_KEY", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "hmz-0123456789ab/grok-4", "entry": {"model": "grok-4", "base_url": "http://gw.example/v1", "api_backend": "responses", "env_key": "XAI_API_KEY", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"}
@@ -175,7 +175,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "hmz-x/mé", "entry": {"model": "mé\n", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "hmz-x/mé", "entry": {"model": "mé\n", "hidden": true}}]]
     },
     "user": [],
     "session": []
@@ -187,7 +187,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "plain", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "plain", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"}
@@ -201,7 +201,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "plain", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "plain", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[ui\n"}
@@ -215,7 +215,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"}
@@ -229,7 +229,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"}
@@ -243,7 +243,7 @@
       "variable": "GROK_HOME",
       "default": ".grok",
       "rewrites": ["config.toml"],
-      "merges": [["hmz.coganchor.agents.grok:_entered", {"named": "k", "entry": {"model": "x"}}]]
+      "merges": [["hmz.harnessdrivers.builtin.grok.agent:_entered", {"named": "k", "entry": {"model": "x"}}]]
     },
     "user": [
       {"path": "user/.grok/config.toml", "text": "[ui]\nz = 1\nz = 2\n"}
@@ -258,7 +258,7 @@
       "default": ".pi/agent",
       "rewrites": ["models.json", "settings.json"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-0123456789ab", "declared": {"baseUrl": "http://127.0.0.1:4321/v1", "api": "openai-completions", "apiKey": "$PI_GATEWAY_KEY", "models": [{"id": "openai/gpt-5"}]}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-0123456789ab", "declared": {"baseUrl": "http://127.0.0.1:4321/v1", "api": "openai-completions", "apiKey": "$PI_GATEWAY_KEY", "models": [{"id": "openai/gpt-5"}]}}]]
     },
     "user": [
       {"path": "user/.pi/agent/models.json", "text": "{\"providers\": {\"mine\": {\"baseUrl\": \"https://gw.example\", \"cost\": 1.5e-7, \"n\": 10, \"big\": 1e16, \"name\": \"café 😀\"}}, \"extra\": [], \"empty\": {}}"},
@@ -273,7 +273,7 @@
       "variable": "PI_CODING_AGENT_DIR",
       "default": ".pi/agent",
       "rewrites": ["models.json"],
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
     },
     "user": [],
     "session": []
@@ -285,7 +285,7 @@
       "variable": "PI_CODING_AGENT_DIR",
       "default": ".pi/agent",
       "rewrites": ["models.json"],
-      "merges": [["hmz.coganchor.agents.pi:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
+      "merges": [["hmz.harnessdrivers.builtin.pi.agent:_declare", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
     },
     "user": [
       {"path": "user/.pi/agent/models.json", "text": "{\n  // a comment\n}\n"}
@@ -300,7 +300,7 @@
       "default": ".qwen",
       "rewrites": ["settings.json"],
       "lodges": "skills",
-      "merges": [["hmz.coganchor.agents.qwen:_merged", {"managed": {
+      "merges": [["hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged", {"managed": {
         "model": {"reasoningEffort": "high"},
         "hooks": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": "hmz gate", "timeout": 600000}]}], "Stop": [{"hooks": []}]},
         "disableAllHooks": false,
@@ -319,7 +319,7 @@
       "variable": "QWEN_HOME",
       "default": ".qwen",
       "rewrites": ["settings.json"],
-      "merges": [["hmz.coganchor.agents.qwen:_merged", {"managed": {"model": {"reasoningEffort": "medium"}}, "headless": false}]]
+      "merges": [["hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged", {"managed": {"model": {"reasoningEffort": "medium"}}, "headless": false}]]
     },
     "user": [],
     "session": []
@@ -334,6 +334,189 @@
     },
     "user": [
       {"path": "user/.claude/settings.json", "text": "{}\n"}
+    ],
+    "session": []
+  },
+  {
+    "name": "mcode",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+          {
+            "session": "s1"
+          }
+        ],
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged",
+          {
+            "servers": {
+              "hmz": {
+                "command": "hmz",
+                "args": [
+                  "café"
+                ]
+              }
+            }
+          }
+        ]
+      ]
+    },
+    "user": [
+      {
+        "path": "user/.minimax/config.yaml",
+        "text": "permissionMode: smart\n"
+      },
+      {
+        "path": "user/.minimax/mcp.json",
+        "text": "{\"mcpServers\": {\"mine\": {\"command\": \"a\"}, \"hmz\": {\"command\": \"old\"}}, \"x\": 1}"
+      },
+      {
+        "path": "user/.minimax/v2/sqlite/runtime-state.sqlite",
+        "sql": [
+          "create table sessions (id text)",
+          "insert into sessions values ('s1')"
+        ]
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl",
+        "text": "one\n"
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE/manifest.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q/messages.jsonl",
+        "text": "other\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/manifests/a.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/layout-receipt.json",
+        "text": "{}\n"
+      },
+      {
+        "path": "user/.minimax/v2/migration/migration.lock",
+        "text": "held\n"
+      },
+      {
+        "path": "user/.minimax/v2/observability/logs/x.log",
+        "text": "log\n"
+      }
+    ],
+    "session": [
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl",
+        "text": "one\ntwo\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl",
+        "text": "new\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/migration/manifests/b.json",
+        "text": "{}\n"
+      },
+      {
+        "op": "write",
+        "path": "{at}/v2/observability/logs/y.log",
+        "text": "more\n"
+      },
+      {
+        "op": "sql",
+        "path": "{at}/v2/sqlite/runtime-state.sqlite",
+        "sql": [
+          "insert into sessions values ('s2')"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "mcode-bare",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+          {
+            "session": null
+          }
+        ]
+      ]
+    },
+    "user": [],
+    "session": [
+      {
+        "op": "write",
+        "path": "{at}/v2/sessions/2026/12/11/00-00-02-000-session_czI/messages.jsonl",
+        "text": "new\n"
+      }
+    ]
+  },
+  {
+    "name": "mcode-not-json",
+    "env": {
+      "HOME": "{root}/user"
+    },
+    "virtual": {
+      "variable": "MINIMAX_DATA_DIR",
+      "default": ".minimax",
+      "rewrites": [
+        "config.yaml",
+        "mcp.json"
+      ],
+      "lodges": "skills",
+      "made": [
+        "v2",
+        "background-tasks"
+      ],
+      "merges": [
+        [
+          "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged",
+          {
+            "servers": {}
+          }
+        ]
+      ]
+    },
+    "user": [
+      {
+        "path": "user/.minimax/mcp.json",
+        "text": "{\"mcpServers\": [1]}"
+      }
     ],
     "session": []
   }

@@ -127,7 +127,10 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/runtimes")
         # Read whole -- what is saved and what the SSH config names -- before anything is typed.
-        expect(page.locator("[data-hmz=import-runtimes] button")).to_be_visible()
+        expect(
+            page.locator("[data-hmz=discover-runtimes] #discover-driver")
+        ).to_be_visible()
+        page.locator("#runtime-driver").select_option("ssh")
         page.locator("#runtime-name").fill("box")
         page.locator("#runtime-host").fill("box.example")
         page.get_by_role("button", name="Browse for Identity file").click()
@@ -156,9 +159,9 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
         browser.signs_in()
         with browser.session() as asked:
             (saved,) = asked.call("runtimes.list")["runtimes"]
-        assert saved["identity_file"] == "~/.ssh/id_ed25519"
-        assert saved["options"] == {"ServerAliveInterval": "30"}
-        assert "harness" not in saved
+        assert saved["config"]["identity_file"] == "~/.ssh/id_ed25519"
+        assert saved["config"]["options"] == {"ServerAliveInterval": "30"}
+        assert "harness" not in saved["config"]
 
 
 def test_a_nous_is_picked_not_spelled(project: Path, engine: str) -> None:

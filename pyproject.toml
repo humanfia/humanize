@@ -121,23 +121,30 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
+# Humanize's own env drivers are packages of their own, each loaded from its directory by the
+# backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
+"hmz/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
 # The wire's domain type is the string path: a path is what a traced process named and what
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
 "hmz/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"hmz/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
-# halves of one object declared in one file, and the underscore keeps the halves
-# out of the package's public surface rather than out of each other's.
+# halves of one object, declared in one file or, for an agent and its sessions, in one
+# package, and the underscore keeps the halves out of the package's public surface
+# rather than out of each other's.
 "hmz/src/hmz/coganchor/remote.py" = ["SLF001"]
 "hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/codex.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/dsh.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/kimi.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/litellm.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/session.py" = ["SLF001"]
+"hmz/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
 "hmz/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
+"hmz/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
 # And a flow call and the views it hands a flow: the engine's half and the half a flow sees,
 # each reaching into the other's slots, which the underscore keeps from flows.
 "hmz/src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
@@ -158,8 +165,10 @@ ignore = [
 "hmz/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
 "hmz/src/hmz/cli/**" = ["T201"]
-# And so does the daemon process `hmz daemon serve` hands its line to.
+# And so does the daemon process `hmz daemon serve` hands its line to, and the network connector
+# it runs beside it, which writes to the same standard output.
 "hmz/src/hmz/daemon/serving.py" = ["T201"]
+"hmz/src/hmz/connector/__init__.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a

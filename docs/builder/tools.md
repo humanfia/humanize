@@ -99,12 +99,24 @@ async def triage(
     return list(tickets)
 ```
 
+Then describe it in `.hmz/flows/triage/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/triage`.
+
+```toml
+format = "0"
+type = "flow"
+id = "triage"
+name = "Triage"
+
+[entries.triage]
+function = "__init__:triage"
+```
+
 Set `tools` to a tuple of `ReflectiveTool`, in either mode; no mixin is needed. Tell the agent in the prompt that the tool and program exist, and it decides when to call them.
 
 Run the flow:
 
 ```sh
-hmz exec -f @local/triage -a triager=claude/claude-haiku-4-5 \
+hmz run -f @local/triage -a triager=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "The build is red: find out why"
 ```
 
@@ -223,7 +235,7 @@ async def files_one(prompt: str, *, session: fakes.FakeSession, **_: object) -> 
 async def test_the_ticket_names_the_owner() -> None:
     triager = fakes.FakeAgentDriver(reply=files_one)
 
-    filed = await fakes.run_fake("triage", "the build is red", agents={"triager": triager})
+    filed = await fakes.run_fake("@local/triage", "the build is red", agents={"triager": triager})
 
     assert filed == ["payments: total() ignores the coupon"]
 ```
@@ -237,6 +249,6 @@ Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema 
 - Every session of a role gets its reflective tools, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
 - Tool and command functions live at module scope, so state like `tickets` persists across runs in the same process. Clear module state at the start of the flow.
 - Reusing a tool name on the same role raises `FlowDefinitionError` when the flow loads. So does setting `clis`, `_clis` or `_tools`, the names before `tools` took every reflective tool: put a command line in `tools` as `ReflectiveTool(..., mode="cli")`.
-- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. On another machine, the agent reaches it through the `coganchor` program Humanize puts there, and `cli`-mode tools are put first on the CLI's `PATH` there. A turn fails, saying why, when Humanize cannot reach that machine to set them up. See [Where the harness runs](/builder/turns#where-the-harness-runs).
+- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. Wherever the CLI runs, the agent reaches it through the `coganchor` program the turn's cog puts first on the CLI's `PATH`, beside one program per `cli`-mode tool, and the cog carries each call back to the flow. See [Where the harness runs](/builder/turns#where-the-harness-runs).
 - On `grok`, a role with `mcp`-mode tools cannot run the first turn of a fork, a turn with the network off, or an agent set up with web search off or another setting only `grok -p` takes, because `grok -p` takes no MCP server. Each raises `HarnessUnrecoverable` naming which. A turn with an `output_schema` or a read-only permission runs with the tools: the schema is asked for in the prompt, and the fence holds the permission.
 - To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a reflective tool. See [Hooks](/builder/hooks).

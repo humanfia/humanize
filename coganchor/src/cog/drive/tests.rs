@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -15,6 +15,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+// The integration tests' helper, for the programs a test writes and runs at once.
+#[path = "../../../tests/common/mod.rs"]
+mod common;
 use super::remote::{Feed, Running, exchanged, request, status};
 use super::*;
 use crate::client::Event;
@@ -193,8 +196,9 @@ fn target(there: &'static [&'static str], cli: Reply) -> Fake {
             return cli.clone();
         }
         match argv[2].as_str() {
-            FIND_PROGRAM if there.contains(&argv[4].as_str()) => {
-                says(0, format!("{}\n", argv[4]).as_bytes())
+            PATH_OF => says(0, b"inherited=/usr/bin:/bin\nlogin=\nhome=/home/me\n"),
+            FIND_PROGRAM if there.contains(&argv[5].as_str()) => {
+                says(0, format!("{}\n", argv[5]).as_bytes())
             }
             FIND_PROGRAM => exits(127),
             MAKE_SESSION => says(0, b"/tmp/tmp.S"),
@@ -223,6 +227,7 @@ fn config(workspace: &str) -> AnchorConfig {
         local_execs: Vec::new(),
         private: Vec::new(),
         redirects: Vec::new(),
+        maps: Vec::new(),
         net_remote: false,
         net_allow: Vec::new(),
         force: false,
@@ -234,6 +239,8 @@ fn config(workspace: &str) -> AnchorConfig {
         tell: String::new(),
         installs: String::new(),
         paths: Vec::new(),
+        target_paths: Vec::new(),
+        relayed: None,
         fence: None,
         command: Vec::new(),
     }
@@ -268,21 +275,24 @@ fn turned(
             stdout: &mut stdout,
             stderr: &mut stderr,
         };
-        let refreshing =
-            local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
         let command = words(command);
         let started_in = settled(config, &command).unwrap();
-        driven(
-            fake,
-            config,
-            &command,
-            &started_in,
-            "ssh://box",
-            &refreshing,
-            environ,
-            "/home/me",
-            &mut io,
-        )
+        // As `drive` has it: the first look for sign-ins to lend fails the turn where it cannot
+        // read what is projected.
+        refreshing(&config.projects).and_then(|refreshing| {
+            driven(
+                fake,
+                config,
+                &command,
+                &started_in,
+                "ssh://box",
+                &refreshing,
+                environ,
+                "/home/me",
+                &mut io,
+                None,
+            )
+        })
     };
     Turned {
         said,
@@ -317,7 +327,15 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let mut config = config("/w");
     config.installs = "npm i -g claude".into();
     let mut stderr = Vec::new();
-    let named = installed(&fake, "/opt/bin/claude", "/w", &config, "ssh://box").unwrap_err();
+    let named = installed(
+        &fake,
+        "/opt/bin/claude",
+        "/usr/bin:/bin",
+        "/w",
+        &config,
+        "ssh://box",
+    )
+    .unwrap_err();
     assert_eq!(
         named.to_string(),
         "/opt/bin/claude is not installed on ssh://box; install it there with `npm i -g claude`"
@@ -327,7 +345,7 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     assert_eq!(
         asked
             .iter()
-            .map(|one| one.argv()[4].clone())
+            .map(|one| one.argv()[5].clone())
             .collect::<Vec<_>>(),
         ["/opt/bin/claude", "claude"]
     );
@@ -340,7 +358,7 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
     let fake = target(&[], exits(0));
     let turn = turned(&fake, &config, &["/opt/bin/claude", "-p"], Meta::new(), b"");
     assert_eq!(turn.said.unwrap(), crate::exit::NOT_INSTALLED);
-    assert_eq!(fake.asked().len(), 2);
+    assert_eq!(fake.asked().len(), 3);
     // Said on the turn's own standard error, which is all whoever ran it reads.
     stderr.extend(turn.stderr);
     assert_eq!(
@@ -353,7 +371,14 @@ fn a_cli_the_target_has_not_got_is_not_installed_and_says_how_to_fix_it() {
 #[test]
 fn a_name_is_looked_for_once() {
     let fake = target(&[], exits(0));
-    let _ = installed(&fake, "claude", "/w", &config("/w"), "ssh://box");
+    let _ = installed(
+        &fake,
+        "claude",
+        "/usr/bin:/bin",
+        "/w",
+        &config("/w"),
+        "ssh://box",
+    );
     assert_eq!(fake.asked().len(), 1);
 }
 
@@ -400,6 +425,7 @@ fn a_turn_answers_with_its_own_status_streams_and_input() {
             concat!("HUMANIZE=", env!("CARGO_PKG_VERSION")),
             "HUMANIZE_TARGET=ssh://box",
             "HUMANIZE_WORKSPACE=/w",
+            "PATH=/usr/bin:/bin:/home/me/.local/bin:/home/me/.cargo/bin:/opt/homebrew/bin:/usr/local/bin",
             "claude",
             "--print"
         ]
@@ -410,7 +436,7 @@ fn a_turn_answers_with_its_own_status_streams_and_input() {
     assert!(!cli.argv().iter().any(|word| word.contains("sk-secret")));
     assert_eq!(cli.request["fence"], Value::Null);
     // Nothing was made on the target, so nothing is swept.
-    assert_eq!(asked.len(), 2);
+    assert_eq!(asked.len(), 3);
 }
 
 #[test]
@@ -481,7 +507,8 @@ const SIGNED_IN: &str = "{\"tokens\": {\"access_token\": \"a1\", \"refresh_token
 const REFRESHED: &str = "{\"tokens\": {\"access_token\": \"a2\", \"refresh_token\": \"r2\"}}\n";
 
 /// A target whose copy of the sign-in reads back as `now`.
-fn reads_back(now: &'static str, status: i64) -> Fake {
+fn reads_back(now: impl AsRef<[u8]>, status: i64) -> Fake {
+    let now = now.as_ref().to_vec();
     Fake::new(move |asked, _| {
         let argv = asked.argv();
         if argv[0] == "env" {
@@ -490,7 +517,7 @@ fn reads_back(now: &'static str, status: i64) -> Fake {
         match argv[2].as_str() {
             FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
             MAKE_SESSION => says(0, b"/tmp/tmp.S"),
-            READ_BACK => says(status, now.as_bytes()),
+            READ_BACK => says(status, &now),
             _ => exits(0),
         }
     })
@@ -514,11 +541,12 @@ fn a_projected_credential_crosses_on_stdin_into_the_turns_own_directory_and_is_s
     assert_eq!(turn.said.unwrap(), 0);
     let asked = fake.asked();
     let scripts: Vec<String> = asked.iter().map(Asked::script).collect();
-    assert_eq!(scripts[1], MAKE_SESSION);
-    assert_eq!(scripts[2], WRITE_PRIVATELY);
-    assert_eq!(asked[2].argv()[4], "/tmp/tmp.S/codex_home/auth.json");
-    assert_eq!(asked[2].stdin, b"sk-the-actual-secret\n");
-    let cli = &asked[3];
+    assert_eq!(scripts[0], PATH_OF);
+    assert_eq!(scripts[2], MAKE_SESSION);
+    assert_eq!(scripts[3], WRITE_PRIVATELY);
+    assert_eq!(asked[3].argv()[4], "/tmp/tmp.S/codex_home/auth.json");
+    assert_eq!(asked[3].stdin, b"sk-the-actual-secret\n");
+    let cli = &asked[4];
     assert!(
         cli.argv()
             .contains(&"CODEX_HOME=/tmp/tmp.S/codex_home".to_owned())
@@ -533,7 +561,7 @@ fn a_projected_credential_crosses_on_stdin_into_the_turns_own_directory_and_is_s
     // No sign-in that refreshes itself, so nothing read back; swept last.
     assert_eq!(asked.last().unwrap().argv()[2], SWEEP);
     assert_eq!(asked.last().unwrap().argv()[4], "/tmp/tmp.S");
-    assert_eq!(asked.len(), 5);
+    assert_eq!(asked.len(), 6);
     // The file telling where the variables landed is gone with the turn.
     assert_eq!(fs::read_dir(dir.path().join("tell")).unwrap().count(), 0);
 }
@@ -567,6 +595,7 @@ fn a_private_directory_the_target_would_not_make_fails_the_turn() {
     let dir = tempfile::tempdir().unwrap();
     let (config, _) = projecting(dir.path(), "key\n");
     let fake = Fake::new(|asked, _| match asked.script().as_str() {
+        PATH_OF => says(0, b"inherited=/usr/bin:/bin\nlogin=\nhome=/home/me\n"),
         FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
         _ => says(1, b""),
     });
@@ -575,7 +604,7 @@ fn a_private_directory_the_target_would_not_make_fails_the_turn() {
         turn.said.unwrap_err().to_string(),
         "[Errno 13] could not make a private directory on the target"
     );
-    assert_eq!(fake.asked().len(), 2, "nothing to sweep");
+    assert_eq!(fake.asked().len(), 3, "nothing to sweep");
 }
 
 #[test]
@@ -631,6 +660,8 @@ fn a_sign_in_refreshed_here_too_is_left_as_it_is() {
     let held = creds(dir.path(), SIGNED_IN);
     let lent = [Lent {
         here: held.join("auth.json"),
+        dir: fs::File::open(&held).unwrap().into(),
+        name: "auth.json".into(),
         there: "/tmp/tmp.S/codex_home/auth.json".into(),
         sent: SIGNED_IN.as_bytes().to_vec(),
     }];
@@ -639,6 +670,256 @@ fn a_sign_in_refreshed_here_too_is_left_as_it_is() {
     assert_eq!(
         fs::read_to_string(held.join("auth.json")).unwrap(),
         "{\"refresh_token\": \"here\"}"
+    );
+}
+
+/// What a fenced program may write beside an account's credentials is no way to carry another
+/// file to the target: a link planted there, to a file or to a directory, is not projected. A
+/// dummy file stands in for what the links lead to.
+#[test]
+fn a_link_planted_beside_a_credential_is_not_projected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (config, held) = projecting(dir.path(), "key\n");
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::write(elsewhere.join("secret"), "not the account's\n").unwrap();
+    symlink(elsewhere.join("secret"), held.join("z.json")).unwrap();
+    symlink(&elsewhere, held.join("d")).unwrap();
+    let fake = reads_back("", 0);
+    let turn = turned(&fake, &config, &["codex"], Meta::new(), b"");
+    assert_eq!(turn.said.unwrap(), 0);
+    let asked = fake.asked();
+    let written: Vec<String> = asked
+        .iter()
+        .filter(|one| one.script() == WRITE_PRIVATELY)
+        .map(|one| one.argv()[4].clone())
+        .collect();
+    assert_eq!(written, ["/tmp/tmp.S/codex_home/auth.json"]);
+    assert!(
+        !asked
+            .iter()
+            .any(|one| String::from_utf8_lossy(&one.stdin).contains("not the account's"))
+    );
+}
+
+/// Nor is one of Humanize's own stores, put beside a credential by a hard link: the turn fails
+/// rather than carry it, told by device and inode as the cog tells one acting for a program
+/// outside its fence. A dummy file stands in for the store.
+#[test]
+fn a_store_linked_beside_a_credential_is_not_projected() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let store = home.join(".local/share/hmz/secrets.json");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "a dummy store\n").unwrap();
+    let _held = crate::fence::seat::hold(
+        Some(
+            ["HOME", "XDG_RUNTIME_DIR", "TMPDIR"]
+                .map(|name| (name.into(), home.clone().into_os_string()))
+                .to_vec(),
+        ),
+        None,
+    );
+    let (config, held) = projecting(dir.path(), "key\n");
+    fs::hard_link(&store, held.join("z.json")).unwrap();
+    let fake = reads_back("", 0);
+    let said = turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("one of Humanize's own stores"), "{said}");
+    assert!(
+        !fake
+            .asked()
+            .iter()
+            .any(|one| String::from_utf8_lossy(&one.stdin).contains("a dummy store"))
+    );
+}
+
+/// A lent sign-in is written back in the directory it was read from, held since, and never
+/// through a link: not where a directory on the way to it was swapped for a link while the CLI
+/// ran, nor where the sign-in itself was. Dummy files stand in for what the links lead to, each
+/// holding what was sent, as the write-back asks of the original.
+#[test]
+fn a_lent_sign_in_is_written_back_through_no_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let held = creds(dir.path(), SIGNED_IN);
+    fs::create_dir(held.join("sub")).unwrap();
+    fs::write(held.join("sub/token.json"), SIGNED_IN).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    for name in ["token.json", "auth.json"] {
+        fs::write(elsewhere.join(name), SIGNED_IN).unwrap();
+    }
+    let mut config = config("/w");
+    config.projects = vec![("CODEX_HOME".into(), held.to_str().unwrap().into())];
+    let (swapped, there) = (held.clone(), elsewhere.clone());
+    let fake = Fake::new(move |asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            fs::rename(swapped.join("sub"), swapped.join("sub.moved")).unwrap();
+            symlink(&there, swapped.join("sub")).unwrap();
+            fs::remove_file(swapped.join("auth.json")).unwrap();
+            symlink(there.join("auth.json"), swapped.join("auth.json")).unwrap();
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
+            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            READ_BACK => says(0, REFRESHED.as_bytes()),
+            _ => exits(0),
+        }
+    });
+    turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap();
+    for name in ["token.json", "auth.json"] {
+        let now = fs::read_to_string(elsewhere.join(name)).unwrap();
+        assert_eq!(now, SIGNED_IN, "{name}");
+    }
+    assert_eq!(
+        fs::read_to_string(held.join("sub.moved/token.json")).unwrap(),
+        REFRESHED
+    );
+}
+
+/// A credential is carried up to the size of a sign-in and no further, and a refreshed copy is
+/// written back up to that size and no further: a byte more fails the turn, or leaves the
+/// original as it was.
+#[test]
+fn a_sign_in_is_carried_and_written_back_up_to_its_size_and_no_further() {
+    let most = AT_MOST as usize;
+    for (size, carried) in [(most, true), (most + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, _) = projecting(dir.path(), &"k".repeat(size));
+        let fake = reads_back("", 0);
+        let said = turned(&fake, &config, &["codex"], Meta::new(), b"").said;
+        match said {
+            Ok(status) => assert!(carried && status == 0, "{size}"),
+            Err(why) => assert!(
+                !carried && why.to_string().contains("File too large"),
+                "{why}"
+            ),
+        }
+        let sent: Vec<usize> = fake
+            .asked()
+            .iter()
+            .filter(|one| one.argv()[0] != "env" && one.script() == WRITE_PRIVATELY)
+            .map(|one| one.stdin.len())
+            .collect();
+        assert_eq!(sent, if carried { vec![size] } else { vec![] }, "{size}");
+    }
+    let refreshed = |size: usize| {
+        let (head, tail) = (
+            "{\"tokens\": {\"refresh_token\": \"r2\", \"pad\": \"",
+            "\"}}\n",
+        );
+        format!("{head}{}{tail}", "x".repeat(size - head.len() - tail.len()))
+    };
+    for (size, written) in [(most, true), (most + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, held) = projecting(dir.path(), SIGNED_IN);
+        let now = refreshed(size);
+        turned(&reads_back(&now, 0), &config, &["codex"], Meta::new(), b"")
+            .said
+            .unwrap();
+        let after = fs::read_to_string(held.join("auth.json")).unwrap();
+        assert_eq!(
+            after,
+            if written { now } else { SIGNED_IN.into() },
+            "{size}"
+        );
+    }
+}
+
+/// A directory of credentials that cannot be listed fails the turn, as a file that cannot be
+/// read does, rather than looking empty: the account's directory itself, or one in it.
+#[test]
+fn a_directory_of_credentials_that_cannot_be_listed_fails_the_turn() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipped: root lists what it may not read");
+        return;
+    }
+    for unlisted in ["", "sub"] {
+        let dir = tempfile::tempdir().unwrap();
+        let (config, held) = projecting(dir.path(), "key\n");
+        fs::create_dir(held.join("sub")).unwrap();
+        fs::write(held.join("sub/token.json"), "key\n").unwrap();
+        let shut = held.join(unlisted);
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o300)).unwrap();
+        let fake = reads_back("", 0);
+        let said = turned(&fake, &config, &["codex"], Meta::new(), b"").said;
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+        let said = said.unwrap_err().to_string();
+        assert!(
+            said.contains("could not read CODEX_HOME for the target"),
+            "{said}"
+        );
+        assert!(!fake.asked().iter().any(|one| one.argv()[0] == "env"));
+    }
+}
+
+/// The first look at what a turn projects, for the sign-ins it lends, finds them as projecting
+/// reads them, and fails as projecting would where a directory cannot be listed, rather than
+/// finding none.
+#[test]
+fn the_first_look_for_sign_ins_fails_where_a_directory_cannot_be_listed() {
+    if nix::unistd::geteuid().is_root() {
+        eprintln!("skipped: root lists what it may not read");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let held = creds(dir.path(), SIGNED_IN);
+    symlink(held.join("auth.json"), held.join("linked.json")).unwrap();
+    let projects = vec![("CODEX_HOME".to_owned(), held.to_str().unwrap().to_owned())];
+    assert_eq!(
+        refreshing(&projects).unwrap(),
+        BTreeSet::from([held.join("auth.json")])
+    );
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o300)).unwrap();
+    let said = refreshing(&projects).map_err(|why| why.to_string());
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o700)).unwrap();
+    let said = said.unwrap_err();
+    assert!(
+        said.contains("could not read CODEX_HOME for the target"),
+        "{said}"
+    );
+}
+
+/// What a turn told is taken away from the directory it was written in, held since, rather
+/// than by its path: not where a link was put at that directory's name while the CLI ran. A
+/// dummy file of the same name stands in for what the link leads to.
+#[test]
+fn what_a_turn_told_is_taken_away_where_it_was_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut config, _) = projecting(dir.path(), "key\n");
+    let (tell, elsewhere) = (dir.path().join("tell"), dir.path().join("elsewhere"));
+    fs::create_dir(&tell).unwrap();
+    fs::create_dir(&elsewhere).unwrap();
+    config.tell = tell.to_str().unwrap().into();
+    let (swapped, there) = (tell.clone(), elsewhere.clone());
+    let fake = Fake::new(move |asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            let whose = fs::read_dir(&swapped).unwrap().next().unwrap().unwrap();
+            fs::write(there.join(whose.file_name()), "not the turn's").unwrap();
+            fs::rename(&swapped, swapped.with_file_name("tell.moved")).unwrap();
+            symlink(&there, &swapped).unwrap();
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            FIND_PROGRAM => says(0, b"/usr/bin/codex\n"),
+            MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+            _ => exits(0),
+        }
+    });
+    turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap();
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(dir.path().join("tell.moved")).unwrap().count(),
+        0
     );
 }
 
@@ -667,10 +948,14 @@ fn a_fence_the_target_cannot_hold_refuses_the_turn() {
     let said = fenced(&fake, Some(&held), "/home/me").unwrap_err();
     assert_eq!(
         said.to_string(),
-        "[Errno 1] the target cannot fence the CLI: it needs Landlock ABI 4 and seccomp"
+        "[Errno 1] the target cannot fence the CLI: it needs Landlock ABI 4 and seccomp, or a \
+         bwrap that starts there with a network namespace of its own"
     );
     let said = fenced(&fake, Some(&fence(true, &[])), "/home/me").unwrap_err();
-    assert!(said.to_string().ends_with("it needs Landlock"));
+    assert!(
+        said.to_string()
+            .ends_with("it needs Landlock ABI 3 and seccomp, or a bwrap that starts there")
+    );
     // Fencing nothing at all is no fence; carving something out of everything is one.
     assert!(
         fenced(&fake, Some(&fence(true, &["/"])), "/home/me")
@@ -773,7 +1058,7 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         .said
         .unwrap();
     let asked = fake.asked();
-    let built = &asked[2];
+    let built = &asked[3];
     assert_eq!(
         built.argv()[4..],
         [
@@ -788,15 +1073,15 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         ]
     );
     assert_eq!(
-        asked[3].argv()[4..],
+        asked[4].argv()[4..],
         ["/tmp/tmp.S/claude_config_dir/skills/review/SKILL.md", "600"]
     );
-    assert_eq!(asked[3].stdin, b"---\nname: review\n---\n");
+    assert_eq!(asked[4].stdin, b"---\nname: review\n---\n");
     assert_eq!(
-        asked[4].argv()[4..],
+        asked[5].argv()[4..],
         ["/tmp/tmp.S/claude_config_dir/skills/review/run.sh", "700"]
     );
-    let cli = &asked[5];
+    let cli = &asked[6];
     assert!(
         cli.argv()
             .contains(&"CLAUDE_CONFIG_DIR=/tmp/tmp.S/claude_config_dir".to_owned())
@@ -806,16 +1091,16 @@ fn a_virtual_home_is_built_its_skills_carried_and_written_back() {
         cli.argv()
             .contains(&"CLAUDE_SECURE=/home/me/.moved".to_owned())
     );
-    assert_eq!(asked[6].script(), BACK);
+    assert_eq!(asked[7].script(), BACK);
     assert_eq!(
-        asked[6].argv()[4..],
+        asked[7].argv()[4..],
         built.argv()[4..5]
             .iter()
             .cloned()
             .chain(built.argv()[8..].iter().cloned())
             .collect::<Vec<_>>()
     );
-    assert_eq!(asked[7].script(), SWEEP);
+    assert_eq!(asked[8].script(), SWEEP);
 }
 
 #[test]
@@ -840,13 +1125,58 @@ fn a_skill_that_could_not_be_carried_is_left_out_whole() {
     );
     let scripts: Vec<String> = fake.asked().iter().map(Asked::script).collect();
     // One file tried, then the skill swept rather than half there, and the turn goes on.
-    assert_eq!(scripts[3], WRITE_WHOLE);
-    assert_eq!(scripts[4], SWEEP);
+    assert_eq!(scripts[4], WRITE_WHOLE);
+    assert_eq!(scripts[5], SWEEP);
     assert_eq!(
-        fake.asked()[4].argv()[4],
+        fake.asked()[5].argv()[4],
         "/tmp/tmp.S/claude_config_dir/skills/review"
     );
-    assert_eq!(fake.asked()[5].argv()[0], "env");
+    assert_eq!(fake.asked()[6].argv()[0], "env");
+}
+
+/// A skill named by a relative path is read from the turn's own directory, and one that is
+/// there but is no directory fails the turn rather than being left out unsaid.
+#[test]
+fn a_skill_is_found_from_the_turns_directory_and_one_that_is_no_directory_fails_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    skill(dir.path());
+    fs::write(dir.path().join("plain"), "not a directory").unwrap();
+    let _held = crate::fence::seat::hold(None, Some(dir.path().to_path_buf()));
+    let target = || {
+        Fake::new(|asked, _| match asked.argv()[0].as_str() {
+            "env" => exits(0),
+            _ => match asked.script().as_str() {
+                FIND_PROGRAM => says(0, b"/usr/bin/claude\n"),
+                MAKE_SESSION => says(0, b"/tmp/tmp.S"),
+                _ => exits(0),
+            },
+        })
+    };
+    let mut config = config("/w");
+    config.home = Some(virtual_home(Path::new("review"), ""));
+    let fake = target();
+    turned(&fake, &config, &["claude"], Meta::new(), b"")
+        .said
+        .unwrap();
+    let carried: Vec<String> = fake
+        .asked()
+        .iter()
+        .filter(|one| one.argv()[0] != "env" && one.script() == WRITE_WHOLE)
+        .map(|one| one.argv()[4].clone())
+        .collect();
+    assert_eq!(
+        carried,
+        [
+            "/tmp/tmp.S/claude_config_dir/skills/review/SKILL.md",
+            "/tmp/tmp.S/claude_config_dir/skills/review/run.sh"
+        ]
+    );
+    config.home = Some(virtual_home(Path::new("plain"), ""));
+    let said = turned(&target(), &config, &["claude"], Meta::new(), b"")
+        .said
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("could not read the skill review"), "{said}");
 }
 
 // ---------------------------------------------------------------- the turn Python took
@@ -910,8 +1240,7 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         .map(|one| one.as_str().unwrap())
         .collect();
     let environ = meta(fixture["environ"].clone());
-    let refreshing: BTreeSet<PathBuf> =
-        local::refreshing(config.projects.iter().map(|(_, whence)| whence.as_str()));
+    let refreshing: BTreeSet<PathBuf> = refreshing(&config.projects).unwrap();
     let (read, write) = nix::unistd::pipe().unwrap();
     nix::unistd::write(&write, b"from stdin\n").unwrap();
     drop(write);
@@ -932,6 +1261,7 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         environ,
         "/home/me",
         &mut io,
+        None,
     )
     .unwrap();
 
@@ -999,7 +1329,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
             _ => exits(0),
         },
     });
-    let signals = Signals::quiet();
+    let signals = Signals::handed();
     let watched = Watched {
         remote: &fake,
         signals: &signals,
@@ -1029,6 +1359,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
             Meta::new(),
             "/home/me",
             &mut io,
+            None,
         )
     });
     assert_eq!(said.unwrap(), crate::exit::INTERRUPTED);
@@ -1043,7 +1374,7 @@ fn a_turn_given_up_on_from_the_keyboard_is_tidied_and_exits_130() {
 #[test]
 fn a_short_command_given_up_on_is_given_up_on_at_once() {
     let fake = Fake::new(|_, _| Reply::default());
-    let signals = Signals::quiet();
+    let signals = Signals::handed();
     let watched = Watched {
         remote: &fake,
         signals: &signals,
@@ -1081,4 +1412,211 @@ fn a_turn_that_failed_half_way_through_its_credentials_brings_nothing_home() {
             .is_err()
     );
     assert!(!fake.asked().iter().any(|one| one.script() == PACK));
+}
+
+// ---------------------------------------------------------------- target login PATH resolution
+
+#[test]
+fn merge_paths_respects_precedence_and_fallbacks() {
+    let target = TargetPath {
+        inherited: "/custom/inherited:/usr/local/bin:/usr/bin:/bin".into(),
+        login: "/home/u/.nvm/bin:/home/u/.local/bin:/usr/local/bin:/usr/bin:/bin".into(),
+        home: "/home/u".into(),
+    };
+    let merged = merge_paths(
+        &["/relay".into(), "/explicit/path".into()],
+        &["~/tools/bin".into(), "/opt/hpc/bin".into(), "~".into()],
+        &target,
+    );
+    assert_eq!(
+        merged,
+        [
+            "/relay",
+            "/explicit/path",
+            "/home/u/tools/bin",
+            "/opt/hpc/bin",
+            "/home/u",
+            "/custom/inherited",
+            "/home/u/.nvm/bin",
+            "/home/u/.local/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/home/u/.cargo/bin",
+            "/opt/homebrew/bin",
+        ]
+        .join(":")
+    );
+
+    // When login shell probing returns nothing, inherited PATH comes before user/system fallbacks.
+    let no_login = TargetPath {
+        inherited: "/usr/bin:/bin".into(),
+        login: String::new(),
+        home: "/home/u".into(),
+    };
+    assert_eq!(
+        merge_paths(&[], &[], &no_login),
+        "/usr/bin:/bin:/home/u/.local/bin:/home/u/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+    );
+}
+
+#[test]
+fn parse_target_path_accepts_structured_and_plain_outputs() {
+    assert_eq!(
+        parse_target_path("inherited=/usr/bin:/bin\nlogin=/opt/a:/usr/bin\nhome=/home/me\n"),
+        TargetPath {
+            inherited: "/usr/bin:/bin".into(),
+            login: "/opt/a:/usr/bin".into(),
+            home: "/home/me".into(),
+        }
+    );
+    assert_eq!(
+        parse_target_path("/usr/bin:/bin\n"),
+        TargetPath {
+            inherited: "/usr/bin:/bin".into(),
+            login: String::new(),
+            home: String::new(),
+        }
+    );
+}
+
+#[test]
+fn path_of_script_strips_motd_and_reports_a_broken_login_shell() {
+    let dir = tempfile::tempdir().unwrap();
+    let noisy_shell = dir.path().join("noisy-sh");
+    common::write_executable(
+        &noisy_shell,
+        "#!/bin/sh\necho 'Welcome to HPC MOTD'\nexport PATH=\"/opt/nvm/bin:$HOME/.local/bin:/usr/bin:/bin\"\nshift\nexec /bin/sh -c \"$1\"\n",
+    );
+
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", PATH_OF, "humanize"])
+        .env("SHELL", &noisy_shell)
+        .env("HOME", dir.path())
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let parsed = parse_target_path(&String::from_utf8_lossy(&out.stdout));
+    assert_eq!(parsed.inherited, "/usr/bin:/bin");
+    assert_eq!(
+        parsed.login,
+        format!(
+            "/opt/nvm/bin:{}/.local/bin:/usr/bin:/bin",
+            dir.path().display()
+        )
+    );
+    assert_eq!(parsed.home, dir.path().display().to_string());
+
+    // A failed login must reach the caller's fallback and stay out of its success cache.
+    let failing_shell = dir.path().join("bad-sh");
+    common::write_executable(&failing_shell, "#!/bin/sh\necho broken >&2\nexit 1\n");
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", PATH_OF, "humanize"])
+        .env("SHELL", &failing_shell)
+        .env("HOME", dir.path())
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn target_path_probe_caches_success_and_retries_after_failure() {
+    let cache = PathCache::default();
+    let calls = Arc::new(Mutex::new(0usize));
+    let calls_ref = Arc::clone(&calls);
+    let fake = Fake::new(move |asked, _| {
+        let mut count = calls_ref.lock().unwrap();
+        *count += 1;
+        match asked.script().as_str() {
+            PATH_OF if *count == 1 => exits(1),
+            SIMPLE_PATH_OF => says(0, b"inherited=/usr/bin:/bin\nhome=/home/u\n"),
+            PATH_OF => says(
+                0,
+                b"inherited=/usr/bin:/bin\nlogin=/opt/login/bin:/usr/bin:/bin\nhome=/home/u\n",
+            ),
+            _ => exits(0),
+        }
+    });
+    // First probe fails PATH_OF and falls back to SIMPLE_PATH_OF without caching.
+    let first = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(first.login, "");
+    assert_eq!(first.inherited, "/usr/bin:/bin");
+    // Second probe retries PATH_OF, succeeds, and caches.
+    let second = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(second.login, "/opt/login/bin:/usr/bin:/bin");
+    let before_cached = *calls.lock().unwrap();
+    let third = probe_target_path(
+        &fake,
+        "/w",
+        "ssh://box",
+        Some(&cache),
+        Duration::from_secs(60),
+    )
+    .unwrap();
+    assert_eq!(third, second);
+    assert_eq!(*calls.lock().unwrap(), before_cached);
+    // Expired TTL re-probes.
+    let fourth = probe_target_path(&fake, "/w", "ssh://box", Some(&cache), Duration::ZERO).unwrap();
+    assert_eq!(fourth, second);
+    assert_eq!(*calls.lock().unwrap(), before_cached + 1);
+}
+
+#[test]
+fn target_paths_are_passed_to_find_program_and_read_only_under_fence() {
+    let mut fake = Fake::new(|asked, _| {
+        let argv = asked.argv();
+        if argv[0] == "env" {
+            return exits(0);
+        }
+        match argv[2].as_str() {
+            PATH_OF => says(
+                0,
+                b"inherited=/usr/bin:/bin\nlogin=/home/u/.nvm/bin:/usr/bin:/bin\nhome=/home/u\n",
+            ),
+            FIND_PROGRAM => says(0, b"/opt/tools/bin/codex\n"),
+            _ => exits(0),
+        }
+    });
+    fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}}));
+    let mut cfg = config("/w");
+    cfg.target_paths = vec!["~/bin".into(), "/opt/tools/bin".into()];
+    cfg.fence = Some(Fence {
+        write: vec!["/w".into()],
+        online: true,
+        drawn: vec![("/".into(), "read".into()), (".".into(), "write".into())],
+        ..Fence::default()
+    });
+    let turn = turned(&fake, &cfg, &["codex"], Meta::new(), b"");
+    assert_eq!(turn.said.unwrap(), 0);
+    let asked = fake.asked();
+    let find = &asked[1];
+    assert_eq!(find.script(), FIND_PROGRAM);
+    let expected_path = "/home/u/bin:/opt/tools/bin:/home/u/.nvm/bin:/usr/bin:/bin:/home/u/.local/bin:/home/u/.cargo/bin:/opt/homebrew/bin:/usr/local/bin";
+    assert_eq!(find.argv()[4], expected_path);
+    assert_eq!(find.argv()[5], "codex");
+    let cli = asked.last().unwrap();
+    assert!(cli.argv().contains(&format!("PATH={expected_path}")));
+    let fence = cli.request["fence"].as_object().unwrap();
+    let rules = fence["rules"].as_array().unwrap();
+    assert!(rules.contains(&json!(["/home/u/bin", "read"])));
+    assert!(rules.contains(&json!(["/opt/tools/bin", "read"])));
+    let write = fence["write"].as_array().unwrap();
+    assert!(!write.contains(&json!("/home/u/bin")));
+    assert!(!write.contains(&json!("/opt/tools/bin")));
 }

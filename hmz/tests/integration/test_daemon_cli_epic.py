@@ -1,4 +1,4 @@
-"""`hmz epic` and `hmz hosts`, asked of a real daemon: an epic started, steered and closed."""
+"""`hmz epic` and `hmz host`, asked of a real daemon: an epic started, steered and closed."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def test_an_epic_is_started_answered_and_runs_to_its_end(
         "the thing",
     )
     assert status["pending"][0]["role"] == "planner"
-    (host,) = _json(capsys, "hosts", "list", "--running")["hosts"]
+    (host,) = _json(capsys, "host", "list", "--running")["hosts"]
     assert (host["workspace"], host["asking"]) == (started["workspace"], ["1:q1"])
 
     assert cli.main(["epic", "answer", "plan A"]) == 0
@@ -171,13 +171,13 @@ def test_a_role_another_frontend_claims_is_released_and_then_answered(
 def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _json(capsys, "hosts", "list") == {"hosts": []}
+    assert _json(capsys, "host", "list") == {"hosts": []}
     assert cli.main(["epic", "status"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
 
     started = _json(capsys, "epic", "start", "./waits", "wait", *BUDGET)
     assert until(lambda: _json(capsys, "epic", "status").get("state") == "running")
-    (host,) = _json(capsys, "hosts", "list")["hosts"]
+    (host,) = _json(capsys, "host", "list")["hosts"]
     assert (host["workspace"], host["slot"], host["kind"], host["flow"]) == (
         started["workspace"],
         "",
@@ -185,85 +185,9 @@ def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
         "./waits",
     )
 
-    assert cli.main(["hosts", "stop"]) == 0
-    assert until(lambda: _json(capsys, "hosts", "list") == {"hosts": []})
-    assert cli.main(["hosts", "stop"]) == 1
-
-
-#: Asks its one question behind a face.
-FACED = """
-from hmz.flows import AgentCollection, EnvCollection, Face, FlowParams, LocalEnv, Outworlder, flow
-
-
-class Agents(AgentCollection):
-    picker: Outworlder
-
-
-class Envs(EnvCollection):
-    workspace: LocalEnv
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams, name="faced")
-async def faced(task, *, agents, envs, params, ctx):
-    picking = await agents["picker"].spawn(face=Face.html("<p>pick one</p>", title="Pick"))
-    await agents["picker"].run("which?", session=picking)
-"""
-
-
-def test_a_face_is_printed_and_a_host_opened_detached_and_quit(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    written(workspace, "faced", FACED)
-    at = str(workspace.resolve())
-
-    # Opened with nothing attached to it, and found there by whatever asks next.
-    opened = _json(capsys, "hosts", "open")
-    assert (opened["workspace"], opened["slot"], opened["kind"]) == (at, "", "host")
-    assert [one["pid"] for one in _json(capsys, "hosts", "list")["hosts"]] == [
-        opened["pid"]
-    ]
-    assert _json(capsys, "hosts", "open")["pid"] == opened["pid"]
-    assert _json(capsys, "epic", "status")["attached"] == 0
-
-    assert cli.main(["epic", "start", "./faced", "pick", *BUDGET]) == 0
-    assert until(lambda: _asking(capsys) == ["q1"])
-    capsys.readouterr()
-    assert cli.main(["epic", "face", "q1"]) == 0
-    assert capsys.readouterr().out == "<p>pick one</p>"
-    assert _json(capsys, "epic", "face", "q1") == {
-        "question": "q1",
-        "title": "Pick",
-        "html": "<p>pick one</p>",
-    }
-    assert _json(capsys, "epic", "face", "q7") == {
-        "error": {"code": 404, "message": "Question q7 is not waiting."}
-    }
-
-    # A frontend following it is let go, and the epic goes on asking.
-    holder = subprocess.Popen(
-        [sys.executable, "-m", "hmz", "epic", "attach", "--json"],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert until(lambda: _json(capsys, "epic", "status")["attached"] == 1)
-        assert _json(capsys, "hosts", "detach") == {
-            "workspace": at,
-            "slot": "",
-            "let_go": 1,
-        }
-        told = [
-            json.loads(line) for line in holder.communicate(timeout=30)[0].splitlines()
-        ]
-    finally:
-        holder.kill()
-    assert (told[-1]["type"], told[-1]["why"]) == ("gone", "let go")
-    assert _asking(capsys) == ["q1"]
-
-    assert _json(capsys, "epic", "quit") == {"workspace": at, "slot": ""}
-    assert until(lambda: _json(capsys, "hosts", "list") == {"hosts": []})
-    assert cli.main(["epic", "quit"]) == 1
-    assert "no runs are held in" in capsys.readouterr().err
+    assert cli.main(["host", "stop"]) == 0
+    assert until(lambda: _json(capsys, "host", "list") == {"hosts": []})
+    assert cli.main(["host", "stop"]) == 1
 
 
 def test_what_cannot_start_is_refused_in_the_daemons_words(
@@ -272,7 +196,7 @@ def test_what_cannot_start_is_refused_in_the_daemons_words(
     # No host is held yet, and steering one does not start it.
     assert cli.main(["epic", "stop"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
-    assert _json(capsys, "hosts", "list") == {"hosts": []}
+    assert _json(capsys, "host", "list") == {"hosts": []}
 
     assert cli.main(["epic", "start", "./waits", "wait", "--away"]) == 1
     assert "requires a budget" in capsys.readouterr().err

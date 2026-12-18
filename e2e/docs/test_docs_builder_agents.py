@@ -1,7 +1,7 @@
 """The pictures of `docs/builder/agents.md`: what a flow's agent roles come to where it is run.
 
 The flow is the page's own, as the page prints it: a coder role declared with a mixin, and a
-reviewer nobody has to give. It is run with `hmz exec`, refused on a harness that cannot fill
+reviewer nobody has to give. It is run with `hmz run`, refused on a harness that cannot fill
 the coder's role, and set up in the app and in the terminal. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_builder_agents.py`.
 """
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import on, shows
 
@@ -117,14 +117,14 @@ def _own(world: World, source: str = _CAREFUL) -> None:
     """Puts the flow among the project's own, as `@local/careful`."""
     flow = world.workspace / ".hmz" / "flows" / "careful"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source.lstrip())
+    write_flow(flow, source.lstrip())
 
 
 def _exec(*agents: str) -> list[str]:
     given = [word for agent in agents for word in ("-a", agent)]
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/careful",
         *given,
@@ -157,7 +157,7 @@ def test_the_app_asks_for_an_agent_per_role(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         picker.click()
         page.get_by_text("@local/careful", exact=True).click()
@@ -169,12 +169,12 @@ def test_the_app_asks_for_an_agent_per_role(world: World) -> None:
 
 
 async def test_the_terminal_asks_for_an_agent_per_role(world: World) -> None:
-    from hmz.tui.flows import Flows
+    from hmz.tui.flows.menu import Flows
 
     _own(world)
     async with world.tui() as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow careful", "enter")
+        await pilot.press(*"/flow @local/careful", "enter")
         await on(pilot, Flows)
         await shows(pilot, "reviewer")
         await pilot.pause(0.5)

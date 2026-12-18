@@ -80,36 +80,38 @@ Press <kbd>ctrl+o</kbd> and then <kbd>4</kbd> to open **Side questions** beside 
 
 ## From the command line
 
-`hmz btw` asks side questions without opening the app or the terminal interface. It prints the answer and exits, so scripts and agents can use it.
+`hmz aside` asks side questions without opening the app or the terminal interface. It prints the answer and exits, so scripts and agents can use it.
 
 Beside a chat, name the chat. Its newest conversation answers:
 
 ```sh
-hmz btw ask "What are you changing right now?" --chat 20261117T100000-ab12cd
+hmz aside ask "What are you changing right now?" --chat 20261117T100000-ab12cd
 ```
 
-Beside an epic, pick the conversation with `--to`. `hmz btw sessions` lists the ones you can ask:
+Beside an epic, pick the conversation with `--to`. `hmz aside sessions` lists the ones you can ask:
 
 ```sh
-hmz btw sessions --epic 20261117T100000.000Z-ab12cd
-hmz btw ask "Why did the tests fail?" --to Ada/1 --epic 20261117T100000.000Z-ab12cd
+hmz aside sessions --epic 20261117T100000.000Z-ab12cd
+hmz aside ask "Why did the tests fail?" --to Ada/1 --epic 20261117T100000.000Z-ab12cd
 ```
 
 Without `--epic` or `--chat`, the question is about the epic in view in the folder you run the command in. Use `-w` to name another workspace.
 
-The first question opens a side conversation and prints its name on standard error. Pass that name as `--aside` to ask a follow-up that can refer to earlier answers:
+The first question opens a side conversation and prints its name on standard error. Pass that name as `--aside`, with the same `--epic` or `--chat`, to ask a follow-up that can refer to earlier answers:
 
 ```sh
-hmz btw ask "And after that?" --aside 3f9c2a1b
+hmz aside ask "And after that?" --aside 3f9c2a1b --epic 20261117T100000.000Z-ab12cd
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz btw list` | Lists the side conversations that are open. |
-| `hmz btw show ASIDE` | Prints every question and answer of one. |
-| `hmz btw leave ASIDE` | Closes one. `hmz btw leave --all` closes every one in the workspace. |
+| `hmz aside list` | Lists the side conversations that are open. |
+| `hmz aside show ASIDE` | Prints every question and answer of one. |
+| `hmz aside leave ASIDE` | Closes one. `hmz aside leave --all` closes every one in the workspace. |
 
-These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz btw](/reference/cli#hmz-btw).
+`list` and `show` take the same `--epic` or `--chat` as the question; without them, they are about the epic in view in the folder.
+
+These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz aside](/reference/cli#hmz-aside).
 
 ## What the copy knows and can do
 

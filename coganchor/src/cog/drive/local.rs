@@ -1,22 +1,35 @@
 //! What a native turn does on this machine: finding the files it carries, telling a sign-in
 //! that refreshes itself, and writing one back whole.
 //!
-//! `refreshes`/`refreshing` are `hmz.coganchor._lending`'s, `writes` is
+//! A fenced program may write where an account keeps its credentials, so what a turn carries
+//! is reached from a directory held open ([`Source`]) through no link, and a sign-in is written
+//! back in the directory it was read from, held since: a link put in the way fails rather than
+//! leads elsewhere.
+//!
+//! `refreshes` is `hmz.coganchor._lending`'s, `writes` is
 //! `hmz.atomic.writes`, and `normpath`/`join` are `posixpath`'s. Unit 12's
 //! `lending` declares only `lent`, so the rest of `_lending` lives here until it says more.
 
-use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use nix::errno::Errno;
+use nix::fcntl::{AtFlags, OFlag, openat, renameat};
+use nix::sys::stat::{Mode, fstat, fstatat};
+use nix::unistd::{UnlinkatFlags, unlinkat};
+
+use crate::beneath::{Root, Stat, entries, passing};
+use crate::fence::{Fence, Outside};
 use crate::proto::json;
 
-/// How much of a file is read to ask whether it is a sign-in (`_lending._AT_MOST`).
-const AT_MOST: u64 = 1 << 20;
+/// How large a credential carried to the target may be, which is as much of a file as is read
+/// to ask whether it is a sign-in (`_lending._AT_MOST`): a token is hundreds of bytes.
+pub(super) const AT_MOST: u64 = 1 << 20;
 
 /// `posixpath.normpath`.
 pub(super) fn normpath(path: &str) -> String {
@@ -90,36 +103,171 @@ pub(super) fn relpath(path: &str, start: &str) -> String {
     }
 }
 
-/// Every file under `root`, as `sorted(p for p in Path(root).rglob("*") if p.is_file())`
-/// finds them: directories not followed through a link, a link to a file counted, in the order
-/// of their parts. Each comes with its parts under `root`, spelled as the wire spells them.
-pub(super) fn files(root: &str) -> Vec<(PathBuf, Vec<String>)> {
-    let mut found = Vec::new();
-    walk(Path::new(&normpath(root)), &mut Vec::new(), &mut found);
-    found.sort_by(|(_, one), (_, other)| one.cmp(other));
-    found
-        .into_iter()
-        .map(|(path, parts)| {
-            let spelled = parts.iter().map(|part| json::from_os(part)).collect();
-            (path, spelled)
-        })
-        .collect()
+/// A directory whose files a native turn carries to the target, an account's credentials or a
+/// flow's skill, held open as this machine reaches it: its path is Humanize's own setting. What
+/// is beneath it is reached from it through no link and read only as a regular file, never one
+/// of Humanize's stores, as the cog reads for a program outside a fence whose only grant is
+/// this directory ([`Outside`]).
+pub(super) struct Source {
+    root: Root,
+    outside: Outside,
 }
 
-fn walk(at: &Path, under: &mut Vec<OsString>, found: &mut Vec<(PathBuf, Vec<OsString>)>) {
-    let Ok(entries) = fs::read_dir(at) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        under.push(entry.file_name());
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => walk(&path, under, found),
-            Ok(_) if path.is_file() => found.push((path, under.clone())),
-            _ => {}
-        }
-        under.pop();
+/// One file of a [`Source`] as it was read.
+pub(super) struct Carried {
+    /// The directory it is in, held open since.
+    pub(super) dir: OwnedFd,
+    /// Its name there.
+    pub(super) name: OsString,
+    /// What it held.
+    pub(super) said: Vec<u8>,
+    /// Its permission bits.
+    pub(super) mode: u32,
+}
+
+impl Source {
+    /// The directory at `path`, held, a relative `path` taken from the turn's directory; None
+    /// where nothing is there, which has nothing to carry.
+    pub(super) fn at(path: &str) -> io::Result<Option<Source>> {
+        let named = if path.starts_with('/') {
+            normpath(path)
+        } else {
+            let here = json::from_os(crate::fence::seat::current_dir()?.as_os_str());
+            normpath(&join(&here, path))
+        };
+        let root = match Root::reach(Path::new(&named)) {
+            Ok(root) => root,
+            Err(why) if why.raw_os_error() == Some(libc::ENOENT) => return Ok(None),
+            Err(why) => return Err(why),
+        };
+        let outside = Outside::of(&Fence {
+            read: vec![named],
+            ..Fence::default()
+        })?;
+        Ok(Some(Source { root, outside }))
     }
+
+    /// Where `parts` beneath it are, as its path names it.
+    pub(super) fn path(&self, parts: &[String]) -> PathBuf {
+        let mut at = self.root.named().to_path_buf();
+        at.extend(parts);
+        at
+    }
+
+    /// Every regular file beneath it, as `sorted(p for p in Path(root).rglob("*") if
+    /// p.is_file())` finds them but for links, which are neither followed nor counted: in the
+    /// order of their parts, each as its parts beneath it, spelled as the wire spells them.
+    /// Refused where a directory beneath it cannot be listed or entered.
+    pub(super) fn files(&self) -> io::Result<Vec<Vec<String>>> {
+        let mut found = Vec::new();
+        walk(self.root.fd(), &mut Vec::new(), &mut found)?;
+        found.sort();
+        Ok(found
+            .into_iter()
+            .map(|parts| parts.iter().map(|part| json::from_os(part)).collect())
+            .collect())
+    }
+
+    /// The file at `parts` beneath it, read whole, of at most `most` bytes where that is given:
+    /// refused where a name on the way or the file itself is a link (`ELOOP`), where it is not a
+    /// regular file or is larger, and where it is one of Humanize's stores.
+    pub(super) fn read(&self, parts: &[String], most: Option<u64>) -> io::Result<Carried> {
+        let Some((name, upper)) = parts.split_last() else {
+            return Err(Errno::EINVAL.into());
+        };
+        let dir = self.root.unlinked(&upper.join("/"), &|_, _| false)?;
+        let name = json::to_os(name);
+        let at = json::from_os(self.path(parts).as_os_str());
+        let (said, mode) = read_in(&dir, &name, most, |file| {
+            self.outside
+                .allows(&at, &[dir.as_fd(), file.as_fd()], false)
+        })?;
+        Ok(Carried {
+            dir,
+            name,
+            said,
+            mode,
+        })
+    }
+}
+
+/// Each regular file beneath the directory `dir` holds, as its parts after `under`: a directory
+/// is entered through no link, and a link is neither followed nor counted. An entry gone as it
+/// is looked at is passed over; any other failure to list or enter one fails the walk.
+fn walk(
+    dir: &OwnedFd,
+    under: &mut Vec<OsString>,
+    found: &mut Vec<Vec<OsString>>,
+) -> io::Result<()> {
+    for name in entries(dir)? {
+        let name = name?;
+        let seen = match fstatat(dir, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW) {
+            Ok(seen) => Stat(seen),
+            Err(Errno::ENOENT) => continue,
+            Err(errno) => return Err(errno.into()),
+        };
+        if seen.is_dir() {
+            let inner = match openat(dir, name.as_os_str(), passing(), Mode::empty()) {
+                Ok(inner) => inner,
+                Err(Errno::ENOENT) => continue,
+                Err(errno) => return Err(errno.into()),
+            };
+            under.push(name);
+            walk(&inner, under, found)?;
+            under.pop();
+        } else if seen.is_file() {
+            under.push(name);
+            found.push(under.clone());
+            under.pop();
+        }
+    }
+    Ok(())
+}
+
+/// The file `name` in the directory `dir` holds, opened through no link: refused (`ELOOP`)
+/// where it is a link, and where it is not a regular file.
+pub(super) fn regular(dir: &OwnedFd, name: &OsStr) -> io::Result<(fs::File, Stat)> {
+    let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+    let file = fs::File::from(openat(dir, name, flags, Mode::empty())?);
+    let seen = Stat(fstat(&file)?);
+    if !seen.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    Ok((file, seen))
+}
+
+/// What the regular file `name` in the directory `dir` holds ([`regular`]), read whole once
+/// `may` lets it be read, asked with the file open, and its permission bits: refused
+/// (`EFBIG`) where it holds more than `most` bytes, where that is given.
+pub(super) fn read_in(
+    dir: &OwnedFd,
+    name: &OsStr,
+    most: Option<u64>,
+    may: impl FnOnce(&fs::File) -> bool,
+) -> io::Result<(Vec<u8>, u32)> {
+    let (file, seen) = regular(dir, name)?;
+    if !may(&file) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "one of Humanize's own stores",
+        ));
+    }
+    let mut said = Vec::new();
+    match most {
+        Some(most) => {
+            file.take(most + 1).read_to_end(&mut said)?;
+            if said.len() as u64 > most {
+                return Err(Errno::EFBIG.into());
+            }
+        }
+        None => {
+            (&file).read_to_end(&mut said)?;
+        }
+    }
+    Ok((said, seen.mode() & 0o7777))
 }
 
 /// Whether some bytes hold a refresh token, in any spelling `_lending.REFRESHES` knows:
@@ -149,94 +297,65 @@ pub(super) fn refreshes(said: &[u8]) -> bool {
     })
 }
 
-/// Whether a file is a sign-in that refreshes itself (`_lending.refreshes`).
-fn refreshes_file(path: &Path) -> bool {
-    let mut said = Vec::new();
-    match fs::File::open(path) {
-        Ok(file) => file.take(AT_MOST).read_to_end(&mut said).is_ok() && refreshes(&said),
-        Err(_) => false,
-    }
-}
-
-/// The sign-ins that refresh themselves among some credential paths, each a file or a
-/// directory of them (`_lending.refreshing`, looking inside): `os.walk`'s files, which is
-/// every entry that is not a directory once links are followed.
-pub(super) fn refreshing<'a>(roots: impl IntoIterator<Item = &'a str>) -> BTreeSet<PathBuf> {
-    let mut found = BTreeSet::new();
-    for root in roots {
-        let root = PathBuf::from(normpath(root));
-        if root.is_file() {
-            if refreshes_file(&root) {
-                found.insert(root);
-            }
-            continue;
-        }
-        let mut pending = vec![root];
-        while let Some(at) = pending.pop() {
-            let Ok(entries) = fs::read_dir(&at) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                        pending.push(path);
-                    }
-                } else if refreshes_file(&path) {
-                    found.insert(path);
-                }
-            }
-        }
-    }
-    found
-}
-
 /// Whether some bytes are a whole JSON document, as every sign-in file of these CLIs is
 /// (`anchor._json`).
 pub(super) fn is_json(said: &[u8]) -> bool {
     serde_json::from_slice::<serde_json::Value>(said).is_ok()
 }
 
-/// Replaces a file with `said`, whole and on disk before it is moved into place, keeping the
-/// mode it had, or giving one not there yet what the umask leaves of `0666`
-/// (`atomic.writes`, mode None).
-pub(super) fn writes(at: &Path, said: &[u8]) -> io::Result<()> {
-    let keeps = match fs::metadata(at) {
-        Ok(found) => Some(found.permissions().mode() & 0o7777),
-        Err(why) if why.kind() == io::ErrorKind::NotFound => None,
-        Err(why) => return Err(why),
-    };
-    let name = at.file_name().map(OsStrExt::as_bytes).unwrap_or_default();
-    let (beside, mut file) = loop {
-        let mut called = b".".to_vec();
-        called.extend_from_slice(name);
-        called.extend_from_slice(
-            format!(".{}.new", hex::encode(rand::random::<[u8; 8]>())).as_bytes(),
-        );
-        let beside = at.with_file_name(std::ffi::OsStr::from_bytes(&called));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(if keeps.is_none() { 0o666 } else { 0o600 })
-            .open(&beside)
-        {
-            Ok(file) => break (beside, file),
-            Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(why) => return Err(why),
+/// Puts an entry in place at `name` in the directory `dir` holds, never through a link: `make`
+/// makes it whole under the name it is given, `.hmz.<16 hex>.new` in that directory (failing
+/// with `EEXIST` where that name is taken, for another to be tried), and it is renamed over
+/// `name`, which replaces what is there rather than follows it. Where anything fails, what was
+/// at `name` is left as it was and nothing is left beside it. Answers the name it was made
+/// under, which a rename over another name of the same file leaves where it was.
+pub(super) fn placed(
+    dir: &OwnedFd,
+    name: &OsStr,
+    make: impl Fn(&OsStr) -> io::Result<()>,
+) -> io::Result<OsString> {
+    let beside = loop {
+        let beside = OsString::from(format!(
+            ".hmz.{}.new",
+            hex::encode(rand::random::<[u8; 8]>())
+        ));
+        match make(&beside) {
+            Ok(()) => break beside,
+            Err(why) if why.raw_os_error() == Some(libc::EEXIST) => continue,
+            Err(why) => {
+                let _ = unlinkat(dir, beside.as_os_str(), UnlinkatFlags::NoRemoveDir);
+                return Err(why);
+            }
         }
     };
-    let written = (|| {
+    if let Err(errno) = renameat(dir, beside.as_os_str(), dir, name) {
+        let _ = unlinkat(dir, beside.as_os_str(), UnlinkatFlags::NoRemoveDir);
+        return Err(errno.into());
+    }
+    Ok(beside)
+}
+
+/// Replaces the file `name` in the directory `dir` holds with `said`, whole and on disk before
+/// it is moved into place ([`placed`]), with the permission bits `keeps` where given and
+/// otherwise what the umask leaves of `0666` (`atomic.writes`).
+pub(super) fn writes(
+    dir: &OwnedFd,
+    name: &OsStr,
+    said: &[u8],
+    keeps: Option<u32>,
+) -> io::Result<()> {
+    let flags =
+        OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+    let mode = Mode::from_bits_truncate(if keeps.is_none() { 0o666 } else { 0o600 });
+    placed(dir, name, |beside| {
+        let mut file = fs::File::from(openat(dir, beside, flags, mode)?);
         if let Some(mode) = keeps {
             file.set_permissions(fs::Permissions::from_mode(mode))?;
         }
         file.write_all(said)?;
-        file.sync_all()?;
-        fs::rename(&beside, at)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&beside);
-    }
-    written
+        file.sync_all()
+    })
+    .map(drop)
 }
 
 /// The path with every link on the way resolved, as far as there is anything to resolve
@@ -346,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn files_are_found_as_rglob_finds_them() {
+    fn files_are_found_as_rglob_finds_them_but_for_links() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join("a")).unwrap();
@@ -356,20 +475,12 @@ mod tests {
         fs::write(root.join("elsewhere/y"), "").unwrap();
         std::os::unix::fs::symlink(root.join("a/x"), root.join("linked")).unwrap();
         std::os::unix::fs::symlink(root.join("elsewhere"), root.join("z")).unwrap();
-        let found: Vec<Vec<String>> = files(root.to_str().unwrap())
-            .into_iter()
-            .map(|(_, parts)| parts)
-            .collect();
+        let source = Source::at(root.to_str().unwrap()).unwrap().unwrap();
         assert_eq!(
-            found,
-            [
-                vec!["a", "x"],
-                vec!["a-b"],
-                vec!["elsewhere", "y"],
-                vec!["linked"],
-            ]
+            source.files().unwrap(),
+            [vec!["a", "x"], vec!["a-b"], vec!["elsewhere", "y"]]
         );
-        assert!(files("/no/such/place").is_empty());
+        assert!(Source::at("/no/such/place").unwrap().is_none());
     }
 
     #[test]
@@ -377,8 +488,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let at = dir.path().join("auth.json");
         fs::write(&at, "old").unwrap();
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o600)).unwrap();
-        writes(&at, b"new").unwrap();
+        let held = fs::File::open(dir.path()).unwrap().into();
+        writes(&held, OsStr::new("auth.json"), b"new", Some(0o600)).unwrap();
         assert_eq!(fs::read(&at).unwrap(), b"new");
         assert_eq!(
             fs::metadata(&at).unwrap().permissions().mode() & 0o777,

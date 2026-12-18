@@ -26,7 +26,10 @@ pub struct AnchorConfig {
     pub local_paths: Vec<String>,
     pub local_execs: Vec<String>,
     pub private: Vec<String>,
+    /// `--redirect`: answered with the file itself, always.
     pub redirects: Vec<(String, String)>,
+    /// `--map`: credentials, a read of which may be answered with a copy.
+    pub maps: Vec<(String, String)>,
     pub net_remote: bool,
     pub net_allow: Vec<String>,
     pub force: bool,
@@ -40,7 +43,20 @@ pub struct AnchorConfig {
     pub fence: Option<Fence>,
     /// Directories put first on the agent's `PATH`, where it runs.
     pub paths: Vec<String>,
+    /// Directories put ahead of the target's resolved `PATH` for `--native` (read-only under fence).
+    pub target_paths: Vec<String>,
+    /// A native turn's callbacks, carried from the target by a relay there.
+    pub relayed: Option<Relayed>,
     pub command: Vec<OsString>,
+}
+
+/// What a native turn's relay on the target carries its callbacks to: what serves them here,
+/// and what the turn's directory there holds.
+#[derive(Clone, Debug)]
+pub struct Relayed {
+    pub callbacks: crate::cog::callbacks::Callbacks,
+    pub clis: Vec<String>,
+    pub preload: Option<String>,
 }
 
 /// Why a command line gives no settings.
@@ -70,15 +86,17 @@ impl AnchorConfig {
             .map(Virtual::loads)
             .transpose()
             .map_err(Refusal::Usage)?;
+        // An open fence holds nothing, so it needs nothing to put it up: it is as none.
         let fence = given(&args.fence)
             .map(Fence::loads)
             .transpose()
-            .map_err(Refusal::Usage)?;
+            .map_err(Refusal::Usage)?
+            .filter(|fence| !fence.open());
         let target = Target::parse(&args.target).map_err(Refusal::Usage)?;
         // `os.path.abspath(self.workspace or os.getcwd())`: this directory only where needed.
         let workspace = match given(&args.workspace) {
             Some(workspace) => abspath(workspace),
-            None => std::env::current_dir().map(|cwd| normpath(&cwd.to_string_lossy())),
+            None => crate::fence::seat::current_dir().map(|cwd| normpath(&cwd.to_string_lossy())),
         }
         .map_err(|why| Refusal::Failed(os_said(&why, None)))?;
         let config = AnchorConfig {
@@ -92,6 +110,7 @@ impl AnchorConfig {
             local_execs: args.local_execs.clone(),
             private: args.private.clone(),
             redirects: args.redirects.iter().map(|said| pair(said)).collect(),
+            maps: args.maps.iter().map(|said| pair(said)).collect(),
             net_remote: args.net == "remote",
             net_allow: args.net_allow.clone(),
             force: args.force,
@@ -104,6 +123,8 @@ impl AnchorConfig {
             installs: args.installs.clone(),
             fence,
             paths: args.paths.clone(),
+            target_paths: args.target_paths.clone(),
+            relayed: None,
             command: args.command.clone(),
         };
         let harness = config.harnessed().map_err(Refusal::Usage)?;
@@ -173,14 +194,16 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
             py_repr(net)
         ));
     }
-    for (named, instead) in &config.redirects {
-        // Absolute both ways: what the agent names is resolved before it is looked up, and a
-        // relative answer would be read against wherever the turn happens to be.
-        if !named.starts_with('/') || !instead.starts_with('/') {
-            return Err(format!(
-                "unsupported redirect {}; expected two absolute paths",
-                py_repr(&format!("{named}={instead}"))
-            ));
+    for (kind, held) in [("redirect", &config.redirects), ("map", &config.maps)] {
+        for (named, instead) in held {
+            // Absolute both ways: what the agent names is resolved before it is looked up, and
+            // a relative answer would be read against wherever the turn happens to be.
+            if !named.starts_with('/') || !instead.starts_with('/') {
+                return Err(format!(
+                    "unsupported {kind} {}; expected two absolute paths",
+                    py_repr(&format!("{named}={instead}"))
+                ));
+            }
         }
     }
     for name in &config.hushes {
@@ -204,11 +227,23 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
         && !fence.open()
     {
         fenceable(fence, &harness.scheme, config.net_remote || net == "remote")?;
+        if config.home.is_some() && !config.native {
+            return Err(HOMED_AND_FENCED.into());
+        }
     }
     for dir in &config.paths {
         if !dir.starts_with('/') || dir.contains(':') {
             return Err(format!(
                 "unsupported path {}; expected an absolute path without a colon",
+                py_repr(dir)
+            ));
+        }
+    }
+    for dir in &config.target_paths {
+        let valid_root = dir.starts_with('/') || dir == "~" || dir.starts_with("~/");
+        if !valid_root || dir.contains([':', '\n', '\r', '\0']) {
+            return Err(format!(
+                "unsupported target-path {}; expected an absolute or ~/ path without a colon",
                 py_repr(dir)
             ));
         }
@@ -237,6 +272,12 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
     }
     Ok(())
 }
+
+/// What a supervised turn given both a virtual home and a fence is refused with: its home is
+/// built and written back on this machine outside the fence, which could not judge it there.
+/// A native turn's, built on the target, is held to the fence the CLI is.
+pub const HOMED_AND_FENCED: &str = "a supervised turn's virtual home is built and written back \
+     outside its fence, so --home and --fence are not taken together";
 
 /// `AnchorConfig._fenceable` (anchor.py:348-371): a fence this session could not hold.
 fn fenceable(fence: &Fence, harness: &str, net_remote: bool) -> Result<(), String> {
@@ -281,7 +322,7 @@ pub fn abspath(path: &str) -> io::Result<String> {
     if path.starts_with('/') {
         return Ok(normpath(path));
     }
-    let cwd = std::env::current_dir()?;
+    let cwd = crate::fence::seat::current_dir()?;
     Ok(abspath_from(path, &cwd.to_string_lossy()))
 }
 
@@ -395,6 +436,7 @@ mod tests {
             local_execs: Vec::new(),
             private: Vec::new(),
             redirects: Vec::new(),
+            maps: Vec::new(),
             net_remote: false,
             net_allow: Vec::new(),
             force: false,
@@ -407,6 +449,8 @@ mod tests {
             installs: String::new(),
             fence: None,
             paths: Vec::new(),
+            target_paths: Vec::new(),
+            relayed: None,
             command: Vec::new(),
         }
     }
@@ -685,7 +729,7 @@ mod tests {
             #[command(flatten)]
             cog: CogArgs,
         }
-        let mut line = vec!["cog", "--control", "stdio"];
+        let mut line = vec!["cog"];
         line.extend_from_slice(argv);
         Line::try_parse_from(line).unwrap().cog
     }
@@ -707,15 +751,62 @@ mod tests {
         assert_eq!(config.redirects, vec![("/a".into(), "/b=c".into())]);
         assert_eq!(config.workspace, "/w/x");
         assert_eq!(config.command, ["claude", "--model", "opus"]);
+        // An open fence holds nothing, and asks nothing of the machine.
+        let open = AnchorConfig::from_args(&args(&[r#"--fence={"write":["/"]}"#, "claude"]));
+        assert!(open.unwrap().fence.is_none());
         for bad in [
             "--redirect=relative=/b",
+            "--map=/a=relative",
             "--hush=A=B",
             "--project=NAME=relative",
             "--tell=relative",
+            "--target-path=relative",
+            "--target-path=/a:/b",
             "--target=nonsense://x",
             "--harness=nowhere",
         ] {
             AnchorConfig::from_args(&args(&[bad, "claude"])).unwrap_err();
         }
+        // A supervised turn takes a virtual home or a fence, never both; a native one both.
+        let fence = Fence::of(
+            &[
+                ("/".to_owned(), "read".to_owned()),
+                (".".to_owned(), "write".to_owned()),
+            ],
+            true,
+            "/w",
+            "/h",
+            "",
+            &[],
+            &[],
+            &[],
+        )
+        .unwrap()
+        .dumps();
+        let home = r#"--home={"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
+        let fenced = format!("--fence={fence}");
+        let both = AnchorConfig::from_args(&args(&[home, &fenced, "claude"]));
+        assert_eq!(both.unwrap_err(), HOMED_AND_FENCED);
+        AnchorConfig::from_args(&args(&[
+            "--target=ssh://box",
+            "--native",
+            home,
+            &fenced,
+            "claude",
+        ]))
+        .unwrap();
+        AnchorConfig::from_args(&args(&[home, "claude"])).unwrap();
+        let with_target_paths = AnchorConfig::from_args(&args(&[
+            "--target=ssh://box",
+            "--native",
+            "--target-path=~/bin",
+            "--target-path=/opt/tools/bin",
+            "claude",
+        ]))
+        .unwrap();
+        assert_eq!(
+            with_target_paths.target_paths,
+            vec!["~/bin".to_owned(), "/opt/tools/bin".to_owned()]
+        );
     }
 }

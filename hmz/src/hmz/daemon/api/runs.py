@@ -5,9 +5,10 @@ which flow, on what, with which agents, how it ended and what it spent, the tree
 called and the sessions it opened -- and, read back out of the logs those sessions kept, what
 each of them said and did -- of every workspace, since the daemon holds every workspace's
 epics. An epic is also carried away whole as an archive (`runs.bundle`, read through
-`files.read`) and read back in from one (`runs.import`). A chat is no epic, and is read by
-`chat.*` (:mod:`hmz.daemon.api.chats`); one an earlier hmz recorded as an epic is moved among
-the chats as the daemon starts, and is no epic here before it is.
+`files.read`) and read back in from one (`runs.import`), and what its sessions did is
+gathered into a Chrome trace a client reads the same way (`runs.traced`). A chat is no epic,
+and is read by `chat.*` (:mod:`hmz.daemon.api.chats`); one an earlier hmz recorded as an epic
+is moved among the chats as the daemon starts, and is no epic here before it is.
 
 The epics read and laid out are kept in one :class:`Runs` until they change on disk, which is
 also what remembers the timeline a span's id is an id in.
@@ -34,8 +35,8 @@ from hmz.rpc import Code, RpcError
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
 
+    from hmz.model.epics import Called, Ran
     from hmz.rpc import Call, Handler
-    from hmz.runtime.epic import Called, Ran
 
 __all__ = [
     "BUNDLE",
@@ -44,6 +45,7 @@ __all__ = [
     "PAGE",
     "RUNS",
     "Runs",
+    "attempt",
     "backup",
     "calls",
     "detail",
@@ -108,10 +110,10 @@ class Runs:
         self._every = every
         self._what = what
         self._lock = threading.Lock()
-        self._read: dict[Path, tuple[tuple[int, int], Ran | None]] = {}
-        self._traced: dict[Path, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
+        self._read: dict[Path, tuple[tuple[int, ...], Ran | None]] = {}
+        self._traced: dict[Path, tuple[tuple[int, ...], list[dict[str, Any]]]] = {}
         # Each an Exomyth timeline as `runtime/tracing` lays one out, which this does not import.
-        self._timelines: dict[Path, tuple[tuple[int, int], Any]] = {}
+        self._timelines: dict[Path, tuple[tuple[int, ...], Any]] = {}
 
     def all(self, workspace: str = "") -> list[Ran]:
         """Every run that reads as one, newest first: of every workspace, or of one.
@@ -123,7 +125,7 @@ class Runs:
         held = [
             one
             for at in reversed(self._listed())
-            if (one := self.read(at))
+            if (one := self._read_or_none(at))
             and (not wanted or resolved(one.workspace) == wanted)
         ]
         if not wanted:
@@ -138,8 +140,77 @@ class Runs:
 
         return (self._every or every)()
 
+    def inventory(self, workspace: str = "") -> tuple[list[Ran], list[str]]:
+        """Every epic's run that reads as one, newest first, and every epic that does not.
+
+        One listing of the epics, each read once and found readable, unreadable or no epic:
+        so that nothing read between two listings reads as neither. Of one workspace -- its
+        runs as their records say it, and those kept where its epics are kept whose record
+        cannot be read now, whose workspace cannot be read off them, and may be this one --
+        or of every one, as far as each workspace's epics can be listed. What :meth:`all`
+        leaves out unsaid, for nothing that cannot be read to read as nothing there.
+
+        Args:
+          workspace: Only this workspace's, by its path, or "" for every workspace's.
+
+        Returns:
+          The runs, newest first; the names of those whose record cannot be read, oldest
+          first.
+
+        Raises:
+          OSError: Where the directory the workspace's epics are kept in is there and cannot
+            be listed: whatever it holds is not known.
+        """
+        from hmz.places import data
+        from hmz.runtime.epic import JOURNAL, under
+
+        wanted = resolved(workspace) if workspace else ""
+        own = under(workspace) if workspace else None
+        kept: set[Path] = set()
+        with contextlib.suppress(OSError):
+            kept.update((data() / "epics").iterdir())
+        if own is not None:
+            kept.add(own)
+        held: list[Ran] = []
+        unreadable: list[str] = []
+        for place in sorted(kept):
+            try:
+                entries = [one for one in place.iterdir() if one.name[:1] != "."]
+            except FileNotFoundError:
+                continue
+            except OSError:
+                if place == own:
+                    raise
+                continue
+            for at in entries:
+                try:
+                    (at / JOURNAL).stat()
+                    ran = self.read(at)
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    if own is None or place == own:
+                        unreadable.append(at.name)
+                    continue
+                if ran is not None and (
+                    not wanted or resolved(ran.workspace) == wanted
+                ):
+                    held.append(ran)
+        held.sort(key=lambda one: one.at.name, reverse=True)
+        if not wanted:
+            with self._lock:
+                # What the disk no longer has is not kept either.
+                for gone in set(self._read) - {one.at for one in held}:
+                    del self._read[gone]
+        return held, sorted(unreadable)
+
     def read(self, epic: Path) -> Ran | None:
-        """One run, read again only where its record has changed since it was last read."""
+        """One run, read again only where its record has changed since it was last read.
+
+        Raises:
+          OSError: Where its record is there and cannot be read, which is kept for no
+            reading after: a record made readable again may keep the stamp it had.
+        """
         from hmz.runtime.epic import read
 
         stamp = _stamp(epic)
@@ -147,35 +218,61 @@ class Runs:
             kept = self._read.get(epic)
         if kept is not None and kept[0] == stamp:
             return kept[1]
-        ran = read(epic)
+        ran = read(epic, strict=True)
         if ran is not None and ran.chat != (self._what == "chat"):
             # A chat an earlier hmz kept as an epic, not yet moved among the chats.
             ran = None
-        with self._lock:
-            self._read[epic] = (stamp, ran)
+        if stamp and (ran is None or not ran.unread):
+            # One that could not read all of what it opened is read again the next time: what
+            # kept it from it may have passed, and its records say nothing new of that.
+            with self._lock:
+                self._read[epic] = (stamp, ran)
         return ran
+
+    def _read_or_none(self, epic: Path) -> Ran | None:
+        """One run as :meth:`read` reads it, or None for one whose record cannot be read."""
+        try:
+            return self.read(epic)
+        except OSError:
+            return None
 
     def named(self, name: str) -> Ran:
         """One run, by the name of its epic, of whichever workspace it was run in.
 
         Raises:
-          RpcError: 404 if no workspace has a run of that name.
+          RpcError: 404 if no workspace has a run of that name, and 503 where one has, whose
+            record cannot be read now.
         """
+        from hmz.runtime.epic import looked_up
+
         if "/" not in name and not name.startswith(".") and name:
-            for epic in self._listed():
-                if epic.name == name and (ran := self.read(epic)) is not None:
-                    return ran
+            listed = [one for one in self._listed() if one.name == name]
+            try:
+                # And where it would be, beyond what lists: one that cannot be reached now
+                # is not one that is not there.
+                at = listed[0] if listed else looked_up(name, chat=self._what == "chat")
+                ran = self.read(at) if at is not None else None
+            except OSError as why:
+                raise RpcError(
+                    Code.UNAVAILABLE,
+                    f"The record of {self._what} {name} cannot be read: "
+                    f"{why.strerror or why}.",
+                    {"unreadable": True},
+                ) from why
+            if ran is not None:
+                return ran
         raise RpcError(Code.NOT_FOUND, f"There is no {self._what} {name}.")
 
     def going(self, ran: Ran) -> bool:
-        """Whether a run with no end written down is still going, in whatever process holds it.
+        """Whether a run may still be going in whatever process holds it, or cannot be told.
 
-        The host says which run it holds; a run another process holds -- `hmz exec`, a
-        terminal interface holding its runs itself -- says so only by holding its epic.
+        The host says which run it holds; a run another process holds -- `hmz run`, a
+        terminal interface holding its runs itself -- says so only by holding its epic,
+        whatever its record says, as one closing does, and a chat being opened again.
         """
         from hmz.runtime.epic import going
 
-        return not ran.how and going(ran.at)
+        return going(ran.at)
 
     def hmz(self, ran: Ran | None = None) -> Any:
         """Humanize, for the workspace a run was run in -- there still or not -- or for none."""
@@ -252,21 +349,63 @@ class Runs:
                 Code.NOT_FOUND, f"Epic {ran.name} has no span {ident}."
             ) from why
 
-    def bundled(self, ran: Ran) -> Path:
+    def bundled(self, ran: Ran) -> tuple[Path, dict[str, Any]]:
         """One run as one archive, struck of credentials, in a directory of its own.
 
         Returns:
-          The archive, `<name>.hmzepic`; whoever asked removes its directory once done.
+          The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
+          and the manifest written into it.
         """
-        from hmz import scratch as made
-
-        scratch = made()
+        scratch = files.scratch()
         try:
-            at, _ = self.hmz(ran).epics.bundled(ran.at, output=scratch)
+            return self.hmz(ran).epics.bundled(ran.at, output=scratch)
         except Exception:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
-        return at
+
+    def gathered(
+        self, ran: Ran, *, start: str | None, end: str | None, keep: bool
+    ) -> tuple[str, Path]:
+        """One run's Chrome trace, gathered now, with a copy in a directory of its own.
+
+        Args:
+          ran: The run.
+          start: The earliest session time to include, in any wording dateparser reads.
+          end: The latest.
+          keep: Whether it is also written into the run's own `traces/`, as one collected
+            by hand is.
+
+        Returns:
+          Where the run keeps it, "" for one not kept; and the copy, whose directory whoever
+          asked removes once done.
+
+        Raises:
+          RpcError: 400 for a time that cannot be read.
+        """
+        scratch = files.scratch()
+        try:
+            try:
+                at, _ = self.hmz(ran).epics.traced(
+                    ran.at,
+                    output=None if keep else scratch / f"{ran.name}.trace.json",
+                    start=start,
+                    end=end,
+                )
+            except ValueError as why:
+                raise RpcError(Code.REFUSED, reason(str(why))) from why
+            if not keep:
+                return "", at
+            copy = scratch / at.name
+            try:
+                shutil.copyfile(at, copy)
+            except BaseException:
+                # Not kept where it could not be handed over: asked again, it is gathered again.
+                at.unlink(missing_ok=True)
+                raise
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+        return str(at), copy
 
     def imported(self, archive: Path) -> dict[str, Any]:
         """One archive read back in as an epic, and whether it can be picked up here.
@@ -424,6 +563,7 @@ def row(
         "began": ran.began,
         "ended": ran.ended,
         "how": how,
+        "error": ran.error,
         "agents": [
             {"name": one.name or one.agent, "role": one.agent, "runs": one.spec}
             for one in ran.agents
@@ -440,17 +580,23 @@ def row(
 
 
 def labelled(spent: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What a run spent, with each figure also said as the terminal interface says it."""
+    """What a run spent, with each figure also said as the terminal interface says it.
+
+    A cost not known is never said as `$0.00`: a run's with no `cost` says no money, and runs'
+    whose `cost_complete` is false say what was known of it as not exact
+    (:func:`hmz.model.figures.money`).
+    """
     if spent is None:
         return None
-    from hmz.coganchor.prices import money
-    from hmz.runtime.watching.monitor import lasting, thousands
+    from hmz.model.figures import lasting, money, thousands
 
     cost = spent.get("cost")
     tokens = spent.get("output_tokens")
     seconds = spent.get("seconds")
     return spent | {
-        "money": money(float(cost)) if isinstance(cost, (int, float)) else "",
+        "money": money(float(cost), complete=spent.get("cost_complete") is not False)
+        if isinstance(cost, (int, float))
+        else "",
         "tokens": thousands(float(tokens)) if isinstance(tokens, (int, float)) else "",
         "worked": lasting(float(seconds)) if isinstance(seconds, (int, float)) else "",
     }
@@ -503,8 +649,10 @@ def detail(
                 "at": one.at,
                 "flow": one.flow,
                 "parent": one.parent,
+                "record": one.record,
+                "where": one.where,
                 # Where its harness ran: `local`, `env`, another environment's machine as
-                # `<backend>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
+                # `<driver>[@<provider>]`, or "" for work here; `self` is a run of before's `env`.
                 "harness": "env" if one.harness == "self" else one.harness,
             }
             for one in ran.sessions
@@ -514,6 +662,7 @@ def detail(
         "params": ran.params,
         "budget": ran.budget,
         "picked_up": ran.picked_up,
+        "spent_before": ran.spent_before,
         "profile_flow": ran.profile_flow,
         "profile_environment": ran.profile_environment,
         "picks_up": picks_up,
@@ -527,6 +676,7 @@ def calls(called: tuple[Called, ...]) -> list[dict[str, Any]]:
         {
             "flow": one.flow,
             "task": one.task,
+            "record": one.record,
             "began": one.began,
             "ended": one.ended,
             "how": one.how,
@@ -564,16 +714,26 @@ def listed(
         other were: Ai-chan's reach; None for every one.
       hers: The epic of every Ai-chan conversation, by its name, which is left out, as is
         one a host of an `ai:` slot says it holds.
-    """
-    from hmz.runtime.epic import found
 
-    every = runs.all(workspace)
+    Raises:
+      OSError: Where the epics of `workspace` cannot be listed.
+    """
+    from hmz.model.epics import found
+
+    every, unreadable = runs.inventory(workspace)
+    if kept is not None:
+        # Of no workspace that can be read off them: never told to a session of Ai-chan's
+        # reach, which a directory that cannot be listed refuses all the same.
+        unreadable = []
     if kept is not None:
         every = [ran for ran in every if kept(ran.name, ran.workspace)]
     # One her host has named and no file has yet is hers as much.
     hers = {*hers, *(one["epic"] for one in going if one["slot"].startswith("ai:"))}
-    every = [ran for ran in every if ran.name not in hers]
-    held = held_by(every, going)
+    # One whose first event says so is hers as much, whatever names her conversations.
+    every = [ran for ran in every if not ran.ai and ran.name not in hers]
+    unreadable = [one for one in unreadable if one not in hers]
+    # Her hosts hold none of those left: one that has not named its epic is none of theirs.
+    held = held_by(every, [one for one in going if not one["slot"].startswith("ai:")])
     went = [
         (
             ran,
@@ -598,26 +758,325 @@ def listed(
         "limit": limit,
         "counts": counts,
         "flows": sorted({ran.flow for ran in every}),
+        "unreadable": unreadable,
     }
 
 
-def one(runs: Runs, going: list[dict[str, Any]], name: str) -> dict[str, Any]:
+def one(
+    runs: Runs,
+    going: list[dict[str, Any]],
+    name: str,
+    *,
+    kept: Callable[[str, str], bool] | None = None,
+) -> dict[str, Any]:
     """One run, whole, as `runs.get` answers it.
 
+    Args:
+      runs: The runs.
+      going: What each host runs, as :func:`running` says it.
+      name: The run's epic.
+      kept: Whether the call may be told of an epic, by name and workspace, for the epics of
+        its line: Ai-chan's reach; None for every one.
+
     Raises:
-      RpcError: 404 for a name no epic has.
+      RpcError: 404 for a name no epic has, 503 for one whose record cannot be read now.
     """
+    from hmz.model.epics import Liveness
+    from hmz.runtime.epic.lines import (
+        Uncarried,
+        Unreadable,
+        Unsaved,
+        checked,
+        line,
+        liveness,
+        picking,
+    )
+
     ran = runs.named(name)
     held = held_by(runs.all(ran.workspace), going)
     hmz = runs.hmz(ran)
+
+    def told(epic: str) -> bool:
+        """Whether the call may be told of another epic of this one's workspace."""
+        return kept is None or epic == ran.name or kept(epic, ran.workspace)
+
+    # Whether it goes, whether it can be picked up, what stands in the way and the line it
+    # is of, off one moment: read under the lock a pick-up takes, so that no epic is put in
+    # place beside it, nor claims it, meanwhile; one look at whether it goes, which
+    # everything answered of it is read off. Naming another epic only to a session that may
+    # be told of every one. A run that saved no progress is not stood in the way of starting
+    # afresh.
+    with contextlib.ExitStack() as still:
+        try:
+            still.enter_context(picking(ran.at.parent))
+        except OSError as why:
+            live = liveness(ran.at)
+            picks_up, barred = (
+                False,
+                f"{ran.name} cannot be resumed: {why.strerror or why}",
+            )
+        else:
+            live = liveness(ran.at)
+            try:
+                checked(ran.at, named=kept is None, live=live)
+            except Unsaved:
+                picks_up, barred = False, ""
+            except Unreadable as why:
+                # Read whole a moment ago, and not now: not known, as any record that cannot
+                # be read.
+                raise RpcError(
+                    Code.UNAVAILABLE, str(why), {"unreadable": True}
+                ) from why
+            except Uncarried as why:
+                picks_up, barred = False, str(why)
+            else:
+                picks_up, barred = True, ""
+        lined = [one.name for one in line(ran.at) if told(one.name)]
+    try:
+        kept_state: dict[str, Any] | None = hmz.epics.state(ran.at, strict=True)
+    except OSError:
+        # What it kept that cannot be told is said as such, never as nothing kept.
+        kept_state = None
     return detail(
-        ran,
+        ran._replace(picked_up=ran.picked_up if told(ran.picked_up) else ""),
         held=ran.at in held,
-        picks_up=hmz.epics.picks_up(ran.at),
+        picks_up=picks_up,
         foreign=hmz.epics.foreign(ran.at),
-        going=runs.going(ran),
+        going=live is not Liveness.STOPPED,
         **held.get(ran.at, {}),
-    ) | {"calls": calls(hmz.epics.tree(ran.at))}
+    ) | {
+        "state": kept_state,
+        "unread": ran.unread,
+        "calls": calls(hmz.epics.tree(ran.at)),
+        "liveness": str(live),
+        "line": lined,
+        "barred": barred,
+    }
+
+
+def attempt(workspace: str, named: str) -> dict[str, Any]:
+    """Where one start of an epic of a workspace is, as `runs.attempt` answers it.
+
+    Under way first, then made, so that a start going from the one to the other between two
+    lookings is found: reserved here by the frontend that is to start it, or held by a host
+    of the workspace that took it and whose run has not put its epic in place, or ended, yet;
+    then the epics of the workspace. Found nowhere, it is `absent` only where every host of
+    the workspace that runs answered and every epic kept for it was read; else `unknown`. One
+    made for another daemon is `present` where exactly one epic in place says it, else
+    `unknown`: what that daemon reserved and what its hosts hold, this one cannot see.
+
+    Args:
+      workspace: The workspace, whole.
+      named: What the start is called.
+
+    Returns:
+      `state` (`present`, `pending`, `absent` or `unknown`), `epic` (its name where present,
+      else ""), and `why` (what could not be looked at, for unknown; else "").
+    """
+    from hmz.daemon import routing
+    from hmz.runtime.epic.lines import attempted
+
+    if (other := where.named_for(named)) and other != where.daemon_id():
+        # Made for another daemon, on another machine, store or directory: what it reserved and
+        # what its hosts hold, this one cannot see, so never pending nor absent. The epic it
+        # made, though, is kept where this daemon reads too, across that daemon's restarts.
+        made, _ = attempted(named, Path(workspace))
+        if len(made) == 1 and _put(*made[0], named, Path(workspace)):
+            return _attempt("present", made[0][0].name)
+        return _attempt("unknown", why=f"{named} names another daemon ({other})")
+    hosts = routing.serving.hosts if routing.serving is not None else None
+    if hosts is not None and hosts.attempted(workspace, named):
+        return _attempt("pending")
+    unseen = [] if hosts is not None else ["no daemon holds this machine's hosts here"]
+    return _found(workspace, named, hosts, unseen)
+
+
+def taken(workspace: str, named: str) -> str:
+    """Why a start of that name may not be reserved or asked again, in words; "" where it may.
+
+    Found under way at a host of the workspace, or made an epic there: one name, one start.
+    """
+    from hmz.daemon import routing
+    from hmz.runtime.epic.lines import attempted
+
+    hosts = routing.serving.hosts if routing.serving is not None else None
+    if (
+        any(named in _starting(one) for one in _statuses(workspace, hosts, []))
+        or (attempted(named, Path(workspace))[0])
+    ):
+        return f"{named} was started already."
+    return ""
+
+
+def _found(workspace: str, named: str, hosts: Any, unseen: list[str]) -> dict[str, Any]:
+    """Where a start is, past this daemon's reservations: at a host, then among the epics."""
+    from hmz.runtime.epic.lines import attempted
+
+    if any(named in _starting(one) for one in _statuses(workspace, hosts, unseen)):
+        return _attempt("pending")
+    made, unread = attempted(named, Path(workspace))
+    if len(made) == 1 and _put(*made[0], named, Path(workspace)):
+        return _attempt("present", made[0][0].name)
+    if len(made) > 1:
+        names = ", ".join(one.name for one, _ in made)
+        unseen.append(f"more than one epic says it: {names}")
+    elif made:
+        unseen.append(f"{made[0][0].name} is not in place for good yet")
+    unseen += unread
+    if not unseen:
+        return _attempt("absent")
+    return _attempt("unknown", why="; ".join(unseen))
+
+
+def _put(epic: Path, began: dict[str, Any], named: str, workspace: Path) -> bool:
+    """Whether an epic a start made is in place for good: as made, or picked up and claimed.
+
+    One picking another up is put in place before it claims it, and taken out of place again
+    where it cannot: read again once nothing is picking an epic up there.
+
+    Args:
+      epic: The epic.
+      began: Its `began`, as its record was read.
+      named: What the start is called.
+      workspace: Its workspace.
+    """
+    from hmz.runtime.epic.lines import attempted, picking
+
+    if not began.get("picked_up"):
+        return True
+    try:
+        with picking(epic.parent):
+            made, _ = attempted(named, workspace)
+    except OSError:
+        return False
+    return epic in (one for one, _ in made)
+
+
+def _attempt(state: str, epic: str = "", why: str = "") -> dict[str, Any]:
+    return {"state": state, "epic": epic, "why": why}
+
+
+def _starting(status: dict[str, Any]) -> list[str]:
+    """What each start a host took and has not settled is called, as its status says.
+
+    A host of an earlier protocol says none: it takes no start, as `epic.start` refuses it.
+    """
+    said: object = status.get("starting")
+    return (
+        [str(one) for one in cast("list[object]", said)]
+        if isinstance(said, list)
+        else []
+    )
+
+
+def _statuses(workspace: str, hosts: Any, unseen: list[str]) -> list[dict[str, Any]]:
+    """How each host of a workspace whose runner runs stands, as it says; what did not, unseen.
+
+    Every runner of the machine holds its record's lock while it runs: each lock held, or
+    that cannot be asked, whose record says the workspace or cannot be read, is a host to ask
+    down its link; and so is every host this daemon holds of the workspace. One this daemon
+    holds no link of -- left running by a daemon before it, that has not dialled this one
+    yet -- or that does not answer, is noted as unseen.
+    """
+    machine = where.at()
+    try:
+        at = where.hosts(machine)
+        locks = sorted(one for one in at.iterdir() if one.name.endswith(".json.lock"))
+    except OSError as why:
+        unseen.append(f"the hosts' records cannot be listed ({why})")
+        locks = []
+    slots: set[str] = set()
+    for lock in locks:
+        if _held(lock) is False:
+            continue
+        record = lock.with_suffix("")
+        said = where.recorded(record)
+        theirs, slot = said.get("workspace"), said.get("slot")
+        if (
+            not isinstance(theirs, str)
+            or not isinstance(slot, str)
+            or where.hosted(machine, theirs, slot) != record
+        ):
+            unseen.append(
+                f"the runner of {record.name} says nothing readable of itself"
+            )
+            continue
+        if theirs != workspace:
+            continue
+        if not _stores_here(said):
+            # Its epics are written where this daemon reads none of them.
+            unseen.append(
+                f"the host of {slot or 'the workspace'} keeps its epics elsewhere"
+            )
+            continue
+        slots.add(slot)
+    if hosts is not None:
+        slots.update(one.slot for one in hosts.listed() if one.workspace == workspace)
+    stood: list[dict[str, Any]] = []
+    for slot in sorted(slots):
+        held = hosts.get(workspace, slot) if hosts is not None else None
+        status = held.status() if held is not None else None
+        if not isinstance(status, dict) or "state" not in status:
+            unseen.append(f"the host of {slot or 'the workspace'} does not answer")
+            continue
+        stood.append(cast("dict[str, Any]", status))
+    return stood
+
+
+def _stores_here(said: dict[str, Any]) -> bool:
+    """Whether a runner's record says it writes its epics where this daemon keeps its own.
+
+    The same directory however it is spelt; a record that says none does not.
+    """
+    from hmz.places import data
+
+    theirs = said.get("data")
+    # Whole, as its record says it: one relative to the runner's own directory says nowhere.
+    if not isinstance(theirs, str) or not Path(theirs).is_absolute():
+        return False
+    try:
+        return Path(theirs).resolve() == data().resolve()
+    except OSError:
+        return False
+
+
+def elsewhere(hosted: Any) -> str:
+    """Why a start named for this daemon may not be taken by a host, in words; "" where it may.
+
+    A host of this process writes its epics where this daemon reads them; a runner of another
+    process does only where its record says this daemon's store: one adopted from a daemon
+    of another store writes its epics there, where this one would never find them.
+    """
+    record = getattr(hosted, "record", None)
+    if record is None:
+        return ""
+    if _stores_here(where.recorded(record)):
+        return ""
+    return (
+        "This host's runner keeps its epics in another store, or says not where: "
+        "stop the host, and start the epic again."
+    )
+
+
+def _held(lock: Path) -> bool | None:
+    """Whether a runner holds its record's lock: True, False, or None where that cannot be told."""
+    import fcntl
+
+    try:
+        held = os.open(lock, os.O_RDONLY)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    try:
+        fcntl.flock(held, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return None
+    finally:
+        os.close(held)
+    return False
 
 
 def backup(runs: Runs, name: str, to: list[str] | None) -> dict[str, Any]:
@@ -701,14 +1160,30 @@ def _said(one: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _stamp(epic: Path) -> tuple[int, int]:
-    """What says a run's record has changed: its size and when it was last written."""
-    from hmz.runtime.epic import journal
+def _stamp(epic: Path) -> tuple[int, ...]:
+    """What says a run's records have changed: its directory's times, then each record's.
 
-    with contextlib.suppress(OSError):
-        said = journal(epic).stat()
-        return said.st_mtime_ns, said.st_size
-    return 0, 0
+    Each record's file, size, and last write or chmod: its own and each called flow's, whose
+    sessions are the run's too. The directory's own times change as a record is made or goes,
+    or as what may list it changes. A change of permissions is one: what can make a record
+    read before unreadable now. Nothing at all where the directory cannot be looked at, which
+    no reading is kept for.
+    """
+    from hmz.runtime.epic import RECORDS, journal
+
+    own = journal(epic)
+    try:
+        held = epic.lstat()
+        listed = sorted(
+            one for one in epic.iterdir() if one != own and one.match(RECORDS)
+        )
+        stamp = [held.st_ino, held.st_mtime_ns, held.st_ctime_ns]
+        for at in [own, *listed]:
+            said = at.lstat()
+            stamp += (said.st_ino, said.st_mtime_ns, said.st_ctime_ns, said.st_size)
+    except OSError:
+        return ()
+    return tuple(stamp)
 
 
 def _epoch(stamp: str) -> float:
@@ -765,22 +1240,30 @@ def _list(call: Call) -> dict[str, Any]:
     params = call.params
     offset = within(call, "offset", 0, 0)
     limit = within(call, "limit", 50, 1, PAGE)
-    return listed(
-        RUNS,
-        running(),
-        workspace=_workspace_of(call),
-        status=params.get("status", ""),
-        flow=params.get("flow", ""),
-        q=params.get("q", ""),
-        offset=offset,
-        limit=limit,
-        kept=reach.epics(),
-        hers=reach.conversations().epics(),
-    )
+    workspace = _workspace_of(call)
+    try:
+        return listed(
+            RUNS,
+            running(),
+            workspace=workspace,
+            status=params.get("status", ""),
+            flow=params.get("flow", ""),
+            q=params.get("q", ""),
+            offset=offset,
+            limit=limit,
+            kept=reach.epics(),
+            hers=reach.conversations().epics(),
+        )
+    except OSError as why:
+        raise RpcError(
+            Code.UNAVAILABLE,
+            f"The epics of {workspace} cannot be listed: {why.strerror or why}.",
+            {"unreadable": True},
+        ) from why
 
 
 def _get(call: Call) -> dict[str, Any]:
-    return one(RUNS, running(), call.params["name"])
+    return one(RUNS, running(), call.params["name"], kept=reach.epics())
 
 
 def _trace(call: Call) -> dict[str, Any]:
@@ -797,7 +1280,7 @@ def _span(call: Call) -> dict[str, Any]:
 
 
 def _bundle(call: Call) -> dict[str, Any]:
-    at = RUNS.bundled(RUNS.named(call.params["name"]))
+    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]))
     try:
         handle = files.reading(call.peer, at)
     except Exception:
@@ -808,6 +1291,28 @@ def _bundle(call: Call) -> dict[str, Any]:
         "filename": at.name,
         "size": at.stat().st_size,
         "type": BUNDLE,
+        "manifest": manifest,
+    }
+
+
+def _traced(call: Call) -> dict[str, Any]:
+    params = call.params
+    kept, copy = RUNS.gathered(
+        RUNS.named(params["name"]),
+        start=params.get("start"),
+        end=params.get("end"),
+        keep=params.get("keep", True),
+    )
+    try:
+        handle = files.reading(call.peer, copy)
+    except Exception:
+        shutil.rmtree(copy.parent, ignore_errors=True)
+        raise
+    return {
+        "at": kept,
+        "handle": handle,
+        "filename": copy.name,
+        "size": copy.stat().st_size,
     }
 
 
@@ -854,15 +1359,33 @@ def _usage(call: Call) -> dict[str, Any]:
     return usage(RUNS, within(call, "days", 30, *_DAYS), _workspace_of(call))
 
 
+def _attempted(call: Call) -> dict[str, Any]:
+    from hmz.model.epics import AN_ATTEMPT, ATTEMPT
+
+    named = call.params.get("attempt")
+    if not isinstance(named, str) or not ATTEMPT.fullmatch(named):
+        raise RpcError(Code.REFUSED, AN_ATTEMPT)
+    if not isinstance(call.params.get("workspace"), str):
+        raise _invalid("runs.attempt takes workspace as a string.")
+    found = attempt(_workspace_of(call), named)
+    if found["why"] and reach.epics() is not None:
+        # Of no workspace that can be read off them: what could not be looked at is never
+        # named to a session of Ai-chan's reach, as runs.list names it no unreadable epic.
+        found["why"] = "something kept for the workspace could not be looked at"
+    return found
+
+
 #: The methods of `runs.*`.
 METHODS: Mapping[str, Handler] = {
     "runs.list": _list,
     "runs.get": _get,
     "runs.trace": _trace,
+    "runs.traced": _traced,
     "runs.timeline": _timeline,
     "runs.span": _span,
     "runs.bundle": _bundle,
     "runs.backup": _backup,
     "runs.import": _import,
     "runs.usage": _usage,
+    "runs.attempt": _attempted,
 }

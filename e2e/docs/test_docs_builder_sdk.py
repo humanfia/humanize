@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 _TASK = "Add a coupon code to checkout"
 
-#: "Run a flow": the shortest program that runs one, and the same as one `hmz exec` line.
+#: "Run a flow": the shortest program that runs one, and the same as one `hmz run` line.
 _SHORT = """
 from hmz.sdk import Hmz
 
@@ -61,7 +62,7 @@ run.start()
 run.wait()
 print("raised:", run.raised)
 print("spent:", run.usage.output_tokens, "output tokens")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 """
 
 #: "Answer the person's questions": a driver for a flow's `Outworlder` role, `answer.py`.
@@ -113,9 +114,9 @@ _READ = """
 from hmz.sdk import Hmz
 
 epics = Hmz().epics
-for path in epics.all():
-    ran = epics.read(path)
-    print(ran.began[:19], ran.flow, epics.ending(ran), ran.task)
+for name in epics.all():
+    ran = epics.read(name)
+    print(ran.began[:19], ran.flow, epics.ending(name), ran.task)
 
 last = epics.all()[-1]
 for session in epics.transcripts(last):
@@ -133,13 +134,13 @@ from hmz.sdk import Hmz, fakes
 
 worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
 )
 print(run.run())
 print(worker.sessions[0].prompts)
 """
 
-#: The project's own flow `fake.py` runs, `.hmz/flows/tidy.py`: one worker, one turn.
+#: The project's own flow `fake.py` runs, `.hmz/flows/tidy/`: one worker, one turn.
 _TIDY = """
 from hmz.flows import (
     Agent,
@@ -250,6 +251,6 @@ def test_the_scripts_no_picture_is_taken_of_work(world: World) -> None:
     said = _ran(world, "setup.py", _SETUP)
     for printed in ("['worker']", "['work']", "['careful']"):
         assert printed in said, said
-    (world.workspace / ".hmz" / "flows" / "tidy.py").write_text(_TIDY)
+    write_flow(world.workspace / ".hmz" / "flows" / "tidy", _TIDY)
     said = _ran(world, "fake.py", _FAKE)
     assert said == "Added WELCOME10.\n['Add a coupon code to checkout']\n", said

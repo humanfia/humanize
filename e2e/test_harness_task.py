@@ -1,4 +1,4 @@
-"""Every harness installed here does one real coding task, start to finish, through `hmz exec`.
+"""Every harness installed here does one real coding task, start to finish, through `hmz run`.
 
 The task is the sample project's: write `median` and `mode` so that its tests pass. Each
 harness runs it under the installed `ralph_loop` on its cheapest model with a capped budget,
@@ -34,7 +34,7 @@ CHEAPEST: dict[HarnessKind, str] = {
     HarnessKind.CURSOR_AGENT: "auto",
     HarnessKind.OPENCODE: "opencode/nemotron-3.5-lightning-free",
     HarnessKind.MIMO: "xiaomi/mimo-v2.5:low",
-    HarnessKind.MCODE: "minimax/MiniMax-M2.7-highspeed",
+    HarnessKind.MCODE: "minimax/MiniMax-M3",
     HarnessKind.QWEN: "qwen3-coder-flash:low",
     HarnessKind.KIMI: "kimi-code/k3",
     HarnessKind.GROK: "grok-4.7:low",
@@ -42,6 +42,7 @@ CHEAPEST: dict[HarnessKind, str] = {
     HarnessKind.OMP: "deepseek/deepseek-v4-flash:low",
     HarnessKind.AGY: "gemini-3.8-flash-low:low",
     HarnessKind.DSH: "deepseek-v4-flash:off",
+    HarnessKind.DEVIN: "swe-2-1:low",
 }
 
 #: Why a harness cannot take this task at all, whatever is installed.
@@ -96,7 +97,7 @@ def test_the_harness_does_a_real_task(harness: HarnessKind, workspace: Path) -> 
 
     ran = _run(
         [
-            *(sys.executable, "-m", "hmz", "exec", "-f", "ralph_loop"),
+            *(sys.executable, "-m", "hmz", "run", "-f", "ralph_loop"),
             *("-a", f"agent={harness}/{model}", "-p", BUDGET, TASK),
         ],
         workspace,
@@ -112,7 +113,7 @@ def test_the_harness_does_a_real_task(harness: HarnessKind, workspace: Path) -> 
         failures = FAILED.findall(said)
         if rounds and len(failures) == rounds:
             pytest.skip(f"{harness} took no turn here at {model}: {failures[0]}")
-    assert checked.returncode == 0, f"{checked.stdout}\n--- hmz exec said ---\n{said}"
+    assert checked.returncode == 0, f"{checked.stdout}\n--- hmz run said ---\n{said}"
 
     changed = _run(["git", "diff", "--name-only", start], workspace).stdout.split()
     assert "stats.py" in changed, changed

@@ -11,7 +11,7 @@ Humanize notifies you when an epic or chat you are not viewing ends, asks a ques
 
 ## What raises a notice
 
-The daemon creates notices for every epic and chat it holds, regardless of which interface started it (`hmz exec` included). There are five kinds.
+The daemon creates notices for every epic and chat it holds, regardless of which interface started it (`hmz run` included). There are five kinds.
 
 | Kind | When |
 | --- | --- |
@@ -84,10 +84,10 @@ To configure notifications, run `/settings notifications`. Press <kbd>enter</kbd
 
 ## From the command line
 
-`hmz notices` reads the daemon's notices in a shell or a script. It shows every kind unless you filter, and does not use the settings above.
+`hmz notice` reads the daemon's notices in a shell or a script. It shows every kind unless you filter, and does not use the settings above.
 
 ```sh
-hmz notices list
+hmz notice list
 ```
 
 Each line has the notice's number, the time, its kind, the chat or epic, and what it says. The daemon keeps the latest 200.
@@ -95,7 +95,7 @@ Each line has the notice's number, the time, its kind, the chat or epic, and wha
 To print notices as they arrive, follow them. Press <kbd>ctrl+c</kbd> to stop:
 
 ```sh
-hmz notices follow --kind asked --kind failed
+hmz notice follow --kind asked --kind failed
 ```
 
 `--kind` takes `done`, `failed`, `stopped`, `asked` (a question) or `listening` (waiting), and can be repeated. A finished chat turn is `done` here.
@@ -103,16 +103,16 @@ hmz notices follow --kind asked --kind failed
 `follow` starts from now. To continue from a notice you have already seen, pass its number as `--after`. With `--json`, `follow` prints one JSON object per line, which suits a script that reacts to each notice:
 
 ```sh
-hmz notices follow --after "$(hmz notices list --json | jq .last)" --json
+hmz notice follow --after "$(hmz notice list --json | jq .last)" --json
 ```
 
-See [hmz notices](/reference/cli#hmz-notices).
+See [hmz notice](/reference/cli#hmz-notice).
 
 ## Good to know
 
 - The app and terminal store settings separately. App settings live in the browser or Humanize Desktop rather than the daemon, so each device has its own, and clearing site data resets them.
 - The app skips system notifications for notices received more than ten minutes late (for example, while the page was closed), but still marks the row unread.
 - Terminal cards and dots last only while `hmz` stays open. Chats have no row in `/epics`, so they show a card but no dot.
-- `hmz exec` and `hmz chat` do not show notifications of their own.
+- `hmz run` and `hmz chat` do not show notifications of their own.
 - If system notifications do not appear, check **System Settings → Notifications → Humanize Desktop** on macOS, or **Settings → System → Notifications** on Windows.
 - Programs can read the same notices. See [Events and records](/reference/events).

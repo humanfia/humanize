@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Any
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
+from hmz.tui.flows.menu import Flows
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -108,16 +108,16 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, and makes the reports' directory."""
     flow = world.workspace / ".hmz" / "flows" / "tested"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_TESTED.lstrip())
+    write_flow(flow, _TESTED.lstrip())
     (world.home / "reports").mkdir()
 
 
 def _exec(*envs: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
-        "tested",
+        "@local/tested",
         "-a",
         f"coder={AGENT}",
         *(part for one in envs for part in ("-e", one)),
@@ -252,7 +252,7 @@ async def test_the_terminal_asks_where_each_role_works(world: World) -> None:
     _own(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow tested", "enter")
+        await pilot.press(*"/flow @local/tested", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@reports")
         await pilot.pause(0.6)

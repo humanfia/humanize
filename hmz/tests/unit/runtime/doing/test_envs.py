@@ -30,7 +30,7 @@ class Driver:
     """An env, as far as these read one: files in a dict, and one command's answer."""
 
     workdir: str = "/w"
-    backend: str = "ssh"
+    driver: str = "ssh"
     capabilities: frozenset[type] = _ALL
     files: dict[str, bytes] = field(default_factory=dict[str, bytes])
     ran: tuple[int, str, str] | BaseException = (0, "", "")
@@ -75,7 +75,7 @@ def _refused(method: str, driver: Driver, **said: Any) -> tuple[int, str]:
 def test_each_env_is_listed_with_its_kind_workdir_and_what_it_offers() -> None:
     envs = {
         "box": Driver(),
-        "bare": Driver(workdir="/b", backend="docker", capabilities=frozenset()),
+        "bare": Driver(workdir="/b", driver="docker", capabilities=frozenset()),
     }
 
     assert listed(cast("Mapping[str, Any]", envs)) == [
@@ -123,7 +123,7 @@ def test_a_path_out_of_the_workdir_is_refused(path: str) -> None:
 def test_a_link_out_of_a_workdir_on_this_machine_is_refused(tmp_path: Path) -> None:
     (tmp_path / "w").mkdir()
     (tmp_path / "w" / "out").symlink_to(tmp_path)
-    driver = Driver(workdir=str(tmp_path / "w"), backend="local")
+    driver = Driver(workdir=str(tmp_path / "w"), driver="local")
 
     assert _refused("write", driver, path="out/x", text="") == (
         400,
@@ -332,7 +332,7 @@ def test_what_a_run_holds_at_its_root_is_asked_on_its_loop(
         (
             Held("box", box),
             Held("box", Driver(workdir="/w/.t"), parent="ssh@h/w"),
-            Held("workspace", Driver(backend="local", workdir="/here")),
+            Held("workspace", Driver(driver="local", workdir="/here")),
         ),
     )
 
@@ -416,7 +416,7 @@ def test_a_directory_of_an_ssh_host_is_listed_over_ssh_and_this_machines_are_not
         [("repo", True), ("link", True), ("notes.md", False)],
     )
     (spec,) = opened
-    assert (str(spec.backend), spec.provider, str(spec.workdir)) == (
+    assert (str(spec.driver), spec.provider, str(spec.workdir)) == (
         "ssh",
         "[me@gpu-box]",
         "~/work",
@@ -445,12 +445,12 @@ def test_a_runtime_that_is_none_or_cannot_be_listed_is_refused_saying_so(
     def parse_envs(values: Any) -> list[Any]:
         from pathlib import PurePosixPath
 
-        from hmz.flows import EnvBackendKind
+        from hmz.flows import EnvDriverKind
 
         del values
         return [
             specs.EnvSpec(
-                "workspace", EnvBackendKind.DOCKER, "far", PurePosixPath("/srv")
+                "workspace", EnvDriverKind.DOCKER, "far", PurePosixPath("/srv")
             )
         ]
 

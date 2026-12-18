@@ -41,7 +41,7 @@ The examples below use `workspace = envs["workspace"]` and `coder = agents["code
 tree = await workspace.derive_worktree()
 ```
 
-This adds a git worktree to the repository and returns an environment at the new path. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](/tutorials/parallel-worktrees) for a full example.
+This adds a git worktree to the repository and returns an environment at the new path. Git's hooks and file system monitor are turned off while the worktree is added. Use this when several agents work on the same repository at once and must not touch each other's files. See [Fan out agents across git worktrees](/tutorials/parallel-worktrees) for a full example.
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
@@ -92,8 +92,9 @@ Declare `GitEnvMixin` to snapshot and rewind the workdir using git:
 
 This flow snapshots the project, runs the agent, and rewinds if the tests fail.
 
-```python
-# .hmz/flows/guarded/__init__.py
+::: code-group
+
+```python [.hmz/flows/guarded/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -138,13 +139,25 @@ async def guarded(
     return False
 ```
 
+```toml [.hmz/flows/guarded/hmz.toml]
+format = "0"
+type = "flow"
+id = "guarded"
+name = "Guarded"
+
+[entries.guarded]
+function = "__init__:guarded"
+```
+
+:::
+
 Run the flow on a task where the agent's edit breaks a test:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
-![hmz exec runs the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
+![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
 
 The rewind removes both the edit and the new file:
 

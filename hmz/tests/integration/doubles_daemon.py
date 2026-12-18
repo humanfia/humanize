@@ -17,7 +17,8 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz import daemon, where
+from hmz import where
+from hmz.reach import local
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.daemon import Link
+    from hmz.reach.link import Link
 
 #: How long a test waits for something another process is doing.
 PATIENCE = 30.0
@@ -74,7 +75,9 @@ async def asks(task, *, agents, envs, params, ctx):
     reviewer = await agents["reviewer"].spawn()
     plan = await agents["planner"].run(f"plan {task}?", session=planner)
     review = await agents["reviewer"].run(f"is {plan!r} good?", session=reviewer)
-    Path("result.json").write_text(json.dumps({"plan": plan, "review": review}))
+    # Written beside it and renamed into place: a test reads it as soon as it is there.
+    Path("result.json.part").write_text(json.dumps({"plan": plan, "review": review}))
+    Path("result.json.part").replace("result.json")
 """
 
 #: Runs until it is stopped.
@@ -139,7 +142,9 @@ async def reviews(task, *, agents, envs, params, ctx):
         output_schema=Review,
         context=[Diff(patch="--- a/x\\n+++ b/x\\n@@ -1 +1 @@\\n-old\\n+new\\n")],
     )
-    Path("result.json").write_text(review.model_dump_json())
+    # Written beside it and renamed into place, as the asks flow writes its own.
+    Path("result.json.part").write_text(review.model_dump_json())
+    Path("result.json.part").replace("result.json")
 """
 
 #: A frontend in a process of its own: claims one role and answers what it is asked for it.
@@ -172,11 +177,50 @@ def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
     return bool(what())
 
 
+def login_shell(at: Path, *, profile: str = "") -> str:
+    """Write a stand-in login shell and return its path.
+
+    It runs `-c <command>` in the test's environment and applies the stand-in
+    profile for `-ilc` and `-lc`.
+    """
+    at.write_text(
+        f'#!/bin/sh\ncase "$1" in -ilc|-lc)\n{profile}\n;;\nesac\n'
+        'exec /bin/sh -c "$2"\n'
+    )
+    at.chmod(0o700)
+    return str(at)
+
+
+def serve_tcp(
+    env: dict[str, str], under: Path, *, stderr: int | None = None
+) -> subprocess.Popen[str]:
+    """Start a headless loopback daemon with a stand-in login shell under `under`."""
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "hmz",
+            "daemon",
+            "serve",
+            "--listen",
+            "tcp://127.0.0.1:0",
+        ],
+        env={**env, "SHELL": login_shell(under / "login")},
+        stdout=subprocess.PIPE,
+        stderr=stderr,
+        text=True,
+        start_new_session=True,
+    )
+
+
 def written(workspace: Path, name: str, source: str) -> None:
     """Lays one flow out in `workspace`, where a run started by that name finds it."""
+    from tests.integration.doubles_core import declare
+
     at = workspace / name
     at.mkdir(exist_ok=True)
     (at / "__init__.py").write_text(source)
+    declare(at, source)
 
 
 def project(
@@ -231,6 +275,7 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
             "agent": "NeiKos496",
             "backend": "claude",
             "session": "old",
+            "name": "NeiKos496-claude@local-old",
             "where": f"{SESSIONS}/claude",
         },
         {"event": "ended", "at": "2025-01-01T00:00:02.000Z", "how": "stopped"},
@@ -268,7 +313,8 @@ def folds(seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
 CHAT = """
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.runtime import chatting
-from hmz.runtime.epic import Drove, Epic
+from hmz.runtime.epic import Epic
+from hmz.model.epics import Drove
 
 
 class StandIn(chatting.Chat):
@@ -298,8 +344,7 @@ class StandIn(chatting.Chat):
             self.spec.workspace,
             kind="chat",
             agents=[Drove("assistant", backend, model.partition(":")[0], "")],
-            picked_up=carried,
-            reopened=carried is not None,
+            reopens=carried,
         ) as epic:
             self._at = epic.path
             if started is not None:
@@ -371,21 +416,19 @@ def hosting() -> Generator[None]:
     try:
         yield
     finally:
-        for one in daemon.daemons():
+        for one in local.daemons():
             if one.protocol and one.alive:
                 one.kill(seconds=5)
         with contextlib.suppress(OSError):
             pid = where.held(where.at()).get("pid")
             if isinstance(pid, int) and pid != os.getpid() and where.alive(pid):
                 _ends(pid)
-        # A host outlives its daemon: each `coganchor host` left, and its worker.
+        # A host outlives its daemon: each runner left.
         with contextlib.suppress(OSError):
             for record in (where.at() / where.HOSTS).glob("*.json"):
-                said = where.recorded(record)
-                for key in ("worker", "pid"):
-                    pid = said.get(key)
-                    if isinstance(pid, int) and where.running(record):
-                        _ends(pid)
+                pid = where.recorded(record).get("pid")
+                if isinstance(pid, int) and where.running(record):
+                    _ends(pid)
 
 
 class Heard:

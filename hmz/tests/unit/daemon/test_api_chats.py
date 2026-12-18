@@ -84,6 +84,8 @@ def _ran(name: str = "20260101-abc", **said: Any) -> Any:
         "env": "",
         "forked": "",
         "adopted": "",
+        "error": "",
+        "spent_before": 0.0,
     }
     return SimpleNamespace(**read | said)
 
@@ -98,6 +100,8 @@ def _session(ident: str, at: str) -> Any:
         at=at,
         flow="",
         parent="",
+        record="chat.jsonl",
+        where="sessions/claude",
         harness="claude",
     )
 
@@ -330,6 +334,8 @@ def test_a_chat_whole_is_its_row_and_what_it_opened() -> None:
         "at",
         "flow",
         "parent",
+        "record",
+        "where",
         "harness",
     }
     # The sessions it opened before it was last carried on are its earlier ones.
@@ -644,7 +650,7 @@ def test_a_chat_no_host_holds_is_written_as_carried_on_with_another_model(
 ) -> None:
     import hmz.runtime.chatting
     import hmz.runtime.epic
-    from hmz.runtime.epic import Drove
+    from hmz.model.epics import Drove
 
     now = Drove("assistant", "claude", "opus", "high", "work", "NeiKos496")
     ran = _ran("c1", agents=(now,))
@@ -872,6 +878,9 @@ class _Adopting:
         self.asked: list[tuple[Path, set[tuple[str, str]]]] = []
         self.adopted: list[tuple[str, Path, str]] = []
         self.refuses = ""
+
+    def carried(self, harness: str) -> bool:
+        return harness in self.CARRIED
 
     def listed(self, workspace: Path, owned: set[tuple[str, str]]) -> list[Any]:
         self.asked.append((workspace, owned))

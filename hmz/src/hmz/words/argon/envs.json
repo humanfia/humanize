@@ -6,9 +6,9 @@
    "text": "the folder whose host is asked; when not given, the current directory"
   },
   {
-   "wants": "the --slot SLOT option: which host of the folder to ask; a chat's host is `chat:<id>` and an `hmz exec` epic's host is `exec:<id>`; when not given, the folder's own host, the one its epics run on; keep the backticks",
+   "wants": "the --slot SLOT option: which host of the folder to ask; a chat's host is `chat:<id>` and an `hmz run` epic's host is `exec:<id>`; when not given, the folder's own host, the one its epics run on; keep the backticks",
    "where": "argument or option description, lower case start, no full stop",
-   "text": "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` for an `hmz exec` epic; when not given, the folder's own host, where its epics run"
+   "text": "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` for an `hmz run` epic; when not given, the folder's own host, where its epics run"
   },
   {
    "wants": "the --chat ID option: a chat's id as `hmz chat list` prints it; asks the host that chat is going on, and takes the place of --workspace and --slot; keep the backticks",
@@ -156,42 +156,42 @@
    "text": "the path as an absolute path on the environment's machine"
   },
   {
-   "wants": "summary of `hmz env cat PATH`: print a file of an environment",
+   "wants": "summary of `hmz env read PATH`: print a file of an environment",
    "where": "command summary in a --help listing",
    "text": "print a file of an environment"
   },
   {
-   "wants": "paragraph for `hmz env cat`: prints the whole file, however long, unless `--offset` or `--length` asks for a piece of it. With `--json` it also gives the file's `etag`, which `hmz env write --if-match` takes so that a write does not overwrite a change made since the file was read. Keep the backticks.",
+   "wants": "paragraph for `hmz env read`: prints the whole file, however long, unless `--offset` or `--length` asks for a piece of it. With `--json` it also gives the file's `etag`, which `hmz env write --if-match` takes so that a write does not overwrite a change made since the file was read. Keep the backticks.",
    "where": "paragraph of --help, three sentences at most, up to 60 words",
    "text": "Prints the whole file, however long, unless `--offset` or `--length` asks for a piece of it. With `--json` it also gives the file's `etag`, which `hmz env write --if-match` takes so a write does not overwrite a change made since the file was read."
   },
   {
-   "wants": "the --offset N option of `hmz env cat`: the byte to start reading at",
+   "wants": "the --offset N option of `hmz env read`: the byte to start reading at",
    "where": "argument or option description, lower case start, no full stop",
    "text": "the byte to start reading at"
   },
   {
-   "wants": "the --length N option of `hmz env cat`: how many bytes to read, at most 1048576",
+   "wants": "the --length N option of `hmz env read`: how many bytes to read, at most 1048576",
    "where": "argument or option description, lower case start, no full stop",
    "text": "how many bytes to read, at most 1048576"
   },
   {
-   "wants": "example `hmz env cat README.md`: print a file",
+   "wants": "example `hmz env read README.md`: print a file",
    "where": "what an example line does, lower case start, no full stop",
    "text": "print a file"
   },
   {
-   "wants": "example `hmz env cat README.md --json | jq -r .etag`: print the etag of a file, to write it back with `--if-match`; keep the backticks",
+   "wants": "example `hmz env read README.md --json | jq -r .etag`: print the etag of a file, to write it back with `--if-match`; keep the backticks",
    "where": "what an example line does, lower case start, no full stop",
    "text": "print the etag of a file, to write it back with `--if-match`"
   },
   {
-   "wants": "example `hmz env cat build.log --offset 0 --length 4096`: print the first 4096 bytes of a file",
+   "wants": "example `hmz env read build.log --offset 0 --length 4096`: print the first 4096 bytes of a file",
    "where": "what an example line does, lower case start, no full stop",
    "text": "print the first 4096 bytes of a file"
   },
   {
-   "wants": "what `hmz env cat` prints as text: the bytes of the file, exactly as they are",
+   "wants": "what `hmz env read` prints as text: the bytes of the file, exactly as they are",
    "where": "sentence in the Output section of --help",
    "text": "The bytes of the file, exactly as they are."
   },
@@ -356,9 +356,9 @@
    "text": "a file of this machine to read what is written from; when not given, standard input"
   },
   {
-   "wants": "the --if-match ETAG option of `hmz env write`: write only if the file's etag is still this one, as `hmz env cat --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet; keep the backticks",
+   "wants": "the --if-match ETAG option of `hmz env write`: write only if the file's etag is still this one, as `hmz env read --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet; keep the backticks",
    "where": "option description, lower case start, no full stop, up to 40 words",
-   "text": "write only if the file's etag is still this one, as `hmz env cat --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet"
+   "text": "write only if the file's etag is still this one, as `hmz env read --json` printed it; an empty value, `--if-match ''`, writes only if there is no file yet"
   },
   {
    "wants": "example `echo hello | hmz env write notes/hello.txt`: write standard input to a file, making it or replacing what it holds",
@@ -1026,9 +1026,9 @@
    "text": "list the environments of a chat"
   },
   {
-   "wants": "what `hmz env list` prints as text: one line per environment: id, chain, backend, working directory, what it serves, and `closed` or `unavailable` where it is; keep the backticks",
+   "wants": "what `hmz env list` prints as text: one line per environment: id, chain, driver, working directory, what it serves, and `closed` or `unavailable` where it is; keep the backticks",
    "where": "sentence in the Output section of --help",
-   "text": "One line per environment: id, chain, backend, working directory, what it serves, and `closed` or `unavailable` where it is."
+   "text": "One line per environment: id, chain, driver, working directory, what it serves, and `closed` or `unavailable` where it is."
   },
   {
    "wants": "field `workspace`: the folder of the host that was asked, as the daemon names it",
@@ -1071,7 +1071,7 @@
    "text": "the number of the epic it belongs to"
   },
   {
-   "wants": "field `envs[].backend`: its kind, such as `local`, `docker` or `ssh`; keep the backticks",
+   "wants": "field `envs[].driver`: its kind, such as `local`, `docker` or `ssh`; keep the backticks",
    "where": "description of one field of the JSON output, lower case start, no full stop",
    "text": "its kind, such as `local`, `docker` or `ssh`"
   },
@@ -1170,6 +1170,5 @@
    "where": "meaning of an exit code, lower case start, no full stop",
    "text": "the command ran and exited with a status other than 0, or was stopped at its time limit"
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

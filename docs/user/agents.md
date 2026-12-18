@@ -19,18 +19,23 @@ Humanize names an agent by its installed command and offers it when that command
 | `codex` | Codex | | `npm i -g @openai/codex` |
 | `agy` | Antigravity | `antigravity` | from its vendor |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `curl https://cursor.com/install -fsS \| bash` |
+| `devin` | Devin CLI | `devin-cli` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
 | `dsh` | DeepSeek Harness | `deepseek-harness` | the `hmz[dsh]` extra |
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `npm i -g @xai-official/grok` |
 | `kimi` | Kimi Code | `kimi-code` | `npm i -g @moonshot-ai/kimi-code`, and the `hmz[kimi]` extra |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `npm i -g @minimax-ai/code` |
-| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli` |
+| `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `omp` | Oh My Pi | `oh-my-pi` | `curl -fsSL https://omp.sh/install \| sh` |
 | `opencode` | OpenCode | | `npm i -g opencode-ai` |
 | `pi` | Pi | | `npm i -g @earendil-works/pi-coding-agent` |
 | `qwen` | Qwen Code | `qwen-code` | `npm i -g @qwen-code/qwen-code` |
 | `litellm` | LiteLLM | | the `hmz[litellm]` extra |
 
+Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own CLI or the `cursor-agent` command Grok Build installs (its installer from 2.0.9 on, or `cursor-agent update --channel grok`); Humanize tells them apart by where the command resolves to. With Grok Build's, the sign-in and sessions live in `~/.grok` and efforts are sent with `--effort`.
+
 `dsh` and `litellm` are Python packages, not standalone programs. `dsh`, `kimi` and `litellm` require an `hmz` package extra; if an extra is missing, the terminal agent list shows the exact command to install it.
+
+`kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
 
 `litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](/user/gateways) to use it or to add any other CLI that speaks the Agent Client Protocol.
 
@@ -47,7 +52,7 @@ Every agent can chat and fill a standard flow role. When a flow requires extra c
 | `pi`, `omp` | yes | no | yes | yes |
 | `dsh` | no | yes | yes | no |
 | `grok`, `opencode`, `mimo`, `qwen` | no | no | yes | yes |
-| `agy`, `mcode` | no | no | yes | no |
+| `agy`, `devin`, `mcode` | no | no | yes | no |
 | `cursor-agent` | no | no | no | no |
 | `litellm` | no | no | no | yes |
 
@@ -61,7 +66,7 @@ Write an agent as a single string called the agent spec. Every interface reads a
 
 | Part | Meaning | When left out |
 | --- | --- | --- |
-| `ROLE=` | The role of the flow this agent fills. | Required by `hmz exec`. Not used by `hmz chat`. |
+| `ROLE=` | The role of the flow this agent fills. | Required by `hmz run`. Not used by `hmz chat`. |
 | `CLI` | The coding agent, by its command. | Required. |
 | `@ACCOUNT` | The account its turns run as. See [Accounts](/user/accounts). | The CLI runs as it is signed in on this machine. |
 | `/MODEL` | The model, as the CLI spells it. | Required. |
@@ -112,21 +117,21 @@ The terminal displays raw IDs rather than product names.
 
 ## From the command line
 
-Pass `-a` to `hmz exec` once per role, or join multiple roles with commas. Pass `-a` to `hmz chat start` with no role.
+Pass `-a` to `hmz run` once per role, or join multiple roles with commas. Pass `-a` to `hmz chat start` with no role.
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
-hmz exec -f rlar -a actor=claude/claude-opus-4-1:high,reviewer=codex@work/gpt-5 -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f rlar -a actor=claude/claude-opus-4-1:high,reviewer=codex@work/gpt-5 -p budget.cost=5 "Add a discount code to checkout"
 hmz chat start -a claude/claude-haiku-4-5 "Where is checkout handled?"
 ```
 
-![hmz exec runs the goal flow with its worker role on claude/claude-haiku-4-5:low](/shots/user-agents-exec.svg)
+![hmz run running the goal flow with its worker role on claude/claude-haiku-4-5:low](/shots/user-agents-exec.svg)
 
 If you omit `-a`, `hmz chat start` uses the agent saved for the current directory.
 
 An invalid spec stops the command before anything runs and prints the part to fix: an unknown CLI, a missing model, an `@` with no account name, a duplicate role, a role the flow does not declare or fills by itself, a required role left out, or an agent that lacks a capability the role requires.
 
-![hmz exec refuses a spec whose CLI is misspelled, and names the unknown CLI](/shots/user-agents-refused.svg)
+![hmz run refuses a spec whose CLI is misspelled, and names the unknown CLI](/shots/user-agents-refused.svg)
 
 ## How Humanize caches model lists
 
@@ -138,7 +143,7 @@ Three harnesses do not report all their models, so Humanize supplies built-in li
 | --- | --- | --- |
 | `dsh` | `deepseek-v4-flash`, `deepseek-v4-pro` | Before any query, and for accounts without a custom endpoint |
 | `qwen` | `qwen3-coder-plus`, `qwen3-coder-flash` | Before any query, and for accounts without a custom endpoint |
-| `mcode` | MiniMax's own models | Appended after the providers you added |
+| `mcode` | `minimax/MiniMax-M4`, `minimax/MiniMax-M3`, `minimax/MiniMax-M3.1-Flash` | Appended after the providers you added |
 
 On startup, the daemon queries in the background every account it has never queried or last queried more than 7 days ago. Set `scan_harnesses = false` in [settings.toml](/reference/settings) to disable background scans. CLI queries time out after 180 seconds, and gateway queries time out after 20 seconds.
 
@@ -146,6 +151,7 @@ On startup, the daemon queries in the background every account it has never quer
 
 - If no coding agent is installed, the terminal says `hmz: No coding agent is installed.`.
 - If no installed agent supports a flow role, the app shows **No harness installed here can fill it.**
+- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both. Its sessions stay in `~/.minimax/v2`: a turn works on its own copy of the session it carries on, and what it writes there is copied back when the turn ends.
 - If a CLI has reported no models yet, the terminal says so under its empty model list; select **Refresh models** to query it.
 - When nothing is saved for a chat or a role, the terminal never selects `litellm` by itself, and selects `dsh` only when its key is set.
 - In the terminal, changing `CLI` clears both `Account` and `Model`, and picking a model sets its highest effort unless the effort already set still applies.

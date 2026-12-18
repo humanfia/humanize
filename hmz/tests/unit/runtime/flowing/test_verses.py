@@ -3,23 +3,20 @@
 from __future__ import annotations
 
 import subprocess
+import tarfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from hmz import data
+from hmz.model.verses import LOCAL, MINE, OFFICIAL, USER
+from hmz.places import data
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import kept
 from hmz.runtime.flowing.verses import (
-    INDEX,
-    LOCAL,
-    MINE,
-    OFFICIAL,
-    USER,
+    TAGS,
     Flowverse,
     add,
-    called,
     edited,
     fetch,
     flows,
@@ -27,18 +24,24 @@ from hmz.runtime.flowing.verses import (
     holds,
     named,
     nearest,
-    pathed,
-    plain,
+    origin,
+    problem,
     remove,
-    renamed,
+    skipped,
     spelled,
-    split,
     standing,
     under,
 )
-from tests.unit.runtime.flowing.doubles_u10 import cloned, flow_dir, flow_file, settle
+from tests.unit.runtime.flowing.doubles_u10 import (
+    flow_dir,
+    flow_file,
+    manifest,
+    ref,
+    settle,
+    verse,
+)
 
-THEIRS = "file:///srv/theirs.git"
+THEIRS = "git+file:///srv/theirs.git"
 
 
 @pytest.fixture
@@ -47,21 +50,27 @@ def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 class Git:
-    """`clone` and `refresh`, stood in for: a clone is a directory that says where it is from."""
+    """`clone` and `refresh`, stood in for: a clone is a directory holding a flowverse."""
 
     def __init__(self) -> None:
-        self.cloned: list[tuple[str, Path]] = []
-        self.refreshed: list[Path] = []
+        self.cloned: list[tuple[str, Path, str | None]] = []
+        self.refreshed: list[tuple[Path, str | None, str]] = []
         self.fails = False
+        self.holds = "flowverse"
+        self.inside = ""
 
-    def clone(self, url: str, at: Path) -> None:
+    def clone(self, url: str, at: Path, ref: str | None = None) -> None:
         if self.fails:
             raise OSError("fatal: repository not found")
-        self.cloned.append((url, at))
-        cloned(at, url)
+        self.cloned.append((url, at, ref))
+        (at / ".git").mkdir(parents=True, exist_ok=True)
+        if self.holds == "flowverse":
+            verse(at / self.inside)
+        elif self.holds:
+            (at / "hmz.toml").write_text(manifest("x"))
 
-    def refresh(self, at: Path) -> None:
-        self.refreshed.append(at)
+    def refresh(self, at: Path, ref: str | None = None, *, url: str) -> None:
+        self.refreshed.append((at, ref, url))
 
 
 @pytest.fixture
@@ -73,71 +82,20 @@ def git(monkeypatch: pytest.MonkeyPatch, project: Path) -> Git:
     return held
 
 
+def _named(name: str) -> Flowverse:
+    """The flowverse called this, which a test knows is there."""
+    one = named(name)
+    assert one is not None
+    return one
+
+
 # ------------------------------------------------------------------------------ names
-
-
-@pytest.mark.parametrize(
-    ("said", "expected"),
-    [("./x", True), ("/x", True), ("~/x", True), ("x", False), ("@local/x", False)],
-)
-def test_pathed_tells_a_path_from_a_name(said: str, *, expected: bool) -> None:
-    assert pathed(said) is expected
 
 
 def test_spelled_keeps_a_relative_path_a_path() -> None:
     assert spelled("x") == "x"
     assert spelled(Path("x")) == "./x"
     assert spelled(Path("/a/x")) == "/a/x"
-
-
-@pytest.mark.parametrize(
-    ("verse", "flow", "expected"),
-    [
-        (OFFICIAL, "aot", "aot"),
-        (OFFICIAL, "alice/kernel", "alice/kernel"),
-        (LOCAL, "x", "@local/x"),
-        ("theirs", "alice/kernel:sub", "@theirs/alice/kernel:sub"),
-    ],
-)
-def test_called_names_a_flow_after_its_flowverse(
-    verse: str, flow: str, expected: str
-) -> None:
-    assert called(verse, flow) == expected
-
-
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("aot", (OFFICIAL, "aot")),
-        ("alice/kernel", (OFFICIAL, "alice/kernel")),
-        ("@local/x", (LOCAL, "x")),
-        ("@theirs/alice/kernel", ("theirs", "alice/kernel")),
-    ],
-)
-def test_split_reads_a_flows_name(name: str, expected: tuple[str, str]) -> None:
-    assert split(name) == expected
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["", "@/x", "@local/a/b", "a/b/c", "a//b", ".hidden", "@-bad/x", "@user/a/b"],
-)
-def test_split_refuses_what_is_no_name(name: str) -> None:
-    with pytest.raises(ValueError, match="is not a flow's name"):
-        split(name)
-
-
-@pytest.mark.parametrize(
-    ("url", "expected"),
-    [
-        ("https://x-access-token:secret@github.com/o/r", "https://***@github.com/o/r"),
-        ("https://github.com/o/r", "https://github.com/o/r"),
-        ("ssh://git@host/r", "ssh://***@host/r"),
-        ("o/r", "o/r"),
-    ],
-)
-def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
-    assert plain(url) == expected
 
 
 # ------------------------------------------------------------------------- the places
@@ -147,47 +105,78 @@ def test_three_places_are_always_there(project: Path) -> None:
     listed = flowverses()
     assert [one.name for one in listed] == [OFFICIAL, LOCAL, USER]
     official, local, user = listed
-    assert (official.url, official.fetched, official.fixed) == (
+    assert (official.url, official.fetched, official.fixed, official.kind) == (
         verses.OFFICIAL_URL,
         False,
         True,
+        "git",
     )
-    assert official.at == under() / OFFICIAL / INDEX
+    assert verses.OFFICIAL_URL == "git+https://github.com/humanfia/flowverse"
     assert local == Flowverse(LOCAL, "", Path(".hmz/flows"), fetched=True, fixed=True)
     assert user.at == data() / "flows"
-    assert [one.name for one in nearest()] == [LOCAL, USER, OFFICIAL]
+    assert [one.name for one in nearest()] == [USER, OFFICIAL]
     assert set(MINE) == {LOCAL, USER}
 
 
-def test_places_added_are_listed_between_humanizes_and_yours(project: Path) -> None:
-    del project
-    cloned(under() / "zeta" / INDEX, "file:///z")
-    cloned(under() / "alpha" / INDEX, "file:///a")
-    (under() / "bare").mkdir()
-    (under() / "-bad").mkdir()
-    (under() / LOCAL).mkdir()
+def test_a_flowverse_ref_of_yours_names_a_flowverse(project: Path) -> None:
+    there = verse(project.parent / "there")
+    ref(data() / "flows" / "zeta", "git+file:///srv/z")
+    ref(data() / "flows" / "deep" / "down" / "alpha", str(there))
+    ref(project / ".hmz" / "flows" / "near", "https://x.test/v.tar.gz")
+    (under() / "orphan").mkdir(parents=True)
     listed = flowverses()
     assert [one.name for one in listed] == [
         OFFICIAL,
         "alpha",
-        "bare",
+        "near",
         "zeta",
+        "orphan",
         LOCAL,
         USER,
     ]
-    alpha, bare = listed[1], listed[2]
-    assert (alpha.url, alpha.fetched, alpha.fixed) == ("file:///a", True, False)
-    assert (bare.url, bare.fetched) == ("", False)
+    alpha, near, zeta, orphan = listed[1:5]
+    assert (alpha.kind, alpha.at, alpha.fetched, alpha.fixed) == (
+        "path",
+        there,
+        True,
+        False,
+    )
+    assert alpha.ref == data() / "flows" / "deep" / "down" / "alpha"
+    assert (near.kind, near.at.name, near.fetched) == ("archive", "v.tar.gz", False)
+    assert (zeta.kind, zeta.fetched) == ("git", False)
+    assert (orphan.url, orphan.fetched, orphan.ref) == ("", False, None)
     assert named("alpha") == alpha
     assert named("nothing") is None
-    assert [one.name for one in nearest()][:3] == [LOCAL, USER, OFFICIAL]
 
 
-def test_a_clone_whose_config_will_not_read_has_no_url(project: Path) -> None:
+def test_a_relative_path_is_read_from_the_ref(project: Path) -> None:
+    verse(data() / "flows" / "v" / "content")
+    ref(data() / "flows" / "v", "./content")
+    one = named("v")
+    assert one is not None
+    assert one.at == data() / "flows" / "v" / "content"
+    assert one.fetched
     del project
-    at = cloned(under() / "odd" / INDEX, "file:///x")
-    (at / ".git" / "config").write_text('[remote "origin"\nurl = %(broken)s\n')
-    assert named("odd") == Flowverse("odd", "", at, fetched=True, fixed=False)
+
+
+def test_a_flowverse_ref_whose_name_is_taken_is_passed_over(project: Path) -> None:
+    ref(project / ".hmz" / "flows" / "same", "git+file:///srv/a")
+    user = ref(data() / "flows" / "deep" / "same", "git+file:///srv/b")
+    ref(data() / "flows" / "official", "git+file:///srv/c")
+    ref(data() / "flows" / "x" / "deeper", "git+file:///srv/d")
+    ref(data() / "flows" / "deeper", "git+file:///srv/e")
+    one = named("same")
+    assert one is not None
+    assert one.url == "git+file:///srv/b"
+    assert origin(one) == "user"
+    passed = {one.at: one.why for one in skipped()}
+    assert str(user) in passed[Path(".hmz/flows/same")]
+    assert _named("deeper").url == "git+file:///srv/e"
+    assert _named(OFFICIAL).url == verses.OFFICIAL_URL
+    whys = passed.values()
+    assert len(whys) == 3
+    assert any("always a flowverse" in why for why in whys)
+    assert sum("names a flowverse" in why for why in whys) == 2
 
 
 def test_holds_says_where_each_place_keeps_its_flows(project: Path) -> None:
@@ -196,10 +185,6 @@ def test_holds_says_where_each_place_keeps_its_flows(project: Path) -> None:
     assert holds(official) == kept(OFFICIAL)
     assert holds(local) == local.at
     assert holds(user) == user.at
-    theirs = Flowverse(
-        "theirs", THEIRS, under() / "theirs" / INDEX, fetched=True, fixed=False
-    )
-    assert holds(theirs) == kept("theirs")
 
 
 def test_flows_lists_what_each_place_has_to_run(project: Path) -> None:
@@ -208,69 +193,80 @@ def test_flows_lists_what_each_place_has_to_run(project: Path) -> None:
     assert local is not None
     assert flows(local) == []
     flow_dir(local.at, "b_flow")
-    flow_file(local.at, "a_flow")
+    flow_file(local.at / "deep", "a_flow")
     flow_file(local.at, "_helper")
     (local.at / "not_a_flow").mkdir()
     assert flows(local) == ["a_flow", "b_flow"]
-    installed = kept("theirs")
-    flow_dir(installed, "plain")
-    flow_dir(installed / "alice", "kernel")
-    flow_dir(installed / "Bad_Owner", "x")
-    theirs = Flowverse(
-        "theirs", THEIRS, under() / "theirs" / INDEX, fetched=True, fixed=False
-    )
-    assert flows(theirs) == ["alice/kernel", "plain"]
-
-
-def test_official_lists_only_what_was_installed(project: Path) -> None:
-    del project
     official = named(OFFICIAL)
     assert official is not None
     assert flows(official) == []
     flow_dir(kept(OFFICIAL), "goal")
-    flow_dir(kept(OFFICIAL) / "alice", "kernel")
-    assert flows(official) == ["alice/kernel", "goal"]
+    assert flows(official) == ["goal"]
 
 
-@pytest.mark.parametrize(
-    ("name", "expected"),
-    [
-        ("local/x", "@local/x"),
-        ("user/x:sub", "@user/x:sub"),
-        ("official/x", "x"),
-        ("nowhere/x", "nowhere/x"),
-        ("@local/x", "@local/x"),
-        ("x", "x"),
-        ("local/a/b", "local/a/b"),
-        ("./local/x", "./local/x"),
-    ],
-)
-def test_renamed_says_an_old_name_as_names_are_said_now(
-    project: Path, name: str, expected: str
-) -> None:
-    del project
-    assert renamed(name) == expected
+def test_problem_says_why_a_flowverse_lists_nothing(git: Git, project: Path) -> None:
+    official = named(OFFICIAL)
+    assert official is not None
+    assert problem(official) == ""
+    git.holds = ""
+    fetch(OFFICIAL)
+    assert "has no hmz.toml" in problem(_named(OFFICIAL))
+    flowish = project.parent / "flowish"
+    flowish.mkdir()
+    (flowish / "hmz.toml").write_text(manifest("x"))
+    ref(data() / "flows" / "f", str(flowish))
+    assert "is a flow, not a flowverse" in problem(_named("f"))
+    ref(data() / "flows" / "g", str(project.parent / "nowhere"))
+    assert "nothing at" in problem(_named("g"))
+    (under() / "orphan").mkdir(parents=True)
+    assert "remove it" in problem(_named("orphan"))
+    assert problem(_named(LOCAL)) == ""
 
 
 # ------------------------------------------------------------------- add, fetch, remove
 
 
-def test_add_clones_an_index_under_the_repositorys_name(git: Git) -> None:
-    one = add(f" {THEIRS} ")
-    assert one == Flowverse(
-        "theirs", THEIRS, under() / "theirs" / INDEX, fetched=True, fixed=False
-    )
-    assert git.cloned == [(THEIRS, under() / "theirs" / INDEX)]
+def test_add_writes_a_flowverse_ref_and_fetches_it(git: Git) -> None:
+    git.inside = "sub"
+    one = add(" git+file:///srv/theirs.git@main#sub ")
+    assert one.name == "sub"
+    assert one.kind == "git"
+    assert one.fetched
+    assert git.cloned == [("file:///srv/theirs.git", one.at, "main")]
+    said = (data() / "flows" / "sub" / "hmz.toml").read_text()
+    assert 'type = "ref"' in said
+    assert 'of = "flowverse"' in said
+    assert 'url = "git+file:///srv/theirs.git@main#sub"' in said
+    git.inside = ""
     assert add(THEIRS, "mine").name == "mine"
+    assert add(THEIRS.replace("theirs", "else")).name == "else"
+
+
+def test_add_takes_a_directory_or_an_archive_where_it_is(
+    git: Git, project: Path
+) -> None:
+    there = verse(project.parent / "team-flows")
+    one = add(str(there))
+    assert (one.name, one.kind, one.at) == ("team-flows", "path", there)
+    assert git.cloned == []
+    archive = project.parent / "packed.tar.gz"
+    with tarfile.open(archive, "w:gz") as packing:
+        packing.add(there, arcname="top")
+    one = add(str(archive))
+    assert (one.name, one.kind) == ("packed", "path")
+    assert problem(one) == ""
 
 
 @pytest.mark.parametrize(
     ("url", "name", "says"),
     [
-        ("  ", "", "no repository"),
-        ("https://x/official.git", "", "Humanize's own"),
-        (THEIRS, LOCAL, "your own flows"),
-        (THEIRS, USER, "your own flows"),
+        ("  ", "", "no flowverse"),
+        ("ftp://x.test/v", "", "is not"),
+        ("owner/repo", "", "relative path"),
+        ("relative/dir", "x", "relative path"),
+        (THEIRS, OFFICIAL, "always listed"),
+        (THEIRS, LOCAL, "always listed"),
+        (THEIRS, USER, "always listed"),
         (THEIRS, "../up", "not a flowverse name"),
     ],
 )
@@ -278,6 +274,7 @@ def test_add_refuses(git: Git, url: str, name: str, says: str) -> None:
     with pytest.raises(ValueError, match=says):
         add(url, name)
     assert git.cloned == []
+    assert not (data() / "flows").exists() or not any((data() / "flows").iterdir())
 
 
 def test_add_refuses_a_name_taken(git: Git) -> None:
@@ -286,25 +283,75 @@ def test_add_refuses_a_name_taken(git: Git) -> None:
         add(THEIRS)
 
 
+@pytest.mark.parametrize("holds", ["", "flow"])
+def test_add_refuses_what_is_no_flowverse_and_leaves_nothing(
+    git: Git, holds: str
+) -> None:
+    git.holds = holds
+    with pytest.raises(ValueError, match="is no flowverse"):
+        add(THEIRS)
+    assert not (under() / "theirs").exists()
+    assert not (data() / "flows" / "theirs").exists()
+    assert named("theirs") is None
+
+
 def test_a_failed_add_leaves_nothing_behind(git: Git) -> None:
     git.fails = True
     with pytest.raises(OSError, match="not found"):
         add(THEIRS)
     assert not (under() / "theirs").exists()
+    assert not (data() / "flows" / "theirs").exists()
     assert named("theirs") is None
 
 
 def test_fetch_clones_official_the_first_time_and_refreshes_it_after(git: Git) -> None:
     first = fetch(OFFICIAL)
     assert first.fetched
-    assert git.cloned == [(verses.OFFICIAL_URL, under() / OFFICIAL / INDEX)]
+    url = "https://github.com/humanfia/flowverse"
+    assert git.cloned == [(url, first.at, None)]
+    (under() / OFFICIAL / TAGS).write_text("{}")
     fetch(OFFICIAL)
-    assert git.refreshed == [under() / OFFICIAL / INDEX]
+    assert git.refreshed == [(first.at, None, url)]
+    assert not (under() / OFFICIAL / TAGS).exists()
+
+
+def test_a_clone_keeps_the_whole_source_but_uses_the_current_login(git: Git) -> None:
+    directory = data() / "flows" / "team"
+    ref(directory, "git+https://first@GitHub.com/org/repo.git@main#catalog")
+    first = fetch("team")
+    url = "https://second@github.com/org/repo"
+    ref(directory, f"git+{url}@main#catalog")
+    assert fetch("team").at == first.at
+    assert git.refreshed == [(first.at, "main", url)]
+    ref(directory, f"git+{url}@main#other")
+    assert not _named("team").fetched
+    assert fetch("team").at != first.at
+
+
+def test_fetch_downloads_an_archive_again(
+    git: Git, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del git
+
+    def download(url: str, at: Path) -> None:
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(url)
+
+    monkeypatch.setattr(verses, "download", download)
+    ref(data() / "flows" / "web", "https://x.test/a/v.zip")
+    first = fetch("web")
+    assert first.fetched
+    ref(data() / "flows" / "web", "https://x.test/b/v.zip")
+    assert not _named("web").fetched
+    second = fetch("web")
+    assert second.at != first.at
+    assert first.at.read_text() == "https://x.test/a/v.zip"
+    assert second.at.read_text() == "https://x.test/b/v.zip"
 
 
 @pytest.mark.parametrize(
     ("name", "says"),
-    [("nothing", "no flowverse"), (LOCAL, "of your own"), ("bare", "no clone")],
+    [("nothing", "no flowverse"), (LOCAL, "of your own"), ("bare", "names any more")],
 )
 def test_fetch_refuses(git: Git, name: str, says: str) -> None:
     del git
@@ -313,13 +360,25 @@ def test_fetch_refuses(git: Git, name: str, says: str) -> None:
         fetch(name)
 
 
-def test_remove_takes_an_index_and_its_flows_away(git: Git) -> None:
+def test_remove_takes_the_ref_what_was_fetched_and_its_flows_away(git: Git) -> None:
     add(THEIRS)
     flow_dir(kept("theirs"), "x")
+    (data() / "flows" / "theirs" / "notes.md").write_text("mine")
     assert remove("theirs") is True
     assert not (under() / "theirs").exists()
-    assert [one.name for one in under().iterdir()] == []
+    assert not (data() / "flows" / "theirs" / "hmz.toml").exists()
+    assert (data() / "flows" / "theirs" / "notes.md").exists()
     assert remove("theirs") is False
+    add(THEIRS, "again")
+    assert remove("again") is True
+    assert not (data() / "flows" / "again").exists()
+
+
+def test_remove_takes_an_orphan_away(project: Path) -> None:
+    del project
+    (under() / "orphan" / "installed").mkdir(parents=True)
+    assert remove("orphan") is True
+    assert not (under() / "orphan").exists()
 
 
 def test_remove_refuses_the_places_that_are_always_there(project: Path) -> None:
@@ -377,7 +436,7 @@ def test_standing_and_edited_ask_git(runs: Runs, tmp_path: Path) -> None:
     assert standing(tmp_path) == "c" * 40
     assert standing(tmp_path / "other") == ""
     assert edited(tmp_path) is False
-    runs.status = " M flows/x/1.0.0/flow.yaml\n"
+    runs.status = " M flows/x/hmz.toml\n"
     assert edited(tmp_path) is True
     runs.missing = True
     assert standing(tmp_path) == ""
@@ -392,6 +451,39 @@ def test_refresh_fetches_and_resets(runs: Runs, tmp_path: Path) -> None:
     ]
 
 
+def test_refresh_follows_a_ref(runs: Runs, tmp_path: Path) -> None:
+    verses.refresh(tmp_path, "v1")
+    assert runs.asked[0][3:] == ["fetch", "--depth", "1", "origin", "v1"]
+
+
+def test_tags_reads_ls_remote_peeling_annotated_ones(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = (
+        f"{'a' * 40}\trefs/tags/v1.0.0\n"
+        f"{'b' * 40}\trefs/tags/v1.1.0\n"
+        f"{'c' * 40}\trefs/tags/v1.1.0^{{}}\n"
+        f"{'d' * 40}\trefs/heads/main\n"
+    )
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        runs.asked.append(argv)
+        return subprocess.CompletedProcess(argv, 0, said, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert verses.tags("file:///srv/x") == [("v1.0.0", "a" * 40), ("v1.1.0", "c" * 40)]
+    assert runs.asked[-1] == ["git", "ls-remote", "--tags", "file:///srv/x"]
+
+
+def test_tags_says_what_git_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 128, "", "fatal: nope")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(OSError, match="nope"):
+        verses.tags("file:///srv/x")
+
+
 def test_refresh_says_what_git_said(runs: Runs, tmp_path: Path) -> None:
     runs.missing = True
     with pytest.raises(OSError, match="git is not installed"):
@@ -399,17 +491,22 @@ def test_refresh_says_what_git_said(runs: Runs, tmp_path: Path) -> None:
 
 
 def test_clone_moves_a_whole_clone_into_place(runs: Runs, tmp_path: Path) -> None:
-    at = tmp_path / "v" / INDEX
+    at = tmp_path / "v" / "repo"
     verses.clone("file:///srv/x", at)
     assert (at / ".git").is_dir()
-    assert [one.name for one in at.parent.iterdir()] == [INDEX]
+    assert [one.name for one in at.parent.iterdir()] == [at.name]
     assert runs.asked[0][:4] == ["git", "clone", "--depth", "1"]
+
+
+def test_clone_takes_a_branch_or_a_tag(runs: Runs, tmp_path: Path) -> None:
+    verses.clone("file:///srv/x", tmp_path / "repo", "v2")
+    assert runs.asked[0][:6] == ["git", "clone", "--depth", "1", "--branch", "v2"]
 
 
 def test_clone_clears_what_is_not_a_repository_out_of_the_way(
     runs: Runs, tmp_path: Path
 ) -> None:
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     (at / "junk").mkdir(parents=True)
     verses.clone("file:///srv/x", at)
     assert (at / ".git").is_dir()
@@ -420,17 +517,17 @@ def test_clone_clears_what_is_not_a_repository_out_of_the_way(
 def test_clone_leaves_a_repository_somebody_else_cloned(
     runs: Runs, tmp_path: Path
 ) -> None:
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     (at / "theirs").mkdir(parents=True)
     runs.heads[str(at)] = "b" * 40
     verses.clone("file:///srv/x", at)
     assert (at / "theirs").is_dir()
-    assert [one.name for one in tmp_path.iterdir()] == [INDEX]
+    assert [one.name for one in tmp_path.iterdir()] == [at.name]
 
 
 def test_a_clone_that_fails_leaves_nothing(runs: Runs, tmp_path: Path) -> None:
     runs.fails = "fatal: could not read from remote repository"
-    at = tmp_path / INDEX
+    at = tmp_path / "repo"
     with pytest.raises(OSError, match="could not read"):
         verses.clone("file:///srv/x", at)
     assert list(tmp_path.iterdir()) == []
@@ -445,3 +542,19 @@ def test_your_flows_are_shown_where_they_are_in_use(
     assert verses.shown(LOCAL) == ".hmz/flows"
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "elsewhere"))
     assert verses.shown(USER) == str(tmp_path / "elsewhere" / "hmz" / "flows")
+
+
+def test_who_named_a_flowverse_is_told_by_where_its_ref_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project = settle(monkeypatch, tmp_path)
+    ref(data() / "flows" / "mine", str(tmp_path / "v"))
+    ref(project / ".hmz" / "flows" / "near", str(tmp_path / "v"))
+    said = {one.name: origin(one) for one in flowverses()}
+    assert said == {
+        OFFICIAL: "builtin",
+        "mine": "user",
+        "near": "workspace",
+        LOCAL: "",
+        USER: "",
+    }

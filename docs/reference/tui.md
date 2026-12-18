@@ -26,7 +26,7 @@ Press <kbd>enter</kbd> to send a line. `hmz` reads the line in this order and ta
 
 `hmz` splits command arguments the way a shell splits words and refuses unbalanced quotes.
 
-Write a flow name in a `$` line as `<flow>`, `<user>/<flow>`, `@<flowverse>/<flow>` or `@<flowverse>/<user>/<flow>`. Add `:<name>` to pick one flow of a file that holds several. If the flow is not set up here yet, the flow menu opens holding the task.
+Write a flow name in a `$` line as `<id>` or `@<flowverse>/<id>`. Add `:<key>` to pick one entry point of a flow that declares several. If the flow is not set up here yet, the flow menu opens holding the task.
 
 ## Slash commands
 
@@ -135,7 +135,7 @@ The navigator lists every chat, epic and harness session of this machine's daemo
 | Harness session | `Open`, `Pin`, `Mark as unread`, `Copy session ID` |
 | Folder | `New chat here` and `New epic here`, which open the New chat page and the New epic page on that folder (not offered for a folder that is gone), `Search here`, `Copy path`, `Host status`, `Let clients go`, `Stop host`, `Collapse`, `Forget` for an empty folder |
 
-`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz hosts list`, `hmz hosts detach` and `hmz hosts stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
+`Host status`, `Let clients go` and `Stop host` act on every host the daemon holds for that folder, as `hmz host list`, `hmz host detach` and `hmz host stop` do: `Host status` shows each host's slot, process id, start time, attached clients and what it runs; `Let clients go` disconnects every web page, terminal and command following them and leaves their epics and chats running; `Stop host` closes them, stopping what they run. With no host in the folder, each says `No host runs in this folder.`
 
 `Delete`, `Forget` and `Stop host` ask first. `Resume`, `Export`, `Exomyth` and `Copy path` of an epic are on the sheet that `Open` goes to. A chat of another folder is listed but not opened: run `hmz` in that folder.
 
@@ -382,20 +382,27 @@ Exomyth has three views: Timeline, Flame and Slices. See [Trace a run with Exomy
 | Either tab | <kbd>tab</kbd> | Turns to the other tab: **Installed** or **Flowverses**. |
 | Installed | <kbd>enter</kbd> | Opens the flow: what it says of itself, its agents, environments and params. |
 | Installed, or a flow opened | <kbd>n</kbd> | Starts a new epic of the flow. |
-| Installed, or a flow opened | <kbd>u</kbd> | Updates to the newest release its flowverse lists. |
-| Installed, or a flow opened | <kbd>s</kbd> | Lists its releases; <kbd>enter</kbd> installs or switches to one. |
+| Installed, or a flow opened | <kbd>u</kbd> | Updates to the newest `v<semver>` version its flowverse lists. |
+| Installed, or a flow opened | <kbd>s</kbd> | Lists its versions; <kbd>enter</kbd> installs or switches to one. |
 | Installed, or a flow opened | <kbd>x</kbd> | Uninstalls it, after asking. |
 | Flowverses | <kbd>enter</kbd> | Lists the flows the flowverse lists. |
-| Flowverses | <kbd>a</kbd> | Adds a flowverse: a URL or `owner/repo`, and an optional name. |
-| Flowverses, or its flows | <kbd>f</kbd> | Fetches its index. |
+| Flowverses | <kbd>a</kbd> | Adds a flowverse: `git+<url>`, an archive's `https://` URL or a path, and an optional name. |
+| Flowverses, or its flows | <kbd>f</kbd> | Fetches it again. |
 | Flowverses | <kbd>x</kbd> | Removes it and every flow installed out of it, after asking. |
-| A flowverse's flows | <kbd>i</kbd> | Installs the newest release of the flow. |
-| A flowverse's flows | <kbd>enter</kbd> | Lists the flow's releases. |
-| A flowverse's flows, releases | <kbd>x</kbd> | Uninstalls the flow, after asking. |
-| Releases | <kbd>enter</kbd> | Installs the release, or switches to it. |
+| A flowverse's flows | <kbd>i</kbd> | Installs the default version of the flow; for a flow with no default, lists its versions. |
+| A flowverse's flows | <kbd>enter</kbd> | Lists the flow's versions. |
+| A flowverse's flows, versions | <kbd>x</kbd> | Uninstalls the flow, after asking. |
+| Versions | <kbd>enter</kbd> | Installs the version, or switches to it. |
 | Anywhere on the page | <kbd>esc</kbd> | Goes back one list, then closes the page. |
 
 Nothing is installed, updated or uninstalled while an epic is going; the page says so.
+
+The Flows page and the Flowverses page of `/flow` show the same things:
+
+- **Installed** lists every flow to run, a flow with several entry points once per entry point as `<id>:<key>`. Under the list is every directory or archive that looks like a flow but was skipped, with why.
+- **Flowverses** shows, per flowverse, how it stands (`fetched`, `not fetched`, `edited`, `broken`, `no origin`), where it is (`git`, `archive` or `local`, as the daemon says, then its URL or path), who named it (`Humanize’s own`, `named in this workspace` or `named in your flows`), how many flows it lists, how many are installed and how many have updates. A broken flowverse shows why it lists nothing. Under the list is every ref to a flowverse passed over because its name is taken, with why.
+- **A flowverse's flows** shows each flow's id, its name and description, and for a ref to a flow where it points. On the right is the default version, or what is installed and the update available. Under the list is why the flowverse lists nothing, if it is broken, and every entry it skipped, with why.
+- **Versions** lists `v<semver>` tags newest first, then other tags. Each row marks the installed version, an update, the default version, a prerelease, and a tag that is not `v<semver>` (`other tag`, or `pinned` for the one ref a ref to a flow names), and shows its git ref and commit. Above the list are the flow's name and description, where it is, its default version and its entry points: once installed, the ones on offer; before, the ones its `hmz.toml` declares, which for a ref to a flow are known once its default version has been fetched.
 
 ### Download, Import and Export pages
 
@@ -456,7 +463,7 @@ One form with everything an epic starts with: Flow, Folder, Task, an agent and a
 | --- | --- | --- |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>1</kbd>–<kbd>4</kbd> | Any tab | Previous or next tab; the tab of that number. |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Any tab | Previous or next row. |
-| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `hmz.<random>/<hash>.html` in the system's temporary directory and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
+| <kbd>enter</kbd> | Details, on a face | Writes the face's HTML to `faces/hmz.<random>/<hash>.html` in the [cache directory](/reference/files#the-cache-directory) and opens it in your browser; says the path where no browser opens. Answer the question in the terminal or on the web page. |
 | <kbd>enter</kbd> | Board | Edits the line. |
 | <kbd>a</kbd> | Board | Adds a line. |
 | <kbd>d</kbd> | Board | Removes the line, after asking. |

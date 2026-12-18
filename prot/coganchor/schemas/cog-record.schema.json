@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:humanize:coganchor-cog-record",
+  "title": "cog.json",
+  "description": "The record of `coganchor cog --listen`, the shared cog of a machine, at its `--record` (`<machine directory>/cog.json` as `coganchor attach cog` starts it), mode 0600, written by atomic replacement once its lock `<record>.lock` is held and before the socket is bound. `coganchor attach cog` reads it once connected to the socket, and takes the cog as running exactly while that lock is held.",
+  "type": "object",
+  "required": ["pid", "started", "socket", "version", "protocol", "digest"],
+  "properties": {
+    "pid": {"type": "integer", "minimum": 1, "description": "The cog's process id."},
+    "started": {"type": "number", "description": "The Unix time it started."},
+    "socket": {"type": "string", "description": "The absolute path of its socket."},
+    "version": {"type": "string", "pattern": "^coganchor ", "description": "`coganchor <version>`."},
+    "protocol": {"type": "string", "description": "The node protocol."},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{16}$", "description": "The digest of its build, as `coganchor attach cog` compares it with its own."}
+  },
+  "additionalProperties": false
+}

@@ -2,29 +2,8 @@
   "origin": "https://humanfia.ai",
   "nav": [
     {
-      "text": "Projects",
-      "items": [
-        {
-          "text": "Humanize",
-          "link": "https://humanfia.ai/humanize/"
-        },
-        {
-          "text": "FlowBench",
-          "link": "https://humanfia.ai/flowbench/"
-        },
-        {
-          "text": "HOA",
-          "link": "https://humanfia.ai/hoa/"
-        },
-        {
-          "text": "KDA",
-          "link": "https://humanfia.ai/kda/"
-        },
-        {
-          "text": "HMA",
-          "link": "https://humanfia.ai/hma/"
-        }
-      ]
+      "text": "Humanize",
+      "link": "https://humanfia.ai/humanize/"
     },
     {
       "text": "Flows",

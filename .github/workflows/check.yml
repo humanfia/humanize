@@ -1,21 +1,30 @@
-# Everything suite.yml holds, on every system, whatever the change touched: on a push to `main`
-# or a `release/**` branch, and by hand on any branch (`gh workflow run check.yml --ref <it>`).
-# A branch runs its newest commit alone: a push cancels the run of the one before it, which the
-# newer commit holds anyway. Its runs on `main` are what write the caches every pull request
-# reads. docs/maintainer/ci.md has the rest.
+# Everything suite.yml holds, on every system, whatever the change touched: every night on `main`,
+# by hand on any branch (`gh workflow run check.yml --ref <it>`), and on a push to a `release/**`
+# branch. Not on a merge: the merge queue already ran the Linux checks a change could alter on the
+# very commit that lands, and what only the full matrix catches is fixed forward on `main`. A
+# release tagged on its `release/X.Y` branch needs the run a push to that branch started on the
+# tagged commit (publish.yml's gate). One full run at a time with publish.yml, the others waiting
+# their turn: a full run asks for several macOS jobs, and macOS runners are the scarcest. Its runs
+# on `main` write the caches pull requests read.
+# docs/maintainer/ci.md has the rest.
 
 name: check
 
 on:
+  schedule:
+    # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
+    - cron: "17 10 * * *"
   push:
-    branches: [main, "release/**"]
+    branches: ["release/**"]
   workflow_dispatch:
 
 permissions: {}
 
+# Shared with publish.yml. One run at a time; `queue: max` lets up to 100 wait, in the order they
+# began waiting, where the default would let a third one cancel the second.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: full-matrix
+  queue: max
 
 jobs:
   suite:

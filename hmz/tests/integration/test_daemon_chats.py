@@ -24,9 +24,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz import config, daemon, data, state, where
-from hmz.daemon.link import dialed, reached
+from hmz import where
 from hmz.model import Refused
+from hmz.model.epics import Drove, Liveness
+from hmz.places import config, data, state
+from hmz.reach import local
+from hmz.reach.link import Link, dialed, reached
 from hmz.rpc import RpcError
 from hmz.runtime import Hmz, backing
 from hmz.runtime.chatting import STOPPED, TURN_OPEN
@@ -34,13 +37,14 @@ from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
     SESSIONS,
-    Drove,
     Epic,
     every,
     going,
+    liveness,
     under,
 )
 from hmz.runtime.epic import chats as written_chats
+from hmz.runtime.epic.lines import HELD
 from tests.homes import QUIET, setting
 from tests.integration.doubles_core import AGENT, MODEL, install, started
 from tests.integration.doubles_daemon import (
@@ -100,7 +104,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A project whose chats are the chat itself, with the stand-in `claude` as assistant."""
     at = install(tmp_path, monkeypatch)
     with hosting():
-        daemon.start()
+        local.start()
         yield at
 
 
@@ -125,9 +129,9 @@ def _asked(heard: Heard, text: str) -> Callable[[], bool]:
 
 def _chat(
     workspace: Path, said: str, agent: str = AGENT, **given: object
-) -> tuple[daemon.Link, Heard, str, str]:
+) -> tuple[Link, Heard, str, str]:
     """A chat started on a new slot of its own, with a frontend following it."""
-    link = daemon.attach("sdk", workspace=workspace, slot=where.chat())
+    link = local.attach("sdk", workspace=workspace, slot=where.chat())
     heard = Heard()
     link.heard(heard)
     started = link.chat(agent, said, **given)  # pyright: ignore[reportArgumentType]
@@ -149,7 +153,7 @@ def _row(user: Peer, name: str) -> dict[str, Any]:
     return user.call("chat.get", {"chat": name}, timeout=30)
 
 
-def _ended(link: daemon.Link, user: Peer, name: str) -> None:
+def _ended(link: Link, user: Peer, name: str) -> None:
     """Ends a chat as an empty next message does, and waits for it to rest."""
     link.chat_say("")
     assert until(lambda: _row(user, name)["state"] == "resting")
@@ -170,12 +174,12 @@ def _directory(name: str) -> Path:
 
 def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> None:
     written(workspace, "waits", WAITS)
-    with daemon.attach("sdk", workspace=workspace) as flow:
+    with local.attach("sdk", workspace=workspace) as flow:
         flow.start("./waits", "forever", budget={"cost": 1})
         first, _, slot_first, chat_first = _chat(workspace, "first")
         second, _, slot_second, chat_second = _chat(workspace, "second")
         try:
-            hosts = {one.slot: one.status() for one in daemon.daemons()}
+            hosts = {one.slot: one.status() for one in local.daemons()}
             assert set(hosts) == {"", slot_first, slot_second}
             assert {one["state"] for one in hosts.values()} == {"running"}
             assert {slot: one["epic_kind"] for slot, one in hosts.items()} == {
@@ -259,7 +263,7 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     commands = link.chat_commands()
     assert (commands["prefer"], commands["prefer_from"]) == ("flow", "chat")
 
-    status = daemon.running(workspace, slot=slot)
+    status = local.running(workspace, slot=slot)
     assert status is not None
     said = status.status()
     assert (said["epic_kind"], said["turn"]) == ("chat", "done")
@@ -267,7 +271,7 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     link.close()
 
     # Between turns with nobody reading: it folds, and its host goes.
-    assert until(lambda: daemon.running(workspace, slot=slot) is None)
+    assert until(lambda: local.running(workspace, slot=slot) is None)
     with pytest.raises(OSError, match=r"This chat has folded away\."):
         reached(where.at(), where.workspace(workspace), slot=slot)
     peer, _ = dialed(where.at())
@@ -345,7 +349,7 @@ def test_a_chat_started_remembering_its_agent_is_offered_it_next_time(
 def test_a_chat_that_cannot_be_started_is_refused_before_anything_starts(
     workspace: Path,
 ) -> None:
-    with daemon.attach("sdk", workspace=workspace, slot=where.chat()) as link:
+    with local.attach("sdk", workspace=workspace, slot=where.chat()) as link:
         with pytest.raises(Refused, match="a chat starts with something said"):
             link.chat(AGENT, "")
         with pytest.raises(Refused, match="an agent for the chat is named"):
@@ -372,10 +376,14 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
     with hosting(), Epic("", "first", at, kind="chat", agents=[drove]) as chat:
         assert going(chat.path)
         with (
-            daemon.attach("sdk", workspace=at, slot=where.chat()) as link,
-            pytest.raises(Refused, match=f"{chat.path.name} is going on already"),
+            local.attach("sdk", workspace=at, slot=where.chat()) as link,
+            pytest.raises(
+                Refused, match=f"{chat.path.name} goes on in another process already"
+            ) as refused,
         ):
             link.chat(AGENT, "second voice", resume=chat.path.name)
+        # Refused in the state it is in, rather than as a value the call got wrong.
+        assert refused.value.code == 409
         # Held by this process, which is no host: it is going, and so never deleted.
         peer, _ = dialed(where.at())
         try:
@@ -387,6 +395,28 @@ def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
         finally:
             peer.close()
         assert chat.path.is_dir()
+
+
+def test_a_chat_nothing_can_tell_goes_is_carried_on_by_the_process_that_takes_its_lock(
+    project: Path, user: Peer
+) -> None:
+    link, _, _, name = _chat(project, "the word is fig")
+    _ended(link, user, name)
+    at = _directory(name)
+    # As a chat opened before chats held a lock leaves it: no lock, and no end.
+    (at / HELD).unlink()
+    lines = (at / CHATTED).read_text().splitlines(keepends=True)
+    (at / CHATTED).write_text(
+        "".join(one for one in lines if json.loads(one)["event"] != "ended")
+    )
+    assert liveness(at) is Liveness.UNKNOWN
+
+    again, _, _, carried = _chat(project, "what was the word?", agent="", resume=name)
+    try:
+        assert carried == name
+        assert liveness(at) is Liveness.RUNNING
+    finally:
+        again.close()
 
 
 # ------------------------------------------------------------- a chat's own record
@@ -505,7 +535,7 @@ def test_a_chat_is_written_down_as_a_chat_and_is_no_epic(
 def test_a_chat_whose_first_turn_fails_is_listed_failed(
     project: Path, user: Peer
 ) -> None:
-    link = daemon.attach("sdk", workspace=project, slot=where.chat())
+    link = local.attach("sdk", workspace=project, slot=where.chat())
     heard = Heard()
     link.heard(heard)
     try:
@@ -642,7 +672,7 @@ def titling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Peer]:
     at = install(tmp_path, monkeypatch)
     del at
     with hosting():
-        daemon.start()
+        local.start()
         peer, _ = dialed(where.at())
         try:
             yield peer
@@ -1097,7 +1127,7 @@ def test_a_chat_started_in_no_folder_works_in_a_directory_kept_as_long_as_it_is(
     (at / "notes.md").write_text("kept")
     user.call("chat.say", {**host, "text": ""}, timeout=30)
     assert until(lambda: _row(user, name)["state"] == "resting")
-    assert until(lambda: daemon.running(at, slot=host["slot"]) is None)
+    assert until(lambda: local.running(at, slot=host["slot"]) is None)
     assert (at / "notes.md").read_text() == "kept"
 
     # Cleaned away by the machine, it is made again for the chat carried on.
@@ -1357,183 +1387,34 @@ def _dialed() -> Peer:
     return peer
 
 
-def _moved(old: Path) -> Path:
-    """Where the daemon moves a chat an earlier hmz kept as an epic."""
-    return data() / "chats" / old.parent.name / old.name
-
-
-def test_the_chats_an_earlier_hmz_kept_as_epics_are_chats_once_the_daemon_starts(
-    legacy: Path, tmp_path: Path
-) -> None:
-    from hmz.daemon import reach
-
-    old = old_chat(legacy, "old words")
-    older = old_chat(legacy, "still older words", flow="chat", resumable=True)
-    # One a daemon was killed halfway through moving: its record renamed, and no more.
-    half = old_chat(legacy, "half moved")
-    (half / JOURNAL).rename(half / CHATTED)
-    # Her conversation an earlier hmz began, which her list names by its record.
-    hers = old_chat(legacy, "what is going on here?")
-    kept = reach.Conversations()
-    made = kept.made(
-        {
-            "title": "what is going on here?",
-            "scope": "workspace",
-            "workspace": str(legacy.resolve()),
-            "epic": "",
-            "nous": AGENT,
-            "preset": "read-only",
-            "network": False,
-            "slot": "ai:0ld",
-        }
-    )
-    kept.changed(made["id"], record=hers.name)
-    with Epic("ralph", "a run", legacy) as flow:
-        pass
-    (old / SESSIONS / "claude" / "kept.txt").write_text("kept")
-    wrote = {
-        one.name: (one / (CHATTED if one == half else JOURNAL)).read_bytes()
-        for one in (old, older, half, hers)
-    }
-    mine = sorted(one.name for one in (old, older, half))
-
-    daemon.start()
-    user = _dialed()
-    try:
-        # Each is the directory it was, among the chats, its record the bytes it was.
-        for name, written_down in wrote.items():
-            at = _moved(old.parent / name)
-            assert (at / CHATTED).read_bytes() == written_down
-            assert not (at / JOURNAL).exists()
-            assert not (old.parent / name).exists()
-        assert (_moved(old) / SESSIONS / "claude" / "kept.txt").read_text() == "kept"
-        assert every() == [flow.path]
-
-        # Listed, read and found as the chats they are; hers is hers, and left out.
-        listed = user.call("chat.list", {"workspace": str(legacy)}, timeout=30)
-        assert sorted(one["id"] for one in listed["chats"]) == mine
-        for one in listed["chats"]:
-            assert set(one) == ROW
-            assert (one["state"], one["slot"], one["model"]) == (
-                "resting",
-                "",
-                "claude-haiku-4-5",
-            )
-        whole = user.call("chat.get", {"chat": old.name, "trace": True}, timeout=30)
-        assert (whole["id"], whole["task"], whole["title"], len(whole["sessions"])) == (
-            old.name,
-            "old words",
-            "old words",
-            1,
-        )
-        # The session it says it opened kept no log an earlier hmz could have left here.
-        assert whole["trace"] == []
-        assert user.call("chat.get", {"chat": hers.name}, timeout=30)["task"] == (
-            "what is going on here?"
-        )
-        assert _refused(user, "chat.rename", chat=hers.name, title="mine") == (
-            404,
-            f"There is no chat {hers.name}.",
-        )
-
-        # And none of them is an epic any more: the runs are the one run of a flow.
-        runs = user.call("runs.list", {"workspace": str(legacy)}, timeout=30)
-        assert [(one["name"], one["kind"]) for one in runs["runs"]] == [
-            (flow.path.name, "flow")
-        ]
-        assert runs["flows"] == ["ralph"]
-        for name in wrote:
-            assert _refused(user, "runs.get", name=name) == (
-                404,
-                f"There is no epic {name}.",
-            )
-
-        # Changed as any chat is, in the record it has.
-        renamed = user.call(
-            "chat.rename", {"chat": older.name, "title": "Older"}, timeout=30
-        )
-        assert (renamed["id"], renamed["title"]) == (older.name, "Older")
-        forked = user.call("chat.fork", {"chat": old.name}, timeout=30)["chat"]
-        assert (_moved(old).parent / forked / CHATTED).is_file()
-
-        # Carried on by its name, in the same chat.
-        said = user.call(
-            "chat.start",
-            {"workspace": str(legacy), "task": "and now?", "resume": old.name},
-            timeout=60,
-        )
-        assert said["chat"] == old.name
-        assert until(lambda: _row(user, old.name)["state"] == "going")
-        assert until(lambda: len(started(tmp_path)) == 1)
-        # What it says and does from here on is read back as any chat's is.
-        assert until(
-            lambda: any(
-                one["actions"]
-                for one in user.call(
-                    "chat.get", {"chat": old.name, "trace": True}, timeout=30
-                )["trace"]
-            )
-        )
-    finally:
-        user.close()
-
-    record = (_moved(old) / CHATTED).read_bytes()
-    # Appended to, and never rewritten: what the earlier hmz wrote is what it begins with.
-    assert record.startswith(wrote[old.name])
-    events = [json.loads(one)["event"] for one in record.splitlines()]
-    assert events[:3] == ["began", "opened", "ended"]
-    assert "reopened" in events[3:]
-
-
-def test_a_daemon_started_again_moves_nothing_and_leaves_one_going_for_later(
+def test_daemon_leaves_legacy_chats_in_place_until_migration(
     legacy: Path,
 ) -> None:
-    import fcntl
-    import os
+    from hmz.migration import migrate
 
     old = old_chat(legacy, "old words")
-    going_on = old_chat(legacy, "going on elsewhere")
-    wrote = (going_on / JOURNAL).read_bytes()
-    # Held, as the process going with it holds it.
-    lock = os.open(going_on / ".held", os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    try:
-        with hosting():
-            daemon.start()
-            first = int(where.held(where.at())["pid"])
-            user = _dialed()
-            try:
-                listed = user.call("chat.list", {}, timeout=30)
-                assert [one["id"] for one in listed["chats"]] == [old.name]
-                # The one going is where it was, as it was, and neither chat nor epic yet.
-                assert (going_on / JOURNAL).read_bytes() == wrote
-                assert not (going_on / CHATTED).exists()
-                assert user.call("runs.list", {}, timeout=30)["total"] == 0
-                assert _refused(user, "chat.get", chat=going_on.name) == (
-                    404,
-                    f"There is no chat {going_on.name}.",
-                )
-            finally:
-                user.close()
-        log = (where.at() / where.LOG).read_text()
-        assert f"moved 1 chat(s) kept as epics: {old.name}" in log
-        assert f"left the chat {going_on.name} among the epics: it is going" in log
-    finally:
-        os.close(lock)
-    moved = (_moved(old) / CHATTED).read_bytes()
-
-    # Started again once that one has ended, it moves it, and touches nothing it moved.
-    assert until(lambda: not where.alive(first))
-    daemon.start()
+    before = (old / JOURNAL).read_bytes()
+    local.start()
     user = _dialed()
     try:
-        listed = user.call("chat.list", {}, timeout=30)
-        assert sorted(one["id"] for one in listed["chats"]) == sorted(
-            [old.name, going_on.name]
+        assert (
+            user.call("chat.list", {"workspace": str(legacy)}, timeout=30)["total"] == 0
         )
-        assert (_moved(going_on) / CHATTED).read_bytes() == wrote
-        assert (_moved(old) / CHATTED).read_bytes() == moved
-        assert every() == []
+        assert (old / JOURNAL).read_bytes() == before
+        assert not (old / CHATTED).exists()
+        assert (where.at() / where.LOG).read_text().count("Run `hmz migrate`") == 1
+
+        answers = iter((True, False))
+        migrate(explicit=True, ask=lambda _: next(answers), say=lambda _: None)
+        listed = user.call("chat.list", {"workspace": str(legacy)}, timeout=30)
+        assert [one["id"] for one in listed["chats"]] == [old.name]
+        assert (old / JOURNAL).read_bytes() == before
+        started = user.call(
+            "chat.start",
+            {"workspace": str(legacy), "task": "continue", "resume": old.name},
+            timeout=30,
+        )
+        assert started["chat"] == old.name
     finally:
         user.close()
 
@@ -1603,7 +1484,7 @@ def test_a_chat_carried_on_with_nothing_said_holds_its_workspace_and_writes_noth
     assert len(started(tmp_path)) == 1
 
     # Its workspace is open there, before anything is said.
-    again = daemon.attach("sdk", workspace=project, slot=woke["slot"])
+    again = local.attach("sdk", workspace=project, slot=woke["slot"])
     heard = Heard()
     again.heard(heard)
     try:
@@ -1673,7 +1554,7 @@ def test_a_chat_moved_with_nothing_said_reads_as_where_it_now_works(
     assert _row(user, name)["env"] == _spelled(on)
 
     # What is said then is said there, and its record says where from then on.
-    again = daemon.attach("sdk", workspace=project, slot=woke["slot"])
+    again = local.attach("sdk", workspace=project, slot=woke["slot"])
     heard = Heard()
     again.heard(heard)
     try:
@@ -1731,7 +1612,7 @@ def test_an_old_chat_is_carried_on_with_another_model_and_effort_across_a_restar
     legacy: Path, tmp_path: Path
 ) -> None:
     with hosting():
-        daemon.start()
+        local.start()
         earlier = int(where.held(where.at())["pid"])
         user = _dialed()
         try:
@@ -1780,7 +1661,7 @@ def test_an_old_chat_is_carried_on_with_another_model_and_effort_across_a_restar
 
     # A daemon started again reads it so, and carries it on at them in its conversation.
     assert until(lambda: not where.alive(earlier))
-    daemon.start()
+    local.start()
     user = _dialed()
     try:
         got = _row(user, name)
@@ -2007,7 +1888,7 @@ def test_the_daemon_answers_once_the_directory_it_was_started_in_is_removed(
     ghost.mkdir()
     monkeypatch.chdir(ghost)
     with hosting():
-        daemon.start()
+        local.start()
         monkeypatch.chdir(at)
         shutil.rmtree(ghost)
         peer, _ = dialed(where.at())

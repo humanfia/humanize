@@ -19,7 +19,7 @@ import {
   usedLine,
 } from '../static/views/envs/tree.js'
 
-const env = (id, more = {}) => ({ id, role: 'coder', chain: id.split(':')[1], parent: null, run: 1, backend: 'local', provider: '', workdir: '/w', available: true, open: true, caps: [], declared: [], facts: {}, ...more })
+const env = (id, more = {}) => ({ id, role: 'coder', chain: id.split(':')[1], parent: null, run: 1, driver: 'local', provider: '', workdir: '/w', available: true, open: true, caps: [], declared: [], facts: {}, ...more })
 
 test('an environment has the panels its real capabilities give, in their order', () => {
   assert.deepEqual(panelsOf(env('1:a', { caps: ['git', 'files', 'shell', 'bash'] })).map((one) => one.key), ['files', 'terminal', 'changes'])

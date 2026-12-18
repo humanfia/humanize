@@ -5,7 +5,7 @@ description: Look up the routes, listeners, named secrets and NDJSON lines of th
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. What travels inside the lines is internal to Humanize: use the `hmz` commands, the app, or the [SDK](/reference/sdk) instead.
+Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`prot/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/prot/daemon/asyncapi.yaml). From Python, use the [SDK](/reference/sdk) instead. To write a client in another language, see [Write a client in another language](/tutorials/custom-client).
 
 ![A session in layers: a carrier, its security layer, then NDJSON lines that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 
@@ -26,7 +26,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
 
-A trusted carrier sends lines directly, and its session is the device `local`. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
+A trusted carrier sends lines directly, and its session is the device `local`. The daemon's socket, and an [Ai-chan](/user/ai-chan) conversation's scoped link, close a connection from a process of another user before reading anything from it; a client, for its part, refuses a socket whose listener is another user's at once, writing nothing to it, and starts no daemon because of it. An untrusted carrier wraps lines in TLS 1.3 with an external pre-shared key derived from a [named secret](#named-secrets). A client refuses an untrusted route it has no secret for: `<route> needs the secret of the daemon it reaches.`
 
 Grammar rules:
 
@@ -44,6 +44,8 @@ Grammar rules:
 | `option=<Keyword>=<value>` | Any keyword of `ssh_config`, as in `option=ServerAliveInterval=30` |
 
 Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
+
+SSH and WSL start `hmz daemon connect --stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
 ```text
 unix:
@@ -77,7 +79,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 
 ## Listeners
 
-Alongside its local socket, a daemon listens on the addresses configured in the `listen` key of [settings.toml](/reference/settings) or passed to repeatable `hmz daemon serve --listen SPEC` flags. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](/reference/settings) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
@@ -88,22 +90,23 @@ Alongside its local socket, a daemon listens on the addresses configured in the 
 listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
-- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and logged to `daemon.log`.
-- A listener opens only while the daemon has at least one secret. Until then its state says why it is closed.
+- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and said on the standard error of `hmz daemon serve`.
+- A listener opens only while the daemon has at least one secret. Until then, `hmz daemon serve` says why on its standard error.
 - Listeners in the `listen` setting open and close live as the setting changes.
-- If a listener fails to open, the daemon logs the failure to `daemon.log` and retries after 1 second, doubling up to 60 seconds.
-- A daemon with a listener, or started by `hmz daemon serve`, never exits when idle.
+- If a listener fails to open, the connector says so on the standard error of `hmz daemon serve` and retries after 1 second, doubling up to 60 seconds.
+- As each listener opens, `hmz daemon serve` writes `hmz daemon: listening on <route>` to its standard output.
+- A daemon started by `hmz daemon serve` never exits when idle. If its network connector ends by itself, `hmz daemon serve` stops the daemon and exits 1.
 
 ## Named secrets
 
-An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz daemon secrets`:
+An untrusted session proves it holds one of the daemon's named secrets. Make them on the daemon's machine, one for each client or person, with `hmz secret`:
 
 | Command | Does |
 | --- | --- |
-| `hmz daemon secrets list` | Lists every secret's name, when it was made and when it was last used. |
-| `hmz daemon secrets generate <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
-| `hmz daemon secrets rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
-| `hmz daemon secrets revoke <name>` | Deletes the secret and closes its sessions. |
+| `hmz secret list` | Lists every secret's name, when it was made and when it was last used. |
+| `hmz secret create <name>` | Makes a secret and prints it once. Fails if the name is taken: `There is already a secret <name>; rotate it instead.` |
+| `hmz secret rotate <name>` | Replaces the secret, prints the new one once, and closes the sessions that used the old one. |
+| `hmz secret revoke <name>` | Deletes the secret and closes its sessions. |
 
 | Rule | Value |
 | --- | --- |
@@ -123,6 +126,9 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Key exchange | `psk_dhe_ke`, so each session also has its own ephemeral key |
 | Ciphers | `TLS_AES_128_GCM_SHA256`, `TLS_CHACHA20_POLY1305_SHA256` |
 | ALPN | `hmz` |
+| Resumption | None: no early data and no session ticket, so every session runs the whole handshake |
+| Time | 30 seconds from the daemon taking the connection to a complete handshake, or it is closed |
+| At once | At most 64 handshakes; a connection beyond them is closed |
 
 A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
 
@@ -137,9 +143,15 @@ Every message of a session travels as one line of NDJSON.
 
 A line longer than 33 554 432 bytes closes the session. A line that is not JSON gets the JSON-RPC error `-32700`.
 
+## Parsing options and loading flows
+
+`flows.parse` reads `agents` and `envs` as lists of `-a` and `-e` values. It accepts an optional `workspace` for driver diagnostics. Project drivers require installation. The method loads no flow and rejects a `flow` or `name` parameter with `-32602`.
+
+`flows.get`, `flows.check` and `flows.params` can load Python code. A bare name searches [user and installed flows](/user/flows#where-flows-come-from). Use `@local/<id>` for a workspace flow. Only `flows.check` also accepts a path. For a read-only Ai-chan session, these methods count as writes for `@local/` flows, paths and repository refs and return `403`.
+
 ## Versions
 
-A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.0.0`. Other clients are refused:
+A client says its protocol version in `session.hello`, the first call of every session. A daemon accepts clients of the same major protocol version and a minor version less than or equal to its own. This release uses protocol `4.9.0`, and `rpc.discover` answers it as `info.version`. A client must ignore fields and notifications it does not know, so that a daemon of a newer minor version can add them. Other clients are refused with the JSON-RPC error `426`, whose `data` holds the daemon's own `protocol`:
 
 | Client version | Message |
 | --- | --- |

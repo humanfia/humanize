@@ -12,7 +12,7 @@ interface, or a program written against the SDK. It is handed everything as
 messages -- what the run's agents said, what was asked and answered, who holds which role --
 and asks for everything as requests, one reply apiece. Nothing here knows whether a frontend
 is in this process or on the other end of a socket: the daemon carries the same messages both
-ways and hands a frontend the same :class:`hmz.daemon.link.Link` either way.
+ways and hands a frontend the same :class:`hmz.reach.link.Link` either way.
 
 A workspace's flows are one host's, run one at a time; each chat is a host of its own beside it
 (its slot, `chat:<hex>`), so that a conversation never waits on a flow nor a flow on one. A chat
@@ -71,13 +71,17 @@ if TYPE_CHECKING:
         SessionBase,
     )
     from hmz.coganchor.agents.native import NativeCommand
-    from hmz.runtime.chatting import Prefer, Role
+    from hmz.coganchor.prices import Listing
+    from hmz.flows import Usage
+    from hmz.model import Refused
+    from hmz.model.chat import Prefer
+    from hmz.runtime.chatting import Role
     from hmz.runtime.doing.core import Hmz, Holding
     from hmz.runtime.doing.running import Chatting, Run
     from hmz.runtime.flowing.spi import Placement
     from hmz.runtime.kept import Runs
 
-__all__ = ["FOLD", "Host", "assistant", "chat_checked", "record"]
+__all__ = ["FOLD", "Host", "assistant", "chat_checked", "priced", "record"]
 
 #: How long one text in a message may be before the rest of it is counted instead. A turn's
 #: answer is kilobytes; a tool that printed a file is the case this is for, and a frame of the
@@ -157,7 +161,7 @@ def record(
     key: str = "",
     run: int = 0,
 ) -> dict[str, Any]:
-    """One thing an agent said, as every frontend reads it and `hmz exec --json` writes it.
+    """One thing an agent said, as every frontend reads it and `hmz run --json` writes it.
 
     Args:
       agent: Whose turn said it.
@@ -171,8 +175,20 @@ def record(
     Returns:
       The record, JSON-native: `session` is `key` where the event named a conversation and
       "" where it did not, and `ident` is what the backend calls that conversation, "" until
-      it has said.
+      it has said. `cost` and `money` are what its `spent` came to, as :func:`priced` says,
+      off the price list the agent reads (`AgentBase.prices`).
     """
+    model = agent.config.model
+    # Not exact, where the agent does not report every token at the model that served it, as
+    # the run counts it.
+    cost, money = priced(
+        event.spent,
+        dict(event.tokens),
+        model,
+        agent.prices,
+        models=event.models,
+        complete=agent.attributes,
+    )
     return {
         "type": "event",
         "run": run,
@@ -180,7 +196,7 @@ def record(
         "session": key if session is not None else "",
         "agent": agent.id,
         "cli": agent.backend,
-        "model": agent.config.model,
+        "model": model,
         # `named` rather than `id`: a session is named by the backend as its first turn
         # starts, and asking for the id before that raises.
         "ident": (session.named or "") if session is not None else "",
@@ -189,9 +205,80 @@ def record(
         "whose": event.whose,
         "tokens": dict(event.tokens),
         "spent": dict(event.spent),
+        "cost": cost,
+        "money": money,
         "at": time.time(),
         "mono": time.monotonic(),
     }
+
+
+def priced(
+    spent: Mapping[str, float],
+    tokens: Mapping[str, int],
+    model: str,
+    listing: Listing | None = None,
+    *,
+    models: Mapping[str, Mapping[str, float]] | None = None,
+    complete: bool = True,
+) -> tuple[float | None, str]:
+    """What a turn's tokens came to, in money, for every frontend to say rather than work out.
+
+    Each model's at its own price, as the run's meter prices them: model by model where the
+    backend tells them apart (`models`), all of `spent` at the one model `tokens` names, or at
+    the agent's where it names none. A turn naming several models without telling them apart
+    has no bill to say: what each spent, nothing says. The cache writes that went to a
+    one-hour cache, and the tokens of requests past a long-context line, where a count says
+    them (as `hmz.coganchor.agents.Usage` does), are priced at what the list charges for them.
+
+    Args:
+      spent: The turn's tokens by kind, empty for an event that spent none.
+      tokens: Its tokens by model.
+      model: The model the agent was configured with.
+      listing: The price list the agent's run read as it started, or None for the list as
+        it is kept.
+      models: Its tokens by model and kind, from a backend that tells the two apart.
+      complete: Whether every token the agent spends is reported at the model that served
+        it (`AgentBase.attributes`): False has no bill to say but one that is not exact.
+
+    Returns:
+      The US dollars, or None where nothing was spent, where some of it could not be priced
+      -- a model nobody lists, a kind of token the list gives that model no price of its own
+      for -- or where the list prices something at a figure that is not a number; and the
+      money as a line says it, :func:`hmz.model.figures.money`'s spelling: what could be
+      priced of it with a `+` after it, not exact, where not all of it could be; `$?` for a
+      list nobody can read; or "" where nothing could be priced, which is not the same as
+      nothing spent.
+    """
+    hour: float = getattr(spent, "hour", 0.0)
+    tiered: Mapping[str, float] = getattr(spent, "tiered", {})
+    if not any(tokens > 0 for tokens in (*spent.values(), hour, *tiered.values())):
+        return None, ""
+    from hmz.coganchor import prices
+    from hmz.model.figures import money
+
+    if models:
+        parts = list(models.items())
+    elif len(tokens) <= 1:
+        parts = [(next(iter(tokens), model), spent)]
+    else:
+        return None, ""
+    try:
+        reading = listing or prices.read()
+    except prices.PriceError:
+        return None, "$?"
+    quotes = [
+        reading.quote(
+            usage,
+            one,
+            hour=getattr(usage, "hour", 0.0),
+            tiered=getattr(usage, "tiered", {}),
+        )
+        for one, usage in parts
+    ]
+    dollars = sum(quote.dollars for quote in quotes)
+    if complete and all(quote.complete for quote in quotes):
+        return dollars, money(dollars)
+    return None, money(dollars, complete=False) if dollars > 0 else ""
 
 
 def _clipped(said: Any, longest: int = _LONGEST, *, shows: bool = False) -> Any:
@@ -298,7 +385,7 @@ def _no(
 
 def _user() -> str:
     """Who is at this end, which a frontend is named for until it says otherwise."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.text("name")
     if said:
@@ -314,6 +401,41 @@ def _user() -> str:
 def _json(model: Any) -> Any:
     """A pydantic model as JSON-native values, `Infinity` spelled as it reads back; None, None."""
     return None if model is None else json.loads(model.model_dump_json())
+
+
+def _spending(usage: Usage | None) -> dict[str, Any]:
+    """What a run has spent, as a snapshot says it: `usage`, and `cost_complete` beside it.
+
+    Beside rather than in it: `usage` is said as it always was, which a client written before
+    a cost could be not known reads as a `Usage` that refuses a key it does not know.
+    """
+    if usage is None:
+        return {"usage": None, "cost_complete": None}
+    return {
+        "usage": json.loads(usage.model_dump_json(exclude={"cost_complete"})),
+        "cost_complete": usage.cost_complete,
+    }
+
+
+#: A class's own name, read past whatever a metaclass of a flow's own says it is.
+_NAME = type.__dict__["__name__"]
+
+
+def _words(error: BaseException, *, named: bool = False) -> str:
+    """Why an exception ended a run, as its end says it: its message, after its class's name.
+
+    Never in the way of the end being said: a flow's own exception that will not say its
+    message says none.
+
+    Args:
+      error: The exception.
+      named: Whether its class's name goes first, as `<class>: <message>`.
+    """
+    try:
+        said = str(error)
+    except BaseException:  # noqa: BLE001 -- whatever a flow's own exception does, the end is said
+        said = ""
+    return f"{_NAME.__get__(type(error))}: {said}" if named else said
 
 
 def _returned(value: Any) -> Any:
@@ -355,7 +477,7 @@ def _placed(where: Placement | None) -> dict[str, Any] | None:
         return None
     return {
         "role": where.env,
-        "kind": str(where.backend),
+        "kind": str(where.driver),
         "target": where.provider,
         "workdir": str(where.workdir),
         "anchored": where.machine is not None,
@@ -367,7 +489,7 @@ def _works_at(where: Placement, driver: Any) -> bool:
     try:
         return (
             str(where.workdir) == str(driver.workdir)
-            and str(where.backend) == str(driver.backend)
+            and str(where.driver) == str(driver.driver)
             and where.provider == driver.provider
         )
     except Exception:  # noqa: BLE001 -- a driver that cannot say where it is is nowhere
@@ -402,13 +524,18 @@ _ENV_METHODS = (
     "env.git.rewind",
 )
 
-#: Where each side conversation carried on from an earlier run keeps what it was carried on
-#: with, by the conversation: taken away as it is closed.
+#: Where in the state directory a side conversation kept apart from the run it is about keeps
+#: a directory of its own.
+_ASIDES = "asides"
+
+#: The directory of each side conversation kept apart -- one carried on from an earlier run,
+#: and a fresh copy opened about one of this run's -- by the conversation: taken away as it is
+#: closed.
 _SCRATCH: dict[int, Path] = {}
 
 
 def _closed(one: SessionBase) -> None:
-    """Closes one side conversation, and takes away what it was carried on with, if anything."""
+    """Closes one side conversation, and takes away its own directory, if it has one."""
     with contextlib.suppress(Exception):
         one.close()
     if (scratch := _SCRATCH.pop(id(one), None)) is not None:
@@ -441,6 +568,8 @@ class _Frontend:
     queued: int = 0
     open: bool = True
     thread: threading.Thread | None = None
+    #: Whether the link it was attached through is still there, or None for one in-process.
+    linked: Callable[[], bool] | None = None
 
 
 @dataclasses.dataclass(slots=True, eq=False)
@@ -542,6 +671,9 @@ class _Run:
     )
     board: Board | None = None
     stopped_by: str = ""
+    #: The refusal that ended it before it began, where one did: what its start is refused
+    #: with, code and data.
+    refused: Refused | None = None
     #: Of a chat, whether an empty next message was said, which its next wait answers.
     ending: bool = False
     #: Of a chat, whether anything has been said to it since it started.
@@ -640,6 +772,9 @@ class Host:
         self._ended: dict[str, Any] | None = None
         self._runs = 0
         self._starting = False
+        #: Every start taken here whose run has neither put its epic in place nor ended, by
+        #: what it is called: its run, or None while its flow loads.
+        self._unsettled: dict[str, _Run | None] = {}
         self._questions: list[_Question] = []
         self._asking = itertools.count(1)
         self._answered: dict[str, str] = {}
@@ -658,6 +793,8 @@ class Host:
         self._letting_go: float | None = None
         self._ticking: threading.Thread | None = None
         self._spent_at = 0.0
+        #: What the last `usage` snapshot said the run is held to.
+        self._budgeted: Any = None
         from hmz.runtime.doing.desk import Desk
 
         self._desk = Desk(
@@ -703,7 +840,7 @@ class Host:
             self._snap("calls", calls=[])
             self._snap_waiting()
             self._snap_pending()
-            self._snap("usage", run=0, usage=None, budget=None)
+            self._snap("usage", run=0, budget=None, **_spending(None))
             self._snap("board", items=None)
             self._snap("envs", envs=[])
 
@@ -717,6 +854,7 @@ class Host:
         *,
         replay: bool = True,
         since: tuple[str, int] | None = None,
+        linked: Callable[[], bool] | None = None,
     ) -> str:
         """Takes a frontend on, and tells it everything it needs to read the runs from here.
 
@@ -734,6 +872,8 @@ class Host:
           since: The `epoch` and `seq` of the last record a frontend attaching again was told:
             it is told only those after it where this is the host it was told them by and
             every one after it is still kept, and every record kept otherwise.
+          linked: Whether the link it is attached through is still there, or None for a
+            frontend of this process: one whose link has gone starts nothing more.
 
         Returns:
           Its client id, which every request of its names it by.
@@ -751,7 +891,7 @@ class Host:
                 if named not in taken:
                     break
                 named = f"{wanted}#{count}"
-            frontend = _Frontend(client, named, kind, heard)
+            frontend = _Frontend(client, named, kind, heard, linked=linked)
             # A finished run kept for one frontend to come and read: this is that one.
             self._keeps = False
             from hmz.rpc import PROTOCOL
@@ -947,6 +1087,11 @@ class Host:
             ]
             ended = dict(self._ended) if self._ended is not None else None
             turn = self._turn(shown)
+            starting = [
+                attempt
+                for attempt, run in self._unsettled.items()
+                if run is None or run.run.epic is None
+            ]
         calls = self._calls(now=time.monotonic())
         return {
             "attached": len(clients),
@@ -958,12 +1103,13 @@ class Host:
             "flow": shown.run.flow if shown is not None else "",
             "epic": _epic_of(shown),
             "chat": _epic_of(shown, "chat"),
+            "starting": starting,
             "task": shown.started.get("task", "") if shown is not None else "",
             "pending": pending,
             "ended": ended,
             **turn,
             "budget": _json(running.run.budget) if running is not None else None,
-            "usage": _json(running.run.usage) if running is not None else None,
+            **_spending(running.run.usage if running is not None else None),
             "flows": [one["ref"] for one in calls],
             "calls": calls,
         }
@@ -1106,6 +1252,11 @@ class Host:
         self._snap_clients()
         self._snap_claims()
 
+    def clients(self) -> list[str]:
+        """The client id of every frontend attached now."""
+        with self._lock:
+            return list(self._frontends)
+
     def _clients_of(self) -> list[dict[str, str]]:
         return [
             {"client": one.client, "name": one.name, "kind": one.kind}
@@ -1235,12 +1386,17 @@ class Host:
             self._snap_sessions(shown)
         spent: dict[str, Any] | None = None
         now = time.monotonic()
-        if running is not None and now - self._spent_at >= _SPENDING:
-            self._spent_at = now
+        # At most once a second, and at once where what the run is held to changed -- as it
+        # does where the run picks an epic up, whose line's spend is then counted.
+        budget = _json(running.run.budget) if running is not None else None
+        if running is not None and (
+            now - self._spent_at >= _SPENDING or budget != self._budgeted
+        ):
+            self._spent_at, self._budgeted = now, budget
             spent = {
                 "run": running.number,
-                "usage": _json(running.run.usage),
-                "budget": _json(running.run.budget),
+                **_spending(running.run.usage),
+                "budget": budget,
             }
         with self._lock:
             self._snap("calls", calls=calls)
@@ -1334,6 +1490,7 @@ class Host:
         params = said.get("params")
         resume = said.get("resume") or False
         backup = said.get("backup")
+        attempt = str(said.get("attempt") or "")
         if backup is not None and not (
             isinstance(backup, list) and all(isinstance(one, str) for one in backup)  # pyright: ignore[reportUnknownVariableType]
         ):
@@ -1349,7 +1506,14 @@ class Host:
                 return _no("a flow is already starting")
             if self._slot.startswith("exec:") and self._runs:
                 return _no("an exec host runs one epic")
+            if self._frontends.get(frontend.client) is not frontend or not (
+                frontend.linked is None or frontend.linked()
+            ):
+                # Let go of since it asked, or its link gone: what it asked is not done.
+                return _no("this frontend is not attached")
             self._starting = True
+            if attempt:
+                self._unsettled[attempt] = None
             number = self._runs + 1
         try:
             from hmz.runtime.flowing import open_outworlder
@@ -1357,6 +1521,7 @@ class Host:
             run = self._hmz.run(
                 flow,
                 task,
+                ai=self._slot.startswith("ai:"),
                 agents=agents,
                 envs=envs,
                 params=params,
@@ -1365,6 +1530,7 @@ class Host:
                 profile_environment=bool(said.get("profile_environment")),
                 resume=resume,
                 backup=cast("list[str] | None", backup),
+                attempt=attempt,
                 # Whoever is outside the run is every frontend here: asked on a thread of
                 # the run's own, and away while `/afk` says so.
                 outworlder=open_outworlder(
@@ -1374,12 +1540,16 @@ class Host:
                     faces=self._mounts,
                 ),
             )
+            # Before it is said to have started, and before any env is reached or any epic
+            # made or picked up: a cost cap strict cost caps cannot hold refuses the start.
+            run.admit()
             declared = run.declaration
             started: dict[str, Any] = {
                 "run": number,
                 "kind": run.kind,
                 "flow": flow,
                 "ref": run.ref,
+                "attempt": run.attempt,
                 "task": task,
                 "by": frontend.name,
                 "client": frontend.client,
@@ -1402,50 +1572,82 @@ class Host:
         except Exception as why:  # noqa: BLE001 -- a flow that will not start is a line to fix
             with self._lock:
                 self._starting = False
+                self._unsettled.pop(attempt, None)
+            from hmz.model import Refused
+
+            if isinstance(why, Refused):
+                # What it was refused with travels with it: what cannot be read now is
+                # unknown (503), an epic that saved no progress is said apart (409).
+                return _no(str(why), why.code or None, why.data or None)
             return _no(str(why) or type(why).__name__)
         if not self._begins(_Run(number, run, started)):
             return _no("this host has closed")
-        return _ok(run=number)
+        return _ok(run=number, attempt=run.attempt)
 
     def _begins(self, current: _Run) -> bool:
-        """Takes on an epic made to start, and starts it. Whether it was, the host still open."""
+        """Takes on an epic made to start, and starts it. Whether it was, the host still open.
+
+        Its driver is started, and kept for `close` to wait on, under the lock that makes it
+        the run here and says it started: so that nothing says a run started that no driver
+        runs, and no driver runs that closing does not wait for.
+        """
         number, run, started = current.number, current.run, current.started
-        with self._lock:
-            self._starting = False
-            if self._closed:
-                # Closed while the flow was loading: nothing of it is started.
-                return False
-            self._runs = number
-            self._current = self._last = current
-            self._keeps = False
-            # One run's history: a frontend arriving now reads this run, not the last.
-            self._history.clear()
-            self._kept = self._elided = 0
-            self._queue.clear()
-            self._given.clear()
-            self._handed = False
-            # A side conversation is about the run it was opened on, and that run has gone.
-            sides = [one.session for one in self._asides.values()]
-            self._asides.clear()
-            self._record({"type": "started", **started})
-            self._snap_run()
-            self._snap_sessions(current)
-            self._snap_waiting()
-            self._snap("board", items=None)
-            self._snap("usage", run=number, usage=None, budget=started["budget"])
-            self._ticks()
-        _closed_all(sides)
-        self._lists_envs()
-        run.watch(functools.partial(self._heard, current))
-        run.opened(functools.partial(self._opened, current))
-        run.noticed(functools.partial(self._noticed, current))
+        attempt = str(started.get("attempt") or "")
         driving = threading.Thread(
             target=self._drives, args=(current,), daemon=True, name="humanize-run"
         )
-        with self._lock:
-            self._driving = [one for one in self._driving if one.is_alive()]
-            self._driving.append(driving)
-        driving.start()
+        launched = False
+        try:
+            run.watch(functools.partial(self._heard, current))
+            run.opened(functools.partial(self._opened, current))
+            run.noticed(functools.partial(self._noticed, current))
+            with self._lock:
+                self._starting = False
+                if self._closed:
+                    # Closed while the flow was loading: nothing of it is started.
+                    self._unsettled.pop(attempt, None)
+                    return False
+                if attempt:
+                    # One the runner named too: what `epic.start` answers is found as it
+                    # starts, until its driver settles it.
+                    self._unsettled[attempt] = current
+                # Its first word waits for this lock, and so for its `started`.
+                driving.start()
+                launched = True
+                self._driving = [one for one in self._driving if one.is_alive()]
+                self._driving.append(driving)
+                self._runs = number
+                self._current = self._last = current
+                self._keeps = False
+                # One run's history: a frontend arriving now reads this run, not the last.
+                self._history.clear()
+                self._kept = self._elided = 0
+                self._queue.clear()
+                self._given.clear()
+                self._handed = False
+                # A side conversation is about the run it was opened on, and that run has
+                # gone.
+                sides = [one.session for one in self._asides.values()]
+                self._asides.clear()
+                self._record({"type": "started", **started})
+                self._snap_run()
+                self._snap_sessions(current)
+                self._snap_waiting()
+                self._snap("board", items=None)
+                self._snap(
+                    "usage", run=number, budget=started["budget"], **_spending(None)
+                )
+                self._budgeted = started["budget"]
+                self._ticks()
+        except BaseException:
+            if not launched:
+                # Not started after all: nothing of it goes on, nor is said to be under way.
+                with self._lock:
+                    self._starting = False
+                    self._unsettled.pop(attempt, None)
+            raise
+        _closed_all(sides)
+        self._lists_envs()
         return True
 
     # --------------------------------------------------------------------- chats
@@ -1590,7 +1792,14 @@ class Host:
                 ):
                     if ended.get("how") in ("refused", "failed", "crashed"):
                         why = str(ended.get("why") or "").strip()
-                        return _no(why.splitlines()[-1] if why else "it failed", 400)
+                        # Refused as it was refused: a chat going on elsewhere already is no
+                        # value refused, and one whose record cannot be read is not known.
+                        refused = current.refused
+                        return _no(
+                            why.splitlines()[-1] if why else "it failed",
+                            (refused.code if refused is not None else 0) or 400,
+                            (refused.data or None) if refused is not None else None,
+                        )
                     return _ok(run=current.number, chat="")
                 left = deadline - time.monotonic()
                 if left <= 0:
@@ -1610,7 +1819,7 @@ class Host:
 
     def _chat_say(self, by: str, client: str, said: dict[str, Any]) -> dict[str, Any]:
         """Says one line to the chat: the next message, an answer, or the end of it."""
-        from hmz.runtime.chatting import resolve
+        from hmz.model.chat import resolve
 
         text = said.get("text")
         if not isinstance(text, str):
@@ -1701,7 +1910,7 @@ class Host:
     ) -> dict[str, Any]:
         """What a line of the chat here can start with, and what its `$` names prefer."""
         del by, client, said
-        from hmz.runtime.chatting import RESERVED
+        from hmz.model.chat import RESERVED
 
         with self._lock:
             going = self._chatting()
@@ -1894,16 +2103,19 @@ class Host:
 
         A chat ends `stopped` however it is left, short of failing: what it returns says which.
         """
-        import asyncio
         import traceback
 
-        from hmz.coganchor.agents import Stopped
-        from hmz.flows import BudgetExceeded, FlowException
+        from hmz import telemetry
+        from hmz.flows.errors import fields, named
         from hmz.model import Refused
-        from hmz.runtime import telemetry
         from hmz.runtime.chatting import ChatEnd
+        from hmz.runtime.runner import ending
 
+        # What ended it, as the class of the flow API it raised and the fields that class
+        # adds: what a frontend in another process raises again, to tell one limit, or one
+        # harness's failing, from another.
         how, why, result = "done", "", None
+        error, said = "", {}
         try:
             # Said where every frontend reads it, as a command line says it on its stderr.
             if blind := current.run.unreadable():
@@ -1917,26 +2129,33 @@ class Host:
                 how, why = returned.state, returned.why
             else:
                 result = _returned(returned)
-        except (asyncio.CancelledError, Stopped):
-            how = "stopped"
-        except Refused as refused:
-            how, why = "refused", str(refused)
-        except BudgetExceeded as over:
-            # The ordinary end of a budgeted loop rather than a crash.
-            how, why = "budget", str(over)
-        except FlowException as failed:
-            how, why = "failed", f"{type(failed).__name__}: {failed}"
-        except BaseException as crashed:  # noqa: BLE001 -- said, and reported, rather than lost
-            telemetry.crash(crashed, doing=f"a {current.run.kind}")
-            how, why = "crashed", traceback.format_exc().strip()
+        except BaseException as ended:  # noqa: BLE001 -- said, and reported, rather than lost
+            # As its record says it: one reading of what ended it (`ending`).
+            how, typed, within = ending(ended)
+            if typed is not None:
+                error, said = named(typed, within), fields(typed, within)
+            if isinstance(ended, Refused):
+                current.refused = ended
+            if how == "crashed":
+                telemetry.crash(ended, doing=f"a {current.run.kind}")
+                why = traceback.format_exc().strip()
+            elif how != "stopped":
+                # A spent budget is the ordinary end of a budgeted loop rather than a crash.
+                why = _words(ended, named=how == "failed")
+        # Text a line can carry, whatever an exception said: what will not encode, escaped.
+        why = why.encode("utf-8", "backslashreplace").decode("utf-8")
         spent: dict[str, Any] | None = None
         with contextlib.suppress(Exception):
             spent = {
                 "run": current.number,
-                "usage": _json(current.run.usage),
+                **_spending(current.run.usage),
                 "budget": _json(current.run.budget),
             }
         with self._lock:
+            # Its run over: its epic is in place by now, or none will be.
+            attempt = str(current.started.get("attempt") or "")
+            if self._unsettled.get(attempt) is current:
+                del self._unsettled[attempt]
             if self._stopping is current:
                 self._stopping = None
             if self._current is current:
@@ -1957,6 +2176,8 @@ class Host:
             self._ended = {
                 "how": how,
                 "why": why,
+                "error": error,
+                "fields": said,
                 "epic": _epic_of(current),
                 "chat": _epic_of(current, "chat"),
                 "at": time.time(),
@@ -1965,20 +2186,24 @@ class Host:
                 "flow": current.run.flow,
                 "task": current.started.get("task", ""),
             }
+            # What it spent, and was held to, said before it is said to have ended: what
+            # whoever waits for its end reads it by.
+            if self._last is current and spent is not None:
+                self._snap("usage", **spent)
             self._record(
                 {
                     "type": "ended",
                     "run": current.number,
                     "how": how,
                     "why": why,
+                    "error": error,
+                    "fields": said,
                     "mono": time.monotonic(),
                     "result": result,
                 }
             )
             self._snap_run()
             self._snap_sessions(self._current or self._stopping or current)
-            if self._last is current and spent is not None:
-                self._snap("usage", **spent)
             self._spoke.notify_all()
         self._lists_envs()
 
@@ -2107,7 +2332,7 @@ class Host:
     def _noticed(self, current: _Run, said: str) -> None:
         """Says Humanize's own word about the run where every frontend reads it.
 
-        An environment moved off the runtime its `-e` named, as `hmz exec` says it on its
+        An environment moved off the runtime its `-e` named, as `hmz run` says it on its
         stderr.
         """
         with self._lock:
@@ -2932,7 +3157,7 @@ class Host:
 
     def _board(self, frontend: _Frontend, said: dict[str, Any]) -> dict[str, Any]:
         del frontend
-        from hmz.coganchor.agents.board import USER
+        from hmz.model.board import USER
 
         key = str(said.get("key") or "")
         value = str(said.get("value") or "")
@@ -3127,9 +3352,18 @@ def chat_checked(hmz: Hmz, said: Mapping[str, Any]) -> dict[str, Any]:
             return _no(f"{resume} is not a chat of {hmz.workspace}.", 404)
         if said.get("worktree") is True:
             return _no("a chat carried on works where it worked", 400)
+        try:
+            ran = hmz.epics.read(carried, strict=True)
+        except OSError as why:
+            # Unknown now, rather than a chat that is not there.
+            return _no(
+                f"The record of chat {carried.name} cannot be read: "
+                f"{why.strerror or why}.",
+                503,
+                {"unreadable": True},
+            )
         if not agent or permission is None:
             # What the chat had, where it is carried on with none of its own named.
-            ran = hmz.epics.read(carried)
             if not agent:
                 agent = ran.agents[0].spec if ran is not None and ran.agents else ""
             if (
@@ -3251,8 +3485,8 @@ def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
       Unfenced: If the fence cannot be held on this machine, saying so -- rather than a side
         question answered by an agent that could write.
     """
+    from hmz.coganchor import harnessed
     from hmz.coganchor.fence import READ, Fence
-    from hmz.runtime.flowing.harnessing import ASKING_FEATURE
 
     fence = source.config.fence
     reading = (
@@ -3265,28 +3499,19 @@ def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
     # approval would reach every server this workspace names on the flow's say-so.
     if hasattr(source.config, "allowed_tools"):
         settings["allowed_tools"] = ()
-    # Claude's `asks` would start the copy at `manual`, putting every request to approval, and
-    # Kimi's at `yolo` -- a source's hook hung on PERMISSION_REQUEST is not the side
-    # conversation's to wait on.
-    if hasattr(source.config, "asks"):
-        settings["asks"] = False
     if hasattr(source.config, "approve_mcps"):
         settings["approve_mcps"] = False
     # Nothing is let out of Codex's read-only sandbox.
     if hasattr(source.config, "unsandboxed"):
         settings["unsandboxed"] = ()
-    # Codex's `approvals` would open the copy's thread at `untrusted` over the `never` its
-    # fence is told with, and its asking feature would let it ask a user nobody plays: both
-    # are there for hooks hung on the source, and none is hung on the copy.
-    if hasattr(source.config, "approvals"):
-        settings["approvals"] = ""
-    features = cast(
-        "tuple[tuple[str, Any], ...] | None", getattr(source.config, "features", None)
-    )
-    if features is not None:
-        settings["features"] = tuple(
-            one for one in features if one[0] != ASKING_FEATURE
-        )
+    # What a flow's session starts its CLI with for the hooks hung on it -- Claude's `asks`
+    # at `manual`, Codex's approval policy at `untrusted` and its asking feature, say -- is
+    # there for hooks hung on the source, and none is hung on the copy: its harness driver
+    # says what it is started with for none.
+    packaged = harnessed.capable(source.backend, harnessed.CanHarnessFlows)
+    configure = packaged.flowing().configure if packaged is not None else None
+    if configure is not None:
+        settings.update(configure(source.config, frozenset()))
     clone = source.clone(
         config=dataclasses.replace(source.config, **settings), name=name, skills=()
     )
@@ -3302,9 +3527,9 @@ def _recalled(
     """A side conversation about a session an earlier run kept: a fork of it where it can be.
 
     The conversation is brought in where nothing else is kept -- a directory of the side
-    conversation's own, taken away as it is closed -- so that neither the earlier run nor the
-    CLI's own home is written into. Where it cannot be forked, or was not kept, a fresh copy of
-    its agent is opened instead, to be told what it is about.
+    conversation's own (:func:`_kept_apart`) -- so that neither the earlier run nor the CLI's
+    own home is written into. Where it cannot be forked, or was not kept, a fresh copy of its
+    agent is opened instead, kept there too, to be told what it is about.
 
     Args:
       agent: The agent the session was of.
@@ -3316,33 +3541,47 @@ def _recalled(
     Returns:
       The conversation, and whether it is a fork carrying the history.
     """
-    from hmz import scratch as made
 
-    scratch = made()
-    agent.keeps = scratch
-    held: SessionBase | None = None
-    try:
-        held = agent.recall(ident, kept, cwd) if fork and kept else None
-    except (NotImplementedError, RuntimeError, OSError):
-        held = None
-    if held is not None:
-        opened, forked = _side_of(agent, held, f"recall-{ident[:8]}", fork=True)
-        with contextlib.suppress(Exception):
-            held.close()
-    else:
-        opened, forked = _read_only(agent, f"btw-{ident[:8]}").new(cwd), False
-    _SCRATCH[id(opened)] = scratch
-    return opened, forked
+    def opens(apart: Path) -> tuple[SessionBase, bool]:
+        agent.keeps = apart
+        held: SessionBase | None = None
+        try:
+            held = agent.recall(ident, kept, cwd) if fork and kept else None
+        except (NotImplementedError, RuntimeError, OSError):
+            held = None
+        if held is None:
+            return _afresh(agent, f"btw-{ident[:8]}", cwd, apart), False
+        try:
+            return _side_of(agent, held, f"recall-{ident[:8]}", fork=True, apart=apart)
+        finally:
+            with contextlib.suppress(Exception):
+                held.close()
+
+    return _kept_apart(opens)
 
 
 def _side_of(
-    agent: AgentBase, session: SessionBase, key: str, *, fork: bool
+    agent: AgentBase,
+    session: SessionBase,
+    key: str,
+    *,
+    fork: bool,
+    apart: Path | None = None,
 ) -> tuple[SessionBase, bool]:
     """A side conversation about one of the run's: a fork of it where asked and possible.
 
+    Args:
+      agent: The agent the conversation is of.
+      session: The conversation.
+      key: What it is known by, which the copy is named after.
+      fork: Whether a fork carrying its history is asked for.
+      apart: The directory of the side conversation's own a fresh copy keeps its conversation
+        in, or None for one made for it (:func:`_kept_apart`).
+
     Returns:
-      The conversation, and whether it is a fork carrying the history -- rather than a
-      fresh one of a copy of its agent, which is to be told what it is about.
+      The conversation, and whether it is a fork carrying the history -- kept where the
+      conversation it is cut from is -- rather than a fresh one of a copy of its agent, which
+      is to be told what it is about.
     """
     if fork and session.forks:
         forked: SessionBase | None = None
@@ -3359,4 +3598,53 @@ def _side_of(
         cwd: str | None = session.cwd
     except (OSError, RuntimeError, ValueError):
         cwd = None
-    return _read_only(agent, f"btw-{key}").new(cwd), False
+    name = f"btw-{key}"
+    if apart is not None:
+        return _afresh(agent, name, cwd, apart), False
+    return _kept_apart(lambda made: (_afresh(agent, name, cwd, made), False))
+
+
+def _afresh(agent: AgentBase, name: str, cwd: str | None, apart: Path) -> SessionBase:
+    """A new conversation of a read-only copy of an agent, kept in a directory of its own.
+
+    Never where the agent keeps its own conversations -- a run's, which each fork of it
+    carries along -- nor in its CLI's own home, where a copy told nothing keeps them.
+
+    Args:
+      agent: The agent.
+      name: What the copy is called.
+      cwd: The directory the conversation works in, or None for the one the run is in.
+      apart: The directory of the side conversation's own it keeps its conversation in.
+
+    Returns:
+      The conversation, opened with the backend only as it takes its first turn.
+    """
+    copy = _read_only(agent, name)
+    copy.keeps = apart
+    return copy.new(cwd)
+
+
+def _kept_apart(
+    opens: Callable[[Path], tuple[SessionBase, bool]],
+) -> tuple[SessionBase, bool]:
+    """A side conversation opened in a directory of its own, in `asides/` of the state directory.
+
+    Taken away as the conversation is closed (:func:`_closed`), and at once where none could
+    be opened.
+
+    Args:
+      opens: What opens the conversation, given the directory.
+
+    Returns:
+      The conversation, and whether it is a fork carrying the history.
+    """
+    from hmz.places import scratch, state
+
+    apart = scratch(state() / _ASIDES)
+    try:
+        opened, forked = opens(apart)
+    except BaseException:
+        shutil.rmtree(apart, ignore_errors=True)
+        raise
+    _SCRATCH[id(opened)] = apart
+    return opened, forked

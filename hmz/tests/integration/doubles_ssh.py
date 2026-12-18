@@ -1,11 +1,11 @@
 """A stand-in for `ssh`, and the machine it reaches: this one, under a home of its own.
 
 The `ssh` put first on `PATH` takes what the real one is told -- its options, the destination,
-the command -- drops the options and the destination, and runs the command here, with `sh`, in
-the other machine's home: its own `HOME`, Humanize's directories and `TMPDIR`. A port it is told to
-forward with `-L` it forwards over TCP, for as long as it runs. A destination with `unreachable`
-in it is one it cannot reach, as `ssh` says so. Every time it is run it writes its pid and what
-it was told to `ssh.log` beside that home.
+the command -- drops the options and the destination, and runs the command with the account shell in
+the other machine's home: its own `HOME`, Humanize's directories, `TMPDIR` and login shell. A port
+it is told to forward with `-L` it forwards over TCP, for as long as it runs. A destination with
+`unreachable` in it is one it cannot reach, as `ssh` says so. For every session it writes its pid
+and what it was told to `ssh.log` beside that home.
 
 The machine has an `hmz` in `~/.local/bin` which is this one, saying whichever version it is
 said to be installed at, or none, and a `uv` whose `tool install` installs the version asked,
@@ -16,28 +16,32 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass
 from importlib.metadata import version as installed
 from pathlib import Path
-from typing import TYPE_CHECKING
+
+import pytest
 
 from tests.homes import places
 
-if TYPE_CHECKING:
-    import pytest
+from .doubles_daemon import login_shell
 
 _SSH = """#!{python}
 import json, os, socket, subprocess, sys, threading
 
-HOME, PLACES, TMP, LOG = {home!r}, {places!r}, {tmp!r}, {log!r}
+HOME, PLACES, TMP, SHELL, LOG = {home!r}, {places!r}, {tmp!r}, {shell!r}, {log!r}
 TAKES = set("BbcDEeFIiJLlmOopQRSWw")
 
 args, forwards, at = sys.argv[1:], [], 0
+dump = False
 while at < len(args) and args[at].startswith("-"):
     flag = args[at][1:2]
+    if flag == "G":
+        dump = True
     if flag in TAKES:
         value = args[at][2:] or args[at + 1]
         at += 1 if args[at][2:] else 2
@@ -46,6 +50,10 @@ while at < len(args) and args[at].startswith("-"):
     else:
         at += 1
 host, command = args[at], " ".join(args[at + 1:])
+if dump:
+    print("hostname", host)
+    print("controlmaster false")
+    sys.exit(0)
 with open(LOG, "a") as log:
     log.write(json.dumps([os.getpid(), *sys.argv[1:]]) + "\\n")
 if "unreachable" in host:
@@ -93,13 +101,14 @@ for spec in forwards:
         target=serves, args=(listening, (to, int(to_port))), daemon=True
     ).start()
 
-env = dict(os.environ, HOME=HOME, TMPDIR=TMP, **PLACES)
+env = dict(os.environ, HOME=HOME, TMPDIR=TMP, SHELL=SHELL, **PLACES)
 os.chdir(HOME)
 if not command:
     threading.Event().wait()
+argv = [SHELL, "-c", command]
 if not forwards:
-    os.execvpe("sh", ["sh", "-c", command], env)
-sys.exit(subprocess.run(["sh", "-c", command], env=env).returncode)
+    os.execve(argv[0], argv, env)
+sys.exit(subprocess.run(argv, env=env).returncode)
 """
 
 _HMZ = """#!/bin/sh
@@ -194,7 +203,11 @@ class Host:
 
 
 def faked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str | None = None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: str | None = None,
+    *,
+    shell: str | None = None,
 ) -> Host:
     """Puts the stand-in `ssh` first on `PATH`, reaching a machine of its own.
 
@@ -202,6 +215,7 @@ def faked(
       tmp_path: The test's own directory.
       monkeypatch: What puts `PATH` back.
       version: What its `hmz` says it is; this one's by default, so nothing is installed.
+      shell: A real account shell to use in place of the isolated stand-in.
 
     Returns:
       The machine.
@@ -216,6 +230,12 @@ def faked(
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
     host.humanize.mkdir()
+    if shell is None:
+        executable = login_shell(there / "login", profile=f"export PATH={os.defpath}")
+    else:
+        executable = shutil.which(shell)
+        if executable is None:
+            pytest.skip(f"{shell} is not installed")
     made = tmp_path / "bin"
     made.mkdir()
     for at, script in (
@@ -226,6 +246,7 @@ def faked(
                 home=str(host.home),
                 places=places(host.humanize),
                 tmp=str(host.tmp),
+                shell=executable,
                 log=str(host.log),
             ),
         ),
@@ -253,7 +274,7 @@ if [ "$1" = DARWIN_USER_TEMP_DIR ]; then echo "{tmp}/"; else exec /usr/bin/getco
 
 def written(*daemons: dict[str, object]) -> None:
     """Writes these daemons down in this machine's settings, as `daemons`."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     settings.changes(lambda held: held.__setitem__("daemons", list(daemons)))
     assert tomllib.loads(settings.where().read_text())["daemons"]

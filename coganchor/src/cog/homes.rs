@@ -12,7 +12,7 @@
 //! - the skills directory (`Virtual::lodges`) is a directory of links to each of the user's
 //!   skills, with the flow's beside them.
 
-mod paths;
+pub(crate) mod paths;
 mod records;
 mod scripts;
 
@@ -20,14 +20,18 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use nix::errno::Errno;
+use nix::fcntl::{OFlag, open, openat};
+use nix::sys::stat::{Mode, mkdirat};
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use serde_json::{Map, Value};
 
 use crate::cog::mergers::{self, pyjson};
 
-pub(crate) use paths::copytree;
 pub use paths::realpath;
 pub use scripts::{BACK, SCRIPT, words};
 
@@ -234,7 +238,10 @@ fn user_home(environ: &HashMap<String, String>) -> String {
     if let Some(home) = environ.get("HOME").filter(|one| !one.is_empty()) {
         return home.clone();
     }
-    if let Some(home) = std::env::var("HOME").ok().filter(|one| !one.is_empty()) {
+    if let Some(home) = crate::fence::seat::var_os("HOME")
+        .and_then(|one| one.into_string().ok())
+        .filter(|one| !one.is_empty())
+    {
         return home;
     }
     nix::unistd::User::from_uid(nix::unistd::getuid())
@@ -295,17 +302,151 @@ pub struct Home {
     /// The names of `linked` that were links into `keeps`.
     held: Vec<OsString>,
     options: Options,
+    /// The directory it was built in, held while it is and taken away as it goes
+    /// ([`Homing`]); `None` for one built where its caller said.
+    homed: Option<Homing>,
 }
 
-/// Builds `virtual_home` under this machine's temporary directory, for a process started with
-/// this process's environment.
-pub fn build(virtual_home: &Virtual) -> io::Result<Home> {
-    build_with(virtual_home, &environment(), Options::default())
+/// Builds `virtual_home` for a process started with this process's environment, in `homing`
+/// ([`homing`]): a supervised turn's, which is held to no fence (`refused`), so that what is
+/// copied into it and written back out of it is the user's own to read and write.
+pub fn build(virtual_home: &Virtual, homing: Homing) -> io::Result<Home> {
+    let options = Options {
+        under: Some(homing.dir.clone()),
+        ..Options::default()
+    };
+    let mut home = build_with(virtual_home, &environment(), options)?;
+    home.homed = Some(homing);
+    Ok(home)
+}
+
+/// A directory a home is built in: `hmz.<8>` in `homes` of this machine's directory, `0700`,
+/// which no fence reaches, locked for as long as this is held, as `homes.homing` makes one for
+/// an agent of this machine's; taken away, with all in it, as this is dropped.
+pub struct Homing {
+    /// Where it is: in `homes`, as [`homing_in`] was told it.
+    dir: PathBuf,
+    /// `homes`, held open: what it is taken away from, never through a link.
+    homes: OwnedFd,
+    /// Its lock, which a sweep finds taken.
+    lock: fs::File,
+}
+
+impl Drop for Homing {
+    fn drop(&mut self) {
+        // Before its lock goes, with the rest of it, from `homes` as it is held.
+        if let Some(name) = self.dir.file_name() {
+            let _ = crate::beneath::remove_in(&self.homes, name);
+        }
+    }
+}
+
+/// How long a directory of homes is left alone before a sweep may take it as one left behind:
+/// its maker locks it as soon as it is made, so this only covers the moment between the two
+/// (`homes._SWEPT_AFTER`).
+const SWEPT_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How `homes`, and a directory of homes in it, are held: to be read or locked, never through a
+/// link at their own name (`homes._HELD`).
+const HELD: OFlag = OFlag::O_RDONLY
+    .union(OFlag::O_DIRECTORY)
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
+/// Makes a [`Homing`]; those whose maker went without taking theirs away -- killed, or
+/// crashed -- swept away first, as `homes.homing` sweeps them.
+pub fn homing() -> io::Result<Homing> {
+    homing_in(&realpath(&crate::transport::road::machine()?).join("homes"))
+}
+
+/// [`homing`], in `root`: made `0700` where it is missing, and refused where it is not what the
+/// machine directory must be, a directory of this user's that nobody else can write
+/// (`road::private_directory`). It is then held open, and making the directory of homes in it,
+/// locking it, sweeping those left behind and taking it away all go through that descriptor,
+/// never through a link (`homes.homing`).
+fn homing_in(root: &Path) -> io::Result<Homing> {
+    match fs::DirBuilder::new().mode(0o700).create(root) {
+        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => return Err(why),
+        _ => {}
+    }
+    if !crate::transport::road::private_directory(root)? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not a directory of this user's that nobody else can write",
+                root.display()
+            ),
+        ));
+    }
+    let homes = open(root, HELD, Mode::empty())?;
+    swept(&homes);
+    let name = made_in(&homes)?;
+    let lock = openat(&homes, name.as_str(), HELD, Mode::empty()).map_err(|why| {
+        let _ = unlinkat(&homes, name.as_str(), UnlinkatFlags::RemoveDir);
+        io::Error::from(why)
+    })?;
+    let homing = Homing {
+        dir: root.join(name),
+        homes,
+        lock: lock.into(),
+    };
+    locked(&homing.lock)?;
+    Ok(homing)
+}
+
+/// Takes the lock on a directory `held` opens, never waiting.
+fn locked(held: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: `flock` on a descriptor `held` owns, never waiting.
+    if unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// Takes away each directory of homes its maker left behind in `homes`, held open
+/// (`homes._swept`): one named as [`mkdtemp`] names them, held through no link, old enough that
+/// no maker can still be about to lock it -- told before its lock is tried, since a lock tried
+/// on one just made would fail its maker's, and again under the lock -- and found unlocked; the
+/// lock held until it is gone.
+fn swept(homes: &OwnedFd) {
+    let Ok(names) = crate::beneath::entries(homes) else {
+        return;
+    };
+    for name in names.flatten() {
+        if !homed(&name) {
+            continue;
+        }
+        let Ok(held) = openat(homes, name.as_os_str(), HELD, Mode::empty()).map(fs::File::from)
+        else {
+            continue;
+        };
+        let old = || {
+            held.metadata()
+                .and_then(|seen| seen.modified())
+                .ok()
+                .and_then(|when| when.elapsed().ok())
+                .is_some_and(|age| age > SWEPT_AFTER)
+        };
+        if old() && locked(&held).is_ok() && old() {
+            let _ = crate::beneath::remove_in(homes, &name);
+        }
+    }
+}
+
+/// Whether `name` is one [`mkdtemp`] makes, a virtual home's or a directory of homes': `hmz.`
+/// and eight of [`CHARACTERS`] (`homes._HOMED`).
+pub(crate) fn homed(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|name| name.strip_prefix("hmz."))
+        .is_some_and(|rest| rest.len() == 8 && rest.bytes().all(|one| CHARACTERS.contains(&one)))
 }
 
 /// This process's environment, as Python's `os.environ` holds it (what is not UTF-8 left out).
 fn environment() -> HashMap<String, String> {
-    std::env::vars_os()
+    crate::fence::seat::vars_os()
+        .into_iter()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         .collect()
 }
@@ -326,29 +467,37 @@ pub fn build_with(
     let real = spec.real(environ);
     let dir = realpath(&mkdtemp(options.under.as_deref())?);
     let built = built(spec, environ, &real, &dir, &options).and_then(|linked| {
+        let mut theirs: Vec<OsString> = Vec::new();
         for (name, argument) in &spec.merges {
             let said: Value = serde_json::from_str(argument)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-            mergers::merge(name, &dir, &said)?;
+            theirs.extend(
+                mergers::merge(name, &dir, &said)?
+                    .into_iter()
+                    .map(OsString::from),
+            );
         }
-        Ok(linked)
+        Ok((linked, theirs))
     });
-    let (linked, held) = match built {
+    let ((linked, held), theirs) = match built {
         Ok(one) => one,
         Err(error) => {
             let _ = fs::remove_dir_all(&dir);
             return Err(error);
         }
     };
-    // What a merge made the home's own in place of a link is the driver's, never written back.
+    // What a merge made the home's own in place of a link is the driver's, never written back
+    // -- unless the merger said its files are still the user's.
     let linked: Vec<OsString> = linked
         .into_iter()
-        .filter(|one| is_link(&dir.join(one)))
+        .filter(|one| is_link(&dir.join(one)) || theirs.contains(one))
         .collect();
     let held: Vec<OsString> = held
         .into_iter()
         .filter(|one| linked.contains(one))
         .collect();
+    // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
+    records::respelled(&dir, &spec.records, &[], &*options.writable, true);
     let mut sets = Vec::new();
     if !spec.variable.is_empty() {
         sets.push((spec.variable.clone(), dir.to_string_lossy().into_owned()));
@@ -377,12 +526,15 @@ pub fn build_with(
         keeps: (!spec.keeps.is_empty()).then(|| paths::pure(&spec.keeps)),
         held,
         options,
+        homed: None,
     })
 }
 
+/// What may follow `hmz.` in a name [`mkdtemp`] picks, as `tempfile.mkdtemp` picks them.
+const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
+
 /// `tempfile.mkdtemp(prefix="hmz.", dir=under)`: a directory of its own, `0700`.
 fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
-    const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
     let under = match under {
         Some(one) => one.to_path_buf(),
         None => std::env::temp_dir(),
@@ -393,16 +545,33 @@ fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
         std::env::current_dir()?.join(under)
     };
     loop {
-        let name: String = (0..8)
-            .map(|_| CHARACTERS[rand::random_range(0..CHARACTERS.len())] as char)
-            .collect();
-        let at = under.join(format!("hmz.{name}"));
+        let at = under.join(named());
         match fs::DirBuilder::new().mode(0o700).create(&at) {
             Ok(()) => return Ok(at),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error),
         }
     }
+}
+
+/// [`mkdtemp`] in the directory `dir` holds: its name there.
+fn made_in(dir: &OwnedFd) -> io::Result<String> {
+    loop {
+        let name = named();
+        match mkdirat(dir, name.as_str(), Mode::from_bits_truncate(0o700)) {
+            Err(Errno::EEXIST) => {}
+            made => return made.map(|()| name).map_err(io::Error::from),
+        }
+    }
+}
+
+/// A name [`homed`] matches, picked as `tempfile.mkdtemp` picks one: `hmz.` and eight of
+/// [`CHARACTERS`].
+fn named() -> String {
+    let rest: String = (0..8)
+        .map(|_| CHARACTERS[rand::random_range(0..CHARACTERS.len())] as char)
+        .collect();
+    format!("hmz.{rest}")
 }
 
 fn is_link(at: &Path) -> bool {
@@ -592,12 +761,13 @@ impl Home {
     /// (`kept`) and that the user's home has none of yet is moved there. Never fails on what
     /// it could not write back, which is logged: only the removal's own failure is said.
     pub fn drop_home(self) -> io::Result<()> {
-        let moved: &[String] = if self.keeps.is_some() {
-            &self.kept
-        } else {
-            &[]
-        };
-        records::respelled(&self.dir, &self.records, moved, &*self.options.writable);
+        records::respelled(
+            &self.dir,
+            &self.records,
+            &self.kept,
+            &*self.options.writable,
+            false,
+        );
         for name in &self.linked {
             let whence = match &self.keeps {
                 Some(keeps) if self.held.contains(name) => keeps.clone(),
@@ -645,6 +815,7 @@ impl Home {
         if let Err(why) = fs::remove_dir_all(&self.dir) {
             tracing::warn!("could not remove {}: {why}", self.dir.display());
         }
+        // And the directory it was built in goes with `homed`.
         Ok(())
     }
 
@@ -745,4 +916,100 @@ fn writes(at: &Path, reading: &mut dyn Read, mode: u32) -> io::Result<()> {
         let _ = fs::remove_file(&beside);
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    /// A directory of homes its maker left behind is swept as a later one is made; one its
+    /// maker still holds, one just made, one of another name, and a link are not.
+    #[test]
+    fn a_directory_of_homes_left_behind_is_swept_and_nothing_else_is() {
+        let machine = tempfile::tempdir().unwrap();
+        // Made by `homing_in`, as private as it makes one, whatever the umask makes of `machine`.
+        let root = machine.path().join("homes");
+        let elsewhere = tempfile::tempdir().unwrap();
+        let live = super::homing_in(&root).unwrap();
+        let at = |name: &str| root.join(name);
+        let (left, young, alien, linked) = (
+            at("hmz.k1ll3d00"),
+            at("hmz.y0ung000"),
+            at("hmz.n0t-ours"),
+            at("hmz.l1nk0000"),
+        );
+        for one in [&left, &young, &alien] {
+            std::fs::create_dir(one).unwrap();
+        }
+        std::os::unix::fs::symlink(elsewhere.path(), &linked).unwrap();
+        let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for one in [&live.dir, &left, &alien, elsewhere.path()] {
+            std::fs::File::open(one)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        let made = super::homing_in(&root).unwrap();
+        assert!(!left.exists());
+        for kept in [&live.dir, &young, &alien, &linked, elsewhere.path()] {
+            assert!(
+                std::fs::symlink_metadata(kept).is_ok(),
+                "{} was swept",
+                kept.display()
+            );
+        }
+        assert_eq!(made.dir.parent(), Some(root.as_path()));
+    }
+
+    /// A home that cannot be built takes the directory made for it away with it.
+    #[test]
+    fn a_home_that_cannot_be_built_leaves_no_directory_behind() {
+        let user = tempfile::tempdir().unwrap();
+        let _held = crate::fence::seat::hold(
+            Some(vec![("HOME".into(), user.path().as_os_str().to_owned())]),
+            None,
+        );
+        let root = user.path().join("homes");
+        let spec = super::Virtual {
+            variable: "X".into(),
+            default: ".x".into(),
+            merges: vec![("no merger's".into(), "{}".into())],
+            ..super::Virtual::default()
+        };
+        assert!(super::build(&spec, super::homing_in(&root).unwrap()).is_err());
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    }
+
+    /// A directory of homes is made only in a `homes` of Humanize's own: a link in its place is
+    /// refused, and nothing is made through it.
+    #[test]
+    fn a_link_in_place_of_homes_is_refused_and_nothing_is_made_through_it() {
+        let machine = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = machine.path().join("homes");
+        std::os::unix::fs::symlink(elsewhere.path(), &root).unwrap();
+
+        let refused = super::homing_in(&root).err().expect("refused");
+
+        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+    }
+
+    /// A directory of homes is taken away from the `homes` it was made in, held open, even once
+    /// the directory above it has been renamed: not from wherever its path now leads.
+    #[test]
+    fn a_directory_of_homes_is_taken_away_from_the_homes_it_was_made_in() {
+        let top = tempfile::tempdir().unwrap();
+        let machine = top.path().join("machine");
+        std::fs::create_dir(&machine).unwrap();
+        let homing = super::homing_in(&machine.join("homes")).unwrap();
+        let name = homing.dir.file_name().unwrap().to_owned();
+        let moved = top.path().join("moved");
+        std::fs::rename(&machine, &moved).unwrap();
+        let left = moved.join("homes").join(name);
+        assert!(left.is_dir());
+
+        drop(homing);
+
+        assert!(!left.exists());
+        assert!(moved.join("homes").is_dir());
+    }
 }

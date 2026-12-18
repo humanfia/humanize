@@ -27,6 +27,7 @@ from hmz import where
 from hmz.rpc import Peer, hello
 from tests.homes import places
 
+from .doubles_daemon import serve_tcp
 from .doubles_ssh import Host, faked
 from .doubles_web import PATIENCE, Browser, PagePipe, served, states
 
@@ -256,7 +257,7 @@ def _secret() -> str:
     return "-".join(text[at : at + 4] for at in range(0, len(text), 4))
 
 
-#: A secret, as `hmz daemon secrets generate` says it.
+#: A secret, as `hmz secret create` says it.
 _SECRET = re.compile(r"[a-z2-7]{4}(?:-[a-z2-7]{4}){7}")
 
 
@@ -269,21 +270,7 @@ def _another(tmp_path: Path) -> Generator[tuple[str, str]]:
     there["TMPDIR"] = there["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(
         prefix="a", dir=os.environ.get("TMPDIR")
     )
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
+    serving = serve_tcp(there, tmp_path, stderr=subprocess.PIPE)
     try:
         # Asked once it holds its directory: a secret asked before then starts a daemon of its
         # own, which this one then finds already running.
@@ -294,7 +281,7 @@ def _another(tmp_path: Path) -> Generator[tuple[str, str]]:
             assert time.monotonic() < ending, "the daemon there never started"
             time.sleep(0.1)
         made = subprocess.run(
-            [sys.executable, "-m", "hmz", "daemon", "secrets", "generate", "web"],
+            [sys.executable, "-m", "hmz", "secret", "create", "web"],
             env=there,
             capture_output=True,
             text=True,

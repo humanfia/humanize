@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from hmz.coganchor.nous import Graph, Member, Nous, Policy, Strategy
+    from hmz.model.nous import Graph, Member, Nous, Policy, Strategy
 
 __all__ = ["NousBook"]
 
@@ -30,19 +30,19 @@ class NousBook:
     @property
     def default(self) -> str:
         """How a failed turn waits unless somebody said otherwise."""
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.DEFAULT
 
     def policies(self) -> tuple[Policy, ...]:
         """How long a failed turn waits before it is taken again, plainest first."""
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.POLICIES
 
     def named(self, policy: str) -> Policy | None:
         """The wait one name means, or None for a name none of them goes by."""
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.named(policy)
 
@@ -74,7 +74,7 @@ class NousBook:
         self, backend: str, model: str, provider: str = "", effort: str = ""
     ) -> str:
         """One concrete nous, out of the four things it is."""
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.spec(backend, model, provider, effort)
 
@@ -90,13 +90,13 @@ class NousBook:
         Raises:
           TypeError: For a shape that is none of those.
         """
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.graph_of(said)
 
     def shown(self, graph: Graph | None) -> dict[str, Any] | None:
         """A graph as the daemon's methods carry it: whole, its nodes a list, or None."""
-        from hmz.coganchor import nous
+        from hmz.model import nous
 
         return nous.shown(graph)
 
@@ -159,21 +159,18 @@ class NousBook:
           TypeError: For a graph of no shape there is.
         """
         from hmz.coganchor import nous
+        from hmz.model.nous import DEFAULT, Nous, graph_of
 
         return nous.put(
-            nous.Nous(
-                name,
-                tries,
-                policy or nous.DEFAULT,
-                timeout,
-                nous.graph_of(graph),
-                nous.graph_of(then),
+            Nous(
+                name, tries, policy or DEFAULT, timeout, graph_of(graph), graph_of(then)
             )
         )
 
     def faults(self) -> tuple[str, ...]:
         """What a node's edges may be named after: every fault class, and `*` for any."""
-        from hmz.coganchor import backends, nous
+        from hmz.coganchor import backends
+        from hmz.model import nous
 
         return (*backends.FAULTS, nous.ANY)
 

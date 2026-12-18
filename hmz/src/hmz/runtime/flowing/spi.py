@@ -32,12 +32,14 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import logging
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 from hmz.flows import (
     HARNESS_AGENTS,
@@ -51,6 +53,7 @@ from hmz.flows import (
     GitEnvMixin,
     GitWorktreeEnvMixin,
     GoalCommandAgentMixin,
+    HarnessKind,
     HookKind,
     LoopCommandAgentMixin,
     OutworlderAway,
@@ -63,9 +66,10 @@ from hmz.flows import (
     SubdirEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
+from hmz.model.asks import Ask, OutworlderDriver
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
     from pathlib import Path, PurePosixPath
 
     import pydantic
@@ -73,19 +77,21 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.machines import MachineConfig
     from hmz.flows import (
-        EnvBackendKind,
-        HarnessKind,
+        EnvDriverKind,
         HookResult,
         Permission,
         ReflectiveTool,
         Usage,
     )
+    from hmz.model.nous import Nous
 
 __all__ = [
     "AGENT_CAPABILITIES",
+    "AGENT_MIXINS",
     "ENV_CAPABILITIES",
     "ENV_TOOLS",
     "HARNESS_CAPABILITIES",
+    "READING",
     "AgentDriver",
     "Ask",
     "BoundHook",
@@ -106,9 +112,20 @@ __all__ = [
     "away_answer",
     "capabilities_of",
     "default_result",
+    "driven_harness",
+    "harness_of",
+    "nowhere",
 ]
 
 log = logging.getLogger(__name__)
+
+#: The reading of the nous book (`hmz.coganchor.nous.book`) the session being opened or moved
+#: here walks its turns through: the run's, set by the engine around each driver's `open` and
+#: `move`, whichever thread asked for the session; None outside them, and for a run given no
+#: reading, for the book as it stands as each turn begins.
+READING: contextvars.ContextVar[Mapping[str, Nous] | None] = contextvars.ContextVar(
+    "hmz_nous_reading", default=None
+)
 
 # --------------------------------------------------------------------------- capabilities
 
@@ -171,11 +188,108 @@ def capabilities_of(declared: type) -> frozenset[type]:
     return frozenset(one for one in declared.__mro__ if one in _CAPABILITIES)
 
 
+#: The agent mixins a harness driver's `hmz.toml` may name in `agent-mixins`, by name: what
+#: :data:`hmz.runtime.flowing.manifest.AGENT_MIXINS` spells.
+AGENT_MIXINS: Mapping[str, type] = MappingProxyType(
+    {
+        "fork-in-place": ForkInPlaceAgentMixin,
+        "fork": ForkAgentMixin,
+        "blocking-pre-tool-use-hook": BlockingPreToolUseHookAgentMixin,
+        "goal-command": GoalCommandAgentMixin,
+        "loop-command": LoopCommandAgentMixin,
+        "steering": SteeringAgentMixin,
+        "permission-request-hook": PermissionRequestHookAgentMixin,
+        "subagent-start-hook": SubagentStartHookAgentMixin,
+        "subagent-stop-hook": SubagentStopHookAgentMixin,
+        "ask-user-hook": AskUserHookAgentMixin,
+    }
+)
+
+
+def driven_harness(kind: str) -> tuple[frozenset[type], frozenset[str]] | None:
+    """What a harness driver serves, as its `hmz.toml` says: its mixins and reflective modes.
+
+    Args:
+      kind: The harness, by its driver's id.
+
+    Returns:
+      The agent mixins its `agent-mixins` names, and the modes its `reflective` names; None
+      for a harness no harness driver answers.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.described().get(kind)
+    except Exception:  # noqa: BLE001 -- no registry is no driver
+        return None
+    if said is None:
+        return None
+    return frozenset(AGENT_MIXINS[one] for one in said.agent_mixins), said.reflective
+
+
+def nowhere(harness: str) -> bool:
+    """Whether a harness's turns work nowhere, and are given no environment.
+
+    A model called from this process, say, with no CLI to put on a machine and no workdir
+    for it to work in: its sessions are opened here whatever the placement says, which is the
+    run's own workspace. Its driver's `hmz.toml` says so with `environment = false`; a CLI
+    added by hand works somewhere.
+    """
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.find(harness)
+    except Exception:  # noqa: BLE001 -- no registry: no harness is known to work nowhere
+        said = None
+    return said is not None and not said.environment
+
+
+def harness_of(backend: str) -> HarnessKind:
+    """The harness a backend `-a` names is, by any name it answers to.
+
+    One of Humanize's own by its id; a harness driver by its id or an alias, as its id; and
+    anything else -- a CLI somebody added by hand -- `acp`, the protocol it is driven over.
+    """
+    own = {str(one) for one in HarnessKind} - {str(HarnessKind.ACP)}
+    if backend in own:
+        return HarnessKind(backend)
+    from hmz.coganchor import harnessed
+
+    try:
+        said = harnessed.find(backend)
+    except Exception:  # noqa: BLE001 -- no registry is no driver
+        said = None
+    return HarnessKind(said.id) if said is not None else HarnessKind.ACP
+
+
+class _Capabilities(Mapping[HarnessKind, frozenset[type]]):
+    """:data:`HARNESS_CAPABILITIES`, a harness driver's looked up as it is asked for.
+
+    Humanize's own as their protocols declare, any other as
+    its harness driver's does. Iterating it is iterating Humanize's own.
+    """
+
+    def __init__(self) -> None:
+        self._own = {
+            kind: capabilities_of(protocol) for kind, protocol in HARNESS_AGENTS.items()
+        }
+
+    def __getitem__(self, kind: HarnessKind | str) -> frozenset[type]:
+        held = self._own.get(cast("HarnessKind", kind))
+        if held is not None:
+            return held
+        return capabilities_of(HARNESS_AGENTS[cast("HarnessKind", kind)])
+
+    def __iter__(self) -> Iterator[HarnessKind]:
+        return iter(self._own)
+
+    def __len__(self) -> int:
+        return len(self._own)
+
+
 #: What each harness's driver serves, which is exactly what its protocol in
 #: :data:`hmz.flows.HARNESS_AGENTS` declares -- the one table both are read from.
-HARNESS_CAPABILITIES: Mapping[HarnessKind, frozenset[type]] = MappingProxyType(
-    {kind: capabilities_of(protocol) for kind, protocol in HARNESS_AGENTS.items()}
-)
+HARNESS_CAPABILITIES: Mapping[HarnessKind, frozenset[type]] = _Capabilities()
 
 # ------------------------------------------------------------------------------ one turn
 
@@ -216,7 +330,7 @@ class Placement:
     """Where an agent's turn works, which is the one thing an env tells an agent driver.
 
     Attributes:
-      backend: Which kind of machine.
+      driver: Which kind of machine.
       provider: Which one of that kind: the ssh host, or "" for this machine.
       workdir: The directory on it the turn works in; `~/...` is under the home of
         whoever ssh logs in as.
@@ -229,7 +343,7 @@ class Placement:
       harness: Where the session's harness runs, as the turn's flow asked.
     """
 
-    backend: EnvBackendKind
+    driver: EnvDriverKind
     provider: str
     workdir: PurePosixPath
     machine: MachineConfig | None = None
@@ -353,17 +467,31 @@ class UsageSink(Protocol):
 
     The engine's: it rolls usage up to every flow above the turn and checks budgets against
     it. A driver may call `add` any number of times in a turn, from any thread, with what was
-    spent since the last call; everything a session's `usage` counts must have been added
-    through the sink of the turn that spent it, by the time that turn returns or raises.
+    spent since the last call; everything a session's `usage` counts must be added through the
+    sink of the turn that spent it -- by the time that turn returns or raises for all its CLI
+    reported by then, and afterward for what the CLI reports of that turn late, which no
+    later turn's sink is told of.
     """
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
         """Adds what was spent since the last call.
 
         Args:
-          cost: USD.
+          cost: USD; less than nothing where what was added before turns out to have cost
+            less -- tokens counted at one model found to be a cheaper one's. What was spent
+            falls by as much, and a budget it spent stays spent.
           output_tokens: Tokens the agent wrote.
           duration: Seconds of the turn's wall time.
+          complete: Whether `cost` is all of what was spent came to; False where some of it
+            could not be priced, or may go on being spent where nothing counts it, which
+            leaves what every flow above the turn spent not known from then on.
         """
         ...
 
@@ -798,7 +926,8 @@ class AgentDriver(Protocol):
             :data:`~hmz.flows.REFLECTIVE_MODES` lists `mcp` for.
           clis: The role's `cli`-mode tools its every turn puts on the agent's PATH, each
             `call` -- the program's own or each command's -- a coroutine function like a
-            tool's; given only where there are any, and never to litellm.
+            tool's; given only where there are any, and only to a driver of a harness
+            :data:`~hmz.flows.REFLECTIVE_MODES` lists `cli` for.
 
         Returns:
           The session.
@@ -827,7 +956,7 @@ class EnvDriver(Protocol):
     """
 
     @property
-    def backend(self) -> EnvBackendKind: ...
+    def driver(self) -> EnvDriverKind: ...
 
     @property
     def provider(self) -> str:
@@ -1074,43 +1203,19 @@ class EnvDriver(Protocol):
         """
         ...
 
+    async def released(self) -> None:
+        """The flow let go of it: what is held open for it alone is let go of.
+
+        It may still be used, and holds again what it needs; its commands go on.
+        """
+        ...
+
     async def close(self) -> None:
         """Lets go of the machine: connections, and processes still running. Idempotent.
 
         Does not remove temporary copies or scratch directories; the engine does that.
         """
         ...
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class Ask:
-    """One turn an outworlder is asked to take: the whole of what it is asked, at once.
-
-    The same for whoever answers -- a calling flow's hook, an SDK driver, a person at a
-    frontend -- so a caller sees exactly what a person would. A schema is asked whole, never
-    a field at a time, and the answer is a value of it.
-
-    Attributes:
-      prompt: What is asked.
-      schema: The JSON Schema of the answer, which is `output_schema.model_json_schema()`, or
-        None for text.
-      model: The model the schema is of, where the asker holds it: None on the SDK side,
-        which has only the schema.
-      context: What the person reads before answering, each block in its JSON form.
-      face: The hash of the face the session was opened with, or "" for none.
-      session: The outworlder session asking, as `<role>/<n>`: stable across that session's
-        asks, so a frontend keeps one face mounted for all of them.
-      errors: Why the last try was refused, as `{"path": [...], "message": ...}`, or nothing
-        on a first try.
-    """
-
-    prompt: str
-    schema: dict[str, Any] | None
-    model: type[pydantic.BaseModel] | None = None
-    context: tuple[dict[str, Any], ...] = ()
-    face: str = ""
-    session: str = ""
-    errors: tuple[dict[str, Any], ...] = ()
 
 
 def away_answer(
@@ -1138,44 +1243,3 @@ def away_answer(
         raise OutworlderAway(
             f"nobody is there to answer a {output_schema.__name__}, and it has no default"
         ) from None
-
-
-class OutworlderDriver(Protocol):
-    """Whoever is outside the run, taking turns as an agent of it.
-
-    Asked as one of a run's `Outworlder` roles: the role the run filled, which a flow handing
-    it on to a flow it calls does not change, so that a person answering several of them can
-    be away from one and here for another.
-
-    Two members are optional, and the engine reaches for them only where a driver has them:
-    `show(context, session, role)`, which pushes context nobody answers and must not block,
-    and `mount(face)`, which is handed a face -- an object with `html`, `title` and `hash` --
-    before any ask names it by its hash. A driver with neither ignores both, as one with no
-    person behind it should.
-    """
-
-    def away_for(self, role: str) -> bool:
-        """Whether nobody is there to answer as one role. It may change at any time."""
-        ...
-
-    async def run(
-        self, ask: Ask, role: str
-    ) -> str | pydantic.BaseModel | Mapping[str, Any]:
-        """Asks, and waits for the answer.
-
-        The engine answers for an away outworlder itself and does not call this while it is
-        away.
-
-        Args:
-          ask: What is asked.
-          role: The `Outworlder` role asking.
-
-        Returns:
-          The answer: text for a text ask, and for a schema an instance of `ask.model` or a
-          mapping the engine validates against it.
-
-        Raises:
-          OutworlderAway: If it went away while this was waiting. The engine answers as an
-            away outworlder would.
-        """
-        ...

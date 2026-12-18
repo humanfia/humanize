@@ -13,8 +13,9 @@ Use `hmz.sdk.fakes` to run your flow with stand-ins: a scripted agent, an in-mem
 
 Here is a flow where a coder works until the tests pass (at most `rounds` times), then asks a person whether to ship.
 
-```python
-# .hmz/flows/fix/__init__.py
+::: code-group
+
+```python [.hmz/flows/fix/__init__.py]
 from pydantic import BaseModel
 
 from hmz.flows import (
@@ -74,7 +75,21 @@ async def fix(
     return "shipped" if verdict.ship else "held"
 ```
 
+```toml [.hmz/flows/fix/hmz.toml]
+format = "0"
+type = "flow"
+id = "fix"
+name = "Fix"
+
+[entries.fix]
+function = "__init__:fix"
+```
+
+:::
+
 Script all three roles, run the flow with `run_fake`, and assert on the return value and what each fake recorded.
+
+When upgrading, change project flow names in tests to `@local/<id>` or a path. This also applies to tests under `.hmz/tests/`. A bare `fix` now searches user and installed flows, even when `.hmz/flows/fix/` exists.
 
 ```python
 # tests/test_fix.py
@@ -94,7 +109,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
     human = fakes.FakeOutworlder(reply={"ship": True})
 
     result = await fakes.run_fake(
-        "fix",
+        "@local/fix",
         "add a discount code to checkout",
         agents={"coder": coder},
         local=workspace,
@@ -114,7 +129,7 @@ async def test_it_ships_once_the_tests_pass() -> None:
 async def test_it_gives_up_after_its_rounds() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (1, "1 failed", "")})
 
-    result = await fakes.run_fake("fix", "x", local=workspace, params={"rounds": 2})
+    result = await fakes.run_fake("@local/fix", "x", local=workspace, params={"rounds": 2})
 
     assert result == "gave up"
     assert len(workspace.commands) == 2
@@ -123,14 +138,14 @@ async def test_it_gives_up_after_its_rounds() -> None:
 async def test_nobody_there_means_held() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (0, "5 passed", "")})
 
-    assert await fakes.run_fake("fix", "x", local=workspace) == "held"
+    assert await fakes.run_fake("@local/fix", "x", local=workspace) == "held"
 
 
 async def test_wrong_params_are_refused_before_anything_runs() -> None:
     coder = fakes.FakeAgentDriver()
 
     with pytest.raises(ParamsError):
-        await fakes.run_fake("fix", "x", agents={"coder": coder}, params={"rounds": "many"})
+        await fakes.run_fake("@local/fix", "x", agents={"coder": coder}, params={"rounds": "many"})
 
     assert coder.sessions == []
 ```
@@ -155,7 +170,7 @@ from hmz.sdk import fakes
 def test_nobody_there_means_held() -> None:
     workspace = fakes.FakeEnvDriver(run={("pytest", "-q"): (0, "5 passed", "")})
 
-    assert asyncio.run(fakes.run_fake("fix", "x", local=workspace)) == "held"
+    assert asyncio.run(fakes.run_fake("@local/fix", "x", local=workspace)) == "held"
 ```
 
 Run pytest from the workspace root:
@@ -174,7 +189,7 @@ Call `run_fake(flow, task="", *, agents, envs, params, budget, outworlder, local
 
 | Argument | What you pass | If you leave it out |
 | --- | --- | --- |
-| `flow` | A flow's name or ref (looked up from the current directory as `hmz exec -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported: the flow named after the module, or its only visible flow, taken from that module without importing it again | required |
+| `flow` | A flow's name or ref (looked up from the current directory as `hmz run -f` does), a path to the flow's directory, a `Flow` object (from `@flow` or `load`), or a module you imported, taken without importing it again: the one entry point its flow's `hmz.toml` declares, or, for a module in no flow's directory, the flow named after the module or its only flow not `hidden` | required |
 | `task` | The task text | `""` |
 | `agents` | By role: a `FakeAgentDriver`, or its reply. For an `Outworlder` role: a `FakeOutworlder`, or its reply | Each required role gets a fake of the requested harness (or `claude`) that answers `ok` |
 | `envs` | By role: a `FakeEnvDriver`, or a dict of starting files | Each required role gets an empty fake at `/<role>`, sized as the role requires |
@@ -240,7 +255,7 @@ async def test_one_session_takes_every_round() -> None:
     coder = fakes.FakeAgentDriver("codex", reply=careful, output_tokens=400)
     workspace = fakes.FakeEnvDriver(run=lambda command, env: next(results))
 
-    await fakes.run_fake("fix", "add a discount code", agents={"coder": coder}, local=workspace)
+    await fakes.run_fake("@local/fix", "add a discount code", agents={"coder": coder}, local=workspace)
 
     (session,) = coder.sessions
     assert session.tools == [("Bash", {"command": "pytest -q"}, True)] * 2
@@ -252,7 +267,7 @@ See [Hooks](/builder/hooks) and [Tools the agent can call](/builder/tools) for m
 
 ## Fake an environment
 
-`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary.
+`FakeEnvDriver(files=None, *, run=None, ...)` holds a working directory in a dictionary. Reads, writes, listings, worktrees, temporary clones, scratch directories, and snapshots operate on copies of that dictionary. A path under `~` is under `/home` on the fake machine, the same for every environment on it, and a relative path stays inside the environment's workspace, as on a real machine.
 
 Pass `run` to script command execution:
 
@@ -265,7 +280,7 @@ By default, the environment handles `true`, `:`, `false`, `echo`, `cat`, `ls`, `
 | --- | --- | --- |
 | `files` | none | Starting files relative to the workdir. Text is stored as UTF-8 |
 | `workdir` | `"/work"` | Path on the fake machine |
-| `backend`, `provider` | `"local"`, `""` | Reported machine kind and provider |
+| `driver`, `provider` | `"local"`, `""` | Reported machine kind and provider |
 | `capabilities` | every mixin | Environment mixins served |
 | `cpu_count`, `memory` | `8`, 64 GiB | Reported CPUs and memory in bytes |
 | `gpu_count`, `gpu_memory` | `0`, `0` | Reported GPUs and memory per GPU in bytes |
@@ -281,7 +296,7 @@ Use `FakeOutworlder(reply=None, *, away=False)` to answer questions sent to `Out
 Pass it to `outworlder=`, or pass the reply directly in `agents` (ignored when `outworlder=` is also given):
 
 ```python
-result = await fakes.run_fake("fix", "x", local=workspace, agents={"human": {"ship": True}})
+result = await fakes.run_fake("@local/fix", "x", local=workspace, agents={"human": {"ship": True}})
 ```
 
 Use `FakeOutworlder(away=True)`, or leave `outworlder` out, to simulate an unavailable person: nothing is asked, and `asked` stays empty. See [The person as an agent](/builder/outworlder).

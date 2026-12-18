@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -78,14 +78,19 @@ from hmz.flows import (
     EnvCollection,
     FlowContext,
     FlowParams,
+    ForkAgentMixin,
     GitWorktreeEnvMixin,
     LocalEnv,
     flow,
 )
 
 
+class Coder(Agent, ForkAgentMixin):
+    """Its session is carried into a worktree for a later turn."""
+
+
 class Agents(AgentCollection):
-    coder: Agent
+    coder: Coder
 
 
 class Workspace(LocalEnv, GitWorktreeEnvMixin):
@@ -146,7 +151,7 @@ def _own(world: World, name: str, source: str) -> None:
     """Puts one of the page's flows among the project's own, as `@local/<name>`."""
     flow = world.workspace / ".hmz" / "flows" / name
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(source)
+    write_flow(flow, source)
 
 
 def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:
@@ -154,7 +159,7 @@ def test_a_machine_without_what_the_role_needs_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/train",
             "-a",
@@ -175,7 +180,7 @@ def test_one_session_plans_here_and_builds_in_a_worktree(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/plan_then_build",
             "-a",

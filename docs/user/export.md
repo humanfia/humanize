@@ -43,11 +43,11 @@ Scrubbing removes credentials only. Your task, prompts, and agent output remain 
 
 ### In the app
 
-Open the epic and click **Export** in its bar. The app offers **Export** for any epic that is not running, and never for a chat.
+Open the epic, click the menu button beside its title, and choose **Export**. The app offers **Export** for any epic that is not running, and never for a chat.
 
-![An ended epic in Humanize Desktop with the pointer on the Export button in the epic's bar](/shots/user-export-app.svg)
+![An ended epic in Humanize Desktop with its menu open and the pointer on Export](/shots/user-export-app.svg)
 
-You can also right-click the epic's row in the sidebar or right-click its title and choose **Export**.
+You can also right-click the epic's row in the sidebar or its title and choose **Export**.
 
 ![The menu of an epic's row in the sidebar, with Copy link, Export and Upload](/shots/user-export-menu.svg)
 
@@ -116,30 +116,31 @@ Click **Copy link** in an epic's bar or menu to copy its page address. The link 
 
 ## From the command line
 
-Run `hmz runs export NAME` to write `<name>.hmzepic` in the current directory, and `hmz runs import FILE` to import one. `NAME` is the epic's name, as `hmz runs list` prints it.
+Run `hmz epic export NAME` to write `<name>.hmzepic` in the current directory, and `hmz epic import FILE` to import one. `NAME` is the epic's name, as `hmz epic list` prints it.
 
 ```console
-$ hmz runs export 20261012T091500.123Z-1a2b3c -o ~/epics/
-$ hmz runs import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
+$ hmz epic export 20261012T091500.123Z-1a2b3c -o ~/epics/
+$ hmz epic import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hmz runs export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
+| `hmz epic export NAME` | Has the daemon pack the epic and writes the archive on this machine. Prints its path. |
 | `-o FILE` | The file to write, or a directory to write it into. An existing file is replaced. |
-| `hmz runs import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
+| `hmz epic import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
 | `--there` | `FILE` is an absolute path on the daemon's machine; the daemon reads it there. |
 
-Importing an epic that is already there exits 1. See [The hmz command](/reference/cli#hmz-runs).
+Importing an epic that is already there exits 1. See [The hmz command](/reference/cli#hmz-epic).
 
 ## From Python
 
-Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's location. See [The Python SDK](/builder/sdk).
+Call `Hmz().epics.bundled(epic, output=...)` to write an archive and return its path and manifest, and `Hmz().epics.imported(archive)` to import an archive and return the epic's name. See [The Python SDK](/builder/sdk).
 
 ## Good to know
 
 - The web app uploads imports in chunks and refuses files over 2 GiB.
 - Humanize refuses files that do not end in `.hmzepic`, archives containing multiple epics or symbolic links, and archives missing `manifest.json`.
+- Importing an archive or pulling a backup checks the paths in every epic record before moving session files. Session IDs must be single path components without backslashes or the glob characters `*`, `?`, or `[`. An invalid path stops the import and the error names the record and field. Later exports and backups read the session logs an imported epic brought with it only from inside that epic.
 - The harnesses `opencode`, `mimo` and `cursor-agent` keep their sessions in their own storage, so the archive holds no log files for their sessions. `manifest.json` says so for each such session.
 - Imports are atomic: Humanize imports the entire epic or nothing, and never modifies the `.hmzepic` file.
 - If you open or drop multiple files on Humanize Desktop at once, it imports only the last `.hmzepic` file.

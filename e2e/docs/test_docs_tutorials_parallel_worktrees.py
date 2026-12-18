@@ -17,7 +17,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from hmz.runtime.kept import Runs
 from tests.integration.doubles_tui import shows
@@ -166,7 +166,7 @@ def test_the_smallest_passing_attempt_is_kept() -> None:
 
     kept = asyncio.run(
         fakes.run_fake(
-            "best_of", "add a discount code", agents={"coder": coder}, local=project
+            "@local/best_of", "add a discount code", agents={"coder": coder}, local=project
         )
     )
 
@@ -243,7 +243,7 @@ def _script(world: World, *, after: float) -> None:
     """Scripts the three attempts: what each writes in its worktree, and says of it.
 
     All three think as long as each other, so that their turns end together and what the
-    flow prints of each comes after the last: `hmz exec` writes a printed line where its
+    flow prints of each comes after the last: `hmz run` writes a printed line where its
     clock stands while a turn is still working, and the two run together on one line.
     """
 
@@ -297,9 +297,9 @@ def printing(monkeypatch: pytest.MonkeyPatch) -> None:
     """What a flow prints is said to every frontend, as in a daemon's own host process.
 
     A real daemon holds a workspace's runs in a process of their own, whose `print` is told
-    to whoever follows the run (`hmz.daemon.detached`): `hmz exec` writes it out. The staged
+    to whoever follows the run (`hmz.daemon.detached`): `hmz run` writes it out. The staged
     daemon holds them on threads of the test, where nothing does: this puts the same writer
-    in place once a host is held, so that a picture of `hmz exec` has the lines a flow prints.
+    in place once a host is held, so that a picture of `hmz run` has the lines a flow prints.
     """
     from hmz.daemon.carrying import Printed
     from hmz.runtime import Host
@@ -317,12 +317,12 @@ def _own(world: World) -> None:
     """Puts the page's flow among the project's own, as `@local/best_of`."""
     flow = world.workspace / ".hmz" / "flows" / "best_of"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_FLOW)
+    write_flow(flow, _FLOW)
 
 
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/best_of",
     "-a",
@@ -352,7 +352,7 @@ def test_three_attempts_from_the_command_line(world: World, printing: None) -> N
     # What is left of it: the change that was kept, and no worktree but the project's own.
     shots.cli(["git", "diff"], f"{_PAGE}-diff", columns=88)
     shots.cli(["git", "worktree", "list"], f"{_PAGE}-cleaned", columns=88)
-    # And an epic `hmz exec` ran is listed in the app like any other.
+    # And an epic `hmz run` ran is listed in the app like any other.
     with world.page(desktop=True) as page:
         expect(page.get_by_text(_TASK).first).to_be_visible()
 
@@ -407,7 +407,7 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     _script(world, after=60)
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
-        # Set up as its `/flow best_of` page would leave it: an agent for `coder`, a budget.
+        # Set up as its `/flow @local/best_of` page would leave it: an agent for `coder`, a budget.
         app.settings.remember(
             "@local/best_of",
             {"coder": Runs(AGENT)},

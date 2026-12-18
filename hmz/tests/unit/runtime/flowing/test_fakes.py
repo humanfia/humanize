@@ -20,11 +20,12 @@ from hmz.flows import (
     CPUEnvMixin,
     DurationExceeded,
     Env,
-    EnvBackendKind,
     EnvCollection,
     EnvCommandTimeout,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
     FlowContext,
     FlowParams,
     GPUEnvMixin,
@@ -68,7 +69,7 @@ from hmz.runtime.flowing.spi import (
 )
 from tests.unit.runtime.flowing.doubles_u11 import until
 
-HERE = Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/work"))
+HERE = Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/work"))
 
 
 class Sink:
@@ -77,7 +78,10 @@ class Sink:
     def __init__(self) -> None:
         self.added: list[tuple[float, int, float]] = []
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
+    def add(
+        self, *, cost: float, output_tokens: int, duration: float, complete: bool = True
+    ) -> None:
+        del complete
         self.added.append((cost, output_tokens, duration))
 
 
@@ -504,7 +508,7 @@ async def test_a_kept_conversation_is_carried_on_from_where_it_stood(
         (HarnessKind.OPENCODE, HERE, "in a database"),
         (
             HarnessKind.CLAUDE,
-            Placement(EnvBackendKind.SSH, "box", PurePosixPath("/work")),
+            Placement(EnvDriverKind.SSH, "box", PurePosixPath("/work")),
             "on another machine",
         ),
     ],
@@ -527,7 +531,7 @@ async def test_a_kept_conversation_is_refused_where_a_real_driver_refuses_it(
     session = await _open(FakeAgentDriver(HarnessKind.QWEN))
     await session.turn(TurnRequest("a"), Sink())
     kept = session.keep(tmp_path)
-    elsewhere = Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/elsewhere"))
+    elsewhere = Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/elsewhere"))
 
     with pytest.raises(
         UnsupportedOperation, match="codex cannot carry on a conversation qwen kept"
@@ -539,7 +543,7 @@ async def test_a_kept_conversation_is_refused_where_a_real_driver_refuses_it(
         await _carrying(
             FakeAgentDriver(HarnessKind.QWEN),
             kept,
-            Placement(EnvBackendKind.SSH, "box", PurePosixPath("/work")),
+            Placement(EnvDriverKind.SSH, "box", PurePosixPath("/work")),
         )
     with pytest.raises(SessionError, match="only in the workdir it was had in"):
         await _carrying(FakeAgentDriver(HarnessKind.QWEN), kept, elsewhere)
@@ -561,7 +565,7 @@ async def test_a_carried_on_session_moved_before_its_first_turn_is_cut_there(
     carried = await _carrying(FakeAgentDriver(reply=_upper), kept)
 
     assert await carried.move(
-        Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/other"))
+        Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/other"))
     )
     await carried.turn(TurnRequest("b"), Sink())
     assert carried.prompts == ["a", "b"]
@@ -586,13 +590,13 @@ async def test_a_fork_is_refused_at_its_first_turn_if_its_parent_moved_on() -> N
         (
             HarnessKind.CLAUDE,
             None,
-            Placement(EnvBackendKind.SSH, "box", PurePosixPath("/work")),
+            Placement(EnvDriverKind.SSH, "box", PurePosixPath("/work")),
             "onto another machine",
         ),
         (
             HarnessKind.OPENCODE,
             None,
-            Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/elsewhere")),
+            Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/elsewhere")),
             "into another workdir",
         ),
     ],
@@ -610,7 +614,7 @@ async def test_a_fork_a_harness_could_not_make_is_unsupported(
 
 
 async def test_a_session_moves_where_its_harness_can_carry_it() -> None:
-    elsewhere = Placement(EnvBackendKind.LOCAL, "", PurePosixPath("/elsewhere"))
+    elsewhere = Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/elsewhere"))
     claude = await _open(FakeAgentDriver())
     opencode = await _open(FakeAgentDriver(HarnessKind.OPENCODE))
     fresh = await _open(FakeAgentDriver(HarnessKind.OPENCODE))
@@ -634,13 +638,13 @@ def test_a_fake_env_says_where_it_is_and_what_it_has() -> None:
     env = FakeEnvDriver(
         {"a.txt": "hi", "b/c": b"\x00"},
         workdir="/repo",
-        backend="ssh",
+        driver="ssh",
         provider="box",
         gpu_count=2,
     )
 
     assert env.placement() == Placement(
-        EnvBackendKind.SSH, "box", PurePosixPath("/repo")
+        EnvDriverKind.SSH, "box", PurePosixPath("/repo")
     )
     assert env.files == {"a.txt": b"hi", "b/c": b"\x00"}
     assert env.text("a.txt") == "hi"
@@ -799,6 +803,25 @@ async def test_a_subdirectory_shares_the_machine_and_stays_under_the_workdir() -
     for outside in ("/abs", "../up"):
         with pytest.raises(ValueError, match="not under"):
             await env.derive_subdir(outside)
+
+
+async def test_a_relative_path_stays_in_the_workspace_as_a_real_drivers_does() -> None:
+    env = FakeEnvDriver({"seed": "s"}, workdir="/work/tmp/../repo")
+    sub = await env.derive_subdir("sub")
+
+    assert env.files == {"seed": b"s"}
+    assert await sub.read("../seed") == b"s"
+    with pytest.raises(EnvPermissionDenied):
+        await sub.read("../../seed")
+    with pytest.raises(EnvPermissionDenied):
+        await sub.write("../../seed", b"x")
+    # A path under `~` is under the one home of the machine, whichever environment names it.
+    await sub.write("~/note", b"n")
+    assert await env.read("~/note") == b"n"
+    assert env.machine == {"/work/repo/seed": b"s", "/home/note": b"n"}
+    homed = FakeEnvDriver({"a": "x"}, workdir="~/x")
+    assert await homed.read("a") == b"x"
+    assert await homed.read("~/x/a") == b"x"
 
 
 async def test_a_worktree_is_a_copy_at_a_known_ref_in_a_free_place() -> None:
@@ -1039,3 +1062,10 @@ async def test_run_fake_answers_a_role_with_what_it_is_told_to_reply() -> None:
     said = await run_fake(coding, "fix", agents={"coder": "patched"})
 
     assert said[0] == "patched"
+
+
+def test_a_fake_env_may_say_it_is_on_any_driver() -> None:
+    env = FakeEnvDriver(driver="toy", provider="t")
+
+    assert env.placement().driver == "toy"
+    assert type(env.driver) is EnvDriverKind

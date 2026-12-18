@@ -281,8 +281,9 @@ def test_a_turn_told_not_to_share_ssh_connections_opens_its_own(
     said = Driven(project, settings).run("/bin/sh", "-c", "true")
 
     assert said.returncode == 0, said.stderr
-    assert far.calls("ssh")
-    assert not any("ControlMaster=auto" in argv for argv in far.calls("ssh"))
+    calls = far.calls("ssh")
+    assert calls
+    assert all(argv[:2] == ["-o", "ControlPath=none"] for argv in calls)
 
 
 def test_a_virtual_home_is_built_on_the_target_and_gone_after_the_turn(
@@ -396,3 +397,93 @@ def test_a_native_home_keeps_a_skills_exec_bit_and_writes_back_a_replaced_sign_i
     assert (real / "auth.json").read_text() == "refreshed\n"
     assert (real / "auth.json").stat().st_mode & 0o777 == 0o600
     assert (real / "config.toml").read_text() == "theirs = true\n"
+
+
+def test_a_native_turn_finds_a_program_on_the_targets_tcsh_login_path(
+    far: Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = shutil.which("tcsh")
+    if shell is None:
+        pytest.skip("tcsh is not installed")
+    monkeypatch.setenv("FAKE_SSH_SHELL", shell)
+    home = far.home / "user's v1!2"
+    home.mkdir()
+    monkeypatch.setenv("FAKE_HOME", str(home))
+    (home / ".cshrc").write_text('if ( $?prompt ) set tools = "$HOME/login bin"\n')
+    (home / ".login").write_text('set path = ( "$tools" $path )\n')
+    program = home / "login bin" / "login-cli"
+    program.parent.mkdir()
+    program.write_text("#!/bin/sh\necho login-ok\n")
+    program.chmod(0o755)
+    settings = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    said = Driven(tmp_path, settings).run("login-cli")
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["login-ok"]
+
+
+def test_a_native_turn_finds_clis_in_local_bin_login_path_and_target_paths(
+    driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "remote-home"
+    local_bin = home / ".local" / "bin"
+    login_bin = tmp_path / "login-only-bin"
+    explicit_bin = tmp_path / "explicit-bin"
+    for directory in (local_bin, login_bin, explicit_bin):
+        directory.mkdir(parents=True)
+
+    # CLI in ~/.local/bin with a sibling helper in the same directory.
+    (local_bin / "helper-tool").write_text("#!/bin/sh\necho helper-ok\n")
+    (local_bin / "helper-tool").chmod(0o755)
+    (local_bin / "local-cli").write_text("#!/bin/sh\nhelper-tool\n")
+    (local_bin / "local-cli").chmod(0o755)
+
+    # CLI only exposed by the user's login shell profile.
+    (login_bin / "login-cli").write_text("#!/bin/sh\necho login-ok\n")
+    (login_bin / "login-cli").chmod(0o755)
+
+    # CLI only exposed via explicit --target-path.
+    (explicit_bin / "explicit-cli").write_text("#!/bin/sh\necho explicit-ok\n")
+    (explicit_bin / "explicit-cli").chmod(0o755)
+
+    # Custom login shell that prints MOTD noise and adds login_bin to PATH.
+    fake_shell = tmp_path / "login-sh"
+    fake_shell.write_text(
+        "#!/bin/sh\n"
+        "echo 'MOTD banner line'\n"
+        f'export PATH="{login_bin}:$PATH"\n'
+        "shift\n"
+        'exec /bin/sh -c "$1"\n'
+    )
+    fake_shell.chmod(0o755)
+
+    # Simulate non-interactive SSH minimal PATH that omits ~/.local/bin, login_bin, explicit_bin.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("SHELL", str(fake_shell))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+
+    # 1. Finds CLI in ~/.local/bin and its sibling helper on PATH.
+    said = driven.run("local-cli")
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["helper-ok"]
+
+    # 2. Finds CLI exposed only by the login shell's PATH.
+    said = driven.run("login-cli")
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["login-ok"]
+
+    # 3. Finds CLI exposed via explicit target_paths (both absolute and ~/...).
+    said = driven.run("explicit-cli", target_paths=(str(explicit_bin),))
+    assert said.returncode == 0, said.stderr
+    assert said.stdout.splitlines() == ["explicit-ok"]
+
+    # 4. Probe command (as harnesses._has_cli runs it) also sees all three.
+    probe = 'command -v -- "$1" >/dev/null 2>&1 || exit 69'
+    for cli_name, extra in (
+        ("local-cli", ()),
+        ("login-cli", ()),
+        ("explicit-cli", (str(explicit_bin),)),
+    ):
+        checked = driven.run(
+            "/bin/sh", "-c", probe, "humanize", cli_name, target_paths=extra
+        )
+        assert checked.returncode == 0, (cli_name, checked.stderr)

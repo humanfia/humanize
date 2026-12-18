@@ -1,15 +1,25 @@
 //! A node's control channel.
 //!
 //! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
-//! answers calls and sends notifications, and never calls. `coganchor cog|anchor --control
-//! stdio` serves one channel on standard input and output, a carrier the controller trusts;
+//! answers calls and sends notifications, and makes one call of its own: a cog's
+//! `turn.callback`, which hands the controller a line a turn's callback connection sent
+//! ([`Caller`]). `coganchor anchor --control stdio`
+//! serves one channel on standard input and output, a carrier the controller trusts;
 //! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
-//! secret of its first line ([`serve_tcp`]).
+//! secret of its first line ([`serve_tcp`]), and `coganchor anchor|cog --listen unix:…` one per
+//! connection to its Unix-domain socket ([`crate::node::daemon`]): all through [`Many`], each
+//! channel with operations, edges and scopes of its own.
+//!
+//! One channel carries many turns and sessions at once: every call names the turn, the scope
+//! or the edge it is of, and ending one ends nothing else of the channel's. A **scope** of an
+//! anchor's channel ([`Scopes`]) is the exports one turn or session is served from, by the
+//! channel's calls that give it as `scope` and by the requests on the channel's edges that
+//! give it as their authority.
 //!
 //! This module serves `node.hello`, `node.configure`, `link.listen`, `link.dial`,
 //! `link.signal`, `link.splice` and `link.close`, and sends `node.status` and `link.signal`.
-//! The operations an anchor serves on its channel (`fs.*`, `exec.*`, `tunnel.*`) and the turn a
-//! cog runs (`turn.*`) go to the [`Ops`] the node is started with.
+//! The operations an anchor serves on its channel (`scope.*`, `fs.*`, `exec.*`, `tunnel.*`) and
+//! the turns a cog runs (`turn.*`, `state.*`) go to the [`Ops`] of the channel.
 
 use std::collections::HashMap;
 use std::io;
@@ -31,13 +41,13 @@ use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::anchor::ExportTable;
 use crate::node::edges::{
-    BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Role, Side, Signals, State, Way, Wiring,
-    claim_socket, is_edge_name, release_socket,
+    BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Role, Scopes, Side, Signals, State, Way,
+    Wiring, claim_socket, is_edge_name, release_socket,
 };
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "1.1.0";
+pub const PROTOCOL: &str = "3.2.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -73,12 +83,16 @@ type Answer = Result<Value, Refusal>;
 /// Sends one notification on the control channel: its method and params.
 pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
-/// What an operation is carried out against: the node's exports as they now are, and, for a
-/// cog, the name of its target edge.
+/// Calls the controller on the control channel: its method and params, answered with the
+/// controller's result or its refusal; a channel that has ended is 503.
+pub type Caller = Arc<dyn Fn(&str, Value) -> BoxFuture<Answer> + Send + Sync>;
+
+/// What an operation is carried out against: the scopes of the channel it came on.
 #[derive(Clone, Default)]
 pub struct Context {
-    pub exports: Option<Arc<ExportTable>>,
-    pub target_edge: Option<String>,
+    pub scopes: Scopes,
+    /// What calls the controller on the channel the operation came on.
+    pub call: Option<Caller>,
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -124,17 +138,20 @@ pub struct Node {
     wiring: Wiring,
     out: mpsc::UnboundedSender<Value>,
     edges: Edges,
+    /// The scopes open on this channel.
+    scopes: Scopes,
     stage: AtomicU8,
     /// Set once the control channel has ended: nothing more is begun or brought up.
     over: AtomicBool,
     inner: Mutex<Inner>,
+    /// The calls this node made of the controller and has not had answered, by id.
+    calls: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    ids: std::sync::atomic::AtomicU64,
 }
 
 #[derive(Default)]
 struct Inner {
     role: Option<Role>,
-    exports: Option<Arc<ExportTable>>,
-    target_edge: Option<String>,
     ice_servers: Vec<String>,
     /// Pairs carried as one: a hop and the edge riding it, or two spliced hops.
     rides: HashMap<String, String>,
@@ -159,7 +176,7 @@ pub fn main(start: Start, wiring: Wiring, channel: (OwnedFd, OwnedFd), threads: 
     0
 }
 
-fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
+pub(crate) fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
     if threads {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -171,19 +188,146 @@ fn runtime(threads: bool) -> io::Result<tokio::runtime::Runtime> {
     }
 }
 
-/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
-/// `listener`, each inside TLS-PSK under `secret` and with edges of its own, until interrupted.
-pub fn serve_tcp(
+/// Makes the operations of one more control channel.
+pub type Fresh = Arc<dyn Fn() -> Arc<dyn Ops> + Send + Sync>;
+
+/// Makes the operations of one more control channel and its wiring, from the node's wiring:
+/// what a channel whose edges are delivered to its own operations is made with.
+pub type Wired = Arc<dyn Fn(&Wiring) -> (Arc<dyn Ops>, Wiring) + Send + Sync>;
+
+/// A node serving many control channels at once, each with operations ([`Fresh`]), edges and
+/// exports of its own, and counting those still open.
+#[derive(Clone)]
+pub struct Many {
     start: Start,
     wiring: Wiring,
-    listener: std::net::TcpListener,
-    secret: String,
-) -> i32 {
+    fresh: Wired,
+    open: Arc<tokio::sync::watch::Sender<usize>>,
+    /// The operations of every channel made, while they last.
+    made: Arc<Mutex<Vec<std::sync::Weak<dyn Ops>>>>,
+}
+
+/// Counts one channel as open for as long as it is held.
+struct Open(Arc<tokio::sync::watch::Sender<usize>>);
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.send_modify(|open| *open -= 1);
+    }
+}
+
+impl Many {
+    pub fn new(start: Start, wiring: Wiring, fresh: Fresh) -> Many {
+        Many::wired(
+            start,
+            wiring,
+            Arc::new(move |wiring: &Wiring| (fresh(), wiring.clone())),
+        )
+    }
+
+    /// A node each of whose channels is wired by `fresh` as it is made.
+    pub fn wired(start: Start, wiring: Wiring, fresh: Wired) -> Many {
+        Many {
+            start,
+            wiring,
+            fresh,
+            open: Arc::new(tokio::sync::watch::channel(0).0),
+            made: Arc::default(),
+        }
+    }
+
+    /// Ends the work of every channel still open: its programs and tunnels.
+    pub fn end_all(&self) {
+        let made: Vec<_> =
+            std::mem::take(&mut *self.made.lock().unwrap_or_else(|e| e.into_inner()));
+        for ops in made.iter().filter_map(std::sync::Weak::upgrade) {
+            ops.end();
+        }
+    }
+
+    /// How many channels are open, and word of every change.
+    pub fn open(&self) -> tokio::sync::watch::Receiver<usize> {
+        self.open.subscribe()
+    }
+
+    /// Serves one control channel on `reader` and `writer` until it ends, with operations of
+    /// its own. It counts as open from this call on, before the future is first polled.
+    pub fn serve<R, W>(
+        &self,
+        reader: R,
+        writer: W,
+    ) -> impl Future<Output = ()> + Send + 'static + use<R, W>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        self.open.send_modify(|open| *open += 1);
+        let open = Open(Arc::clone(&self.open));
+        let mut start = self.start.clone();
+        let (ops, wiring) = (self.fresh)(&self.wiring);
+        {
+            let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+            made.retain(|ops| ops.strong_count() > 0);
+            made.push(Arc::downgrade(&ops));
+        }
+        start.ops = Some(ops);
+        async move {
+            let _open = open;
+            serve(start, wiring, reader, writer).await;
+        }
+    }
+
+    /// [`Many::serve`] a connection whose first line is its `node.hello` call, served on as the
+    /// channel's first; anything else -- no line within 30 seconds, one too long, or one that
+    /// is no such call, a turn's `callback.hello` among them -- closes the connection.
+    pub fn serve_greeted<R, W>(
+        &self,
+        reader: R,
+        writer: W,
+    ) -> impl Future<Output = ()> + Send + 'static + use<R, W>
+    where
+        R: AsyncRead + Unpin + Send + 'static,
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
+        use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+        // Counted as open from now on, as a channel is, while its first line is waited for.
+        self.open.send_modify(|open| *open += 1);
+        let open = Open(Arc::clone(&self.open));
+        let many = self.clone();
+        async move {
+            let mut reader = tokio::io::BufReader::new(reader);
+            let mut first = Vec::new();
+            // A connection that says nothing for a while is no channel, and holds nothing open.
+            let read = timeout(
+                HANDSHAKE,
+                (&mut reader)
+                    .take(MAX_LINE as u64 + 1)
+                    .read_until(b'\n', &mut first),
+            )
+            .await;
+            let said = (matches!(read, Ok(Ok(_))) && first.ends_with(b"\n"))
+                .then(|| serde_json::from_slice::<Value>(&first).ok())
+                .flatten();
+            let method = said.as_ref().and_then(|said| said.get("method"));
+            if method.and_then(Value::as_str) != Some("node.hello") {
+                return;
+            }
+            let channel = many.serve(std::io::Cursor::new(first).chain(reader), writer);
+            drop(open);
+            channel.await;
+        }
+    }
+}
+
+/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
+/// `listener`, each inside TLS-PSK under `secret` and with operations and edges of its own,
+/// until interrupted.
+pub fn serve_tcp(many: Many, listener: std::net::TcpListener, secret: String) -> i32 {
     let runtime = match runtime(true) {
         Ok(runtime) => runtime,
         Err(error) => return crate::exit::failed(error),
     };
-    let identity = match wiring.psk.identity(&secret) {
+    let identity = match many.wiring.psk.identity(&secret) {
         Ok(identity) => identity,
         Err(error) => return crate::exit::failed(error),
     };
@@ -198,17 +342,18 @@ pub fn serve_tcp(
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             };
-            let (start, wiring) = (start.clone(), wiring.clone());
+            let many = many.clone();
             let (secret, identity) = (secret.clone(), identity.clone());
             tokio::spawn(async move {
                 let _ = stream.set_nodelay(true);
                 let lookup: Lookup =
                     Arc::new(move |offered: &str| (offered == identity).then(|| secret.clone()));
-                let secured = within(HANDSHAKE, wiring.psk.answer(Box::new(stream), lookup)).await;
+                let secured =
+                    within(HANDSHAKE, many.wiring.psk.answer(Box::new(stream), lookup)).await;
                 match secured {
                     Ok((_, carrier)) => {
                         let (reader, writer) = tokio::io::split(carrier);
-                        serve(start, wiring, reader, writer).await;
+                        many.serve(reader, writer).await;
                     }
                     Err(error) => tracing::warn!("control connection from {peer}: {error}"),
                 }
@@ -233,14 +378,18 @@ where
             }
         }
     });
+    let scopes = Scopes::new(start.exports.clone());
     let node = Arc::new(Node {
         start,
         wiring,
         out,
         edges: Edges::default(),
+        scopes,
         stage: AtomicU8::new(NEW),
         over: AtomicBool::new(false),
         inner: Mutex::default(),
+        calls: Mutex::default(),
+        ids: std::sync::atomic::AtomicU64::new(1),
     });
     let mut lines = FramedRead::new(reader, LinesCodec::new_with_max_length(MAX_LINE));
     // A line too long, not UTF-8, not JSON or a batch ends the channel as its end does.
@@ -256,6 +405,11 @@ where
         node.over.store(true, Ordering::SeqCst);
     }
     node.edges.close_all();
+    // Every call still waiting is answered as the channel's end.
+    node.calls
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     if let Some(ops) = &node.start.ops {
         ops.end();
     }
@@ -327,8 +481,9 @@ impl Node {
             return true;
         }
         let Some(method) = message.get("method") else {
-            // A node makes no calls, so no response answers one of its.
-            if !(message.contains_key("result") || message.contains_key("error")) {
+            if message.contains_key("result") || message.contains_key("error") {
+                self.answered(&message);
+            } else {
                 self.answer(reply_to.clone(), Err(not_rpc()));
             }
             return true;
@@ -386,6 +541,63 @@ impl Node {
         true
     }
 
+    /// Takes the controller's answer to a call this node made; one to no call is ignored.
+    fn answered(&self, message: &Map<String, Value>) {
+        let Some(id) = message.get("id").and_then(Value::as_u64) else {
+            return;
+        };
+        let waiting = self
+            .calls
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        let Some(waiting) = waiting else {
+            return;
+        };
+        let answer = match (message.get("result"), message.get("error")) {
+            (Some(result), _) => Ok(result.clone()),
+            (None, Some(error)) => Err(Refusal {
+                code: error.get("code").and_then(Value::as_i64).unwrap_or(-32603),
+                message: error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("The controller refused.")
+                    .to_owned(),
+                data: error.get("data").cloned(),
+            }),
+            (None, None) => return,
+        };
+        let _ = waiting.send(answer);
+    }
+
+    /// What calls the controller on this channel, holding the node only weakly.
+    fn caller(self: &Arc<Self>) -> Caller {
+        let node = Arc::downgrade(self);
+        Arc::new(move |method: &str, params: Value| {
+            let gone = || Err(refuse(503, "The control channel has ended."));
+            let Some(node) = node.upgrade() else {
+                return Box::pin(async move { gone() });
+            };
+            let id = node.ids.fetch_add(1, Ordering::Relaxed);
+            let (told, answer) = oneshot::channel();
+            {
+                let mut calls = node
+                    .calls
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if node.over.load(Ordering::SeqCst) {
+                    return Box::pin(async move { gone() });
+                }
+                calls.insert(id, told);
+            }
+            let _ = node
+                .out
+                .send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            drop(node);
+            Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) })
+        })
+    }
+
     async fn call(self: &Arc<Self>, method: &str, params: Map<String, Value>) -> Answer {
         match method {
             "link.listen" => self.listen(&params).await,
@@ -403,8 +615,8 @@ impl Node {
                             );
                         });
                         let context = Context {
-                            exports: self.exports(),
-                            target_edge: self.inner().target_edge.clone(),
+                            scopes: self.scopes.clone(),
+                            call: Some(self.caller()),
                         };
                         ops.call(method, params, notify, context).await
                     }
@@ -417,10 +629,10 @@ impl Node {
     /// Whether this node's role serves `method` on its operations.
     fn served(&self, method: &str) -> bool {
         match self.role() {
-            Role::Anchor => ["fs.", "exec.", "tunnel."]
+            Role::Anchor => ["scope.", "fs.", "exec.", "tunnel."]
                 .iter()
                 .any(|prefix| method.starts_with(prefix)),
-            Role::Cog => method.starts_with("turn.") || method == "state.pull",
+            Role::Cog => method.starts_with("turn.") || method.starts_with("state."),
             Role::Relay => false,
         }
     }
@@ -451,8 +663,9 @@ impl Node {
             .stage
             .compare_exchange(NEW, GREETED, Ordering::SeqCst, Ordering::SeqCst);
         let exports = self
-            .exports()
-            .map_or_else(|| json!([]), |table| buckets(&table));
+            .scopes
+            .given()
+            .map_or_else(|| json!([]), |table| table.hello());
         let mut said = json!({
             "version": concat!("coganchor ", env!("CARGO_PKG_VERSION")),
             "protocol": PROTOCOL,
@@ -468,26 +681,9 @@ impl Node {
         Ok(said)
     }
 
-    fn exports(&self) -> Option<Arc<ExportTable>> {
-        self.start
-            .exports
-            .clone()
-            .or_else(|| self.inner().exports.clone())
-    }
-
     fn configure(&self, params: &Map<String, Value>) -> Answer {
         const METHOD: &str = "node.configure";
-        takes(
-            METHOD,
-            params,
-            &[
-                "role",
-                "exports",
-                "edge_secrets",
-                "target_edge",
-                "ice_servers",
-            ],
-        )?;
+        takes(METHOD, params, &["role", "edge_secrets", "ice_servers"])?;
         let said = text(METHOD, params, "role")?;
         let role = Role::named(&said)
             .filter(|role| match self.start.kind {
@@ -498,20 +694,6 @@ impl Node {
         if self.inner().role.is_some_and(|first| first != role) {
             return Err(refuse(409, "A node keeps its role."));
         }
-        let exports = match params.get("exports") {
-            None | Some(Value::Null) => None,
-            Some(_) if self.start.exports.is_some() => {
-                return Err(refuse(
-                    403,
-                    "This anchor serves the exports it was started with.",
-                ));
-            }
-            Some(_) if role != Role::Anchor => {
-                return Err(refuse(400, "Only an anchor serves exports."));
-            }
-            Some(Value::Array(exports)) => Some(Arc::new(export_table(exports)?)),
-            Some(_) => return Err(typed(METHOD, "exports", "array")),
-        };
         let mut secrets = Vec::new();
         match params.get("edge_secrets") {
             None | Some(Value::Null) => {}
@@ -535,13 +717,6 @@ impl Node {
             }
             Some(_) => return Err(typed(METHOD, "edge_secrets", "object")),
         }
-        let target_edge = match params.get("target_edge") {
-            None | Some(Value::Null) => None,
-            Some(_) if role != Role::Cog => {
-                return Err(refuse(400, "Only a cog has a target edge."));
-            }
-            Some(_) => Some(text(METHOD, params, "target_edge")?),
-        };
         let ice_servers = match params.get("ice_servers") {
             None | Some(Value::Null) => None,
             Some(Value::Array(all)) => Some(
@@ -582,12 +757,6 @@ impl Node {
         {
             let mut inner = self.inner();
             inner.role = Some(role);
-            if exports.is_some() {
-                inner.exports = exports;
-            }
-            if target_edge.is_some() {
-                inner.target_edge = target_edge;
-            }
             if let Some(ice_servers) = ice_servers {
                 inner.ice_servers = ice_servers;
             }
@@ -687,7 +856,7 @@ impl Node {
     async fn arrive(self: &Arc<Self>, edge: &str, way: Way, carrier: Carrier) -> io::Result<()> {
         let moved_on =
             || io::Error::new(io::ErrorKind::ConnectionAborted, "it was closed meanwhile");
-        let exports = self.exports();
+        let scopes = self.scopes.clone();
         let role = self.role();
         let ready = {
             let mut edges = self.edges.lock();
@@ -709,7 +878,7 @@ impl Node {
                     side: known.side,
                     way,
                     carrier,
-                    exports,
+                    scopes,
                     ready,
                 });
                 let node = self.clone();
@@ -1236,8 +1405,8 @@ fn flag(method: &str, params: &Map<String, Value>, name: &str) -> Result<Option<
     }
 }
 
-/// The export table of `[{virtual, real}]`.
-fn export_table(exports: &[Value]) -> Result<ExportTable, Refusal> {
+/// The export table of `[{virtual, real}]`, as `method` takes them.
+pub(crate) fn export_table(method: &str, exports: &[Value]) -> Result<ExportTable, Refusal> {
     let specs = exports
         .iter()
         .map(|export| {
@@ -1247,22 +1416,11 @@ fn export_table(exports: &[Value]) -> Result<ExportTable, Refusal> {
                 (Some(virtual_path), Some(real)) if !virtual_path.contains(':') => {
                     Ok(format!("{virtual_path}:{real}"))
                 }
-                _ => Err(typed("node.configure", "exports", "[{virtual, real}]")),
+                _ => Err(typed(method, "exports", "[{virtual, real}]")),
             }
         })
         .collect::<Result<Vec<_>, _>>()?;
     ExportTable::parse(&specs).map_err(|why| refuse(400, why))
-}
-
-/// The exports as `node.hello` says them: each with its bucket, longest virtual path first.
-fn buckets(table: &ExportTable) -> Value {
-    let Value::Array(mut exports) = table.hello() else {
-        return json!([]);
-    };
-    for (index, export) in exports.iter_mut().enumerate() {
-        export["bucket"] = Value::from(format!("e{index}"));
-    }
-    Value::Array(exports)
 }
 
 /// `<mdir>/edge-<16 hex>.sock`, the digits the first of the SHA-256 of the edge name, this

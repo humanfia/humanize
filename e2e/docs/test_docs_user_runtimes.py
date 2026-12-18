@@ -20,13 +20,13 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_tui import shows
@@ -183,20 +183,18 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 
 def _saved(world: World, *, workdir: str = _THERE) -> None:
     """Saves the two servers, the first falling back to the second, and the docker daemon."""
-    listed = world.call("runtimes.import", names=[_HOST, _SPARE])
+    listed = world.imports(_HOST, _SPARE)
     for one in listed["runtimes"]:
-        fields: dict[str, Any] = {
-            key: value
-            for key, value in one.items()
-            if key not in ("backend", "name", "made")
-        }
-        fields["workdir"] = workdir
-        if one["name"] == _HOST:
-            fields["fallback"] = [f"ssh:{_SPARE}"]
         world.call(
-            "runtimes.set", backend="ssh", name=one["name"], fields=fields, replace=True
+            "runtimes.set",
+            driver="ssh",
+            name=one["name"],
+            config=one["config"],
+            workdir=workdir,
+            fallback=[f"ssh:{_SPARE}"] if one["name"] == _HOST else [],
+            replace=True,
         )
-    world.call("runtimes.set", backend="docker", name=_DOCKER, fields={"image": _IMAGE})
+    world.call("runtimes.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _top(page: Page, selector: str) -> None:
@@ -253,7 +251,7 @@ def test_a_docker_runtime_is_written(world: World, far: Fakes) -> None:
     with world.page(desktop=True) as page:
         _settings(page)
         expect(page.locator("[data-hmz=runtime]")).to_have_count(3)
-        page.locator("#runtime-backend").select_option("docker")
+        page.locator("#runtime-driver").select_option("docker")
         page.locator("#runtime-name").fill("shared-box")
         page.locator("#runtime-container").fill("shop-dev")
         _top(page, "[data-hmz=write-runtime]")
@@ -261,36 +259,39 @@ def test_a_docker_runtime_is_written(world: World, far: Fakes) -> None:
 
 
 def test_hosts_are_brought_in_from_the_ssh_config(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         _settings(page)
         expect(page.locator("[data-hmz=runtime]")).to_have_count(1)
-        _top(page, "[data-hmz=import-runtimes]")
+        finding = page.locator("[data-hmz=discover-runtimes]")
+        expect(finding.locator("#discover-driver")).to_have_value("ssh")
+        _top(page, "[data-hmz=discover-runtimes]")
         reel = shots.Reel(f"{_PAGE}-import", window="desktop")
-        read = page.get_by_role("button", name="Read SSH config")
-        reel.web(page, hold=1.4, pointer=read, click=True)
-        read.click()
-        tick = page.locator("label.check", has_text=_SPARE).locator("input")
+        find = finding.get_by_role("button", name="Find", exact=True)
+        reel.web(page, hold=1.4, pointer=find, click=True)
+        find.click()
+        found = finding.locator("[data-hmz=discovered-one]", has_text=_SPARE)
+        tick = found.locator("input[type=checkbox]")
         expect(tick).to_be_visible()
-        page.locator("[data-hmz=import-runtimes]").evaluate(
-            "(one) => one.scrollIntoView({ block: 'end' })"
-        )
+        expect(
+            finding.locator("[data-hmz=discovered-one]", has_text=_HOST)
+        ).to_contain_text("saved")
+        finding.evaluate("(one) => one.scrollIntoView({ block: 'end' })")
         page.wait_for_timeout(400)
         reel.web(page, hold=1.3, pointer=tick, click=True)
         tick.check()
-        bring = page.get_by_role("button", name="Import", exact=True)
+        bring = finding.get_by_role("button", name="Add picked")
         reel.web(page, hold=1.2, pointer=bring, click=True)
         bring.click()
         expect(page.locator("[data-hmz=runtime]")).to_have_count(2)
-        page.get_by_role("button", name="Read SSH config").click()
-        expect(page.locator("label.check", has_text=_SPARE)).to_contain_text("saved")
+        expect(found).to_contain_text("saved")
         _top(page, "[data-hmz=runtimes]")
         reel.web(page, hold=3.5, poster=True)
         reel.save()
 
 
 def test_a_directory_of_the_server_is_browsed_for(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
         _box(page)
@@ -314,13 +315,16 @@ async def test_the_runtimes_in_the_terminal_interface(world: World, far: Fakes) 
         await shows(pilot, MODEL)
         reel = shots.Reel(f"{_PAGE}-tui")
         await pilot.press(*"/settings runtimes", "enter")
-        await shows(pilot, _HOST, _DOCKER)
+        # Each row says what it holds once its driver has said what its fields are.
+        await shows(pilot, f"Image: {_IMAGE}", f"Alias: {_HOST}")
         await pilot.pause(0.5)
         reel.tui(app, hold=2.2, keys="/settings runtimes")
-        await pilot.press("down")
+        # The docker daemon first, then the ssh hosts: down twice is gpu-box.
+        await pilot.press("down", "down")
         await pilot.pause(0.3)
-        reel.tui(app, hold=0.9, keys="down", cut=True)
+        reel.tui(app, hold=0.9, keys="down down", cut=True)
         await pilot.press("enter")
+        await shows(pilot, f"ssh/{_HOST}")
         await shows(pilot, "Check")
         await pilot.pause(0.5)
         reel.tui(app, hold=3.5, keys="enter", poster=True)
@@ -333,14 +337,14 @@ def test_a_role_lands_on_the_runtime_fallen_back_to(
     _saved(world)
     flow = world.workspace / ".hmz" / "flows" / "on_box"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_ON_BOX)
+    write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
     monkeypatch.setenv("FAKE_DOWN", _HOST)
     reel = shots.Reel(f"{_PAGE}-exec")
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/on_box",
             "-a",
@@ -363,9 +367,10 @@ async def test_a_docker_runtime_is_detected_in_the_terminal_interface(
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
         await pilot.press(*"/settings runtimes", "enter")
-        await shows(pilot, _HOST, _DOCKER)
-        await pilot.press("down", "down", "enter")
-        await shows(pilot, "Check")
+        await shows(pilot, f"Image: {_IMAGE}", f"Alias: {_HOST}")
+        # The docker daemon is the first row.
+        await pilot.press("enter")
+        await shows(pilot, f"docker/{_DOCKER}", "Check")
         await pilot.press("enter")
         await shows(pilot, f"Edit docker/{_DOCKER}", "Detect")
         await pilot.pause(0.5)

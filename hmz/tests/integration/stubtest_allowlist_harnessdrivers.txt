@@ -1,0 +1,7 @@
+# The engine re-exports hmz's own engine objects, whose behaviour is the engine's and is not
+# restated: engine.pyi names each of them and what it is for, and states the module as one
+# whose every name is the engine's.
+hmz\.harnessdrivers\.engine\..*
+# Humanize's own harness drivers are packages loaded as any other driver is: their interface
+# is the driver API they implement, and the hmz.toml schema.
+hmz\.harnessdrivers\.builtin(\..*)?

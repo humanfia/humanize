@@ -13,8 +13,9 @@ An `Outworlder` role represents the person running the flow. Your flow gives thi
 
 Type a role as `Outworlder` in the flow's `AgentCollection`. Humanize fills it automatically; naming it with `-a` is an error.
 
-```python
-# .hmz/flows/approve/__init__.py
+::: code-group
+
+```python [.hmz/flows/approve/__init__.py]
 """Approve: an agent does the task, and a person decides whether to keep it."""
 
 from pydantic import BaseModel, Field
@@ -89,6 +90,18 @@ async def approve(
     return review.keep
 ```
 
+```toml [.hmz/flows/approve/hmz.toml]
+format = "0"
+type = "flow"
+id = "approve"
+name = "Approve"
+
+[entries.approve]
+function = "__init__:approve"
+```
+
+:::
+
 You can declare multiple `Outworlder` roles, such as `author` and `approver`. Each role is asked, claimed, and set away by its own name.
 
 ## Ask a question
@@ -150,7 +163,7 @@ Start the flow in the app or `hmz` to see questions appear as the flow runs. See
 
 ## Handle nobody being there
 
-Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz exec`, when the person enables `/afk` in the terminal or clicks **Away** on the **People** tab, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
+Check `human.away` to see if no person is present to answer. This state can change during a run. A role is away when the epic runs via `hmz run`, when the person enables `/afk` in the terminal or clicks **Away** in the **People** pane, or when the run starts from the SDK without an outworlder driver or from `run_fake` without `outworlder`.
 
 When the role is away, `run` returns immediately:
 
@@ -165,10 +178,10 @@ While the role is away, `show` does nothing. If the person goes away while a que
 Give every field a safe default for unattended runs. In `approve`, `keep` defaults to `False`, so an unattended run undoes the change:
 
 ```sh
-hmz exec -f approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f @local/approve -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
+![hmz run of the approve flow: the coder works, nobody is asked, and the coder's second turn says Undid the change](/shots/builder-outworlder-exec-away.svg)
 
 To handle away states yourself, check `human.away` before asking or catch `OutworlderAway`.
 
@@ -201,8 +214,9 @@ Like every hook, it also gets `ctx` and `session`. Return `OutworlderRunHookResu
 
 This flow calls `approve` and uses a second agent to answer the form:
 
-```python
-# .hmz/flows/judged/__init__.py
+::: code-group
+
+```python [.hmz/flows/judged/__init__.py]
 """Judged: run approve, with an agent answering in the person's place."""
 
 from hmz.flows import (
@@ -265,18 +279,30 @@ async def judged(
     )
 ```
 
+```toml [.hmz/flows/judged/hmz.toml]
+format = "0"
+type = "flow"
+id = "judged"
+name = "Judged"
+
+[entries.judged]
+function = "__init__:judged"
+```
+
+:::
+
 ```sh
-hmz exec -f judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
+hmz run -f @local/judged -a coder=claude/claude-haiku-4-5 -a judge=claude/claude-haiku-4-5 \
     -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
+![hmz run of the judged flow: the coder works, the judge answers keep true as JSON, and the coder commits the change](/shots/builder-outworlder-exec-judged.svg)
 
-Even under `hmz exec`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
+Even under `hmz run`, where the epic's person is away, the judge answers the form. See [Call another flow](/builder/calling-flows) for `load` and flow calling.
 
 ## Test and drive from code
 
-In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](/builder/testing).
+In tests, script the person's responses with `FakeOutworlder` (`from hmz.sdk import fakes`): `fakes.run_fake("@local/approve", ..., outworlder=fakes.FakeOutworlder(reply=[{"keep": True}, "Add discount codes"]))`. See [Test a flow](/builder/testing).
 
 Pass an outworlder driver to `Hmz().run(..., outworlder=...)` to receive each question as an `Ask` and return the answer from Python. See [The Python SDK](/builder/sdk). Both receive the same prompt, context, and schema as a person.
 

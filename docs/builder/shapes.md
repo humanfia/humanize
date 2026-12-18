@@ -13,8 +13,9 @@ Pass a pydantic model as `output_schema` to get an instance of that model back i
 
 Define the model and pass it to `run`. The agent receives the fields, types, and each `description` as a JSON Schema, so you do not need to repeat them in the prompt.
 
-```python
-# .hmz/flows/checked/__init__.py
+::: code-group
+
+```python [.hmz/flows/checked/__init__.py]
 import pydantic
 
 from hmz.flows import (
@@ -68,12 +69,24 @@ async def checked(
     return False
 ```
 
+```toml [.hmz/flows/checked/hmz.toml]
+format = "0"
+type = "flow"
+id = "checked"
+name = "Checked"
+
+[entries.checked]
+function = "__init__:checked"
+```
+
+:::
+
 `check` is a `Check`, so a type checker knows `check.passed` is a `bool` and `check.notes` is a `str`.
 
 Run the flow. You see the checker answer with a JSON object matching the model:
 
 ```sh
-hmz exec -f @local/checked -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/checked -a coder=claude/claude-haiku-4-5 \
     -a checker=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a coupon code to checkout"
 ```
@@ -135,7 +148,7 @@ The host validates the submission against the model. Invalid values show an erro
 
 *Setting `le=5` on the field enforces the limit.*
 
-If the person is away—which is always true under `hmz exec`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](/builder/outworlder).
+If the person is away—which is always true under `hmz run`—the turn finishes immediately. It returns the model built from its defaults if every field has one, or raises `OutworlderAway`. `Release` has required fields, so it raises. See [The person as an agent](/builder/outworlder).
 
 ## Shape the form
 
@@ -186,7 +199,7 @@ async def test_an_answer_out_of_shape_is_asked_again() -> None:
     coder = fakes.FakeAgentDriver()
 
     done = await fakes.run_fake(
-        "checked", "add a coupon", agents={"coder": coder, "checker": checker}
+        "@local/checked", "add a coupon", agents={"coder": coder, "checker": checker}
     )
 
     assert done is True

@@ -2,18 +2,29 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { EFFORTS, HARNESSES, effortName, harnessName, modelName, modelRoute, verseName } from '../static/names.js'
+import { EFFORTS, effortName, harnessName, learnHarnesses, modelName, modelRoute, verseName } from '../static/names.js'
+import { BUILTIN_DRIVERS } from './harnesses.mjs'
 
-test('every harness Humanize drives is named as its vendor names it, one unknown as written', () => {
-  // The ids of `DRIVEN` (hmz/src/hmz/coganchor/agents/__init__.py).
-  const driven = ['agy', 'claude', 'codex', 'cursor-agent', 'dsh', 'grok', 'kimi', 'litellm', 'mcode', 'mimo', 'omp', 'opencode', 'pi', 'qwen']
-  assert.deepEqual(Object.keys(HARNESSES).sort(), driven)
-  // The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py).
-  assert.deepEqual(['claude-code', 'cursor-cli', 'antigravity'].map(harnessName), ['Claude Code', 'Cursor CLI', 'Antigravity'])
-  const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', litellm: 'LiteLLM' }
+test('every harness the daemon names is named as its driver names the product, by any of its names', () => {
+  // hmz's own harness drivers (hmz/src/hmz/harnessdrivers/builtin/), as harnessdrivers.list says them.
+  const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', devin: 'Devin CLI', litellm: 'LiteLLM', acp: 'Agent Client Protocol' }
+  assert.deepEqual(Object.fromEntries(BUILTIN_DRIVERS.map((one) => [one.id, one.name])), named)
   for (const [id, name] of Object.entries(named)) assert.equal(harnessName(id), name)
+  // The other names a harness is asked for by, each its driver's `aliases`.
+  assert.deepEqual(['claude-code', 'cursor-cli', 'antigravity', 'devin-cli'].map(harnessName), ['Claude Code', 'Cursor CLI', 'Antigravity', 'Devin CLI'])
   // A CLI somebody added, and nothing inherited from a plain object.
   for (const raw of ['gemini', 'my-agent', 'constructor', '']) assert.equal(harnessName(raw), raw)
+})
+
+test('a harness the daemon names is named as it said by any of its names, one it names not as it was', () => {
+  learnHarnesses([
+    { id: 'toy', name: 'Toy Code', aliases: ['toy-code'] },
+    { id: 'codex', name: '', aliases: [] },
+  ])
+  assert.equal(harnessName('toy'), 'Toy Code')
+  assert.equal(harnessName('toy-code'), 'Toy Code')
+  assert.equal(harnessName('codex'), 'Codex')
+  learnHarnesses(undefined)
 })
 
 test('every rung of every ladder is named, no rung is `Default`, and a fleet is said after its rung', () => {
@@ -115,4 +126,16 @@ test('whoever routes a model is no part of its name, and one of no family is sai
 test("Humanize's own flowverse is named with a capital, and another as it was called", () => {
   assert.equal(verseName('official'), 'Official')
   for (const raw of ['acme', 'theirs', 'officially', 'OFFICIAL', '']) assert.equal(verseName(raw), raw)
+})
+
+test('a flow is told from the entry point it names, and a version by whether it is ready', async () => {
+  const { entryOf, flowOf, versionName } = await import('../static/names.js')
+  assert.equal(flowOf('@theirs/demo:x'), '@theirs/demo')
+  assert.equal(flowOf('demo:x'), 'demo')
+  assert.equal(flowOf('@theirs/demo'), '@theirs/demo')
+  assert.equal(flowOf(''), '')
+  assert.equal(entryOf('@theirs/demo:x'), 'x')
+  assert.equal(entryOf('demo'), '')
+  assert.equal(versionName({ version: 'v1.0.0', prerelease: false }), 'v1.0.0')
+  assert.equal(versionName({ version: 'v2.0.0-rc.1', prerelease: true }), 'v2.0.0-rc.1 (pre)')
 })

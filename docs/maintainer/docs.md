@@ -80,6 +80,17 @@ uv run playwright install chromium
 uv run pytest e2e/docs/test_docs_<page>.py
 ```
 
+The scenes stage their world under `/private/tmp` and draw in a Mac's fonts, so they run on a
+Mac. Without one, run them on a macOS runner with `docs-pictures.yml`, by hand on your branch.
+It commits nothing: its artifact, `pictures`, holds only the pictures the scenes named wrote,
+light and dark. Look at each, and commit them with the scenes that made them; from the
+repository's root:
+
+```sh
+gh workflow run docs-pictures.yml --ref <branch> -f scenes="e2e/docs/test_docs_<page>.py"
+gh run download <run-id> -n pictures -D docs/public/shots
+```
+
 Name a picture `<page>-<what>`, lower case with dashes, such as `chat-new`. A still is held to
 200 kB and a reel to 500 kB, the most the commit hook lets a file be, each of its two files by
 itself: crop it, or take fewer frames. The docstrings of `shots.py` and of `conftest.py` beside it have the whole API and

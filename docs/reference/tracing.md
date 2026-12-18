@@ -15,7 +15,7 @@ Humanize builds two trace documents from an epic: a Chrome trace file on disk an
 | One process is | One agent and all its sessions | One session, one program, or the flow |
 | Payloads | In every event | Left out, fetched one span at a time |
 | On disk | `<epic>/traces/<YYYYMMDDTHHMMSSZ>.trace.json` | Never |
-| From Python | `Hmz().epics.traced(epic)`, `Hmz().epics.trace(...)` | `Hmz().epics.timeline(epic)` |
+| From Python | `Hmz().epics.traced(epic)` | `Hmz().epics.timeline(epic)` |
 
 ```python
 from hmz.sdk import Hmz
@@ -26,7 +26,7 @@ path, trace = epics.traced(epic)
 timeline = epics.timeline(epic)
 ```
 
-`epics.all()` lists the epics in the current workspace, oldest first. `traced` writes a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
+`epics.all()` lists the names of the epics in the current workspace, oldest first. `traced` has the daemon write a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
 
 See the [SDK reference](/reference/sdk) for signatures.
 
@@ -239,7 +239,7 @@ An unknown ID raises `KeyError`.
 
 ## Profile files
 
-Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz exec` flag. See [Files on disk](/reference/files) for the rest of the directory.
+Profile files are JSON Lines in the epic directory, written only when the epic is started with the matching profiling switch; the table names the `hmz run` flag. See [Files on disk](/reference/files) for the rest of the directory.
 
 | File | Switch | One line is | Fields |
 | --- | --- | --- | --- |
@@ -251,6 +251,8 @@ Times are epoch seconds. Each entry in `threads` contains the thread ID, start t
 ## Readers per harness {#readers}
 
 Humanize reads logs from each harness's home directory and from the epic's `sessions/<harness>/` directory. To change home paths, see [Environment variables](/reference/environment).
+
+Each reader is its harness driver's `CanReadTraces` capability, in the driver's package under [`hmz/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/hmz/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`). A [harness driver](/builder/harness-drivers) of your own reads its harness's logs the same way, by implementing `collect`.
 
 | Harness | Default home | Reads | Session key | Sub-agents |
 | --- | --- | --- | --- | --- |
@@ -266,8 +268,9 @@ Humanize reads logs from each harness's home directory and from the epic's `sess
 | `opencode` | `~/.local/share/opencode` | SQLite `opencode.db`, read-only | `opencode:<id>` | Yes |
 | `mimo` | `~/.local/share/mimocode` | SQLite `mimocode.db`, read-only | `mimo:<id>` | Yes |
 | `mcode` | `~/.minimax` | `v2/sessions/*/*/*/*-session_*/messages.jsonl`, and SQLite `v2/sqlite/runtime-state.sqlite` for the workspace, read-only | `mcode:<id>` | No, their work is in the parent's log |
+| `devin` | `~/.local/share/devin` | SQLite `cli/sessions.db` (read-only) and file store `cli/sessions/*/log.jsonl` | `devin:<id>`, sub-agent `devin:<id>:<agent>` | Yes |
 | `litellm` | `~/.local/state/hmz/litellm` | `sessions/*.jsonl` | `litellm:<id>` | A forked conversation hangs from its origin |
 
-`cursor-agent` and CLIs added over ACP have no reader; their sessions do not appear in traces, timelines, or transcripts.
+`cursor-agent`, CLIs added over ACP, and a harness driver without `CanReadTraces` have no reader; their sessions do not appear in traces, timelines, or transcripts.
 
 For harness capabilities, see [Agents and harnesses](/reference/agents).

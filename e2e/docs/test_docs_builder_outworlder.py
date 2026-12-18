@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, flow_files
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import shows
 
@@ -201,8 +201,8 @@ def _own(world: World) -> None:
     world.committed(
         "Add the approve and judged flows",
         {
-            ".hmz/flows/approve/__init__.py": _APPROVE,
-            ".hmz/flows/judged/__init__.py": _JUDGED,
+            **flow_files(".hmz/flows/approve", _APPROVE),
+            **flow_files(".hmz/flows/judged", _JUDGED),
             ".gitignore": "__pycache__/\n",
         },
     )
@@ -210,7 +210,7 @@ def _own(world: World) -> None:
 
 
 def _exec(flow: str, roles: tuple[str, ...], name: str) -> None:
-    argv = ["hmz", "exec", "-f", flow]
+    argv = ["hmz", "run", "-f", flow]
     for role in roles:
         argv += ["-a", f"{role}={AGENT}"]
     argv += ["-p", "budget.duration=10m", "Add a discount code"]
@@ -250,9 +250,9 @@ async def test_the_person_is_asked_in_the_terminal(world: World) -> None:
 
 def test_nobody_is_there_from_the_command_line(world: World) -> None:
     _own(world)
-    _exec("approve", ("coder",), f"{_PAGE}-exec-away")
+    _exec("@local/approve", ("coder",), f"{_PAGE}-exec-away")
 
 
 def test_an_agent_answers_for_the_person(world: World) -> None:
     _own(world)
-    _exec("judged", ("coder", "judge"), f"{_PAGE}-exec-judged")
+    _exec("@local/judged", ("coder", "judge"), f"{_PAGE}-exec-judged")

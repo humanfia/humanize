@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: `in_rounds` hands a coder the task for
 four rounds in one conversation, and keeps the round it finished and the conversation in its
-state. It is run with `hmz exec` under a budget that ends it after two rounds, its journal
+state. It is run with `hmz run` under a budget that ends it after two rounds, its journal
 is printed, and it is run again with `--resume`, which goes on at round three -- read back
 in the app as the session that carried the kept conversation on.
 Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_resumable.py`.
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -89,7 +89,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 epic = hmz.epics.resumed("@local/in_rounds")
-print("picks up:", epic.name)
+print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(
@@ -108,14 +108,14 @@ def _staged(world: World) -> None:
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     (flows / "in_rounds").mkdir(parents=True)
-    (flows / "in_rounds" / "__init__.py").write_text(_IN_ROUNDS.lstrip())
+    write_flow(flows / "in_rounds", _IN_ROUNDS.lstrip())
     world.says({"discount": {"text": _ROUNDS}})
 
 
 def _exec(budget: str, *more: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/in_rounds",
         *more,
@@ -135,7 +135,7 @@ def test_a_stopped_run_is_picked_up_at_its_round(world: World) -> None:
         [
             "sh",
             "-c",
-            'cat ~/.local/share/humanize/epics/*/*/resume.jsonl | sed "s#$HOME#~#"',
+            'cat ~/.local/share/hmz/epics/*/*/resume.jsonl | sed "s#$HOME#~#"',
         ],
         f"{_PAGE}-journal",
         columns=118,

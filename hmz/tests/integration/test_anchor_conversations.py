@@ -1,6 +1,6 @@
 """A session kept on a container's work, carried on by a later run: its CLI runs here.
 
-Each run is a real `python -m hmz exec` whose work is a docker container -- the fake `docker`,
+Each run is a real `python -m hmz run` whose work is a docker container -- the fake `docker`,
 which runs what it is sent on this machine -- with its harness asked for on this machine, the
 machine of the flow's `LocalEnv` role: the stand-in `claude` runs here, in a mirror of the
 container's work that each run makes for itself, and keeping its conversations where one
@@ -12,16 +12,22 @@ brought in where that run keeps its sessions and carried into its own mirror.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor.machines import store
-from hmz.coganchor.providers import redirect
+from hmz.model import machines
 from tests.integration.doubles_anchor import fakes
-from tests.integration.doubles_core import AGENT, hmz_exec, install, started, write_flow
+from tests.integration.doubles_core import (
+    AGENT,
+    hmz_run,
+    install,
+    priced,
+    started,
+    write_flow,
+)
 
 if TYPE_CHECKING:
     import subprocess
@@ -67,16 +73,14 @@ async def remembers(task, *, agents, envs, params, ctx):
     )
 """
 
-pytestmark = pytest.mark.skipif(
-    sys.platform != "linux" or not redirect.supervises(),
-    reason="a CLI here working on another machine's mirror is supervised, on linux alone",
-)
+#: A CLI here working on another machine's mirror is supervised, on linux alone.
+pytestmark = pytest.mark.usefixtures("supervised")
 
 
 def _remembers(
     tmp_path: Path, work: Path, *argv: str
 ) -> subprocess.CompletedProcess[str]:
-    return hmz_exec(
+    return hmz_run(
         "-f",
         str(tmp_path / "flows" / "remembers"),
         "-a",
@@ -99,7 +103,9 @@ def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install(tmp_path, monkeypatch)
-    store.write(store.new(store.DOCKER, "here"))
+    # What the first run spent known, for the run picking it up to hold to the flow's dollar.
+    priced()
+    store.write(machines.new(machines.DOCKER, "here"))
     far = fakes(tmp_path, monkeypatch)
     far.answer(
         "info", json.dumps({"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30})

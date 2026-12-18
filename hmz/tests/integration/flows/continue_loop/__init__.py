@@ -1,6 +1,6 @@
 """Continue loop (flowbench: continue_loop) -- send the task once, then keep nudging "continue".
 
-    hmz exec -f continue_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
+    hmz run -f continue_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "the task"
 
 One session for the whole run: the task as its first turn, and "continue" as every turn after
 it. The budget ends it -- the turn that finds it spent raises the budget's `BudgetExceeded` --

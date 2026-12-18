@@ -27,7 +27,11 @@ def test_an_older_client_is_told_a_newer_humanize_reads_it() -> None:
     assert refused.value.data == {"protocol": PROTOCOL}
 
 
-@pytest.mark.parametrize("theirs", ["4.1.0", "5.0.0"])
+#: This daemon's own major and minor versions.
+MAJOR, MINOR, _ = (int(one) for one in PROTOCOL.split("."))
+
+
+@pytest.mark.parametrize("theirs", [f"{MAJOR}.{MINOR + 1}.0", f"{MAJOR + 1}.0.0"])
 def test_a_newer_client_is_told_to_stop_the_older_daemon(theirs: str) -> None:
     with pytest.raises(RpcError) as refused:
         admit(theirs, pid=4242)
@@ -70,6 +74,20 @@ def test_hello_says_the_protocol_and_the_client(
     answer = hello(client, "laptop", "tui", timeout=5)
     assert answer == {"daemon_id": "d", "protocol": PROTOCOL}
     assert seen == [{"protocol": PROTOCOL, "client": {"name": "laptop", "kind": "tui"}}]
+
+
+def test_hello_asks_for_the_newest_release_only_where_told_to(
+    daemon: tuple[Peer, list[Any]],
+) -> None:
+    client, seen = daemon
+    hello(client, "laptop", "cli", timeout=5, newest=True)
+    assert seen == [
+        {
+            "protocol": PROTOCOL,
+            "client": {"name": "laptop", "kind": "cli"},
+            "newest": True,
+        }
+    ]
 
 
 def test_hello_from_another_major_is_refused_426(

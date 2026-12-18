@@ -66,7 +66,7 @@ _AT = (
     Arg(
         ("--slot",),
         "which host of the folder to ask: `chat:<id>` for a chat or `exec:<id>` "
-        "for an `hmz exec` epic; when not given, the folder's own host, where "
+        "for an `hmz run` epic; when not given, the folder's own host, where "
         "its epics run",
         metavar="SLOT",
     ),
@@ -146,7 +146,7 @@ def _described(env: Env) -> dict[str, Any]:
         "chain": env.chain,
         "parent": env.parent,
         "run": env.run,
-        "backend": env.backend,
+        "driver": env.driver,
         "provider": env.provider,
         "workdir": env.workdir,
         "available": env.available,
@@ -177,7 +177,7 @@ def _list(call: Call) -> None:
                     [
                         one.id,
                         one.chain,
-                        one.backend,
+                        one.driver,
                         one.workdir,
                         ",".join(one.caps),
                         _state(one),
@@ -850,7 +850,7 @@ _FILES = (
             *(Field(f"entries[].{one.name}", one.kind, one.says) for one in _ENTRY),
         ),
         methods=_calls("env.list"),
-        see=("env stat", "env find", "env cat"),
+        see=("env stat", "env find", "env read"),
         run=_ls,
     ),
     Command(
@@ -880,7 +880,7 @@ _FILES = (
         run=_stat,
     ),
     Command(
-        "cat",
+        "read",
         "print a file of an environment",
         says=(
             "Prints the whole file, however long, unless `--offset` or `--length` "
@@ -900,13 +900,13 @@ _FILES = (
             *_ENV,
         ),
         examples=(
-            Example("hmz env cat README.md", "print a file"),
+            Example("hmz env read README.md", "print a file"),
             Example(
-                "hmz env cat README.md --json | jq -r .etag",
+                "hmz env read README.md --json | jq -r .etag",
                 "print the etag of a file, to write it back with `--if-match`",
             ),
             Example(
-                "hmz env cat build.log --offset 0 --length 4096",
+                "hmz env read build.log --offset 0 --length 4096",
                 "print the first 4096 bytes of a file",
             ),
         ),
@@ -1037,7 +1037,7 @@ _FILES = (
             ),
         ),
         methods=_calls("env.search"),
-        see=("env find", "env cat"),
+        see=("env find", "env read"),
         run=_search,
     ),
     Command(
@@ -1060,7 +1060,7 @@ _FILES = (
             Arg(
                 ("--if-match",),
                 "write only if the file's etag is still this one, as `hmz env "
-                "cat --json` printed it; an empty value, `--if-match ''`, "
+                "read --json` printed it; an empty value, `--if-match ''`, "
                 "writes only if there is no file yet",
                 metavar="ETAG",
             ),
@@ -1096,7 +1096,7 @@ _FILES = (
             ),
         ),
         methods=_calls("env.write"),
-        see=("env cat", "env mkdir"),
+        see=("env read", "env mkdir"),
         run=_write,
     ),
     Command(
@@ -1706,7 +1706,7 @@ COMMANDS = (
                     ),
                 ),
                 prints=(
-                    "One line per environment: id, chain, backend, working "
+                    "One line per environment: id, chain, driver, working "
                     "directory, what it serves, and `closed` or `unavailable` where "
                     "it is."
                 ),
@@ -1754,7 +1754,7 @@ COMMANDS = (
                         "envs[].run", "integer", "the number of the epic it belongs to"
                     ),
                     Field(
-                        "envs[].backend",
+                        "envs[].driver",
                         "string",
                         "its kind, such as `local`, `docker` or `ssh`",
                     ),

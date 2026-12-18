@@ -1,8 +1,10 @@
-//! The command line: `coganchor cog | anchor | host | controller | internal {fence, cred,
-//! able, tools, cli}`.
+//! The command line: `coganchor cog | anchor | controller | attach {anchor, cog} | internal
+//! {fence, able, tools, cli}`.
 //!
-//! `cog` takes every option `hmz internal anchor` takes, with the same defaults; `anchor` is `hmz internal anchor serve`.
-//! `hmz` keeps those older spellings as aliases that run this program.
+//! `cog` is the user's shared cog of a machine (`--listen`), or one program run here as it is
+//! (`--plain`); the options of each of its turns ([`CogArgs`]) are every option `hmz internal
+//! anchor` took, with the same defaults, given over its control channel. `anchor` is `hmz
+//! internal anchor serve`.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -24,14 +26,17 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 #[allow(clippy::large_enum_variant)] // parsed once, at start-up
 pub enum Mode {
-    /// Beside the agent, on its harness machine: run PROGRAM with its work landing on the target.
-    Cog(CogArgs),
+    /// Beside the agent, on its harness machine: run each turn's program with its work landing
+    /// on the target.
+    Cog(CogMode),
     /// On the machine the work lands on: carry out what a cog asks for.
     Anchor(AnchorArgs),
-    /// Apart from whatever starts it: run PROGRAM, handing it every connection to SOCKET.
-    Host(HostArgs),
     /// Apart from whatever starts it: serve the controller API on SOCKET, to this user alone.
     Controller(ControllerArgs),
+    /// On a machine: reach this user's shared node there, starting it if need be, as a control
+    /// channel on standard input and output.
+    #[command(subcommand)]
+    Attach(Attach),
     /// Programs coganchor and Humanize start for themselves.
     #[command(hide = true, subcommand)]
     Internal(Internal),
@@ -42,31 +47,33 @@ pub enum Mode {
 pub enum Internal {
     /// Run a program held to what its flow permits.
     Fence(FenceArgs),
-    /// Run a program with credentials from an account.
-    Cred(CredArgs),
     /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
     /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
-    /// Relay this process's standard input and output to a flow's tools, line by line.
-    Tools(ToolsArgs),
-    /// Run one of a flow's command lines, by asking the flow what it answers.
+    /// Relay this process's standard input and output to its turn's tools, line by line.
+    Tools,
+    /// Relay the one call a CLI's hook table makes on standard input to its turn's hooks.
+    Hook,
+    /// Run one of a flow's command lines, by asking its turn what it answers.
     Cli(CliArgs),
+    /// Carry a native turn's callbacks on the target back over this process's own streams.
+    Relay(RelayArgs),
 }
 
-/// `coganchor internal tools`: the options of `hmz internal tools`.
+/// `coganchor internal relay`.
 #[derive(Clone, Debug, Args)]
-pub struct ToolsArgs {
-    /// The socket the flow serves its tools on.
-    #[arg(long, value_name = "SOCKET")]
-    pub at: PathBuf,
+pub struct RelayArgs {
+    /// A program of the turn's directory running one of the flow's command lines; repeatable.
+    #[arg(long = "cli", value_name = "NAME")]
+    pub clis: Vec<String>,
+    /// The variable a Node.js program loads the turn's preload through.
+    #[arg(long, value_name = "VARIABLE")]
+    pub preload: Option<String>,
 }
 
-/// `coganchor internal cli`: the options of `hmz internal cli`.
+/// `coganchor internal cli`.
 #[derive(Clone, Debug, Args)]
 pub struct CliArgs {
-    /// The socket the flow serves its command lines on.
-    #[arg(long, value_name = "SOCKET")]
-    pub at: PathBuf,
     /// The name the command line was run as.
     #[arg(long)]
     pub name: String,
@@ -75,7 +82,55 @@ pub struct CliArgs {
     pub words: Vec<OsString>,
 }
 
-/// `coganchor cog`: the options of `hmz internal anchor`.
+/// `coganchor cog`: this user's shared cog of this machine (`--listen`), or one program run
+/// here as it is (`--plain`).
+#[derive(Clone, Debug, Args)]
+#[command(group(clap::ArgGroup::new("how").required(true).args(["listen", "plain"])))]
+pub struct CogMode {
+    /// Apart from whatever starts it: serve a control channel on every connection to the
+    /// Unix-domain socket PATH, to this user alone, until idle.
+    #[arg(long, value_name = "unix:PATH", requires = "record")]
+    pub listen: Option<String>,
+    /// (--listen) The JSON record of the cog; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH", requires = "listen")]
+    pub record: Option<PathBuf>,
+    /// (--listen) How long the cog stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
+    /// Run PROGRAM here as it is: no target, no mirror and no control channel; held only by
+    /// --fence, --sandbox, --map and --redirect.
+    #[arg(long)]
+    pub plain: bool,
+    /// (--plain) The fence the program is held to, as JSON.
+    #[arg(long, value_name = "JSON", requires = "plain")]
+    pub fence: Option<String>,
+    /// (--plain) What puts the fence up on Linux: auto, landlock or bwrap.
+    #[arg(long, value_name = "BACKEND", requires = "plain")]
+    pub sandbox: Option<String>,
+    /// (--plain) Answer absolute path FROM with TO, a read of it from a copy of TO; repeatable.
+    #[arg(long = "map", value_name = "FROM=TO", requires = "plain")]
+    pub maps: Vec<String>,
+    /// (--plain) Answer absolute path FROM with TO, never from a copy; repeatable.
+    #[arg(long = "redirect", value_name = "FROM=TO", requires = "plain")]
+    pub redirects: Vec<String>,
+    /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
+    #[arg(long, value_name = "DIR", requires = "plain")]
+    pub stage: Option<String>,
+    /// One of debug, info, warning, error (default: warning).
+    #[arg(long, value_parser = crate::log::LEVELS)]
+    pub log_level: Option<String>,
+    /// (--plain) The program to run and its arguments.
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        value_name = "PROGRAM",
+        conflicts_with = "listen"
+    )]
+    pub command: Vec<OsString>,
+}
+
+/// The options of one turn of a cog, those of `hmz internal anchor`: what the JSON object
+/// `options` of the control channel's `turn.start` says ([`crate::cog::options`]).
 #[derive(Clone, Debug, Default, Args)]
 pub struct CogArgs {
     /// Where the work lands: ssh://[USER@]HOST[:PORT], docker://CONTAINER[@ENDPOINT],
@@ -100,9 +155,13 @@ pub struct CogArgs {
     /// A program that runs on this machine; repeatable.
     #[arg(long = "local-exec", value_name = "PATH")]
     pub local_execs: Vec<String>,
-    /// Answer absolute path FROM with TO; repeatable.
+    /// Answer absolute path FROM with TO, never from a copy; FROM may hold a glob; repeatable.
     #[arg(long = "redirect", value_name = "FROM=TO")]
     pub redirects: Vec<String>,
+    /// Answer absolute path FROM with TO, a read of it from a copy of TO: a credential;
+    /// repeatable, and a directory includes everything in it.
+    #[arg(long = "map", value_name = "FROM=TO")]
+    pub maps: Vec<String>,
     /// Where the agent starts (default: the workspace).
     #[arg(long, value_name = "PATH")]
     pub chdir: Option<String>,
@@ -142,15 +201,31 @@ pub struct CogArgs {
     /// The fence the agent is held to, as JSON.
     #[arg(long, value_name = "JSON")]
     pub fence: Option<String>,
+    /// What puts the fence of a plain turn up on Linux: auto, landlock or bwrap.
+    #[arg(long, requires = "plain", value_name = "BACKEND")]
+    pub sandbox: Option<String>,
+    /// Run PROGRAM here as it is: no target and no mirror; held only by --fence, --sandbox,
+    /// --map and --redirect.
+    #[arg(long)]
+    pub plain: bool,
+    /// Where a plain turn walled in by nothing keeps the copies --map answers reads with.
+    #[arg(long, requires = "plain", value_name = "DIR")]
+    pub stage: Option<String>,
     /// A directory put first on the agent's PATH, on the machine it runs on; repeatable.
     #[arg(long = "path", value_name = "DIR")]
     pub paths: Vec<String>,
-    /// The control channel the controller drives this node over: `stdio`.
-    #[arg(long, required = true, value_name = "CHANNEL", value_parser = ["stdio"])]
-    pub control: Option<String>,
-    /// One of debug, info, warning, error (default: warning).
-    #[arg(long, value_parser = crate::log::LEVELS)]
-    pub log_level: Option<String>,
+    /// A directory put ahead of the target's resolved PATH (native, read-only under fence); repeatable.
+    #[arg(long = "target-path", value_name = "DIR")]
+    pub target_paths: Vec<String>,
+    /// Give the turn a callback token, its variable and a directory of its own on its PATH.
+    #[arg(long)]
+    pub callbacks: bool,
+    /// A program of the turn's directory running one of the flow's command lines; repeatable.
+    #[arg(long = "cli", value_name = "NAME", requires = "callbacks")]
+    pub clis: Vec<String>,
+    /// The variable a Node.js program loads the turn's preload through.
+    #[arg(long, value_name = "VARIABLE", requires = "callbacks")]
+    pub preload: Option<String>,
     /// The agent to run and its arguments.
     #[arg(
         trailing_var_arg = true,
@@ -162,11 +237,22 @@ pub struct CogArgs {
 
 /// `coganchor anchor`: a node of role `anchor` (or `relay`) the controller drives.
 #[derive(Clone, Debug, Args)]
+#[command(group(clap::ArgGroup::new("channel").required(true).args(["control", "listen"])))]
 pub struct AnchorArgs {
     /// The control channel: `stdio`, or `tcp:[HOST:]PORT` keyed by the secret on the first
     /// line of standard input.
     #[arg(long, value_name = "CHANNEL")]
-    pub control: String,
+    pub control: Option<String>,
+    /// Apart from whatever starts it: serve a control channel on every connection to the
+    /// Unix-domain socket PATH, to this user alone, until idle.
+    #[arg(long, value_name = "unix:PATH", requires = "record")]
+    pub listen: Option<String>,
+    /// (--listen) The JSON record of the anchor; `<PATH>.lock` is its lock.
+    #[arg(long, value_name = "PATH", requires = "listen")]
+    pub record: Option<PathBuf>,
+    /// (--listen) How long the anchor stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
     /// A directory to serve, VIRTUAL[:REAL]; repeatable. Without any, the control channel
     /// names what is served.
     #[arg(long = "export", value_name = "VIRTUAL[:REAL]")]
@@ -176,28 +262,24 @@ pub struct AnchorArgs {
     pub log_level: Option<String>,
 }
 
-/// `coganchor host`: a program held apart from its starter, reached through a socket.
+/// What `coganchor attach` reaches.
+#[derive(Debug, Subcommand)]
+pub enum Attach {
+    /// This user's anchor on this machine, listening on `anchor.sock` in the machine directory.
+    Anchor(AttachArgs),
+    /// This user's cog on this machine, listening on `cog.sock` in the machine directory.
+    Cog(AttachArgs),
+}
+
+/// `coganchor attach anchor` and `coganchor attach cog`.
 #[derive(Clone, Debug, Args)]
-pub struct HostArgs {
-    /// The Unix-domain socket every connection to the program is made on.
-    #[arg(long, value_name = "PATH")]
-    pub socket: PathBuf,
-    /// The JSON record of the host; `<PATH>.lock` is its lock.
-    #[arg(long, value_name = "PATH")]
-    pub record: PathBuf,
-    /// How long a stopped program is given before it is killed.
-    #[arg(long, default_value_t = 20.0, value_name = "SECONDS")]
-    pub stop_wait: f64,
+pub struct AttachArgs {
+    /// How long a node started here stays with no control channel before it ends.
+    #[arg(long, default_value_t = 600.0, value_name = "SECONDS")]
+    pub idle: f64,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
-    /// The program to run and its arguments, after --.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "COMMAND"
-    )]
-    pub command: Vec<OsString>,
 }
 
 /// `coganchor controller`: the one way the daemon side reaches cogs and anchors.
@@ -235,31 +317,23 @@ pub struct FenceArgs {
     /// The fence, as JSON, or @PATH for a file holding it.
     #[arg(long, value_name = "JSON")]
     pub policy: Option<String>,
-    /// Inside a network namespace bubblewrap made: carry loopback through DIR.
-    #[arg(long, value_name = "DIR")]
-    pub relay: Option<String>,
+    /// Run as bubblewrap's PID 1, carrying the fence's proxy out through DIR if given.
+    #[arg(long, value_name = "DIR", num_args = 0..=1, requires = "report")]
+    pub relay: Option<Option<String>>,
+    /// (--relay) The descriptor to say on why the program is not started.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub report: Option<i32>,
+    /// (--relay) The socket each connection taken at a port the program listens on is handed
+    /// over, with the port it was taken at.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub inward: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
-    /// The program to run and its arguments, after --. Not required here: an empty one is
-    /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        value_name = "COMMAND"
-    )]
-    pub command: Vec<OsString>,
-}
-
-/// `coganchor internal cred`: the options of `hmz internal cred`.
-#[derive(Clone, Debug, Args)]
-pub struct CredArgs {
-    /// Map absolute path FROM to TO; repeatable, and a directory includes everything in it.
-    #[arg(long = "map", value_name = "FROM=TO")]
-    pub maps: Vec<String>,
-    /// As --map, but never by copying; FROM may hold a glob; repeatable.
-    #[arg(long = "keep", value_name = "FROM=TO")]
-    pub keeps: Vec<String>,
+    /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
+    /// program connect to.
+    #[arg(long, value_name = "SOCKET")]
+    pub callback: Option<String>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

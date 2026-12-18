@@ -64,7 +64,7 @@ ANSWERS: dict[str, Any] = {
             }
         }
     },
-    "runtimes.list": {"runtimes": [{"backend": "ssh", "name": "box"}]},
+    "runtimes.list": {"runtimes": [{"driver": "ssh", "name": "box"}]},
     "settings.get": {
         "backup": {"targets": [{"name": "mirror", "url": "git@x"}], "defaults": []}
     },

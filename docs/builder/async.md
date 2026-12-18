@@ -13,8 +13,9 @@ A flow is an `async def` function, so you run several turns at once with standar
 
 Open a session per turn with `spawn()` and pass the coroutines to `asyncio.gather`. This flow has one reviewer read three files at the same time, then sum up the reviews in a fourth turn.
 
-```python
-# .hmz/flows/review_parts/__init__.py
+::: code-group
+
+```python [.hmz/flows/review_parts/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -57,6 +58,18 @@ async def review_parts(
         session=await reviewer.spawn(),
     )
 ```
+
+```toml [.hmz/flows/review_parts/hmz.toml]
+format = "0"
+type = "flow"
+id = "review_parts"
+name = "Review parts"
+
+[entries.review_parts]
+function = "__init__:review_parts"
+```
+
+:::
 
 `asyncio.gather` starts the three turns together and returns their answers in the order of `PARTS`, whichever turn finishes first.
 
@@ -142,20 +155,20 @@ Start the flow from **New epic**. The agent's node in the graph draws one bar pe
 
 ### In the terminal
 
-In `hmz`, type `/flow review_parts` once to set the flow up, then `/flow review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
+In `hmz`, type `/flow @local/review_parts` once to set the flow up, then `/flow @local/review_parts <task>` to start it. The transcript announces each turn as it starts, up to `conversation 3 of 3`. Press <kbd>left</kbd> to open the monitor, then <kbd>space</kbd> on the agent's node to list its sessions.
 
 ![The terminal interface: three turns start, the monitor shows one agent working, and space lists its three sessions](/shots/builder-async-monitor.svg)
 
 ### From the command line
 
-Run the flow with `hmz exec`. Output lines from concurrent turns interleave as they arrive, and the status line shows `3 turns working`.
+Run the flow with `hmz run`. Output lines from concurrent turns interleave as they arrive, and the status line shows `3 turns working`.
 
 ```sh
-hmz exec -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
+hmz run -f @local/review_parts -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Review the shop for bugs"
 ```
 
-![hmz exec runs the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
+![hmz run running the flow: three conversations start together, each reads its file, and a fourth sums up](/shots/builder-async-exec.svg)
 
 ## Test that turns overlap
 
@@ -173,7 +186,7 @@ def test_three_reviews_run_at_once() -> None:
         return "fine"
 
     reviewer = fakes.FakeAgentDriver(reply=reply)
-    asyncio.run(fakes.run_fake("review_parts", "Review", agents={"reviewer": reviewer}))
+    asyncio.run(fakes.run_fake("@local/review_parts", "Review", agents={"reviewer": reviewer}))
     assert reviewer.peak == 3
 ```
 

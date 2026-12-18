@@ -14,15 +14,12 @@ the screen, going to another -- is a :class:`Desk`, so that a view is written ag
 not against the interface.
 """
 
-# The views are part of the interface, laid out over several files: what one borrows of the
-# interface or of its sheets is what would be a private name within one of them.
-# pyright: reportPrivateUsage=false
-
 from __future__ import annotations
 
 import asyncio
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Final, NamedTuple, cast
 
 from rich.markup import escape
@@ -69,6 +66,7 @@ __all__ = [
     "mode_of",
     "mode_picked",
     "modes_offered",
+    "named",
     "nous_offered",
     "nous_picked",
     "parted",
@@ -87,6 +85,7 @@ _READS: Final = frozenset(
         "chat.harness.get",
         "chat.harness.list",
         "flows.backends",
+        "harnessdrivers.list",
         "paths.list",
         "runs.usage",
         "runtimes.list",
@@ -106,7 +105,7 @@ def calls(method: str, **said: Any) -> dict[str, Any]:
     Raises:
       OSError: Where the daemon was not reached or refused it, saying why.
     """
-    from hmz.tui.pick import LOCAL_DAEMON, _rpc
+    from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 
     given = {key: value for key, value in said.items() if value is not None}
     try:
@@ -175,7 +174,7 @@ def _humanize(app: Humanize) -> Desk:
 
     return Desk(
         calls,
-        str(app.hmz.workspace),
+        str(Path.cwd()),
         app.chat_followed,
         app.follows_chat,
         app.action_clear,
@@ -216,7 +215,7 @@ def spelled(nous: Nous) -> str:
     """An agent put back together as `-a` spells it, or "" where it names no model.
 
     Its effort is always written, `auto` for none, as a settings file writes one
-    (:func:`hmz.runtime.kept.read_back`): a model whose own name holds a colon
+    (:func:`hmz.model.agents.read_back`): a model whose own name holds a colon
     (`llama3:8b`) is then never read as a model and an effort.
     """
     if not nous.cli or not nous.model:
@@ -224,24 +223,6 @@ def spelled(nous: Nous) -> str:
     whose = f"{nous.cli}@{nous.account}" if nous.account else nous.cli
     return f"{whose}/{nous.model}:{nous.effort or _AUTO}"
 
-
-#: Each harness by its vendor's name for it (`names.js`).
-_HARNESSES: Final = {
-    "agy": "Antigravity",
-    "claude": "Claude Code",
-    "codex": "Codex",
-    "cursor-agent": "Cursor CLI",
-    "dsh": "DeepSeek Harness",
-    "grok": "Grok Build",
-    "kimi": "Kimi Code",
-    "litellm": "LiteLLM",
-    "mcode": "MiniMax Code",
-    "mimo": "MiMo Code",
-    "omp": "Oh My Pi",
-    "opencode": "OpenCode",
-    "pi": "Pi",
-    "qwen": "Qwen Code",
-}
 
 #: Every rung of every harness's ladder, by the text the page names it with.
 _EFFORTS: Final = {
@@ -258,9 +239,33 @@ _EFFORTS: Final = {
 }
 
 
+#: Each harness by its product name as the daemon last said it, by every name it answers to:
+#: the `name` of its harness driver's `hmz.toml`, which `harnessdrivers.list` says.
+_LEARNED: dict[str, str] = {}
+
+
+def learn(harnesses: Sequence[Mapping[str, Any]]) -> None:
+    """Takes each harness's product name as `harnessdrivers.list` says it, by its id and aliases.
+
+    Args:
+      harnesses: What `harnessdrivers.list` answers under `drivers`: each its `id`, `name`
+        and `aliases`. One saying no name leaves what was known of it.
+    """
+    for one in harnesses:
+        name = str(one.get("name") or "")
+        if not name:
+            continue
+        for each in (one.get("id"), *(one.get("aliases") or ())):
+            if each:
+                _LEARNED[str(each)] = name
+
+
 def harness_name(cli: str) -> str:
-    """A harness by its vendor's name for it: `claude` is `Claude Code`; another, as written."""
-    return _HARNESSES.get(cli, cli)
+    """A harness by its vendor's name for it: `claude` is `Claude Code`.
+
+    What the daemon said of it (:func:`learn`); one it has not said a name of, as written.
+    """
+    return _LEARNED.get(cli, cli)
 
 
 def effort_name(effort: str) -> str:
@@ -297,9 +302,27 @@ def _account(accounts: Sequence[_Held], named: str | None) -> _Held | None:
     return next((one for one in accounts if one.get("models")), own)
 
 
+async def named(asks: Asks) -> bool:
+    """Learns the product names of the daemon's harnesses, once (:func:`learn`).
+
+    Returns:
+      Whether any was learned now: a view that drew a harness by its id draws it again. A
+      daemon that will not say leaves each harness called by its id.
+    """
+    if _LEARNED:
+        return False
+    try:
+        listed = await asyncio.to_thread(asks, "harnessdrivers.list")
+    except Exception:  # noqa: BLE001 -- a name unsaid is the id it is called by
+        return False
+    learn(cast("list[_Held]", listed.get("harness_drivers") or []))
+    return bool(_LEARNED)
+
+
 async def _clis(asks: Asks) -> _Held:
     """The CLIs installed on the daemon's machine, their accounts and models."""
     said = await asyncio.to_thread(asks, "flows.backends")
+    await named(asks)
     return cast("_Held", said.get("clis") or {})
 
 
@@ -437,7 +460,7 @@ WORKTREE: Final = "worktree"
 #: What picking this computer answers with.
 LOCAL: Final = "local"
 
-#: Each backend by what the page calls a runtime of it.
+#: Each driver by what the page calls a runtime of it.
 _KINDS: Final = {
     "ssh": "SSH host",
     "docker": "Docker container",
@@ -462,8 +485,8 @@ def env_said(env: str, *, worktree: bool = False) -> str:
     """
     if worktree:
         return t("New worktree")
-    backend, _, rest = env.partition("/")
-    if backend in ("", LOCAL):
+    driver, _, rest = env.partition("/")
+    if driver in ("", LOCAL):
         there = _last(rest)
         return (
             t("{name}, {dir}", name=t("This computer"), dir=there)
@@ -475,8 +498,8 @@ def env_said(env: str, *, worktree: bool = False) -> str:
 
 def _machine(env: str) -> str:
     """The machine an env is on, without the directory there: `This computer`, `ssh@box`."""
-    backend = env.partition("/")[0]
-    return t("This computer") if backend in ("", LOCAL) else backend
+    driver = env.partition("/")[0]
+    return t("This computer") if driver in ("", LOCAL) else driver
 
 
 def envs_offered(
@@ -503,13 +526,13 @@ def envs_offered(
             )
         )
     for one in runtimes:
-        backend, name = str(one.get("backend") or ""), str(one.get("name") or "")
-        if not backend:
+        driver, name = str(one.get("driver") or ""), str(one.get("name") or "")
+        if not driver:
             continue
-        kind = t(_KINDS[backend]) if backend in _KINDS else backend
+        kind = t(_KINDS[driver]) if driver in _KINDS else driver
         offered.append(
             Value(
-                f"{backend}@{name}" if name else backend,
+                f"{driver}@{name}" if name else driver,
                 name or kind,
                 kind if name else "",
                 t("Runtimes"),
@@ -648,8 +671,8 @@ async def place_picked(
         except Exception:  # noqa: BLE001 -- unread, whatever went wrong
             under = True  # unread, the daemon says so itself as the chat starts
         why = "" if under else t("This folder is not a git repository")
-    backend = current.env.partition("/")[0]
-    now = WORKTREE if current.worktree else backend or LOCAL
+    driver = current.env.partition("/")[0]
+    now = WORKTREE if current.worktree else driver or LOCAL
     values = envs_offered(
         cast("list[dict[str, Any]]", said.get("runtimes") or []), folder, worktree=why
     )

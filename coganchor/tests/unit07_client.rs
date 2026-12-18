@@ -65,6 +65,7 @@ impl pb::node_server::Node for Fake {
             platform: "linux".into(),
             pid: 7,
             role: "anchor".into(),
+            exe: "/far/coganchor".into(),
             exports: vec![
                 pb::Export {
                     r#virtual: b"/w/deep".to_vec(),
@@ -75,6 +76,17 @@ impl pb::node_server::Node for Fake {
                     r#virtual: b"/w".to_vec(),
                     real: b"/r".to_vec(),
                     bucket: "e1".into(),
+                },
+                // Matched as `/tmp`, so listed after `/tmp/a`, though spelled longer.
+                pb::Export {
+                    r#virtual: b"/tmp/a".to_vec(),
+                    real: b"/r/a".to_vec(),
+                    bucket: "e2".into(),
+                },
+                pb::Export {
+                    r#virtual: b"/private/tmp".to_vec(),
+                    real: b"/r/tmp".to_vec(),
+                    bucket: "e3".into(),
                 },
             ],
             fence: Some(pb::FenceAbility {
@@ -590,13 +602,15 @@ fn files_go_by_s3_into_the_deepest_export() {
     assert_eq!(said["size"], 2);
     assert_eq!(said["mode"], 0o100600);
     client.write_file("/w/g", b"", None).unwrap();
-    assert!(
-        fake.0
-            .lock()
-            .unwrap()
-            .objects
-            .contains_key(&("e1".into(), "g".into()))
-    );
+    // The export holding a path is the first in `Hello`'s order, as the anchor takes it.
+    client.write_file("/tmp/a/key", b"", None).unwrap();
+    for (bucket, key) in [("e1", "g"), ("e2", "key")] {
+        let objects = &fake.0.lock().unwrap().objects;
+        assert!(
+            objects.contains_key(&(bucket.into(), key.into())),
+            "{bucket}"
+        );
+    }
     // The anchor's errno, carried in `x-errno`.
     let missing = client.read_file("/w/nope").unwrap_err();
     assert_eq!(missing.errno, libc::ENOENT);
@@ -698,28 +712,6 @@ fn a_tunnel_carries_bytes_both_ways() {
         Event::Done(Err(error)) => assert_eq!(error.errno, libc::ECONNREFUSED),
         other => panic!("{other:?}"),
     }
-}
-
-#[test]
-fn closing_ends_what_is_open() {
-    let (client, _) = fake();
-    client.start().unwrap();
-    let running = exec(&client, &["sleep", "9"]);
-    client.close();
-    let mut ended = None;
-    while let Ok(event) = running.events.recv_timeout(Duration::from_secs(10)) {
-        if let Event::Done(done) = event {
-            ended = Some(done);
-        }
-    }
-    assert_eq!(ended.unwrap().unwrap_err().errno, libc::EPIPE);
-    assert_eq!(
-        client
-            .call(Op::Stat, meta! {"path" => "/w"})
-            .unwrap_err()
-            .errno,
-        libc::EPIPE
-    );
 }
 
 #[test]

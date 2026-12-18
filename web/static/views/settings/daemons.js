@@ -44,7 +44,7 @@ const CARRIERS = {
 /** What a carrier opened with a secret needs of the other machine, said beside the form. */
 const SECRET_NEEDS = () =>
   pieces('The other machine makes a secret: run {command} there and paste it here. Its daemon has to listen for this carrier.', {
-    command: h('code', { class: 'mono' }, 'hmz daemon secrets generate <name>'),
+    command: h('code', { class: 'mono' }, 'hmz secret create <name>'),
   })
 
 /**
@@ -174,8 +174,8 @@ export function draw(holder) {
     const fields = parsed(was.routes[0] || '')
     let made = () => ({})
     let hosts = null
-    // The hosts of Local's ssh config, read once a carrier asks for them.
-    const offered = () => (hosts ||= call('runtimes.hosts', {}, { on: 'local' }).then((said) => said.hosts || []))
+    // The hosts of Local's ssh config, as its ssh driver finds them, read once a carrier asks for them.
+    const offered = () => (hosts ||= call('runtimes.discover', { driver: 'ssh' }, { on: 'local' }).then((said) => (said.found || []).map((one) => ({ alias: (one.config && one.config.alias) || one.name }))))
     const name = text('daemon-name', was.name, 'gpu-box', { required: true })
     const kinds = h('div', { class: 'segmented', role: 'group', 'aria-label': t('Kind'), 'data-hmz': 'daemon-kind' })
     const body = h('div', { class: 'grid' })

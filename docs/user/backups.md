@@ -57,9 +57,9 @@ On the **New epic** page, the **Backup** section shows a checkbox for each confi
 
 ### Back up now
 
-Click the **Upload** arrow at the top of an epic, or choose **Upload** from the menu of an epic or chat in the sidebar. The page shows `Uploading to lab` and returns immediately. The upload goes to the epic's assigned targets, or to the default targets if none were assigned. Hover over **Upload** to see the status of the last backup to each target.
+Open the menu beside an epic's title and choose **Upload**, or choose **Upload** from the menu of an epic or chat in the sidebar. The page shows `Uploading to lab` and returns immediately. The upload goes to the epic's assigned targets, or to the default targets if none were assigned. Hover over **Upload** to see the status of the last backup to each target.
 
-![Upload is clicked at the top of an epic, and the page says Uploading to lab](/shots/user-backups-upload.svg)
+![Upload is chosen from the menu beside an epic's title, and the page says Uploading to lab](/shots/user-backups-upload.svg)
 
 ### Download from a target
 
@@ -92,17 +92,17 @@ The Download page lists what a target holds, by machine and folder, newest first
 
 ## From the command line
 
-Pass `--backup` when starting an epic to pick its targets. Repeat `--backup` for multiple targets, or pass `--backup none` to disable backups. Without the flag, the epic uses the default targets.
+Pass `--backup` when starting an epic to pick its targets. Repeat `--backup` for multiple targets, or pass `--backup none` alone to disable backups. Without the flag, the epic uses the default targets.
 
 ```console
-$ hmz exec -f goal -a worker=claude/claude-haiku-4-5 -p budget.cost=1 --backup lab --backup offsite "add a discount code to checkout"
+$ hmz run -f goal -a worker=claude/claude-haiku-4-5 -p budget.cost=1 --backup lab --backup offsite "add a discount code to checkout"
 ```
 
 Use `hmz backup` to back up, list, and download runs. The daemon does the uploading and downloading.
 
 | Command | What it does |
 | --- | --- |
-| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz runs list` prints it. |
+| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz epic list` prints it. |
 | `hmz backup run EPIC --to NAME` | Backs it up to this target instead. Repeatable. |
 | `hmz backup list` | Lists the targets: name, URL, branch, policies, and `default` for a default target. |
 | `hmz backup list --target NAME` | Lists the epics and chats the target holds, from every machine: key, status, flow, `here` if this machine holds it, and task. |
@@ -149,5 +149,6 @@ Humanize replaces secrets with `[redacted]` before committing, matching the beha
 - Downloading an epic that already exists locally fails with `is already here`.
 - A downloaded chat lands in this machine's chat list. Continue it with `/resume` in a chat.
 - Starting an epic with an unknown target name fails immediately before the epic runs.
+- Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](/user/security#good-to-know).
 - Every git command times out after 120 seconds and never prompts. An error like `Permission denied (publickey)` means git could not authenticate; check that `git ls-remote` succeeds on the URL without prompting.
-- If a backup is still running on exit, `hmz exec` waits up to 60 seconds and `hmz` waits up to 15 seconds. Run `hmz backup run EPIC` to retry an interrupted backup.
+- If a backup is still running on exit, `hmz run` waits up to 60 seconds and `hmz` waits up to 15 seconds. Run `hmz backup run EPIC` to retry an interrupted backup.

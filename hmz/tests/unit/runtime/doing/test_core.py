@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz import telemetry
 from hmz.coganchor import backends
 from hmz.runtime import (
     Accounts,
@@ -20,7 +21,6 @@ from hmz.runtime import (
     Run,
     Runtimes,
     runner,
-    telemetry,
 )
 from hmz.runtime.settings import Settings
 from tests.unit.runtime import doubles_u12 as doubles
@@ -91,25 +91,6 @@ def test_the_runs_are_this_workspaces(tmp_path: Path) -> None:
     assert Hmz(tmp_path).epics.under() == Epics(tmp_path).under()
 
 
-def test_what_a_batch_carries_is_this_machines_own_settings(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.runtime.doing import carrying
-
-    hmz = Hmz(tmp_path)
-    seen: list[tuple[object, tuple[str, ...]]] = []
-
-    def carried(by: object, pages: tuple[str, ...]) -> list[tuple[str, dict[str, Any]]]:
-        seen.append((by, pages))
-        return [("/api/settings", {"details": True})]
-
-    monkeypatch.setattr(carrying, "carried", carried)
-
-    assert hmz.carried(("general",)) == [("/api/settings", {"details": True})]
-    assert seen == [(hmz, ("general",))]
-    assert hmz.daemons.CARRIED == ("general", "nous", "runtimes", "backup")
-
-
 def test_every_backend_is_listed_installed_or_not(stand: Stands) -> None:
     profiles = stand(backends, "profiles", ("claude", "codex"))
 
@@ -124,12 +105,6 @@ def test_reporting_starts_where_it_was_answered_yes(
     monkeypatch.setattr(telemetry, "start", lambda: answer)
 
     assert Hmz().reports() is answer
-
-
-def test_a_line_is_read_without_loading_anything() -> None:
-    line = Hmz().read(["-f", "chat", "hello"])
-
-    assert (line.flow, line.task) == ("chat", "hello")
 
 
 @dataclass
@@ -180,6 +155,7 @@ def test_a_runner_is_made_in_this_workspace(making: Making, tmp_path: Path) -> N
         "resume": True,
         "workspace": tmp_path,
         "backup": None,
+        "attempt": "",
     }
 
 
@@ -198,6 +174,7 @@ def test_a_runner_of_no_workspace_named_runs_wherever_humanize_is(
         "resume": False,
         "workspace": None,
         "backup": None,
+        "attempt": "",
     }
 
 

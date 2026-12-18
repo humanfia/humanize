@@ -26,17 +26,17 @@ from typing import TYPE_CHECKING, Any, ForwardRef, cast
 import typing_extensions
 
 from hmz.flows import (
-    ENV_BACKENDS,
-    ENV_POOL_BACKENDS,
     HARNESS_AGENTS,
     REFLECTIVE_MODES,
     Agent,
     AgentCollection,
     CPUEnvMixin,
     CPUEnvPoolMixin,
+    DriverEnv,
+    DriverEnvPool,
     Env,
-    EnvBackendKind,
     EnvCollection,
+    EnvDriverKind,
     EnvPool,
     EnvPoolCollection,
     FlowDefinitionError,
@@ -53,12 +53,15 @@ from hmz.flows import (
     ReflectiveTool,
 )
 from hmz.flows.collecting import RoleCollection
+from hmz.model import BUDGET
 
-from .specs import BUDGET
-from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of
+from .manifest import NAME
+from .spi import AGENT_CAPABILITIES, ENV_CAPABILITIES, capabilities_of, nowhere
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+
+    from hmz.runtime.envdriving.known import Kind
 
 __all__ = [
     "AgentRole",
@@ -75,10 +78,6 @@ __all__ = [
     "serves",
     "signature_of",
 ]
-
-#: What a flow may be called: what a ref names it by after the colon, so nothing a ref
-#: spells anything else with -- no `:`, `#`, `/`, `@` or whitespace.
-NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 
 #: The permission an environment's grant carries, which nothing reads: environments are
 #: granted capabilities and resources, and permission is an agent's.
@@ -225,7 +224,7 @@ class EnvRole:
       image: What a container for it is started from; "" for the provider's.
       grant: What a view of an environment filling it is granted.
       resources: Whether it asks anything of the machine beyond one CPU.
-      backend: The only backend that may fill it, typed as that backend's own environment
+      driver: The only driver that may fill it, typed as that driver's own environment
         type or pool type; None for any.
     """
 
@@ -241,7 +240,7 @@ class EnvRole:
     image: str
     grant: Grant
     resources: bool
-    backend: EnvBackendKind | None = None
+    driver: EnvDriverKind | None = None
     _seen: dict[Grant, Refusal] = field(
         default_factory=dict[Grant, "Refusal"], repr=False
     )
@@ -803,7 +802,7 @@ def env_roles(
             raise FlowDefinitionError(
                 f"{collection.__qualname__}.{name}: {declared!r} is not an Env"
             )
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, backend = (
+        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, driver = (
             _env_type(declared)
         )
         roles.append(
@@ -820,7 +819,7 @@ def env_roles(
                 image=image,
                 grant=grant,
                 resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
-                backend=backend,
+                driver=driver,
             )
         )
     return tuple(roles)
@@ -846,7 +845,7 @@ def pool_roles(
             )
         if Env not in held.__mro__:
             raise FlowDefinitionError(f"{where}: {held!r} is not an Env")
-        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, backend = (
+        auto, capabilities, cpus, memory, gpus, gpu_memory, image, grant, driver = (
             _env_type(held)
         )
         if auto:
@@ -854,12 +853,17 @@ def pool_roles(
                 f"{where}: a pool's environments are each brought up for it, and a "
                 "LocalEnv is the workspace the run started in"
             )
-        pooling = _pool_backend(declared, where)
-        if backend is not None and pooling is not None and backend != pooling:
+        pooling = _pool_driver(declared, where)
+        if driver is not None and pooling is not None and driver != pooling.id:
             raise FlowDefinitionError(
-                f"{where}: a pool for {pooling} cannot hand out environments for {backend}"
+                f"{where}: a pool for {pooling.id} cannot hand out environments for "
+                f"{driver}"
             )
-        backend = backend or pooling
+        if driver is None and pooling is not None:
+            _serves(pooling, held.__mro__, where)
+            driver = EnvDriverKind(pooling.id)
+        if driver is not None:
+            _pools(pooling or _kind(driver), declared, where)
         env = EnvRole(
             name=name,
             declared=held,
@@ -873,7 +877,7 @@ def pool_roles(
             image=image,
             grant=grant,
             resources=cpus > 1 or memory > 0 or gpus > 0 or gpu_memory > 0,
-            backend=backend,
+            driver=driver,
         )
         caps = _pool_caps(declared, where)
         for floor, cap, attribute in (
@@ -920,20 +924,118 @@ def _pooled(declared: object) -> type | None:
     return None
 
 
-def _pool_backend(declared: object, where: str) -> EnvBackendKind | None:
-    """The backend a pool type is bound to by the backend pool type among its bases, or None.
+def _pool_driver(declared: object, where: str) -> Kind | None:
+    """The driver a pool type is bound to by the `driver` a `DriverEnvPool` sets, or None.
 
     Raises:
-      FlowDefinitionError: Where it derives from two backends' pool types.
+      FlowDefinitionError: Where it derives from two drivers' pool types, or sets a driver
+        there is none of.
     """
     origin = typing.get_origin(declared) or declared
-    mro = origin.__mro__ if isinstance(origin, type) else ()
-    bound = [kind for kind, pool in ENV_POOL_BACKENDS.items() if pool in mro]
+    if not isinstance(origin, type) or DriverEnvPool not in origin.__mro__:
+        return None
+    return _bound(origin, where, "pool")
+
+
+def _bound(declared: type, where: str, what: str) -> Kind | None:
+    """The driver a `DriverEnv` or `DriverEnvPool` type sets, or None for none set.
+
+    The `driver` of every class of it but those that set none, `""`: a subclass of one bound
+    is bound to it too.
+
+    Raises:
+      FlowDefinitionError: Where two of its classes set two drivers, or it sets one that is
+        no driver's id or names a driver there is none of.
+    """
+    bound: list[object] = []
+    for klass in declared.__mro__:
+        said = vars(klass).get("driver")
+        if said and said not in bound:
+            bound.append(said)
     if len(bound) > 1:
         raise FlowDefinitionError(
-            f"{where}: no pool is both {bound[0]}'s and {bound[1]}'s"
+            f"{where}: no {what} is both {bound[0]}'s and {bound[1]}'s"
         )
-    return bound[0] if bound else None
+    if not bound:
+        return None
+    (said,) = bound
+    try:
+        driver = EnvDriverKind(said)
+    except ValueError:
+        raise FlowDefinitionError(
+            f"{where}.driver is {said!r}, which is no env driver's id"
+        ) from None
+    from hmz.runtime.envdriving.known import kinds
+
+    there = kinds()
+    kind = there.get(driver)
+    if kind is None:
+        raise FlowDefinitionError(
+            f"{where}.driver is {driver!r}, and no env driver {driver} is installed; "
+            f"install it with hmz driver env install, or name one of {', '.join(there)}"
+        )
+    return kind
+
+
+def _kind(driver: str) -> Kind | None:
+    """What a driver serves, or None for one there is none of."""
+    from hmz.runtime.envdriving.known import kind
+
+    return kind(driver)
+
+
+#: Each machine mixin, by the name a driver's `env-mixins` gives it, and what a role declaring
+#: it on a driver not serving it is told the machine lacks.
+_MACHINE: tuple[tuple[str, type, str], ...] = (
+    ("cpu", CPUEnvMixin, "no CPU count to declare"),
+    ("memory", MemoryEnvMixin, "no memory to declare"),
+    ("gpu", GPUEnvMixin, "no GPU to declare"),
+    ("image", ImageEnvMixin, "no image to start from"),
+)
+
+
+def _serves(kind: Kind, mro: tuple[type, ...], where: str) -> None:
+    """Refuses an environment type declaring a machine mixin its driver does not serve.
+
+    Raises:
+      FlowDefinitionError: For one, saying what the driver's environments have not got.
+    """
+    driver = kind.id
+    for name, mixin, lacking in _MACHINE:
+        if mixin in mro and name not in kind.env_mixins:
+            serves = ", ".join(one for one, _, _ in _MACHINE if one in kind.env_mixins)
+            raise FlowDefinitionError(
+                f"{where}: {_a(driver)} {driver} environment has {lacking} "
+                f"({driver} serves {serves or 'none of cpu, memory, gpu and image'})"
+            )
+
+
+def _pools(kind: Kind | None, declared: object, where: str) -> None:
+    """Refuses a pool on a driver that fills no pool, or capping what its pools cannot hand out.
+
+    Raises:
+      FlowDefinitionError: For one, saying what pools the driver fills.
+    """
+    if kind is None:
+        return
+    driver = kind.id
+    if kind.pool == "none":
+        raise FlowDefinitionError(
+            f"{where}: {driver} fills no pool; its environments are not each brought up "
+            "for one"
+        )
+    origin = typing.get_origin(declared) or declared
+    mro = origin.__mro__ if isinstance(origin, type) else ()
+    if kind.pool == "compute" and GPUEnvPoolMixin in mro:
+        raise FlowDefinitionError(
+            f"{where}: {_a(driver)} {driver} pool has no GPUs to cap; it caps CPUs "
+            "and memory alone, as ComputeEnvPoolMixin does"
+        )
+
+
+def _a(word: str) -> str:
+    """The article before a word, as it is said."""
+    return "an" if word[:1] in "aeiou" else "a"
 
 
 def _pool_caps(declared: object, where: str) -> tuple[int | None, ...]:
@@ -1097,11 +1199,57 @@ _AGENT_TYPES: dict[
 #: The same for environment types.
 _ENV_TYPES: dict[
     type,
-    tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvBackendKind | None],
+    tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvDriverKind | None],
 ] = {}
 
 #: Each harness's own protocol, which a role typed as it asks for.
 _HARNESSES = {protocol: kind for kind, protocol in HARNESS_AGENTS.items()}
+
+
+def _driven(declared: type, where: str) -> list[HarnessKind]:
+    """The harnesses an agent type is bound to: by its harness's protocol, or `driver`.
+
+    A harness named by `driver` on a class of the flow's own -- rather than by one of the
+    harness protocols of `hmz.flows`, which declare what their harness serves -- is checked
+    against what serves it: that there is a driver of it, and that it serves every agent
+    mixin the type is declared with, as its `hmz.toml`'s `agent-mixins` says.
+
+    Raises:
+      FlowDefinitionError: For a `driver` that is no harness id, names no harness driver
+        installed, or a driver not serving one of the type's mixins.
+    """
+    bound: list[HarnessKind] = []
+    named: list[HarnessKind] = []
+    for klass in declared.__mro__:
+        kind = _HARNESSES.get(klass)
+        said = vars(klass).get("driver") if kind is None else None
+        if kind is None and isinstance(said, str) and said:
+            try:
+                kind = HarnessKind(said)
+            except ValueError:
+                raise FlowDefinitionError(
+                    f"{where}.driver is {said!r}, which is no harness driver's id"
+                ) from None
+            if kind not in named:
+                named.append(kind)
+        if kind is not None and kind not in bound:
+            bound.append(kind)
+    for kind in named:
+        from .spi import HARNESS_CAPABILITIES, capabilities_of
+
+        try:
+            serves = HARNESS_CAPABILITIES[kind]
+        except KeyError:
+            raise FlowDefinitionError(
+                f"{where}.driver is {kind!r}, and no harness driver {kind} is installed; "
+                "install it with hmz driver harness install"
+            ) from None
+        if lacking := capabilities_of(declared) - serves:
+            raise FlowDefinitionError(
+                f"{where}: the harness driver {kind} does not serve "
+                f"{', '.join(sorted(one.__name__ for one in lacking))}"
+            )
+    return bound
 
 
 def _agent_type(
@@ -1126,7 +1274,7 @@ def _agent_type(
         raise FlowDefinitionError(
             f"{where}: an agent cannot be declared with an environment's mixins"
         )
-    harnesses = [_HARNESSES[one] for one in declared.__mro__ if one in _HARNESSES]
+    harnesses = _driven(declared, where)
     if len(harnesses) > 1:
         raise FlowDefinitionError(
             f"{where}: no agent is both {' and '.join(harnesses)}"
@@ -1175,12 +1323,13 @@ def _agent_type(
         takes = REFLECTIVE_MODES[harness]
         for mode, held in (("mcp", offered), ("cli", shelved)):
             if held and mode not in takes:
-                if mode == "cli" and harness is HarnessKind.LITELLM:
-                    # A command line is a program the agent runs, and litellm, a model
-                    # called directly, has nowhere to run one.
+                if mode == "cli" and nowhere(harness):
+                    # A command line is a program the agent runs, and a harness whose turns
+                    # work in no environment -- litellm, a model called directly -- has
+                    # nowhere to run one.
                     raise FlowDefinitionError(
                         f"{where}.tools holds cli-mode tools, which need an agent with a "
-                        "shell, and litellm is a model called directly; declare them "
+                        f"shell, and {harness} is a model called directly; declare them "
                         "mode='mcp' instead"
                     )
                 raise FlowDefinitionError(
@@ -1203,9 +1352,7 @@ def _agent_type(
 
 def _env_type(
     declared: type,
-) -> tuple[
-    bool, frozenset[type], int, int, int, int, str, Grant, EnvBackendKind | None
-]:
+) -> tuple[bool, frozenset[type], int, int, int, int, str, Grant, EnvDriverKind | None]:
     """What one environment type asks for, read off its bases and class attributes."""
     known = _ENV_TYPES.get(declared)
     if known is not None:
@@ -1241,16 +1388,10 @@ def _env_type(
     )
     if not isinstance(image, str) or not re.fullmatch(r"\S*", image):
         raise FlowDefinitionError(f"{where}.{said} is not an image: {image!r}")
-    bound = [kind for kind, env in ENV_BACKENDS.items() if env in mro]
-    if len(bound) > 1:
-        raise FlowDefinitionError(
-            f"{where}: no environment is both {bound[0]}'s and {bound[1]}'s"
-        )
-    backend = bound[0] if bound else None
-    if backend is EnvBackendKind.APPLE_CONTAINER and GPUEnvMixin in mro:
-        raise FlowDefinitionError(
-            f"{where}: an apple-container environment has no GPU to declare"
-        )
+    bound = _bound(declared, where, "environment") if DriverEnv in mro else None
+    if bound is not None:
+        _serves(bound, mro, where)
+    driver = EnvDriverKind(bound.id) if bound is not None else None
     known = (
         LocalEnv in mro,
         capabilities,
@@ -1260,7 +1401,7 @@ def _env_type(
         gpu_memory,
         image,
         Grant.of(capabilities),
-        backend,
+        driver,
     )
     _ENV_TYPES[declared] = known
     return known
@@ -1364,14 +1505,12 @@ def serves(backend: str, role: AgentRole | None) -> bool:
     """
     if role is None:
         return True
-    from hmz.flows import HarnessKind
     from hmz.runtime import flowing
 
-    try:
-        harness = HarnessKind(backend)
-    except ValueError:
-        # Every backend Humanize does not drive itself is driven over ACP.
-        harness = HarnessKind.ACP
+    from .spi import harness_of
+
+    # Every backend neither Humanize nor a harness driver drives is driven over ACP.
+    harness = harness_of(backend)
     if role.harness is not None and harness != role.harness:
         return False
     if role.unserved(harness) is not None:

@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.model import machines
 from hmz.tui import Humanize
-from hmz.tui.pick import NousForm
+from hmz.tui.pick.nous import NousForm
 from hmz.tui.settings import Adjusts
 from tests.integration.doubles_tui import (
     SIZE,
@@ -23,6 +24,7 @@ from tests.integration.doubles_tui import (
     shows,
     stand_in,
     typed,
+    worked,
 )
 
 if TYPE_CHECKING:
@@ -44,7 +46,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
 def listed(method: str) -> dict[str, Any]:
     """What this machine's daemon answers to one `*.list`, asked as any client asks it."""
     from hmz import where
-    from hmz.daemon.link import dialed
+    from hmz.reach.link import dialed
 
     peer, _ = dialed(where.at(), kind="tui")
     try:
@@ -57,7 +59,9 @@ async def into(pilot: Pilot[None], page: str) -> Adjusts:
     """Opens `/settings` on one page."""
     await opened(pilot)
     await typed(pilot, f"/settings {page}")
-    return await on(pilot, Adjusts)
+    adjusts = await on(pilot, Adjusts)
+    await worked(pilot, "nous")
+    return adjusts
 
 
 async def test_an_account_the_daemon_has_is_listed_and_removed_through_it(
@@ -109,7 +113,7 @@ async def test_a_runtime_removed_on_its_page_is_gone_from_the_daemon(
 ) -> None:
     from hmz.coganchor.machines import store
 
-    store.add(store.new("ssh", "box", host="box.example"))
+    store.add(machines.new("ssh", "box", host="box.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
         await into(pilot, "runtimes")
         await shows(pilot, "box", "box.example")

@@ -1,0 +1,11 @@
+format = "0"
+type = "flow"
+id = "ralph_loop"
+name = "Ralph loop"
+description = "The Ralph loop: the task again and again, a fresh session every round, until the budget is spent."
+url = "git+https://github.com/humanfia/flows#ralph_loop"
+
+[entries.ralph_loop]
+function = "__init__:ralph_loop"
+name = "Ralph loop"
+description = "The task again and again, a fresh session every round."

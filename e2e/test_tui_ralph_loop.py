@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from e2e.doubles_tui import TASK, Screen, cheapest
-from hmz import daemon
+from hmz.reach import local
 from hmz.tui import Humanize
 
 if TYPE_CHECKING:
@@ -105,7 +105,7 @@ async def test_a_task_typed_at_the_prompt_is_done_by_the_flow_set_up_there(
     _passes(here)
 
 
-def _host(workspace: Path) -> daemon.Daemon:
+def _host(workspace: Path) -> local.Daemon:
     """Starts the host of the project's runs, as `hmz` does at a terminal, and finds it.
 
     Started from a process of its own, which forks it: this one has threads that a fork
@@ -113,12 +113,12 @@ def _host(workspace: Path) -> daemon.Daemon:
     It waits a while for its first interface before it goes.
     """
     subprocess.run(
-        [sys.executable, "-c", "from hmz import daemon; daemon.host()"],
+        [sys.executable, "-c", "from hmz.reach import local; local.host()"],
         cwd=workspace,
         check=True,
         timeout=120,
     )
-    found = daemon.running(workspace)
+    found = local.running(workspace)
     assert found is not None
     return found
 
@@ -129,7 +129,7 @@ def hosted(here: Path) -> Iterator[Path]:
     try:
         yield here
     finally:
-        found = daemon.running(here)
+        found = local.running(here)
         if found is not None:
             found.kill()
 
@@ -156,7 +156,7 @@ async def test_a_run_left_going_is_found_again_by_the_next_interface(
             await pilot.pause(0.2)
         assert not first.is_running
 
-    found = daemon.running(hosted)
+    found = local.running(hosted)
     assert found is not None
     assert found.status()["state"] == "running"
 

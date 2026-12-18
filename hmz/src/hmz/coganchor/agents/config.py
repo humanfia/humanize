@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, ClassVar
 # rungs are. Imported rather than repeated: `backends` reaches for nothing but the standard
 # library, so naming it here costs a config nothing, and a second spelling of `auto` would be
 # a second place for the two halves of one value to disagree.
-from hmz.coganchor.backends import AUTO
+from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
     # Named for the type only: a flow that runs its agents here is the common one, and it
@@ -228,7 +228,7 @@ class AgentConfig:
         (:meth:`~hmz.coganchor.fence.Fence.of`). Where one is said it is held to, never run
         wider: the part of it the CLI can enforce itself it is told natively
         (:meth:`~hmz.coganchor.agents.AgentBase.natively`), and the rest is put around it
-        from outside by ``coganchor internal fence``. A fence neither can hold here refuses the
+        from outside by the plain cog it runs under. A fence neither can hold here refuses the
         agent with :class:`Unfenced`. It is also the one grant the
         CLI's own controls are told, each driver in its CLI's words: a fence that writes nothing
         withholds the file-writing tools and
@@ -243,6 +243,19 @@ class AgentConfig:
       nous: The virtual nous this agent's turns are walked through, by name, or "" for the
         concrete nous its harness, account, model and effort make (`hmz.coganchor.nous`). An
         agent at a virtual nous is built at the concrete nous that nous starts at.
+      memory: Whether the CLI's own memory across sessions -- the notes it keeps of one
+        session to read into the next -- is left as whoever installed it set it up, which is
+        what an agent comes at, a chat's among them: a person at a prompt wants what their
+        CLI remembers. False keeps it out of every turn: the turn neither reads that store
+        nor writes it, each driver saying so in its CLI's own words or keeping the store out
+        of its reach. A flow says False for every session it opens, since a fresh session
+        shares nothing with another but the work, and a store kept in the user's home is
+        shared with every run and with their own sessions besides. A turn it cannot be kept
+        out of refuses rather than taking it with that memory on: a setting that outranks
+        whatever a turn is started with, pinning its memory on, which the refusal names; or
+        a CLI that keeps it out only where this machine starts it, landing elsewhere
+        (:attr:`~hmz.coganchor.agents.base.AgentBase.forgets_afar`). True tells the CLI
+        nothing, and Claude Code's auto-memory is off either way, as it always was.
     """
 
     #: Which of this class's own settings are properties of the model rather than of the CLI,
@@ -275,6 +288,7 @@ class AgentConfig:
     fence: Fence | None = None
     budget: Budget | None = None
     nous: str = ""
+    memory: bool = True
 
     def __post_init__(self) -> None:
         # `auto` is the word a line uses for no rung at all, and this is where it stops being

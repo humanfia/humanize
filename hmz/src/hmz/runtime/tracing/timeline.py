@@ -65,7 +65,7 @@ _OUTER = {"session": 0, "turn": 1}
 
 
 class Opened(Protocol):
-    """One session an epic says it opened: `hmz.runtime.epic.Session` is one."""
+    """One session an epic says it opened: `hmz.model.epics.Session` is one."""
 
     @property
     def ident(self) -> str: ...
@@ -76,7 +76,7 @@ class Opened(Protocol):
 
 
 class Drove(Protocol):
-    """One agent role of an epic, and the agent that filled it: `hmz.runtime.epic.Drove` is one."""
+    """One agent role of an epic, and the agent that filled it: `hmz.model.epics.Drove` is one."""
 
     @property
     def agent(self) -> str: ...
@@ -85,7 +85,7 @@ class Drove(Protocol):
 
 
 class Call(Protocol):
-    """One flow an epic called, and what it called in turn: `hmz.runtime.epic.Called` is one."""
+    """One flow an epic called, and what it called in turn: `hmz.model.epics.Called` is one."""
 
     @property
     def flow(self) -> str: ...
@@ -104,7 +104,7 @@ class Call(Protocol):
 
 
 class Epic(Protocol):
-    """One epic as it reads back: `hmz.runtime.epic.Ran` is one."""
+    """One epic as it reads back: `hmz.model.epics.Ran` is one."""
 
     @property
     def name(self) -> str: ...

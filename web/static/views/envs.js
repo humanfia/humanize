@@ -256,7 +256,7 @@ export function frame(el, { follow, env: askedEnv = '', tab: askedTab = '', move
             },
             h('span', { class: 'envs-glyph', 'aria-hidden': 'true' }, icon(node.depth ? 'fork' : 'home')),
             h('span', { class: 'envs-name' }, nameOf(one)),
-            h('span', { class: 'envs-item-meta' }, OFF[state] || state || one.backend || ''),
+            h('span', { class: 'envs-item-meta' }, OFF[state] || state || one.driver || ''),
           ),
         )
         for (const child of node.children) walk(child)
@@ -345,7 +345,7 @@ export function frame(el, { follow, env: askedEnv = '', tab: askedTab = '', move
       h(
         'div',
         { class: 'envs-meta' },
-        env.backend || env.provider ? h('span', { class: 'mono', 'data-hmz': 'envs-backend' }, [env.backend, env.provider].filter(Boolean).join(' · ')) : null,
+        env.driver || env.provider ? h('span', { class: 'mono', 'data-hmz': 'envs-driver' }, [env.driver, env.provider].filter(Boolean).join(' · ')) : null,
         env.workdir ? h('span', { class: 'envs-workdir mono' }, pathText(env.workdir)) : null,
         facts.length ? h('span', { 'data-hmz': 'envs-facts' }, facts.join(' · ')) : null,
         declared.length ? h('span', { class: 'envs-uses', 'data-hmz': 'envs-uses', title: t('What the flow says it uses here') }, t('flow uses {caps}', { caps: declared.join(', ') })) : null,

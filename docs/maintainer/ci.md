@@ -1,6 +1,6 @@
 ---
 title: CI
-description: Read what CI runs on a pull request, after a merge and before a release, when each job runs, and how to follow a failure.
+description: Read what CI runs on a pull request, in the merge queue, every night and before a release, when each job runs, and how to follow a failure.
 ---
 
 # CI
@@ -11,46 +11,75 @@ how much of it a commit gets:
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
 | `pr.yml` | every push to a pull request, and again in the merge queue | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
-| `check.yml` | a push to `main` or a `release/**` branch; by hand on any branch | everything, on Linux and macOS, whatever changed. A newer push to the branch cancels the run before it |
-| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published |
+| `check.yml` | every night on `main`; by hand on any branch; a push to a `release/**` branch | everything, on Linux, macOS and Windows, whatever changed. One full run at a time, with `publish.yml`: the others wait their turn |
+| `publish.yml` | a pushed `v*` tag | everything, as `check.yml`, before anything is built to be published, once `check.yml` has passed on the tagged commit, in the run a push to its `release/X.Y` branch started; a tag on any other commit is refused |
 
 | Job | Runs | In `pr.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
 | `static` | every pre-commit hook, the specs of `prot/` through their validators, then the wheel and sdist built with the page copied in, as a release builds them, and checked with `twine` | always |
-| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Three shards a system: `anchor`; `tui core web reach`; `unit agents daemon` | that package, or what that topic's tests import |
-| `js` | the page's modules, by `node --test` | `web/static/`, or the page's tests in `web/tests/` |
-| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, or the workspace's `Cargo.toml` or `Cargo.lock` |
-| `landlock (<kernel>)` | the real Landlock ABI and its path, TCP, signal and abstract Unix socket behaviour in QEMU, on Linux 5.15, 6.8, 6.10 and 6.12 | never: full runs only |
+| `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time, a topic as `hmz/tests/integration/test_<topic>_*.py`. Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that topic's tests import; or, for every shard, `.github/actions/coganchor-debug/` |
+| `js` | the page's modules, by `node --test` | `web/static/`, the page's tests in `web/tests/`, or `prot/daemon/openrpc.json` |
+| `vendor` | `web/static/vendor/` is what `web/vendor/` builds, byte for byte | either, `web/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
+| `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10 and 6.12 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app | never: full runs only |
 
 In `pr.yml`, `plan` reads the filters written in `suite.yml`: a job runs only where the change
-could alter its result. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly in
+could alter its result. In the merge queue the change is all that an entry holds and `main` does
+not: its own pull request and those queued ahead of it, which the queue can merge with it once its
+run passes. `pyproject.toml`, `hmz/pyproject.toml`, `uv.lock`, a file directly in
 `hmz/src/hmz/`, `hmz/tests/homes.py` or the shared `conftest.py` files run every package and
 topic. A change to `suite.yml` runs a job only where
 it changed that job's own definition (its `if` aside), and every job where it changed the
 `env`, `permissions` or inputs all of them share; its filters run nothing but the `core` topic,
-whose `test_core_ci_filters.py` holds them to the tests.
+whose `test_core_ci_filters.py` holds them to the tests. A pull request that changes 3,000 files
+or more reaches the most the API `plan` reads the changed files from lists, so it may be cut
+short: it runs every fast-path Linux job, and none of the Landlock, desktop or macOS ones.
+`plan` itself fails, in every run, on a topic or unit package of tests with no filter, or a
+filter with none.
 
 ## What merges without macOS
 
 macOS, the Landlock kernels and the desktop apps are not in `pr.yml`, so a pull request merges
-after Linux alone passes. `check.yml` runs them on `main` once it merges, and `publish.yml` on
-the tag before it publishes anything, so no release skips them. Where a change is likely to
-break one of them, run `check.yml` on its branch before merging:
+after Linux alone passes. `check.yml` runs them every night on `main` (at 10:17 UTC), and
+`publish.yml` on the tag before it publishes anything, so no release skips them. A merge runs no
+full matrix: the merge queue has already run the Linux checks the change could alter, on the very
+commit that lands. Where a change is likely to break macOS, Windows or a Landlock kernel, run
+`check.yml` on its branch before merging:
 
 ```sh
 gh workflow run check.yml --ref <branch>
 ```
 
-A red `check.yml` on `main` is fixed by the next pull request, before anything else merges.
+A full run asks for several macOS jobs, and macOS runners are the scarcest, so `check.yml` and
+`publish.yml` share one concurrency group: one full run at a time, and up to 100
+more wait their turn instead of being cancelled. A job GitHub could not give a runner ends with
+"The job was not acquired by Runner of type hosted even after multiple attempts" (in our runs,
+after 15 minutes or more): rerun the failed jobs. For the newest run on `main`, `alert.yml` does
+that once by itself, as below.
+
+A red nightly is fixed forward, by a pull request of its own on `main`. A new `release/X.Y`
+branch starts at the newest commit of `main` whose full run passed, and a release needs the full
+run that a push to its branch started on the commit it tags, not one on `main`
+([Releasing](/maintainer/releasing)). To see how the latest full runs on `main` ended:
+`gh run list --workflow check.yml --branch main`.
+
+`alert.yml` opens an issue when the newest `check.yml` run on `main` fails, is cancelled (such as
+by a job's time limit), times out or fails to start, or comments on the issue that is open, once
+for each attempt; when the newest run passes, it closes the issue. Only the newest run on `main`
+speaks. When its first attempt ended so only because no runner took its jobs, as GitHub's own
+annotation on each of them says, `alert.yml` reruns the failed jobs once instead, notes the rerun
+in its job summary and posts nothing; a rerun it cannot make or confirm, and a second attempt that
+fails too, are told in the issue. It posts only fixed text with the run's id, attempt, commit,
+conclusion and URL, each checked against its form first: which jobs did not pass, and why, is on
+the run's page.
 
 ## Caches
 
 GitHub lets a run read the caches of its own branch and of `main`. `check.yml`'s runs on `main`
-write them, so every pull request, merge queue and tag starts warm. Each is keyed by what it is
-built from, and a run that hits a cache writes nothing:
+write them, nightly, and pull requests, the merge queue and tags read them. Each is keyed by what
+it is built from, and a run that hits a cache writes nothing:
 
 | Cache | Keyed by |
 | --- | --- |
@@ -58,7 +87,7 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `prot/` | their versions, in `static`'s `env` |
-| the debug `coganchor` the integration tests run | the crate's sources, so a change that leaves the crate alone compiles nothing |
+| the debug `coganchor` the integration tests run | the system, the workspace's Cargo files and the crate's sources, so a change that leaves them alone compiles nothing once it is cached; `warm.yml` builds it for `main` on Linux once a merge changed them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |

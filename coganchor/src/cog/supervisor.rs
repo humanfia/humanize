@@ -8,8 +8,18 @@
 //! stand-in until its completion arrives on the wake pipe.
 //!
 //! The loop waits on two things at once -- child state changes and finished remote work --
-//! with `SIGCHLD` made pollable through a self-pipe its handler writes to, beside the wake
-//! pipe every [`crate::cog::execproxy::Completion`] is announced on.
+//! with `SIGCHLD` made pollable through a pipe of the loop's own, beside the wake pipe every
+//! [`crate::cog::execproxy::Completion`] is announced on.
+//!
+//! Many loops may run in one process, each on a thread of its own: the shared cog's turns. A
+//! loop forks its agent from its own thread, which is so the agent's tracer, and waits with
+//! `__WNOTHREAD`: for its own tracees and children alone, never another loop's. `SIGCHLD` is
+//! one process-wide handler writing to one pipe, read by one thread that wakes every loop
+//! running ([`Wakes`]); each then asks after its own. An orphan of a turn's is handed to the
+//! process's main thread, which collects it ([`crate::node::daemon`]).
+//!
+//! A plain cog runs it with no target at all ([`Supervisor::here`]): no mirror, no handshake,
+//! every command the agent starts run here, and nothing answered but its redirects.
 
 use std::collections::HashMap;
 use std::ffi::{CString, OsStr, OsString};
@@ -35,10 +45,14 @@ use crate::cog::router::{Place, Router};
 use crate::cog::shadow::ShadowTree;
 use crate::cog::standin::{self, restart, wait_raw};
 use crate::cog::walls::Walls;
+use crate::fence::Outside;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
 use crate::sys::{procfs, syscalls};
+
+/// `hmz.coganchor.backends.SIGNS` classifies this prefix as `sandboxed`.
+const PID_NAMESPACE_REFUSAL: &str = "cannot start the supervisor in this PID namespace";
 
 /// The agent to start.
 #[derive(Clone, Debug)]
@@ -47,6 +61,9 @@ pub struct Launch {
     pub argv: Vec<OsString>,
     pub env: Vec<(OsString, OsString)>,
     pub cwd: PathBuf,
+    /// The directory `cwd` names, held open, where the agent is to start in it by its
+    /// descriptor rather than by its name: what was made there is where it starts.
+    pub entered: Option<Arc<OwnedFd>>,
     /// The agent's standard input, output and error, where they are not this process's own.
     pub stdio: Option<[RawFd; 3]>,
     /// Whether those are a terminal, which the agent then takes as its controlling one.
@@ -57,13 +74,20 @@ pub struct Launch {
 #[derive(Default)]
 pub struct Options {
     /// Where the agent's pid is told once it is forked, for whoever signals it.
-    pub started: Option<Arc<std::sync::atomic::AtomicI32>>,
+    pub started: Option<Arc<crate::fence::seat::Started>>,
+    /// Whether this process stands for the agent alone (`cog --plain`): `^C` is left to the
+    /// agent and, supervised here, what would end this process is passed on to it. A turn
+    /// of the shared cog takes no signal of the process's.
+    pub alone: bool,
     /// Variables not passed to commands run on the target.
     pub private: Vec<String>,
     /// False where the fence lets nothing be written: mutations fail `EACCES` unasked.
     pub writes: bool,
     /// The fence's walls, put up in the child.
     pub walls: Option<Walls>,
+    /// Where staged copies are kept where there are no walls: the directory a caller names
+    /// (`cog --plain --stage`), or `None` for `staged` of this machine's directory.
+    pub stage: Option<PathBuf>,
     /// The fence's `EXEC` rules, sent with every remote command.
     pub fence: Option<serde_json::Value>,
 }
@@ -71,9 +95,10 @@ pub struct Options {
 /// One supervised agent.
 pub struct Supervisor {
     launch: Launch,
-    client: Arc<RemoteClient>,
+    /// The target and the mirror of it; `None` for an agent supervised for its redirects alone.
+    client: Option<Arc<RemoteClient>>,
     router: Arc<Router>,
-    shadow: Arc<ShadowTree>,
+    shadow: Option<Arc<ShadowTree>>,
     net: Option<NetProxy>,
     options: Options,
 }
@@ -89,21 +114,36 @@ impl Supervisor {
     ) -> Supervisor {
         Supervisor {
             launch,
-            client,
+            client: Some(client),
             router,
-            shadow,
+            shadow: Some(shadow),
             net,
+            options,
+        }
+    }
+
+    /// An agent supervised on this machine alone, for the paths `router` redirects: every
+    /// path is this machine's and every program it runs runs here.
+    pub fn here(launch: Launch, router: Arc<Router>, options: Options) -> Supervisor {
+        Supervisor {
+            launch,
+            client: None,
+            router,
+            shadow: None,
+            net: None,
             options,
         }
     }
 
     /// Runs the agent to its end, returning its status (exit code, or 128 plus its signal).
     pub fn run(self) -> io::Result<i32> {
+        procfs::verify_pid_namespace()
+            .map_err(|why| io::Error::new(why.kind(), format!("{PID_NAMESPACE_REFUSAL}: {why}")))?;
         let mut running = Running::new(self)?;
         let ran = running.run();
-        running.flush_final();
+        let flushed = running.flush_final();
         running.teardown();
-        ran.map(|()| running.status)
+        ran.and(flushed).map(|()| running.status)
     }
 }
 
@@ -302,12 +342,15 @@ fn parent_of(pid: i32) -> i32 {
         .unwrap_or(0)
 }
 
-/// The descriptor the signal handler writes to, -1 while none is installed.
+/// The one pipe `SIGCHLD` is written to, -1 until it is made; never closed once it is.
 static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 
-/// Wakes the loop and does nothing else: `SIGCHLD` and `SIGINT` (which the supervisor so
-/// ignores, leaving `^C` to the agent).
-extern "C" fn on_signal(_: libc::c_int) {
+/// What `SIGCHLD` did before this process took it, where that was a handler: called on.
+static CHAINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Wakes the loops and does nothing else: `SIGCHLD`, and `SIGINT` where the supervisor stands
+/// for its agent alone (which it so ignores, leaving `^C` to the agent).
+extern "C" fn on_signal(signal: libc::c_int) {
     let fd = SIGNAL_FD.load(Ordering::Relaxed);
     if fd >= 0 {
         // SAFETY: write(2) is async-signal-safe; errno is put back for the code interrupted.
@@ -317,6 +360,119 @@ extern "C" fn on_signal(_: libc::c_int) {
             libc::write(fd, (&byte as *const u8).cast(), 1);
             *libc::__errno_location() = saved;
         }
+    }
+    let chained = CHAINED.load(Ordering::Relaxed);
+    if signal == libc::SIGCHLD && chained != 0 {
+        // SAFETY: a handler `sigaction` gave, called as the kernel would have.
+        let before: extern "C" fn(libc::c_int) = unsafe { std::mem::transmute(chained) };
+        before(signal);
+    }
+}
+
+/// The wake pipes of the loops running in this process, each woken on every `SIGCHLD`.
+struct Wakes {
+    loops: std::sync::Mutex<HashMap<u64, Arc<OwnedFd>>>,
+    next: std::sync::atomic::AtomicU64,
+}
+
+impl Wakes {
+    /// The process's: made with the `SIGCHLD` handler and the thread that wakes the loops,
+    /// the first time a loop runs.
+    fn get() -> io::Result<&'static Wakes> {
+        static WAKES: std::sync::OnceLock<Wakes> = std::sync::OnceLock::new();
+        static INSTALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if let Some(wakes) = WAKES.get() {
+            return Ok(wakes);
+        }
+        // Made once, and tried again by the next loop where it could not be.
+        let _installing = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(wakes) = WAKES.get() {
+            return Ok(wakes);
+        }
+        let wakes = Wakes::install()?;
+        Ok(WAKES.get_or_init(|| wakes))
+    }
+
+    /// The handler, its pipe and the thread reading it. A handler `SA_SIGINFO` installed
+    /// before is replaced, not called on: nothing in this program installs one.
+    fn install() -> io::Result<Wakes> {
+        let (read, write) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC)?;
+        nix::fcntl::fcntl(
+            &write,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )?;
+        let wakes = Wakes {
+            loops: std::sync::Mutex::default(),
+            next: std::sync::atomic::AtomicU64::new(0),
+        };
+        std::thread::Builder::new()
+            .name("hmz-sigchld".into())
+            .spawn(move || {
+                let mut buffer = [0u8; 256];
+                loop {
+                    match nix::unistd::read(&read, &mut buffer) {
+                        Ok(0) => return,
+                        Ok(_) => {}
+                        Err(nix::errno::Errno::EINTR) => continue,
+                        Err(_) => return,
+                    }
+                    let Ok(wakes) = Wakes::get() else { return };
+                    for fd in wakes
+                        .loops
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .values()
+                    {
+                        let byte = 1u8;
+                        // SAFETY: writing one byte to a pipe held open by the registry.
+                        unsafe { libc::write(fd.as_raw_fd(), (&byte as *const u8).cast(), 1) };
+                    }
+                }
+            })?;
+        // The write end is the handler's for good: never closed, so never another's.
+        SIGNAL_FD.store(std::os::fd::IntoRawFd::into_raw_fd(write), Ordering::SeqCst);
+        let action = SigAction::new(
+            SigHandler::Handler(on_signal),
+            SaFlags::SA_RESTART,
+            SigSet::empty(),
+        );
+        // SAFETY: the handler only calls write(2), and the handler it replaced.
+        let was = unsafe { sigaction(Signal::SIGCHLD, &action) }.map_err(io::Error::from)?;
+        if let SigHandler::Handler(before) = was.handler()
+            && before as usize != on_signal as *const () as usize
+        {
+            CHAINED.store(before as usize, Ordering::SeqCst);
+        }
+        Ok(wakes)
+    }
+
+    /// Wakes `fd` on every `SIGCHLD` until the key returned is let go of.
+    fn join(&self, fd: Arc<OwnedFd>) -> u64 {
+        let key = self.next.fetch_add(1, Ordering::SeqCst);
+        self.loops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key, fd);
+        key
+    }
+
+    fn leave(&self, key: u64) {
+        self.loops
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
+    }
+}
+
+/// The agent's pid, for [`pass_on`]; 0 while there is none.
+static AGENT: AtomicI32 = AtomicI32::new(0);
+
+/// Passes a signal meant for this process on to the agent it stands for.
+extern "C" fn pass_on(signal: libc::c_int) {
+    let pid = AGENT.load(Ordering::SeqCst);
+    if pid > 0 {
+        // SAFETY: kill(2) is async-signal-safe.
+        unsafe { libc::kill(pid, signal) };
     }
 }
 
@@ -345,9 +501,9 @@ fn tolerate(what: &str, pid: i32, done: io::Result<()>) {
 /// A supervised agent, from fork to its end.
 struct Running {
     launch: Launch,
-    client: Arc<RemoteClient>,
+    client: Option<Arc<RemoteClient>>,
     router: Arc<Router>,
-    shadow: Arc<ShadowTree>,
+    shadow: Option<Arc<ShadowTree>>,
     net: Option<NetProxy>,
     options: Options,
     dispatcher: Dispatcher,
@@ -355,7 +511,10 @@ struct Running {
     done: Sender<Completion>,
     completions: Receiver<Completion>,
     wake: (OwnedFd, OwnedFd),
-    signals: (OwnedFd, OwnedFd),
+    /// Woken on every `SIGCHLD`: read here, written by the process's [`Wakes`].
+    signals: (OwnedFd, Arc<OwnedFd>),
+    /// This loop's key among the [`Wakes`], while it is among them.
+    woken: Option<u64>,
     /// What this process did with each signal before, put back at teardown.
     handlers: Vec<(Signal, SigAction)>,
     root: i32,
@@ -368,24 +527,48 @@ struct Running {
     launching: bool,
 }
 
+impl Drop for Running {
+    /// A loop that never ran to its teardown is woken no more all the same.
+    fn drop(&mut self) {
+        if let (Some(key), Ok(wakes)) = (self.woken.take(), Wakes::get()) {
+            wakes.leave(key);
+        }
+    }
+}
+
 impl Running {
     fn new(sup: Supervisor) -> io::Result<Running> {
         let (done, completions) = mpsc::channel();
         let wake = pipe()?;
-        let signals = pipe()?;
+        let (heard, said) = pipe()?;
+        let signals = (heard, Arc::new(said));
         let mut running = Running {
             launch: sup.launch,
             client: sup.client,
             router: sup.router,
             shadow: sup.shadow,
             net: sup.net,
+            // A staged copy is read where the walls let the agent read: where the fence keeps
+            // its copies, or in its scratch, as the walls hold it. Walled in by nothing, it is
+            // kept where no fence reaches: where the caller says, or this machine's directory.
+            dispatcher: Dispatcher::staging_under(match &sup.options.walls {
+                Some(walls) => {
+                    crate::beneath::Root::held(walls.staged.try_clone()?, &walls.stage).ok()
+                }
+                None => match &sup.options.stage {
+                    Some(stage) => crate::beneath::unlinked(stage, &|_, _| false)
+                        .and_then(|held| crate::beneath::Root::held(held, stage))
+                        .ok(),
+                    None => crate::cog::staging::machine(),
+                },
+            }),
             options: sup.options,
-            dispatcher: Dispatcher::new(),
             tracees: HashMap::new(),
             done,
             completions,
             wake,
             signals,
+            woken: None,
             handlers: Vec::new(),
             root: 0,
             status: 1,
@@ -393,24 +576,43 @@ impl Running {
             listens: None,
             launching: false,
         };
-        SIGNAL_FD.store(running.signals.1.as_raw_fd(), Ordering::Relaxed);
+        let wakes = Wakes::get()?;
+        running.woken = Some(wakes.join(Arc::clone(&running.signals.1)));
+        if !running.options.alone {
+            return Ok(running);
+        }
         let action = SigAction::new(
             SigHandler::Handler(on_signal),
             SaFlags::SA_RESTART,
             SigSet::empty(),
         );
-        for signal in [Signal::SIGCHLD, Signal::SIGINT] {
-            // SAFETY: the handler only calls write(2).
-            let was = unsafe { sigaction(signal, &action) }.map_err(io::Error::from)?;
-            running.handlers.push((signal, was));
+        // SAFETY: the handler only calls write(2).
+        let was = unsafe { sigaction(Signal::SIGINT, &action) }.map_err(io::Error::from)?;
+        running.handlers.push((Signal::SIGINT, was));
+        if running.client.is_none() {
+            // Supervised here alone, this process stands for the agent: what would end it is
+            // passed on, and the agent served until it has ended.
+            let passing = SigAction::new(
+                SigHandler::Handler(pass_on),
+                SaFlags::SA_RESTART,
+                SigSet::empty(),
+            );
+            for signal in [Signal::SIGTERM, Signal::SIGQUIT, Signal::SIGHUP] {
+                // SAFETY: the handler only loads an atomic and calls kill(2).
+                let was = unsafe { sigaction(signal, &passing) }.map_err(io::Error::from)?;
+                running.handlers.push((signal, was));
+            }
         }
         Ok(running)
     }
 
     fn run(&mut self) -> io::Result<()> {
         self.root = self.fork_tracee()?;
+        if self.options.alone {
+            AGENT.store(self.root, Ordering::SeqCst);
+        }
         if let Some(started) = &self.options.started {
-            started.store(self.root, Ordering::SeqCst);
+            started.tell(self.root);
         }
         let (_, status) = wait_raw(self.root, 0)?;
         if !libc::WIFSTOPPED(status) {
@@ -442,8 +644,10 @@ impl Running {
     /// Starts the client, checks the target can fence what it runs where that is asked, and
     /// sets the agent's trace options.
     fn handshake(&mut self) -> io::Result<()> {
-        let info = self
-            .client
+        let Some(client) = &self.client else {
+            return ptrace::set_cog_options(Pid::from_raw(self.root));
+        };
+        let info = client
             .start()
             // Its words kept: an anchor that did not prove the token says so, not just
             // "connection refused".
@@ -454,8 +658,13 @@ impl Running {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     format!(
-                        "the target cannot fence the commands it runs: it needs Landlock{}",
-                        if net { " ABI 4 and seccomp" } else { "" }
+                        "the target cannot fence the commands it runs: it needs Landlock {}",
+                        if net {
+                            "ABI 4 and seccomp, or a bwrap that starts there with a network \
+                             namespace of its own"
+                        } else {
+                            "ABI 3 and seccomp, or a bwrap that starts there"
+                        }
                     ),
                 ));
             }
@@ -470,17 +679,24 @@ impl Running {
     }
 
     /// Pushes anything written after the last remote command.
-    fn flush_final(&self) {
-        if self.root == 0 {
-            return;
+    fn flush_final(&self) -> io::Result<()> {
+        if self.root != 0
+            && let Some(shadow) = &self.shadow
+        {
+            shadow.flush().map_err(|why| {
+                io::Error::other(format!("could not push final changes to the target: {why}"))
+            })?;
         }
-        if let Err(error) = self.shadow.flush() {
-            tracing::error!("could not push final changes to the target: {error}");
-        }
+        Ok(())
     }
 
     fn teardown(&mut self) {
-        SIGNAL_FD.store(-1, Ordering::Relaxed);
+        if let (Some(key), Ok(wakes)) = (self.woken.take(), Wakes::get()) {
+            wakes.leave(key);
+        }
+        if self.options.alone {
+            AGENT.store(0, Ordering::SeqCst);
+        }
         for (signal, was) in self.handlers.drain(..) {
             // SAFETY: putting back what was there.
             let _ = unsafe { sigaction(signal, &was) };
@@ -488,8 +704,16 @@ impl Running {
         // Answers until the fenced tree is gone, on its own.
         self.listens = None;
         self.listener = None;
+        // What the agent left running goes with it, as it would with a supervisor of its own
+        // (`PTRACE_O_EXITKILL`): a turn's thread is not the cog's end.
+        if !self.options.alone {
+            for pid in self.tracees.keys() {
+                let _ = nix::sys::signal::kill(Pid::from_raw(*pid), Signal::SIGKILL);
+            }
+        }
         // Dropping a proxy abandons its command.
         self.tracees.clear();
+        self.dispatcher.close();
     }
 
     // ------------------------------------------------------------------ start
@@ -546,15 +770,19 @@ impl Running {
             None
         };
 
+        let forking = crate::fence::seat::forking();
         // SAFETY: the child only runs `child` below and then execs or exits.
         let pid = unsafe { libc::fork() };
+        drop(forking);
         if pid < 0 {
             return Err(io::Error::last_os_error());
         }
         if pid == 0 {
             let theirs = pair.map(|(_, theirs)| theirs);
+            let entered = launch.entered.as_ref().map(|held| held.as_raw_fd());
             let error = child(
-                &cwd, stdio, terminal, walls, theirs, &trapped, &program, &argv_ptrs, &envp_ptrs,
+                &cwd, entered, stdio, terminal, walls, theirs, &trapped, &program, &argv_ptrs,
+                &envp_ptrs,
             );
             let message = format!("{failure}{error}\n");
             // SAFETY: writing a buffer and leaving without running the parent's code again.
@@ -635,6 +863,9 @@ impl Running {
             self.tracees.remove(&pid);
             if pid == self.root {
                 self.status = code;
+                if let Some(started) = &self.options.started {
+                    started.reaped();
+                }
                 tracing::debug!("agent exited with status {code}");
             }
             return;
@@ -722,10 +953,14 @@ impl Running {
         let outcome = {
             let session = LiveSession {
                 router: &self.router,
-                shadow: &self.shadow,
-                client: &self.client,
+                shadow: self.shadow.as_deref(),
+                client: self.client.as_deref(),
                 net: self.net.as_ref(),
                 writes: self.options.writes,
+                outside: match &self.options.walls {
+                    Some(walls) => &walls.outside,
+                    None => Outside::unwalled(),
+                },
             };
             self.dispatcher.dispatch(&memory, &session, &mut call)
         };
@@ -737,6 +972,8 @@ impl Running {
                     t.exec_count
                 });
                 match (ask.named, ask.resolved) {
+                    // With no target, every program is this machine's.
+                    _ if self.client.is_none() => Verdict::Allow,
                     (Some(named), Some(resolved)) => {
                         if self.is_agent_launch(pid, count, &resolved) {
                             tracing::debug!("pid {pid}: running {resolved} on this machine");
@@ -877,6 +1114,9 @@ impl Running {
         argv_addr: u64,
         envp_addr: u64,
     ) -> Verdict {
+        let (Some(client), Some(shadow)) = (self.client.clone(), self.shadow.clone()) else {
+            return Verdict::Allow;
+        };
         let target = Pid::from_raw(pid);
         let strings = |addr: u64| -> io::Result<Vec<OsString>> {
             if addr == 0 {
@@ -894,8 +1134,9 @@ impl Running {
                 };
             }
         };
-        if let Err(error) = self.shadow.flush() {
-            tracing::warn!("could not push local changes before exec: {error}");
+        if let Err(error) = shadow.flush() {
+            tracing::warn!("refusing remote command {program}: mirror write-back failed: {error}");
+            return Verdict::fails(error.errno);
         }
         let stdio = (|| -> io::Result<_> {
             let (stdin, borrowed) = self.steal(target, 0)?;
@@ -910,7 +1151,17 @@ impl Running {
             Err(error) => return Verdict::fails(error.raw_os_error().unwrap_or(libc::EIO)),
         };
         let cwd = procfs::cwd(target).unwrap_or_else(|_| from_os(self.launch.cwd.as_os_str()));
-        let cwd = self.virtual_of(&cwd);
+        let cwd = if self.router.is_remote_path(&cwd) {
+            match shadow.ensure_inside(&local(&cwd), false) {
+                Ok(reached) => match self.router.to_virtual(&reached) {
+                    Some(cwd) => cwd,
+                    None => return Verdict::fails(libc::EXDEV),
+                },
+                Err(error) => return Verdict::fails(error.errno),
+            }
+        } else {
+            cwd
+        };
         let rewrite = |text: &OsStr| to_os(&self.router.rewrite(&from_os(text)));
         let mut argv: Vec<OsString> = argv.iter().map(|a| rewrite(a)).collect();
         if argv.is_empty() {
@@ -920,7 +1171,11 @@ impl Running {
             .into_iter()
             .map(|(name, value)| (name, rewrite(&value)))
             .collect();
-        let remote_program = to_os(&self.router.rewrite(&self.virtual_of(program)));
+        // The target resolves the executable name.
+        let remote_program = match self.router.to_virtual(program) {
+            Some(path) => to_os(&path),
+            None => rewrite(&to_os(program)),
+        };
         tracing::debug!(
             "pid {pid}: running {:?} on the target (cwd {cwd})",
             argv.first()
@@ -933,7 +1188,7 @@ impl Running {
             fence: self.options.fence.clone(),
         };
         let proxy = ExecProxy::start(
-            self.client.clone(),
+            client,
             target,
             request,
             fds,
@@ -963,14 +1218,6 @@ impl Running {
         Verdict::Stall
     }
 
-    /// The path the target knows `path` by, or `path` where it is this machine's.
-    fn virtual_of(&self, path: &str) -> String {
-        match self.router.place(path) {
-            Place::Mirror { virtual_path, .. } => virtual_path,
-            Place::Local => path.to_owned(),
-        }
-    }
-
     fn drain_completions(&mut self) {
         while let Ok(done) = self.completions.try_recv() {
             self.release_stalled(done);
@@ -988,7 +1235,9 @@ impl Running {
         }
         let parked = tracee.parked;
         // Anything the command did on the target invalidates the mirror.
-        self.shadow.invalidate();
+        if let Some(shadow) = &self.shadow {
+            shadow.invalidate();
+        }
         let (status, signal) = release_status(done.ending);
         // Only a parked stand-in can be handed a signal; one left at its execve exits.
         let signal = signal.filter(|_| parked);
@@ -1020,6 +1269,7 @@ impl Running {
 #[allow(clippy::too_many_arguments)]
 fn child(
     cwd: &CString,
+    entered: Option<RawFd>,
     stdio: Option<[RawFd; 3]>,
     terminal: bool,
     walls: Option<&Walls>,
@@ -1044,8 +1294,17 @@ fn child(
                 if terminal && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
                     return Err(io::Error::last_os_error());
                 }
+                // A turn's agent on pipes leads a process group of its own, as on a terminal
+                // it leads a session.
+                if !terminal && libc::setpgid(0, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
             }
-            if libc::chdir(cwd.as_ptr()) != 0 {
+            let changed = match entered {
+                Some(held) => libc::fchdir(held),
+                None => libc::chdir(cwd.as_ptr()),
+            };
+            if changed != 0 {
                 return Err(io::Error::last_os_error());
             }
             if libc::ptrace(
@@ -1159,17 +1418,35 @@ impl Memory for LiveMemory {
     }
 }
 
-/// The real session.
+/// The real session: with no mirror and no target where the agent is supervised here alone,
+/// which then asks neither anything, every path being this machine's.
 struct LiveSession<'a> {
     router: &'a Router,
-    shadow: &'a ShadowTree,
-    client: &'a RemoteClient,
+    shadow: Option<&'a ShadowTree>,
+    client: Option<&'a RemoteClient>,
     net: Option<&'a NetProxy>,
     writes: bool,
+    /// What judges where the cog may act for the agent: its walls' judge, or, where it puts
+    /// none up, [`Outside::unwalled`].
+    outside: &'a Outside,
 }
 
 fn local(path: &str) -> PathBuf {
     PathBuf::from(to_os(path))
+}
+
+impl LiveSession<'_> {
+    fn mirror_operand(&self, path: &str) -> Option<(&ShadowTree, PathBuf)> {
+        let shadow = self.shadow?;
+        let path = self
+            .router
+            .canonical(&crate::cog::statepaths::abspath(path));
+        self.router
+            .layouts()
+            .iter()
+            .any(|layout| layout.contains(&path, self.router.insensitive()))
+            .then(|| (shadow, local(&path)))
+    }
 }
 
 impl Session for LiveSession<'_> {
@@ -1186,8 +1463,8 @@ impl Session for LiveSession<'_> {
     fn canonical(&self, path: &str) -> String {
         self.router.canonical(path)
     }
-    fn swap(&self, path: &str) -> Option<String> {
-        self.router.swap(path)
+    fn swap(&self, path: &str) -> Option<(String, bool)> {
+        self.router.answer(path)
     }
     fn remote(&self, path: &str) -> Option<String> {
         match self.router.place(path) {
@@ -1195,8 +1472,17 @@ impl Session for LiveSession<'_> {
             Place::Local => None,
         }
     }
+    fn may_copy(&self, at: &str, held: &[std::os::fd::BorrowedFd<'_>], write: bool) -> bool {
+        self.mirror_operand(at).is_none() && self.outside.allows(at, held, write)
+    }
     fn make_parents(&self, path: &str) -> bool {
-        match policy::parents(path) {
+        let made = match self.mirror_operand(path) {
+            Some((shadow, at)) => at
+                .parent()
+                .map_or(Ok(()), |parent| shadow.make_directory(parent).map(drop)),
+            None => policy::parents(path, &|at, held, write| self.may_copy(at, held, write)),
+        };
+        match made {
             Ok(()) => true,
             Err(error) => {
                 tracing::debug!("could not make the directory {path} is answered in: {error}");
@@ -1207,29 +1493,47 @@ impl Session for LiveSession<'_> {
     fn writes(&self) -> bool {
         self.writes
     }
-    fn ensure_path(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_path(&local(path))
+    fn ensure_path(&self, path: &str) -> Result<String, RemoteError> {
+        self.shadow.map_or_else(
+            || Ok(path.to_owned()),
+            |shadow| shadow.ensure_path(&local(path)),
+        )
     }
     fn ensure_directory(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_directory(&local(path))
+        self.shadow
+            .map_or(Ok(()), |shadow| shadow.ensure_directory(&local(path)))
     }
     fn ensure_content(&self, path: &str) -> Result<(), RemoteError> {
-        self.shadow.ensure_content(&local(path))
+        self.shadow
+            .map_or(Ok(()), |shadow| shadow.ensure_content(&local(path)))
+    }
+    fn ensure_inside(&self, path: &str, missing_leaf: bool) -> Result<String, RemoteError> {
+        self.shadow.map_or_else(
+            || Ok(path.to_owned()),
+            |shadow| shadow.ensure_inside(&local(path), missing_leaf),
+        )
+    }
+    fn is_link(&self, path: &str) -> Result<bool, RemoteError> {
+        self.shadow
+            .map_or(Ok(false), |shadow| shadow.is_link(&local(path)))
     }
     fn note_write(&self, path: &str) {
-        self.shadow.note_write(&local(path));
-    }
-    fn note_removed(&self, path: &str) {
-        self.shadow.note_removed(&local(path));
+        if let Some(shadow) = self.shadow {
+            shadow.note_write(&local(path));
+        }
     }
     fn note_renamed(&self, from: &str, to: &str) {
-        self.shadow.note_renamed(&local(from), &local(to));
+        if let Some(shadow) = self.shadow {
+            shadow.note_renamed(&local(from), &local(to));
+        }
     }
-    fn flush(&self) -> Result<(), RemoteError> {
-        self.shadow.flush()
-    }
-    fn call(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
-        self.client.call(op, request)
+    fn replay_mutation(&self, op: Op, request: Meta) -> Result<Meta, RemoteError> {
+        match (self.shadow, self.client) {
+            (Some(shadow), Some(client)) => {
+                shadow.replay_mutation(op, request, |request| client.call(op, request))
+            }
+            _ => Err(RemoteError::errno(libc::EIO)),
+        }
     }
     fn redirect(
         &self,

@@ -21,10 +21,12 @@ if TYPE_CHECKING:
 __all__ = ["PROTOCOL", "admit", "hello"]
 
 #: The protocol version this implementation speaks.
-PROTOCOL = "4.0.0"
+PROTOCOL = "4.9.0"
 
 #: What a client is.
-type Kind = Literal["tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan"]
+type Kind = Literal[
+    "tui", "web", "desktop", "cli", "sdk", "bridge", "ai-chan", "runner"
+]
 
 
 def hello(
@@ -34,6 +36,7 @@ def hello(
     *,
     protocol: str = PROTOCOL,
     timeout: float | None = None,
+    newest: bool = False,
 ) -> dict[str, Any]:
     """Opens a session from the client's end: the call it makes first.
 
@@ -43,6 +46,8 @@ def hello(
       kind: What the client is.
       protocol: The protocol version it says it speaks.
       timeout: How many seconds to wait for the answer, or `None` for as long as it takes.
+      newest: Whether the daemon is to learn the newest release first, where it never did,
+        before it says which is newer: a few seconds, once for its life.
 
     Returns:
       What the daemon answered: its id, its versions, whether the session is paired, and the
@@ -54,10 +59,13 @@ def hello(
       Closed: If the session closed first.
       TimeoutError: If `timeout` passed first.
     """
-    client = {"name": name, "kind": kind}
-    return peer.call(
-        "session.hello", {"protocol": protocol, "client": client}, timeout=timeout
-    )
+    said: dict[str, Any] = {
+        "protocol": protocol,
+        "client": {"name": name, "kind": kind},
+    }
+    if newest:
+        said["newest"] = True
+    return peer.call("session.hello", said, timeout=timeout)
 
 
 def admit(theirs: str, *, ours: str = PROTOCOL, pid: int | None = None) -> None:

@@ -1,31 +1,42 @@
 //! Turns, programs and fences on this machine: `turns.*`, `procs.run`, `fence.able`.
 //!
-//! A turn without a cog is the program itself, run here, on pipes or a terminal of its own.
-//! A turn with one is a node: `coganchor cog --control stdio`, its options written out from
-//! the JSON object `cog` -- the keys of the `coganchor cog` command line without their leading
-//! `--` -- started on its harness machine (the binary shipped there first), joined by an edge
-//! to an anchor on its target, and asked for its turn over its control channel. Here, both are
-//! held, outermost first, inside `coganchor internal fence` where `fence` is given and run
-//! under `coganchor internal cred` where `cred` is. The turn's output comes back as
-//! `turns.output` notifications, in base64, and its end as `turns.exited`.
+//! Every turn is a turn of a cog: the shared cog of its harness machine (this one, unless the
+//! JSON object `cog` names another in `harness`), reached through the controller's pool
+//! ([`super::nodes::Pool`], `coganchor attach cog`), whose one control channel to that cog
+//! carries every turn of it. A turn without `cog` is a plain one: its program runs on this
+//! machine as it is, held to the call's `fence` and answered the paths its `cred` names
+//! ([`crate::cog::plain`]). A turn with one runs beside the cog, in a scope of its own on an
+//! anchor on its target, over the edge between the two channels every turn of them shares
+//! ([`super::edges::Shared`]), its options the keys of `cog` and the call's `fence` and `cred`
+//! ([`crate::cog::options`]). Either way the cog is asked for the turn with `turn.start`, its
+//! output comes back as `turns.output` notifications, in base64, and its end as
+//! `turns.exited`; stopping it is the cog's `turn.stop`, which ends the turn and nothing else
+//! the cog runs. A channel or an edge lost under a turn ends it at once, with 255.
+//!
+//! A turn started with `callbacks`, a handle of some session's (`callbacks.open`), is given the
+//! cog's turn option `callbacks` (with its `clis` and `preload`), and every `turn.callback` its
+//! cog makes is called of that session as `callbacks.call` ([`Called`]).
+//!
+//! `procs.run` runs its program under a plain cog of its own, `coganchor cog --plain`, or as
+//! itself where nothing holds it.
 
 use std::ffi::OsString;
-use std::fs::File;
-use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use serde_json::{Map, Value};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use serde_json::{Map, Value, json};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc, watch};
 
-use super::link::{Node, Reach};
+use super::edges::Lent;
+use super::link::Node;
+use super::nodes::{self, Kind, Scoped};
 use super::server::{Fault, Params, Session, b64, blocking, locked};
 use crate::cog::config::AnchorConfig;
 use crate::proto::RemoteError;
@@ -35,91 +46,183 @@ use crate::transport::Target;
 /// a program killed for its time is waited on.
 const STOPPING: Duration = Duration::from_secs(5);
 
-/// How much output one notification carries at most.
-const CHUNK: usize = 64 * 1024;
-
 /// The most bytes `procs.run` answers on either output.
 const OUTPUT_MOST: usize = 8 * 1024 * 1024;
 
-/// What a running turn is handed.
-enum Input {
-    Data(Vec<u8>),
-    Eof,
+/// The keys of a turn's `cog` the controller says itself, never a turn.
+const THE_CONTROLLERS: [&str; 8] = [
+    "callbacks",
+    "check",
+    "cli",
+    "control",
+    "log-level",
+    "plain",
+    "preload",
+    "sandbox",
+];
+
+/// Where a turn's callbacks are called: the handle, and the turn options it gives the turn.
+struct Called {
+    handle: String,
+    clis: Vec<String>,
+    preload: Option<String>,
+}
+
+impl Called {
+    /// A call's `callbacks`, `clis` and `preload`, where it names an open handle.
+    fn of(session: &Session, p: &Params) -> Result<Option<Called>, Fault> {
+        let clis = match p.get("clis") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(_) => p.texts("clis")?,
+        };
+        let preload = p.opt_text("preload")?;
+        let Some(handle) = p.opt_text("callbacks")? else {
+            if !clis.is_empty() || preload.is_some() {
+                return Err(Fault::params(
+                    "turns.start takes clis and preload only with callbacks.",
+                ));
+            }
+            return Ok(None);
+        };
+        if let Some(name) = clis.iter().find(|name| !crate::cog::callbacks::plain(name)) {
+            return Err(Fault::params(format!(
+                "turns.start takes clis as file names: not {name:?}."
+            )));
+        }
+        if session.controller.callbacks(&handle).is_none() {
+            return Err(Fault::missing(format!("There is no callbacks {handle}.")));
+        }
+        Ok(Some(Called {
+            handle,
+            clis,
+            preload,
+        }))
+    }
+
+    /// The turn options it gives the turn, added to `options`.
+    fn give(&self, options: &mut Map<String, Value>) {
+        options.insert("callbacks".into(), Value::Bool(true));
+        if !self.clis.is_empty() {
+            options.insert("cli".into(), json!(self.clis));
+        }
+        if let Some(preload) = &self.preload {
+            options.insert("preload".into(), Value::from(preload.clone()));
+        }
+    }
+
+    /// What answers the cog's `turn.callback` of a turn: `callbacks.call` of the handle's
+    /// session.
+    fn callee(self, controller: Arc<super::server::Controller>) -> super::link::Callee {
+        let handle = self.handle;
+        Arc::new(move |asked: Value| {
+            let (controller, handle) = (Arc::clone(&controller), handle.clone());
+            Box::pin(async move {
+                let session = controller
+                    .callbacks(&handle)
+                    .ok_or_else(|| Fault::missing(format!("There is no callbacks {handle}.")))?;
+                let mut params = match asked {
+                    Value::Object(params) => params,
+                    _ => Map::new(),
+                };
+                params.insert("callbacks".into(), Value::from(handle));
+                session.call("callbacks.call", Value::Object(params)).await
+            })
+        })
+    }
 }
 
 /// A turn, running or ended; it is the session's until the session ends.
 pub struct Turn {
-    how: How,
+    /// Its name, which the cog knows it by too, and the scope it is served in on its target.
+    name: String,
+    /// The cog that runs it.
+    cog: Arc<Node>,
+    /// What starts its cog again for `sessions.migrate`: a turn with a target's.
+    again: Option<Again>,
+    /// What the session sends the turn, in order: a method of the cog's and its params.
+    orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
+    /// Set once the turn has ended.
+    ended: Arc<AtomicBool>,
+    /// Told once the turn is given up on: its end is said without waiting for the cog's.
+    abandoned: Arc<Notify>,
+    /// What it holds while it runs, let go once it has ended.
+    holding: Mutex<Option<Holding>>,
+    /// Set to true once it has ended.
+    over: watch::Sender<bool>,
 }
 
-/// Where a turn runs.
-enum How {
-    /// Here, as a process of its own.
-    Here {
-        /// Its process group, which is its pid.
-        group: i32,
-        input: mpsc::UnboundedSender<Input>,
-        /// The terminal it runs on, if any: what its window is set on.
-        terminal: Option<OwnedFd>,
-        /// Set once the turn's process has been reaped, after which its group is no longer
-        /// its.
-        reaped: Arc<AtomicBool>,
-    },
-    /// Beside a cog, joined to an anchor on its target by an edge kept up while it runs.
-    Cog {
-        cog: Arc<Node>,
-        anchor: Arc<Node>,
-        kept: super::edges::Kept,
-        again: Again,
-        /// What the session sends the turn, in order: a method of the cog's and its params.
-        orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
-    },
+/// The params of a call of the cog's about the turn `turn`: `{turn, sig?}`.
+fn named(turn: &str, sig: Option<i32>) -> Map<String, Value> {
+    let mut params = Map::new();
+    params.insert("turn".into(), Value::from(turn.to_owned()));
+    if let Some(sig) = sig {
+        params.insert("sig".into(), Value::from(sig));
+    }
+    params
+}
+
+/// What a turn holds while it runs: its cog's channel and, with a target, its scope on the
+/// target's anchor and the edge it rides.
+struct Holding {
+    _cog: nodes::Held,
+    _targeted: Option<(Lent, Scoped)>,
 }
 
 impl Turn {
-    /// Ends the turn: `SIGTERM`, then `SIGKILL` after a while, or `SIGKILL` at once; a cog's
-    /// turn by ending its nodes.
+    /// Ends the turn: a plain one is sent `SIGTERM`, then stopped after a while, or stopped at
+    /// once where `now`; one with a target is stopped at once. One the cog does not end in a
+    /// while is given up on.
     pub fn stop(&self, now: bool) {
-        let (group, reaped) = match &self.how {
-            How::Cog {
-                cog, anchor, kept, ..
-            } => {
-                kept.end();
-                cog.end();
-                anchor.end();
-                return;
-            }
-            How::Here { group, reaped, .. } => (Pid::from_raw(*group), reaped),
+        if self.ended.load(Ordering::SeqCst) {
+            return;
+        }
+        // Straight to the cog, not after what the session sent before: a turn stuck taking
+        // that is stopped all the same.
+        let cog = Arc::clone(&self.cog);
+        let tell = move |method: &'static str, params: Map<String, Value>| {
+            let cog = Arc::clone(&cog);
+            tokio::spawn(async move {
+                if let Err(fault) = cog.call(method, Value::Object(params)).await {
+                    tracing::debug!("cannot tell the cog {method}: {}", fault.message);
+                }
+            });
         };
-        if reaped.load(Ordering::SeqCst) {
-            return;
+        let gently = !now && self.again.is_none();
+        if gently {
+            tell("turn.signal", named(&self.name, Some(libc::SIGTERM)));
+        } else {
+            tell("turn.stop", named(&self.name, None));
         }
-        if now {
-            let _ = killpg(group, Signal::SIGKILL);
-            return;
-        }
-        let _ = killpg(group, Signal::SIGTERM);
-        let reaped = Arc::clone(reaped);
-        std::thread::spawn(move || {
-            std::thread::sleep(STOPPING);
-            if !reaped.load(Ordering::SeqCst) {
-                let _ = killpg(group, Signal::SIGKILL);
+        let (ended, abandoned) = (Arc::clone(&self.ended), Arc::clone(&self.abandoned));
+        let name = self.name.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(STOPPING).await;
+            if gently && !ended.load(Ordering::SeqCst) {
+                tell("turn.stop", named(&name, None));
+                tokio::time::sleep(STOPPING).await;
+            }
+            if !ended.load(Ordering::SeqCst) {
+                abandoned.notify_one();
             }
         });
     }
+
+    /// Lets go of what it holds.
+    fn release(&self) {
+        self.cog.unanswering(&self.name);
+        self.cog.forget(&format!("turn:{}", self.name));
+        let held = locked(&self.holding).take();
+        drop(held);
+        let _ = self.over.send(true);
+    }
 }
 
-/// What starts a turn's cog again, for `sessions.migrate`: its harness machine, its command
-/// line there (`cog --control stdio <options> -- <argv>`), and whether the turn has ended.
+/// What starts a turn's cog again, for `sessions.migrate`: its harness machine, its options
+/// and its program.
 struct Again {
     harness: Target,
-    line: Vec<OsString>,
-    ended: Arc<AtomicBool>,
-}
-
-/// What starts one program: its command line.
-struct Line {
-    argv: Vec<OsString>,
+    options: Map<String, Value>,
+    argv: Vec<String>,
 }
 
 /// `fence.able {policy?, sandbox?}`: what this machine can fence.
@@ -140,82 +243,193 @@ pub async fn able(p: &Params) -> Result<Value, Fault> {
     .await
 }
 
-/// `turns.start {cog?, argv, cwd?, env?, cred?, fence?, tty?, winsize?}` -> `{turn, sub}`.
+/// `turns.start {cog?, argv, cwd?, env?, cred?, fence?, tty?, winsize?}` -> `{turn, sub, pid?}`.
 pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&[
-        "cog", "argv", "cwd", "env", "cred", "fence", "tty", "winsize",
+        "cog",
+        "argv",
+        "cwd",
+        "env",
+        "cred",
+        "fence",
+        "tty",
+        "winsize",
+        "callbacks",
+        "clis",
+        "preload",
     ])?;
-    let tty = p.opt_bool("tty")?.unwrap_or(false);
-    let winsize = winsize(p)?;
-    // A cog of no options is no cog: the program runs here, under `cred` and `fence` alone.
-    if let Some(cog) = p.opt_object("cog")?.filter(|cog| !cog.is_empty()) {
-        return start_cog(session, p, cog, tty, winsize).await;
+    let called = Called::of(session, p)?;
+    let argv = p.texts("argv")?;
+    if argv.is_empty() {
+        return Err(Fault::params("turns.start needs a program in argv."));
     }
-    let line = planned(p).await?;
-    let (mut child, terminal) = if tty {
-        let (child, master) = on_terminal(&line, p, winsize)?;
-        (child, Some(master))
-    } else {
-        (spawned(&line, p, true)?, None)
+    let tty = p.opt_bool("tty")?.unwrap_or(false);
+    let window = winsize(p)?;
+    let mut asked = Map::new();
+    if tty {
+        asked.insert("tty".into(), Value::Bool(true));
+        asked.insert("winsize".into(), json!([window.ws_row, window.ws_col]));
+    }
+    asked.insert("argv".into(), json!(argv));
+    // A cog of no options is a plain turn: the program runs here, under `cred` and `fence`.
+    let Some(cog) = p.opt_object("cog")?.filter(|cog| !cog.is_empty()) else {
+        let held = held(p)?;
+        let mut options = Map::new();
+        options.insert("plain".into(), Value::Bool(true));
+        if let Some(policy) = held.policy {
+            options.insert("fence".into(), policy);
+        }
+        if let Some(sandbox) = held.sandbox {
+            options.insert("sandbox".into(), Value::from(sandbox));
+        }
+        merge(&mut options, "map", held.maps);
+        merge(&mut options, "redirect", held.keeps);
+        if let Some(called) = &called {
+            called.give(&mut options);
+        }
+        asked.insert("options".into(), Value::Object(options));
+        here(p, &mut asked)?;
+        let local = Target::parse("local").map_err(Fault::internal)?;
+        let cog = attached(session, &local).await?;
+        let turn = session.controller.next("turn");
+        return begun(session, turn, cog, None, None, asked, called).await;
     };
-    let group = child.id().map_or(0, |pid| pid as i32);
+    start_cog(session, p, cog, argv, asked, called).await
+}
+
+/// The call's `cwd` and `env`, or this controller's own, as a turn on this machine is given
+/// them.
+fn here(p: &Params, asked: &mut Map<String, Value>) -> Result<(), Fault> {
+    let cwd = match p.opt_text("cwd")? {
+        Some(cwd) => std::path::absolute(&cwd)
+            .map(|cwd| cwd.to_string_lossy().into_owned())
+            .map_err(Fault::internal)?,
+        None => std::env::current_dir()
+            .map(|cwd| cwd.to_string_lossy().into_owned())
+            .map_err(Fault::internal)?,
+    };
+    let env: Map<String, Value> = match p.opt_env("env")? {
+        Some(env) => env
+            .into_iter()
+            .map(|(name, value)| (name, Value::from(value)))
+            .collect(),
+        // Byte for byte, as a path is carried: what is not UTF-8 stood in for.
+        None => std::env::vars_os()
+            .map(|(name, value)| {
+                (
+                    crate::proto::json::from_os(&name),
+                    Value::from(crate::proto::json::from_os(&value)),
+                )
+            })
+            .collect(),
+    };
+    asked.insert("cwd".into(), Value::from(cwd));
+    asked.insert("env".into(), Value::Object(env));
+    Ok(())
+}
+
+/// The channel to the shared cog of `harness`, lent for a turn.
+async fn attached(session: &Arc<Session>, harness: &Target) -> Result<nodes::Held, Fault> {
     let controller = &session.controller;
-    let (turn, sub) = (controller.next("turn"), controller.next("sub"));
-    let (input, inputs) = mpsc::unbounded_channel();
-    let reaped = Arc::new(AtomicBool::new(false));
-    let mut pumps = Vec::new();
-    let resizing = match terminal {
-        Some(master) => {
-            let reading = master.try_clone().map_err(Fault::internal)?;
-            let writing = master.try_clone().map_err(Fault::internal)?;
-            tokio::spawn(feed(tokio::fs::File::from_std(File::from(writing)), inputs));
-            pumps.push(pump(
-                Arc::clone(session),
-                sub.clone(),
-                1,
-                tokio::fs::File::from_std(File::from(reading)),
-            ));
-            Some(master)
-        }
-        None => {
-            if let Some(stdin) = child.stdin.take() {
-                tokio::spawn(feed(stdin, inputs));
-            }
-            if let Some(out) = child.stdout.take() {
-                pumps.push(pump(Arc::clone(session), sub.clone(), 1, out));
-            }
-            if let Some(err) = child.stderr.take() {
-                pumps.push(pump(Arc::clone(session), sub.clone(), 2, err));
-            }
-            None
+    controller
+        .pool
+        .attach(Kind::Cog, harness, controller.ice_servers())
+        .await
+        .map_err(|fault| {
+            Fault::unreachable(format!("The cog cannot be started: {}", fault.message))
+        })
+}
+
+/// Asks the cog on `cog` for the turn `turn` that `asked` says, and holds it as the session's;
+/// `targeted` is what a turn with a target holds beside it, let go with it if the cog refuses;
+/// `called`, where its callbacks are called.
+async fn begun(
+    session: &Arc<Session>,
+    turn: String,
+    cog: nodes::Held,
+    targeted: Option<(Lent, Scoped)>,
+    again: Option<Again>,
+    mut asked: Map<String, Value>,
+    called: Option<Called>,
+) -> Result<Value, Fault> {
+    let controller = &session.controller;
+    let sub = controller.next("sub");
+    asked.insert("turn".into(), Value::from(turn.clone()));
+    if let Some(called) = called {
+        // Before the turn is asked for: a program may call back as soon as it is forked.
+        cog.answering(&turn, called.callee(Arc::clone(controller)));
+    }
+    let lost = targeted.as_ref().map(|(lent, _)| lent.lost());
+    let heard = cog.listen(&format!("turn:{turn}"));
+    let answer = match cog.call("turn.start", Value::Object(asked)).await {
+        Ok(answer) => answer,
+        Err(fault) => {
+            cog.unanswering(&turn);
+            cog.forget(&format!("turn:{turn}"));
+            return Err(fault);
         }
     };
+    let node = Arc::clone(cog.node());
+    // A pid names a process of this machine only where this machine's cog forked it: the cog
+    // of another machine says one of that machine's, which is said to nobody here.
+    let here = node.local;
+    let (orders, queued) = mpsc::unbounded_channel();
+    tokio::spawn(hand_on(Arc::clone(&node), queued));
+    let ended = Arc::new(AtomicBool::new(false));
     let held = Arc::new(Turn {
-        how: How::Here {
-            group,
-            input,
-            terminal: resizing,
-            reaped: Arc::clone(&reaped),
-        },
+        name: turn.clone(),
+        cog: node,
+        again,
+        orders,
+        ended: Arc::clone(&ended),
+        abandoned: Arc::new(Notify::new()),
+        holding: Mutex::new(Some(Holding {
+            _cog: cog,
+            _targeted: targeted,
+        })),
+        over: watch::channel(false).0,
     });
     locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
     if session.is_closed() {
         // The session ended while the turn was being started: so does the turn.
-        held.stop(false);
+        held.stop(true);
     }
-    let (session, told) = (Arc::clone(session), sub.clone());
-    tokio::spawn(async move {
-        let status = child.wait().await;
-        reaped.store(true, Ordering::SeqCst);
-        // What it wrote is sent before its end, however long a pipe it left behind holds on.
-        for one in pumps {
-            let _ = tokio::time::timeout(STOPPING, one).await;
+    if let Some(lost) = lost {
+        tokio::spawn(lost_with(Arc::downgrade(&held), lost));
+    }
+    tokio::spawn(relayed(
+        Arc::clone(session),
+        held,
+        heard,
+        sub.clone(),
+        ended,
+    ));
+    let mut said = json!({"turn": turn, "sub": sub});
+    if here && let Some(pid) = answer.get("pid").filter(|pid| pid.is_i64()) {
+        said["pid"] = pid.clone();
+    }
+    Ok(said)
+}
+
+/// Ends the turn at once, as its cog's ending would, once the edge it rides is lost.
+async fn lost_with(turn: std::sync::Weak<Turn>, mut lost: watch::Receiver<bool>) {
+    let Some(mut over) = turn.upgrade().map(|turn| turn.over.subscribe()) else {
+        return;
+    };
+    loop {
+        if *lost.borrow_and_update() {
+            break;
         }
-        let mut said = ended(status);
-        said.insert("sub".into(), Value::from(told));
-        session.notify("turns.exited", Value::Object(said));
-    });
-    Ok(serde_json::json!({"turn": turn, "sub": sub, "pid": group}))
+        tokio::select! {
+            changed = lost.changed() => if changed.is_err() { return },
+            _ = over.changed() => return,
+        }
+    }
+    if let Some(turn) = turn.upgrade() {
+        tracing::warn!("turn {}: its target edge is lost", turn.name);
+        turn.stop(true);
+        turn.abandoned.notify_one();
+    }
 }
 
 /// `winsize`, `[rows, cols]`, 24 by 80 where absent.
@@ -254,80 +468,32 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
         .get(&name)
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))?;
-    if let How::Cog { orders, .. } = &turn.how {
-        let mut params = p.without(&["turn"]);
-        match p.method.as_str() {
-            "turns.stdin" => {
-                p.only(&["turn", "data", "eof"])?;
-                p.opt_bytes("data")?;
-                p.opt_bool("eof")?;
-            }
-            "turns.signal" => {
-                p.only(&["turn", "sig"])?;
-                params.insert("sig".into(), Value::from(p.signal("sig")?));
-            }
-            _ => {
-                p.only(&["turn", "rows", "cols"])?;
-                for dim in ["rows", "cols"] {
-                    u16::try_from(p.int(dim)?).map_err(|_| {
-                        Fault::params(format!("turns.resize takes {dim} as a size."))
-                    })?;
-                }
-            }
-        }
-        let method = p.method.replacen("turns.", "turn.", 1);
-        let _ = orders.send((method, params));
-        return Ok(Value::Object(Map::new()));
-    }
-    let How::Here {
-        group,
-        input,
-        terminal,
-        reaped,
-    } = &turn.how
-    else {
-        return Ok(Value::Object(Map::new()));
-    };
-    let running = !reaped.load(Ordering::SeqCst);
+    let mut params = p.without(&["turn"]);
     match p.method.as_str() {
         "turns.stdin" => {
             p.only(&["turn", "data", "eof"])?;
-            let data = p.opt_bytes("data")?.unwrap_or_default();
-            if !data.is_empty() {
-                let _ = input.send(Input::Data(data));
-            }
-            if p.opt_bool("eof")?.unwrap_or(false) {
-                let _ = input.send(Input::Eof);
-            }
+            p.opt_bytes("data")?;
+            p.opt_bool("eof")?;
         }
         "turns.signal" => {
             p.only(&["turn", "sig"])?;
-            let signal = Signal::try_from(p.signal("sig")?)
+            let sig = p.signal("sig")?;
+            Signal::try_from(sig)
                 .map_err(|_| Fault::params("turns.signal takes sig as a signal."))?;
-            if running {
-                let _ = killpg(Pid::from_raw(*group), signal);
-            }
+            params.insert("sig".into(), Value::from(sig));
         }
         _ => {
             p.only(&["turn", "rows", "cols"])?;
-            let dim = |name: &str| {
-                u16::try_from(p.int(name)?)
-                    .map_err(|_| Fault::params(format!("turns.resize takes {name} as a size.")))
-            };
-            let window = libc::winsize {
-                ws_row: dim("rows")?,
-                ws_col: dim("cols")?,
-                ws_xpixel: 0,
-                ws_ypixel: 0,
-            };
-            // A turn on pipes has no window: it is nothing to it.
-            if let Some(master) = terminal
-                && running
-            {
-                // SAFETY: TIOCSWINSZ reads one winsize from a valid pointer.
-                unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &window) };
+            for dim in ["rows", "cols"] {
+                u16::try_from(p.int(dim)?)
+                    .map_err(|_| Fault::params(format!("turns.resize takes {dim} as a size.")))?;
             }
         }
+    }
+    if !turn.ended.load(Ordering::SeqCst) {
+        params.insert("turn".into(), Value::from(turn.name.clone()));
+        let method = p.method.replacen("turns.", "turn.", 1);
+        let _ = turn.orders.send((method, params));
     }
     Ok(Value::Object(Map::new()))
 }
@@ -337,7 +503,7 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["argv", "cred", "fence", "cwd", "env", "input", "timeout"])?;
     let input = p.opt_bytes("input")?;
     let timeout = p.opt_seconds("timeout")?;
-    let line = planned(p).await?;
+    let line = planned(p)?;
     let mut child = spawned(&line, p, input.is_some())?;
     let raw = child.id().map_or(0, |pid| pid as i32);
     let group = Pid::from_raw(raw);
@@ -370,9 +536,7 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     };
     locked(&session.procs).remove(&raw);
     let Some((out, err, status)) = done else {
-        return Ok(
-            serde_json::json!({"signal": Signal::SIGKILL as i32, "stdout": "", "stderr": ""}),
-        );
+        return Ok(json!({"signal": Signal::SIGKILL as i32, "stdout": "", "stderr": ""}));
     };
     let (Some(out), Some(err)) = (out, err) else {
         return Err(Fault::new(
@@ -411,95 +575,89 @@ fn ended(status: std::io::Result<ExitStatus>) -> Map<String, Value> {
             _ => said.insert("exit_code".into(), Value::from(crate::exit::FAILED)),
         },
         Err(e) => {
-            tracing::warn!("cannot wait for a turn: {e}");
+            tracing::warn!("cannot wait for a program: {e}");
             said.insert("exit_code".into(), Value::from(crate::exit::FAILED))
         }
     };
     said
 }
 
-/// Reads one of a turn's streams to its end, a notification per piece.
-fn pump(
-    session: Arc<Session>,
-    sub: String,
-    stream: u8,
-    mut from: impl AsyncRead + Unpin + Send + 'static,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut buffer = vec![0u8; CHUNK];
-        loop {
-            // A terminal whose last writer is gone reads as an error on Linux: its end.
-            match from.read(&mut buffer).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => session.notify(
-                    "turns.output",
-                    serde_json::json!({"sub": sub, "stream": stream, "data": b64(&buffer[..n])}),
-                ),
-            }
-        }
-    })
-}
-
-/// Hands a turn what it is sent, in order, until it is sent its end.
-async fn feed(mut to: impl AsyncWrite + Unpin, mut inputs: mpsc::UnboundedReceiver<Input>) {
-    while let Some(input) = inputs.recv().await {
-        match input {
-            Input::Data(data) => {
-                if to.write_all(&data).await.is_err() || to.flush().await.is_err() {
-                    break;
-                }
-            }
-            Input::Eof => break,
-        }
-    }
-}
-
 /// This program, as it runs here.
 fn me() -> Result<OsString, Fault> {
-    std::env::current_exe()
+    crate::transport::ship::my_path()
         .map(OsString::from)
         .map_err(|e| Fault::internal(format!("cannot find this program: {e}")))
 }
 
-/// What a call's `fence` and `cred` hold a program in, outermost first: `coganchor internal
-/// fence ... --` where `fence` is given, then `coganchor internal cred ... --` where `cred` is.
-fn wrappers(p: &Params) -> Result<Vec<OsString>, Fault> {
-    let cred = p.opt_object("cred")?;
-    let fence = p.opt_object("fence")?;
-    let mut wrappers: Vec<OsString> = Vec::new();
-    if let Some(fence) = &fence {
+/// This program, and how it runs `ssh`: the start of a plain cog's command line here.
+fn cog_here() -> Result<Vec<OsString>, Fault> {
+    let mut line = vec![me()?];
+    if !crate::transport::road::shared() {
+        line.push("--no-ssh-reuse".into());
+    }
+    Ok(line)
+}
+
+/// What a call's `fence` and `cred` hold a program to.
+#[derive(Default)]
+struct Held {
+    /// `fence.policy`.
+    policy: Option<Value>,
+    /// `fence.sandbox`.
+    sandbox: Option<String>,
+    /// `cred.map`, each `FROM=TO`.
+    maps: Vec<String>,
+    /// `cred.keep`, each `FROM=TO`.
+    keeps: Vec<String>,
+}
+
+impl Held {
+    fn is_empty(&self) -> bool {
+        self.policy.is_none() && self.maps.is_empty() && self.keeps.is_empty()
+    }
+}
+
+/// A call's `fence`, `{policy, sandbox?}`, and `cred`, `{map, keep}`.
+fn held(p: &Params) -> Result<Held, Fault> {
+    let mut held = Held::default();
+    if let Some(fence) = p.opt_object("fence")? {
         let wrong = || Fault::params(format!("{} takes fence as {{policy, sandbox}}.", p.method));
-        let policy = match fence.get("policy") {
-            Some(policy @ Value::Object(_)) => policy.to_string(),
-            _ => return Err(wrong()),
-        };
-        wrappers.push(me()?);
-        wrappers.extend(["internal", "fence"].map(OsString::from));
-        wrappers.push(format!("--policy={policy}").into());
-        match fence.get("sandbox") {
-            None | Some(Value::Null) => {}
-            Some(Value::String(sandbox)) => wrappers.push(format!("--sandbox={sandbox}").into()),
-            Some(_) => return Err(wrong()),
-        }
         if fence.keys().any(|key| key != "policy" && key != "sandbox") {
             return Err(wrong());
         }
-        wrappers.push("--".into());
-    }
-    if let Some(cred) = &cred {
-        let swaps = swaps(&p.method, cred)?;
-        if !swaps.is_empty() {
-            wrappers.push(me()?);
-            wrappers.extend(["internal", "cred"].map(OsString::from));
-            wrappers.extend(swaps.into_iter().map(OsString::from));
-            wrappers.push("--".into());
+        match fence.get("policy") {
+            Some(policy @ Value::Object(_)) => held.policy = Some(policy.clone()),
+            _ => return Err(wrong()),
+        }
+        match fence.get("sandbox") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(sandbox)) => held.sandbox = Some(sandbox.clone()),
+            Some(_) => return Err(wrong()),
         }
     }
-    Ok(wrappers)
+    if let Some(cred) = p.opt_object("cred")? {
+        (held.maps, held.keeps) = swaps(&p.method, &cred)?;
+    }
+    Ok(held)
 }
 
-/// The command line a call's `argv`, `cred` and `fence` say to run here.
-async fn planned(p: &Params) -> Result<Line, Fault> {
+/// Adds `items` to the option `key` of `options`, after what it says already.
+fn merge(options: &mut Map<String, Value>, key: &str, items: Vec<String>) {
+    if items.is_empty() {
+        return;
+    }
+    let mut all: Vec<Value> = match options.remove(key) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(said)) => said,
+        Some(one) => vec![one],
+    };
+    all.extend(items.into_iter().map(Value::from));
+    options.insert(key.into(), Value::Array(all));
+}
+
+/// The command line a call's `argv`, `cred` and `fence` say to run here: the program under a
+/// plain cog of its own, or the program itself where nothing holds it.
+fn planned(p: &Params) -> Result<Vec<OsString>, Fault> {
     let argv = p.texts("argv")?;
     if argv.is_empty() {
         return Err(Fault::params(format!(
@@ -507,31 +665,83 @@ async fn planned(p: &Params) -> Result<Line, Fault> {
             p.method
         )));
     }
-    let mut line = wrappers(p)?;
+    let held = held(p)?;
+    // A plain cog that holds its program to nothing is the program itself, which spawning it
+    // directly says without a process in between: one that is not there is refused now.
+    let mut line = Vec::new();
+    if !held.is_empty() {
+        line = cog_here()?;
+        line.extend(["cog", "--plain"].map(OsString::from));
+        if let Some(policy) = &held.policy {
+            line.push(format!("--fence={policy}").into());
+        }
+        if let Some(sandbox) = &held.sandbox {
+            line.push(format!("--sandbox={sandbox}").into());
+        }
+        line.extend(held.maps.iter().map(|map| format!("--map={map}").into()));
+        line.extend(
+            held.keeps
+                .iter()
+                .map(|keep| format!("--redirect={keep}").into()),
+        );
+        line.push("--".into());
+    }
     line.extend(argv.into_iter().map(OsString::from));
-    Ok(Line { argv: line })
+    Ok(line)
 }
 
-/// A turn beside a cog: an anchor on the cog's target serving its workspace, the cog
-/// on its harness machine, the edge between them up, and then the cog's `turn.start`.
+/// A turn beside a cog: an anchor on the cog's target serving its workspace, a channel to the
+/// cog of its harness machine, the edge between them up, and then the cog's `turn.start`.
 async fn start_cog(
     session: &Arc<Session>,
     p: &Params,
     cog: Map<String, Value>,
-    tty: bool,
-    window: libc::winsize,
+    argv: Vec<String>,
+    mut asked: Map<String, Value>,
+    called: Option<Called>,
 ) -> Result<Value, Fault> {
-    let argv = p.texts("argv")?;
-    if argv.is_empty() {
-        return Err(Fault::params("turns.start needs a program in argv."));
-    }
-    let mut options = Options::of(&p.method, &cog)?;
+    let mut options = cog.clone();
+    let mut written = crate::cog::options::written(&p.method, "cog", &cog, &THE_CONTROLLERS)
+        .map_err(Fault::params)?;
+    options.remove("token");
+    options.remove("harness");
     let spelled = cog
         .get("target")
         .and_then(Value::as_str)
         .unwrap_or("local")
         .to_owned();
     let target = Target::parse(&spelled).map_err(Fault::refused)?;
+    let harness = match written.harness.as_deref() {
+        None | Some("local") => "local".to_owned(),
+        Some("same") => spelled.clone(),
+        Some(other) => other.to_owned(),
+    };
+    let harnessed = Target::parse(&harness).map_err(Fault::refused)?;
+    let local = harnessed.scheme == "local";
+    // The call's fence and cred are the cog's own: what it holds its agent to, and the paths
+    // it answers. A cog's fence is said once.
+    let held = held(p)?;
+    if let Some(policy) = held.policy {
+        if cog.contains_key("fence") {
+            return Err(Fault::params(
+                "turns.start takes a cog's fence once: in cog or beside it.",
+            ));
+        }
+        if held.sandbox.as_deref() == Some("bwrap") {
+            return Err(Fault::refused(
+                "A cog walls its agent with Landlock, never with bwrap.",
+            ));
+        }
+        options.insert("fence".into(), policy);
+    }
+    if !(held.maps.is_empty() && held.keeps.is_empty()) && !local {
+        return Err(Fault::refused(
+            "A turn whose harness is another machine takes no cred: its credentials are \
+             answered on this machine.",
+        ));
+    }
+    merge(&mut options, "map", held.maps);
+    merge(&mut options, "redirect", held.keeps);
     if !cog.contains_key("workspace") {
         // As the cog would take it: where it starts.
         let here = match p.opt_text("cwd")? {
@@ -540,164 +750,71 @@ async fn start_cog(
                 .map(|cwd| cwd.to_string_lossy().into_owned())
                 .map_err(Fault::internal)?,
         };
-        options.written.push(format!("--workspace={here}"));
+        options.insert("workspace".into(), Value::from(here));
     }
     // The settings the cog will read, read here first: what it is refused with is refused
     // now, and its workspace is what the anchor serves.
-    let mut line: Vec<String> = ["coganchor", "cog", "--control", "stdio"]
-        .map(str::to_owned)
-        .to_vec();
-    line.extend(options.written.iter().cloned());
-    line.push("--".into());
-    line.extend(argv.iter().cloned());
-    let settled = <crate::cli::Cli as clap::Parser>::try_parse_from(&line)
-        .map_err(|e| Fault::refused(e.render().to_string().trim().to_owned()))
-        .and_then(|cli| match cli.mode {
-            crate::cli::Mode::Cog(args) => AnchorConfig::from_args(&args).map_err(Fault::refused),
-            _ => Err(Fault::internal("not a cog")),
-        })?;
+    let words = crate::cog::options::written(&p.method, "cog", &options, &THE_CONTROLLERS)
+        .map_err(Fault::params)?
+        .words;
+    let argv_os: Vec<OsString> = argv.iter().map(OsString::from).collect();
+    let settled = crate::cog::options::parsed(&words, &argv_os)
+        .map_err(Fault::refused)
+        .and_then(|args| AnchorConfig::from_args(&args).map_err(Fault::refused))?;
     let export = settled.export();
     let (virtual_path, real) = export
         .split_once(':')
         .map_or((export.as_str(), export.as_str()), |(v, r)| (v, r));
-    let exports = vec![serde_json::json!({"virtual": virtual_path, "real": real})];
-    let harness = match options.harness.as_deref() {
-        None | Some("local") => "local".to_owned(),
-        Some("same") => spelled.clone(),
-        Some(other) => other.to_owned(),
-    };
-    let harnessed = Target::parse(&harness).map_err(Fault::refused)?;
-    let ice = session.controller.ice_servers().to_vec();
-    let anchor = super::nodes::start_anchor(&target, exports, options.token.take(), &ice).await?;
-    let mut inner: Vec<OsString> = ["cog", "--control", "stdio"].map(OsString::from).to_vec();
-    inner.extend(options.written.iter().map(OsString::from));
-    inner.push("--".into());
-    inner.extend(argv.iter().map(OsString::from));
-    let again = Again {
-        harness: harnessed.clone(),
-        line: inner.clone(),
-        ended: Arc::new(AtomicBool::new(false)),
-    };
-    let ended = Arc::clone(&again.ended);
-    let local = harnessed.scheme == "local";
-    let reach = if local {
-        let wrappers = wrappers(p)?;
-        let mut whole = wrappers;
-        whole.push(me()?);
-        if !crate::transport::road::shared() {
-            whole.push("--no-ssh-reuse".into());
-        }
-        whole.extend(inner);
-        Reach::Started {
-            argv: whole,
-            cwd: p.opt_text("cwd")?,
-            env: p.opt_env("env")?,
-        }
-    } else {
-        if p.get("cred").is_some() || p.get("fence").is_some() {
-            anchor.end();
-            return Err(Fault::refused(
-                "A turn whose harness is another machine takes its fence in cog and no cred.",
-            ));
-        }
-        Reach::Started {
-            argv: super::nodes::line(&harnessed, inner).await?,
-            cwd: None,
-            env: None,
-        }
-    };
-    let opened = Node::open(harnessed.describe(), local, reach).await;
-    let cog_node = match opened {
-        Ok(node) => node,
-        Err(fault) => {
-            anchor.end();
-            return Err(Fault::unreachable(format!(
-                "The cog cannot be started: {}",
-                fault.message
-            )));
-        }
-    };
-    let edge = session.controller.next("edge");
-    let joined = async {
-        let mut said = Map::new();
-        said.insert("target_edge".into(), Value::from(edge.clone()));
-        said.insert("ice_servers".into(), serde_json::json!(ice));
-        cog_node.configure(Some("cog"), said).await?;
-        super::edges::join(&cog_node, &anchor, &edge, &spelled, &ice, 0).await
-    };
-    let joined = match joined.await {
-        Ok(joined) => joined,
-        Err(fault) => {
-            cog_node.end();
-            anchor.end();
-            return Err(fault);
-        }
-    };
-    // A target edge that cannot be brought up again ends the turn, as its cog ending would.
-    let kept = {
-        let cog = Arc::downgrade(&cog_node);
-        super::edges::keep(
-            Arc::clone(&cog_node),
-            Arc::clone(&anchor),
-            edge.clone(),
-            spelled.clone(),
-            ice.clone(),
-            joined,
-            move |fault| {
-                tracing::warn!("{}", fault.message);
-                if let Some(cog) = cog.upgrade() {
-                    cog.end();
-                }
-            },
-        )
-    };
-    let heard = cog_node.listen("turn");
-    let mut asked = Map::new();
-    if tty {
-        asked.insert("tty".into(), Value::Bool(true));
-        asked.insert(
-            "winsize".into(),
-            serde_json::json!([window.ws_row, window.ws_col]),
-        );
-    }
-    if let Err(fault) = cog_node.call("turn.start", Value::Object(asked)).await {
-        kept.end();
-        cog_node.end();
-        anchor.end();
-        return Err(fault);
+    let mut exports = vec![json!({"virtual": virtual_path, "real": real})];
+    if local {
+        here(p, &mut asked)?;
     }
     let controller = &session.controller;
-    let (turn, sub) = (controller.next("turn"), controller.next("sub"));
-    let (orders, queued) = mpsc::unbounded_channel();
-    tokio::spawn(hand_on(Arc::clone(&cog_node), queued));
-    let held = Arc::new(Turn {
-        how: How::Cog {
-            cog: Arc::clone(&cog_node),
-            anchor: Arc::clone(&anchor),
-            kept,
-            again,
-            orders,
-        },
-    });
-    locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
-    if session.is_closed() {
-        held.stop(true);
+    let ice = controller.ice_servers().to_vec();
+    let turn = controller.next("turn");
+    if target.scheme == "tcp" {
+        // An anchor listening at a tcp:// target serves its own.
+        exports.clear();
     }
-    tokio::spawn(relayed(
-        Arc::clone(session),
-        held,
-        heard,
-        sub.clone(),
-        ended,
-    ));
-    let mut answer = serde_json::json!({"turn": turn, "sub": sub});
-    if let Some(pid) = cog_node.pid() {
-        answer["pid"] = Value::from(pid);
+    let anchor =
+        super::nodes::anchor(&controller.pool, &target, written.token.take(), &ice).await?;
+    let scoped = Scoped::open(anchor, turn.clone(), exports).await?;
+    let cog_node = attached(session, &harnessed).await?;
+    let lent = controller
+        .edges
+        .lend(
+            &cog_node,
+            scoped.anchor(),
+            || controller.next("edge"),
+            &spelled,
+            &ice,
+        )
+        .await?;
+    let mut given = options.clone();
+    if let Some(called) = &called {
+        called.give(&mut given);
     }
-    Ok(answer)
+    asked.insert("options".into(), Value::Object(given));
+    asked.insert("target_edge".into(), Value::from(lent.name().to_owned()));
+    asked.insert("scope".into(), Value::from(turn.clone()));
+    let again = Again {
+        harness: harnessed,
+        options,
+        argv,
+    };
+    begun(
+        session,
+        turn,
+        cog_node,
+        Some((lent, scoped)),
+        Some(again),
+        asked,
+        called,
+    )
+    .await
 }
 
-/// Hands on what the session sends a cog's turn, one call after another.
+/// Hands on what the session sends a turn, one call after another.
 async fn hand_on(
     cog: Arc<Node>,
     mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>,
@@ -710,7 +827,7 @@ async fn hand_on(
 }
 
 /// Sends the session what the cog says of its turn, as `turns.output` and, last,
-/// `turns.exited`; then ends the turn's nodes.
+/// `turns.exited`; then lets go of what the turn holds.
 async fn relayed(
     session: Arc<Session>,
     turn: Arc<Turn>,
@@ -719,11 +836,17 @@ async fn relayed(
     ended: Arc<AtomicBool>,
 ) {
     let mut exited = None;
-    while let Some((method, params)) = heard.recv().await {
+    loop {
+        let heard = tokio::select! {
+            heard = heard.recv() => heard,
+            () = turn.abandoned.notified() => None,
+        };
+        let Some((method, params)) = heard else { break };
         let mut said = match params {
             Value::Object(said) => said,
             _ => Map::new(),
         };
+        said.remove("turn");
         said.insert("sub".into(), Value::from(sub.clone()));
         match method.as_str() {
             "turn.output" => session.notify("turns.output", Value::Object(said)),
@@ -742,12 +865,13 @@ async fn relayed(
     });
     ended.store(true, Ordering::SeqCst);
     session.notify("turns.exited", Value::Object(said));
-    turn.stop(false);
+    turn.release();
 }
 
-/// `sessions.migrate {turn, to_harness}` -> `{files}`: the state the turn's cog kept
-/// on its harness machine, copied to `to_harness` by a cog started there, over an edge to the
-/// turn's cog started again; both started with the turn's own options.
+/// `sessions.migrate {turn, to_harness}` -> `{files}`: the state the turn's cog kept on its
+/// harness machine, copied to `to_harness` by the cog there, over the edge between the two
+/// cogs' channels, in a scope of the call's own; both told the turn's own options. Where the
+/// two are one cog, the copy is made over a channel to it of the call's own.
 pub async fn migrate(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["turn", "to_harness"])?;
     let name = p.text("turn")?;
@@ -757,82 +881,64 @@ pub async fn migrate(session: &Arc<Session>, p: &Params) -> Result<Value, Fault>
         .get(&name)
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))?;
-    let again = match &turn.how {
-        How::Cog { again, .. } => again,
-        How::Here { reaped, .. } => {
-            if !reaped.load(Ordering::SeqCst) {
-                return Err(Fault::new(409, format!("The turn {name} still runs.")));
-            }
-            // A program of this machine alone keeps no state of a cog's.
-            return Ok(serde_json::json!({"files": 0}));
-        }
-    };
-    if !again.ended.load(Ordering::SeqCst) {
+    if !turn.ended.load(Ordering::SeqCst) {
         return Err(Fault::new(409, format!("The turn {name} still runs.")));
     }
-    let ice = session.controller.ice_servers().to_vec();
-    let started = |harness: Target| {
-        let line = again.line.clone();
-        let ice = ice.clone();
-        async move {
-            let local = harness.scheme == "local";
-            let argv = super::nodes::line(&harness, line).await?;
-            let node = Node::open(
-                harness.describe(),
-                local,
-                Reach::Started {
-                    argv,
-                    cwd: None,
-                    env: None,
-                },
-            )
-            .await?;
-            let mut said = Map::new();
-            said.insert("ice_servers".into(), serde_json::json!(ice));
-            node.configure(Some("cog"), said).await?;
-            Ok::<_, Fault>(node)
-        }
+    let Some(again) = &turn.again else {
+        // A program of this machine alone keeps no state of a cog's.
+        return Ok(json!({"files": 0}));
     };
-    let unreachable =
-        |fault: Fault| Fault::unreachable(format!("The cog cannot be started: {}", fault.message));
-    let from = started(again.harness.clone()).await.map_err(unreachable)?;
-    let into = match started(to).await {
-        Ok(node) => node,
-        Err(fault) => {
-            from.end();
-            return Err(unreachable(fault));
-        }
-    };
-    let edge = session.controller.next("edge");
+    let options = Value::Object(again.options.clone());
+    // Settled as the turn's were, so that the state it names is the turn's.
+    let argv: Vec<OsString> = again.argv.iter().map(OsString::from).collect();
+    crate::cog::options::of("turn.start", &again.options, &argv).map_err(Fault::refused)?;
+    let controller = &session.controller;
+    let ice = controller.ice_servers().to_vec();
+    let from = attached(session, &again.harness).await?;
+    let scope = controller.next("state");
+    from.call(
+        "state.offer",
+        json!({"scope": scope, "options": options.clone()}),
+    )
+    .await?;
     let copied = async {
-        let joined = super::edges::join(&into, &from, &edge, &spelled, &ice, 0).await?;
-        let pulled = into
-            .call("state.pull", serde_json::json!({"edge": edge}))
-            .await;
-        if let Some(relay) = joined.relay {
-            relay.end();
+        let mut into = attached(session, &to).await?;
+        if Arc::ptr_eq(into.node(), from.node()) {
+            into = controller
+                .pool
+                .apart(Kind::Cog, &to, &ice)
+                .await
+                .map_err(|fault| {
+                    Fault::unreachable(format!("The cog cannot be started: {}", fault.message))
+                })?;
         }
-        pulled
+        let lent = controller
+            .edges
+            .lend(&into, &from, || controller.next("edge"), &spelled, &ice)
+            .await?;
+        into.call(
+            "state.pull",
+            json!({"edge": lent.name(), "scope": scope, "options": options}),
+        )
+        .await
     }
     .await;
-    into.end();
-    from.end();
+    let _ = from.call("state.withdraw", json!({"scope": scope})).await;
     let files = copied?
         .get("files")
         .and_then(Value::as_u64)
         .ok_or_else(|| Fault::new(502, "The cog said no files."))?;
-    Ok(serde_json::json!({"files": files}))
+    Ok(json!({"files": files}))
 }
 
-/// `cred`'s `map` and `keep`, as `--map=FROM=TO` and `--keep=FROM=TO`; each pair either
-/// `[FROM, TO]` or `"FROM=TO"`.
-fn swaps(method: &str, cred: &Map<String, Value>) -> Result<Vec<String>, Fault> {
+/// `cred`'s `map` and `keep`, each pair either `[FROM, TO]` or `"FROM=TO"`, as `FROM=TO`.
+fn swaps(method: &str, cred: &Map<String, Value>) -> Result<(Vec<String>, Vec<String>), Fault> {
     let wrong = || {
         Fault::params(format!(
             "{method} takes cred as {{map, keep}} of path pairs."
         ))
     };
-    let mut written = Vec::new();
+    let (mut maps, mut keeps) = (Vec::new(), Vec::new());
     for (key, value) in cred {
         if key != "map" && key != "keep" {
             return Err(wrong());
@@ -846,92 +952,20 @@ fn swaps(method: &str, cred: &Map<String, Value>) -> Result<Vec<String>, Fault> 
                 },
                 _ => return Err(wrong()),
             };
-            written.push(format!("--{key}={spelled}"));
-        }
-    }
-    Ok(written)
-}
-
-/// A cog's options, written out from its JSON object.
-#[derive(Debug)]
-struct Options {
-    written: Vec<String>,
-    token: Option<String>,
-    harness: Option<String>,
-}
-
-impl Options {
-    /// Each key is an option of `coganchor cog` without its `--` (`_` read as `-`): a text or
-    /// a number is `--key=value`, `true` is `--key`, `false` and `null` are left out, an
-    /// array repeats the option once per item (a pair `[A, B]` as `A=B`), and an object is
-    /// its JSON. `token`, the secret of a `tcp://` target, is the controller's to reach it with,
-    /// and `harness` says where the cog is started.
-    fn of(method: &str, cog: &Map<String, Value>) -> Result<Options, Fault> {
-        let wrong = |key: &str| Fault::params(format!("{method} takes cog.{key} as a cog option."));
-        let mut options = Options {
-            written: Vec::new(),
-            token: None,
-            harness: None,
-        };
-        for (key, value) in cog {
-            let key = key.replace('_', "-");
-            let named = key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-                && key
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-            if !named {
-                return Err(wrong(&key));
-            }
-            match key.as_str() {
-                "token" | "harness" => {
-                    let text = match value {
-                        Value::Null => continue,
-                        Value::String(text) => text.clone(),
-                        _ => return Err(wrong(&key)),
-                    };
-                    if key == "token" {
-                        options.token = Some(text);
-                    } else {
-                        options.harness = Some(text);
-                    }
-                    continue;
-                }
-                // The controller's to say, not a turn's.
-                "check" | "control" | "log-level" => return Err(wrong(&key)),
-                _ => {}
-            }
-            let items: Vec<&Value> = match value {
-                Value::Array(items) => items.iter().collect(),
-                one => vec![one],
-            };
-            for item in items {
-                match item {
-                    Value::Null | Value::Bool(false) => {}
-                    Value::Bool(true) => options.written.push(format!("--{key}")),
-                    Value::String(text) => options.written.push(format!("--{key}={text}")),
-                    Value::Number(n) => options.written.push(format!("--{key}={n}")),
-                    Value::Object(_) => options.written.push(format!("--{key}={item}")),
-                    Value::Array(pair) => {
-                        let words: Option<Vec<&str>> = pair.iter().map(Value::as_str).collect();
-                        match words {
-                            Some(words) if !words.is_empty() => {
-                                options.written.push(format!("--{key}={}", words.join("=")));
-                            }
-                            _ => return Err(wrong(&key)),
-                        }
-                    }
-                }
+            if key == "map" {
+                maps.push(spelled);
+            } else {
+                keeps.push(spelled);
             }
         }
-        Ok(options)
     }
+    Ok((maps, keeps))
 }
 
 /// A command for a line, in the call's `cwd` and with its `env` as the whole environment
 /// where given.
-fn command(line: &Line, p: &Params) -> Result<Command, Fault> {
+fn command(line: &[OsString], p: &Params) -> Result<Command, Fault> {
     let (program, args) = line
-        .argv
         .split_first()
         .ok_or_else(|| Fault::params(format!("{} needs argv.", p.method)))?;
     let mut command = Command::new(program);
@@ -946,8 +980,8 @@ fn command(line: &Line, p: &Params) -> Result<Command, Fault> {
 }
 
 /// Why a program could not be started: 409 with its errno.
-fn not_started(line: &Line, error: &std::io::Error) -> Fault {
-    let named = line.argv[0].to_string_lossy();
+fn not_started(line: &[OsString], error: &std::io::Error) -> Fault {
+    let named = line[0].to_string_lossy();
     let mut said = RemoteError::from_io(error, Some(&named));
     if said.strerror.is_empty() {
         said.strerror = error.to_string();
@@ -956,7 +990,7 @@ fn not_started(line: &Line, error: &std::io::Error) -> Fault {
 }
 
 /// Starts a line in a process group of its own, its streams piped (stdin only where `input`).
-fn spawned(line: &Line, p: &Params, input: bool) -> Result<Child, Fault> {
+fn spawned(line: &[OsString], p: &Params, input: bool) -> Result<Child, Fault> {
     let mut command = command(line, p)?;
     command
         .stdin(if input { Stdio::piped() } else { Stdio::null() })
@@ -964,50 +998,6 @@ fn spawned(line: &Line, p: &Params, input: bool) -> Result<Child, Fault> {
         .stderr(Stdio::piped())
         .process_group(0);
     command.spawn().map_err(|e| not_started(line, &e))
-}
-
-/// Starts a line on a new terminal of `window`, as the leader of a session of its own, the
-/// terminal its controlling one; returns it and the terminal's master side.
-fn on_terminal(line: &Line, p: &Params, window: libc::winsize) -> Result<(Child, OwnedFd), Fault> {
-    let size = nix::pty::Winsize {
-        ws_row: window.ws_row,
-        ws_col: window.ws_col,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-    let pty = nix::pty::openpty(Some(&size), None)
-        .map_err(|e| Fault::internal(format!("cannot open a terminal: {e}")))?;
-    for fd in [&pty.master, &pty.slave] {
-        let _ = nix::fcntl::fcntl(
-            fd,
-            nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
-        );
-    }
-    let mut command = command(line, p)?;
-    let stream = |fd: &OwnedFd| {
-        fd.try_clone()
-            .map(Stdio::from)
-            .map_err(|e| Fault::internal(format!("cannot hand the terminal over: {e}")))
-    };
-    command
-        .stdin(stream(&pty.slave)?)
-        .stdout(stream(&pty.slave)?)
-        .stderr(stream(&pty.slave)?);
-    // SAFETY: setsid and ioctl are async-signal-safe.
-    unsafe {
-        command.pre_exec(|| {
-            if libc::setsid() < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let child = command.spawn().map_err(|e| not_started(line, &e));
-    drop(pty.slave);
-    Ok((child?, pty.master))
 }
 
 #[cfg(test)]
@@ -1019,44 +1009,14 @@ mod tests {
     }
 
     #[test]
-    fn a_cog_object_is_written_out_as_its_options() {
-        let options = Options::of(
-            "turns.start",
-            &object(serde_json::json!({
-                "target": "ssh://box",
-                "local-path": ["/a", "/b"],
-                "redirect": [["/x", "/y"]],
-                "force": true,
-                "native": false,
-                "net_allow": "h:1",
-                "fence": {"fs": []},
-                "token": "s3cret",
-                "harness": "local",
-            })),
-        )
-        .unwrap();
-        assert_eq!(
-            options.written,
-            [
-                "--target=ssh://box",
-                "--local-path=/a",
-                "--local-path=/b",
-                "--redirect=/x=/y",
-                "--force",
-                "--net-allow=h:1",
-                "--fence={\"fs\":[]}",
-            ]
-        );
-        assert_eq!(options.token.as_deref(), Some("s3cret"));
-        assert_eq!(options.harness.as_deref(), Some("local"));
-    }
-
-    #[test]
-    fn a_key_that_is_no_option_is_refused() {
-        for key in ["", "-x", "Target", "a b", "check", "control", "log_level"] {
+    fn what_the_controller_says_itself_is_no_turns_option() {
+        for key in THE_CONTROLLERS {
             let mut cog = Map::new();
             cog.insert(key.into(), Value::Bool(true));
-            assert!(Options::of("turns.start", &cog).is_err(), "{key}");
+            assert!(
+                crate::cog::options::written("turns.start", "cog", &cog, &THE_CONTROLLERS).is_err(),
+                "{key}"
+            );
         }
     }
 
@@ -1064,10 +1024,22 @@ mod tests {
     fn cred_takes_pairs_either_way() {
         let said = swaps(
             "turns.start",
-            &object(serde_json::json!({"map": [["/a", "/b"]], "keep": ["/c=/d"]})),
+            &object(json!({"map": [["/a", "/b"]], "keep": ["/c=/d"]})),
         )
         .unwrap();
-        assert_eq!(said, ["--map=/a=/b", "--keep=/c=/d"]);
-        assert!(swaps("turns.start", &object(serde_json::json!({"other": []}))).is_err());
+        assert_eq!(said, (vec!["/a=/b".to_owned()], vec!["/c=/d".to_owned()]));
+        assert!(swaps("turns.start", &object(json!({"other": []}))).is_err());
+    }
+
+    #[test]
+    fn a_turns_cred_is_added_to_what_its_cog_says() {
+        let mut options = object(json!({"redirect": "/x=/y"}));
+        merge(&mut options, "redirect", vec!["/c=/d".into()]);
+        merge(&mut options, "map", vec!["/a=/b".into()]);
+        merge(&mut options, "local-path", Vec::new());
+        assert_eq!(
+            Value::Object(options),
+            json!({"redirect": ["/x=/y", "/c=/d"], "map": ["/a=/b"]})
+        );
     }
 }

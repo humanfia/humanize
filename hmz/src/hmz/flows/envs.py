@@ -2,7 +2,8 @@
 
 An environment is a working directory on a machine: this one, one reached over ssh, a
 container started for it on a docker daemon, a docker swarm or Apple's `container` on this Mac,
-or the node of a job held for it on a Slurm cluster.
+the node of a job held for it on a Slurm cluster, or whatever else an env driver installed
+brings one up on.
 A flow declares the environments it needs as an :class:`EnvCollection`, one role apiece, and
 says what it will do in each by the mixins the role's type carries::
 
@@ -17,12 +18,13 @@ The flow is then handed an environment that can do exactly that and nothing more
 
 Everything here is a protocol for a type checker. What a flow is handed at run time is the
 runtime's own object, shaped however is fastest, and answers to these structurally.
+:class:`EnvDriverKind` is written in :mod:`hmz.model.kinds`, where a frontend names it
+without the flow API, and is the very class found here: a driver's id, which any env driver
+package may have.
 """
 
 from __future__ import annotations
 
-from enum import StrEnum, auto
-from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -34,17 +36,17 @@ from typing import (
     overload,
 )
 
+from hmz.model.kinds import EnvDriverKind
+
 from .collecting import RoleCollection
 from .engine import registered
 
 if TYPE_CHECKING:
     import pathlib
-    from collections.abc import Generator, Iterator, Mapping, Sequence
+    from collections.abc import Generator, Iterator, Sequence
     from types import TracebackType
 
 __all__ = [
-    "ENV_BACKENDS",
-    "ENV_POOL_BACKENDS",
     "AcceleratedEnvMixin",
     "AcceleratedEnvPoolMixin",
     "Acquiring",
@@ -58,9 +60,11 @@ __all__ = [
     "Deriving",
     "DockerEnv",
     "DockerEnvPool",
+    "DriverEnv",
+    "DriverEnvPool",
     "Env",
-    "EnvBackendKind",
     "EnvCollection",
+    "EnvDriverKind",
     "EnvPool",
     "EnvPoolCollection",
     "ExecResult",
@@ -90,27 +94,6 @@ __all__ = [
     "WorkspaceEnvMixin",
     "current_env",
 ]
-
-
-class EnvBackendKind(StrEnum):
-    """Where an environment's machine is, and so how it is reached."""
-
-    #: This machine.
-    LOCAL = auto()
-    #: A machine reached over ssh, by a host name `ssh` itself resolves.
-    SSH = auto()
-    #: A container of its own, on a docker daemon a runtime names.
-    DOCKER = auto()
-    #: A container of its own, as the one task of a service on a docker swarm a runtime
-    #: names, on whichever node the swarm placed it.
-    SWARM = auto()
-    #: A container of its own, a small Linux virtual machine Apple's `container` runs on this
-    #: Mac. Spelled out rather than `auto()`, which would say `apple_container` where `-e` and
-    #: the runtimes say `apple-container`.
-    APPLE_CONTAINER = "apple-container"
-    #: A job of its own on the Slurm cluster this machine submits to, as a runtime asks for
-    #: one, on whichever node the cluster gave it.
-    SLURM = auto()
 
 
 class SequenceNotStr[T](Protocol):
@@ -476,13 +459,17 @@ class SubdirEnvMixin(Protocol):
         """An environment on the same machine whose workdir is a directory under this one's.
 
         Args:
-          subdir: Where, relative to this workdir. It is created if missing.
+          subdir: Where, relative to this workdir. It is created if missing, with the
+            directories above it, inside this environment's workspace, which is the new
+            one's: links on the way are followed as :class:`FilesEnvMixin` says, and one at
+            `subdir` itself only to a directory that is there.
 
         Returns:
           The environment, filling this one's role and granted what this one was.
 
         Raises:
           ValueError: If `subdir` is absolute or climbs out of this workdir.
+          EnvPermissionDenied: If a link on the way leads out of the workspace.
           EnvError: If the directory could not be made.
         """
         ...
@@ -618,20 +605,32 @@ class BashEnvMixin(ShellEnvMixin, Protocol):
 
 
 class FilesEnvMixin(Protocol):
-    """Lets a flow read and write files in the environment."""
+    """Lets a flow read and write files in the environment.
+
+    A path relative to the workdir stays inside the environment's workspace: its workdir, or
+    the workspace of the environment `derive_subdir` made it from. Its `.` and `..` are
+    taken as written, a link on the way is followed only while it stays inside -- one with
+    an absolute target only where that names the workspace as its path is written -- and a
+    path that would lead out is refused. The workspace is the directory at its path at each
+    call; on a runtime, the one there at the first such call, held open until the
+    environment it is the workspace of -- never one `derive_subdir` made, which shares it --
+    is released or destroyed and the calls in flight through it have ended, or until that
+    environment is closed or the connection made again; the next such call finds it again.
+    An absolute or `~/...` path is the flow's own choice, followed wherever it leads.
+    """
 
     async def read(self, path: str) -> bytes:
         """What a file holds.
 
         Args:
-          path: The file, relative to the workdir or absolute.
+          path: The file, relative to the workdir, absolute, or `~/...`.
 
         Returns:
           Its bytes.
 
         Raises:
           EnvFileNotFound: If there is no such file.
-          EnvPermissionDenied: If it may not be read.
+          EnvPermissionDenied: If it may not be read, or it leads out of the workspace.
         """
         ...
 
@@ -639,11 +638,11 @@ class FilesEnvMixin(Protocol):
         """Writes a file whole, making the directories above it as needed.
 
         Args:
-          path: The file, relative to the workdir or absolute.
+          path: The file, relative to the workdir, absolute, or `~/...`.
           data: What it holds afterwards.
 
         Raises:
-          EnvPermissionDenied: If it may not be written.
+          EnvPermissionDenied: If it may not be written, or it leads out of the workspace.
         """
         ...
 
@@ -903,10 +902,10 @@ class AcceleratedEnvPoolMixin(ComputeEnvPoolMixin, GPUEnvPoolMixin, Protocol):
     """Caps the CPUs, memory and GPUs a pool's environments may ask for."""
 
 
-# --------------------------------------------------------------------------- the backends
+# --------------------------------------------------------------------------- the drivers
 
 
-class LocalEnv(
+class DriverEnv(
     Env,
     ShellEnvMixin,
     FilesEnvMixin,
@@ -914,6 +913,43 @@ class LocalEnv(
     ScratchDirEnvMixin,
     Protocol,
 ):
+    """An environment on one env driver, and nowhere else.
+
+    A role typed as a subclass of it setting `driver` to a driver's id takes only that
+    driver: another on `-e` is refused before the run starts, a runtime's fallback list skips
+    runtimes of other drivers, and a caller passing another driver's environment raises
+    :class:`~hmz.flows.CapabilityMissing`. It may be declared only with the machine mixins the
+    driver says it serves -- its `hmz.toml`'s `env-mixins` -- and a driver nobody has is
+    refused as the flow is read::
+
+        class Box(DriverEnv, GPUEnvMixin):
+            driver = "e2b"
+
+    It is granted everything every machine serves.
+
+    Attributes:
+      driver: The driver's id, as `-e <id>@<runtime>/<path>` names it.
+    """
+
+    driver: ClassVar[str] = ""
+
+
+class DriverEnvPool[E: DriverEnv](EnvPool[E], Protocol):
+    """A pool whose environments are each brought up on one env driver.
+
+    Set `driver` to the driver's id, as on a :class:`DriverEnv`, or leave it to the `E`
+    handed out. Its caps are those of the pool mixins it derives from, as far as the driver's
+    `pool` lets it: `accelerated` takes :class:`AcceleratedEnvPoolMixin`, `compute`
+    :class:`ComputeEnvPoolMixin` alone, and `none` no pool at all.
+
+    Attributes:
+      driver: The driver's id, or "" for the one `E` is bound to.
+    """
+
+    driver: ClassVar[str] = ""
+
+
+class LocalEnv(DriverEnv, Protocol):
     """An environment the runtime fills itself: the workspace the run was started in.
 
     A role typed as this, or as a subclass of it with mixins, needs no `-e`, and naming one
@@ -921,111 +957,69 @@ class LocalEnv(
     callee gets the run's. It is granted everything every machine serves.
     """
 
+    driver: ClassVar[str] = "local"
 
-class SshEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    Protocol,
-):
+
+class SshEnv(DriverEnv, Protocol):
     """An environment on a machine reached over ssh, and nowhere else."""
 
+    driver: ClassVar[str] = "ssh"
 
-class DockerEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-):
+
+class DockerEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own on a docker daemon, and nowhere else."""
 
+    driver: ClassVar[str] = "docker"
 
-class SwarmEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-):
+
+class SwarmEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own on a docker swarm, and nowhere else."""
 
+    driver: ClassVar[str] = "swarm"
 
-class AppleContainerEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    ImageEnvMixin,
-    Protocol,
-):
+
+class AppleContainerEnv(DriverEnv, ImageEnvMixin, Protocol):
     """An environment in a container of its own that Apple's `container` runs, and nowhere else.
 
     It has no GPU, so a role typed as it cannot declare :class:`GPUEnvMixin`.
     """
 
+    driver: ClassVar[str] = "apple-container"
 
-class SlurmEnv(
-    Env,
-    ShellEnvMixin,
-    FilesEnvMixin,
-    TemporaryClonedDirEnvMixin,
-    ScratchDirEnvMixin,
-    Protocol,
-):
+
+class SlurmEnv(DriverEnv, Protocol):
     """An environment in a job of its own on a Slurm cluster, and nowhere else."""
 
+    driver: ClassVar[str] = "slurm"
 
-class SshEnvPool[E: SshEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+
+class SshEnvPool[E: SshEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each brought up over ssh."""
 
+    driver: ClassVar[str] = "ssh"
 
-class DockerEnvPool[E: DockerEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+
+class DockerEnvPool[E: DockerEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a container on a docker daemon."""
 
+    driver: ClassVar[str] = "docker"
 
-class SwarmEnvPool[E: SwarmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+
+class SwarmEnvPool[E: SwarmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a container on a docker swarm."""
+
+    driver: ClassVar[str] = "swarm"
 
 
 class AppleContainerEnvPool[E: AppleContainerEnv](
-    EnvPool[E], ComputeEnvPoolMixin, Protocol
+    DriverEnvPool[E], ComputeEnvPoolMixin, Protocol
 ):
     """A pool whose environments are each a container Apple's `container` runs."""
 
+    driver: ClassVar[str] = "apple-container"
 
-class SlurmEnvPool[E: SlurmEnv](EnvPool[E], AcceleratedEnvPoolMixin, Protocol):
+
+class SlurmEnvPool[E: SlurmEnv](DriverEnvPool[E], AcceleratedEnvPoolMixin, Protocol):
     """A pool whose environments are each a job on a Slurm cluster."""
 
-
-#: Each backend's own environment type, which is what a role typed as it asks for: that
-#: backend, and everything it serves on every machine.
-ENV_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
-    {
-        EnvBackendKind.LOCAL: LocalEnv,
-        EnvBackendKind.SSH: SshEnv,
-        EnvBackendKind.DOCKER: DockerEnv,
-        EnvBackendKind.SWARM: SwarmEnv,
-        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnv,
-        EnvBackendKind.SLURM: SlurmEnv,
-    }
-)
-
-#: Each backend's own pool type, but `local`'s: a pool's environments are each brought up
-#: for it, and the workspace the run started in is not.
-ENV_POOL_BACKENDS: Mapping[EnvBackendKind, type] = MappingProxyType(
-    {
-        EnvBackendKind.SSH: SshEnvPool,
-        EnvBackendKind.DOCKER: DockerEnvPool,
-        EnvBackendKind.SWARM: SwarmEnvPool,
-        EnvBackendKind.APPLE_CONTAINER: AppleContainerEnvPool,
-        EnvBackendKind.SLURM: SlurmEnvPool,
-    }
-)
+    driver: ClassVar[str] = "slurm"

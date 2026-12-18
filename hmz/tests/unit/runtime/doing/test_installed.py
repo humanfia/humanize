@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
-import types
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
@@ -39,7 +37,7 @@ class _World:
 
     profiles: list[str] = field(default_factory=list[str])
     programs: set[str] = field(default_factory=set[str])
-    speaking: dict[str, tuple[str, ...]] = field(
+    unclaimed: dict[str, tuple[str, ...]] = field(
         default_factory=dict[str, tuple[str, ...]]
     )
     modules: set[str] = field(default_factory=set[str])
@@ -73,7 +71,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     monkeypatch.setattr(discover, "named", named)
     monkeypatch.setattr(discover, "program", program)
-    monkeypatch.setattr(discover, "speaking", lambda: held.speaking)
+    monkeypatch.setattr(discover, "unclaimed", lambda: held.unclaimed)
     monkeypatch.setattr(importlib.util, "find_spec", find_spec)
     return held
 
@@ -103,7 +101,7 @@ def test_a_backend_never_asked_is_installed_with_nothing_in_it(world: _World) ->
 
 def test_a_cli_somebody_added_is_found_by_the_command_they_gave(world: _World) -> None:
     world.profiles = ["mine"]
-    world.speaking = {"mine": ("my-agent", "--serve")}
+    world.unclaimed = {"mine": ("my-agent", "--serve")}
     world.programs = {"my-agent"}
 
     assert "mine" in discover.installed(world.catalogue)
@@ -111,7 +109,7 @@ def test_a_cli_somebody_added_is_found_by_the_command_they_gave(world: _World) -
 
 def test_a_cli_added_with_no_command_is_not_installed(world: _World) -> None:
     world.profiles = ["mine"]
-    world.speaking = {"mine": ()}
+    world.unclaimed = {"mine": ()}
     world.programs = {"mine"}
 
     assert discover.installed(world.catalogue) == {}
@@ -186,9 +184,9 @@ def test_dsh_is_ready_to_open_only_once_configured(
         asked.append(where)
         return configured
 
-    driver = types.ModuleType("hmz.coganchor.agents.dsh")
-    driver.__dict__["native_ready"] = native_ready
-    monkeypatch.setitem(sys.modules, "hmz.coganchor.agents.dsh", driver)
+    from hmz.harnessdrivers.builtin.dsh import agent
+
+    monkeypatch.setattr(agent, "native_ready", native_ready)
 
     assert discover.ready_to_open("dsh", tmp_path) is configured
     assert asked == [tmp_path]

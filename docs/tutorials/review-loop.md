@@ -24,14 +24,15 @@ cd ~/shop
 mkdir -p .hmz/flows/review_loop .hmz/tests
 ```
 
-The directory name sets the flow's name. You run it as `@local/review_loop`.
+The `id` in the flow's `hmz.toml`, which you write in the next step, sets its name. You run it as `@local/review_loop`.
 
 ## 2. Declare the roles and the verdict
 
 Save this stub flow as `.hmz/flows/review_loop/__init__.py`. It declares the loop's types and takes a single turn.
 
-```python
-# .hmz/flows/review_loop/__init__.py
+::: code-group
+
+```python [.hmz/flows/review_loop/__init__.py]
 import pydantic
 
 from hmz.flows import (
@@ -87,6 +88,18 @@ async def review_loop(
     return False
 ```
 
+```toml [.hmz/flows/review_loop/hmz.toml]
+format = "0"
+type = "flow"
+id = "review_loop"
+name = "Review loop"
+
+[entries.review_loop]
+function = "__init__:review_loop"
+```
+
+:::
+
 | Class | Role in the flow |
 | --- | --- |
 | `Verdict` | Defines the reviewer's response. Each field's `description` goes to the agent with the schema, as the instruction for that field. |
@@ -113,7 +126,7 @@ async def test_notes_go_back_until_approved() -> None:
     )
 
     approved = await fakes.run_fake(
-        "review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
+        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
     )
 
     assert approved is True
@@ -125,7 +138,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
     reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
 
     approved = await fakes.run_fake(
-        "review_loop",
+        "@local/review_loop",
         "add a coupon",
         agents={"reviewer": reviewer},
         params={"rounds": 2},
@@ -137,7 +150,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
 
 `run_fake` runs the flow with a `FakeAgentDriver` in each role, which answers from a script at once.
 
-![The same flow run two ways: hmz exec gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
+![The same flow run two ways: hmz run gives its roles real coding agents, run_fake gives them scripted FakeAgentDriver replies](/diagrams/tutorials-review-loop-2.svg)
 
 A list in `reply` gives one answer per turn, and a mapping is parsed as the `Verdict`. Any role you omit gets a fake that answers `ok`. On each fake, `prompts` records every prompt received and `sessions` records every session opened.
 
@@ -196,7 +209,7 @@ Run the pytest command again. Both tests pass in about a second without starting
 Run the flow with `-a` to assign each role an agent and `-p` to set the required budget:
 
 ```sh
-hmz exec -f @local/review_loop \
+hmz run -f @local/review_loop \
     -a actor=claude/claude-haiku-4-5 -a reviewer=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a coupon code to checkout"
 ```

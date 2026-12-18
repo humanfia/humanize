@@ -12,11 +12,14 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import signal
 import socket
 import stat
 import sys
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -35,7 +38,6 @@ from tests.integration.doubles_anchor import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
@@ -122,7 +124,7 @@ def _ran(
 def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     control: Controlled,
 ) -> None:
-    assert control.greeted["protocol"] == "1.0.0"
+    assert control.greeted["protocol"] == "2.3.0"
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
 
@@ -162,6 +164,29 @@ def test_a_local_target_is_checked_for_its_machine_and_exports(
     assert isinstance(found["pid"], int)
     assert found["hostname"]
     assert set(found["fence"]) >= {"fs", "net"}
+
+
+def test_one_anchor_per_machine_is_shared_and_outlives_each_controller(
+    real: Path,
+) -> None:
+    (real / "a.txt").write_text("a\n")
+    exports = [{"virtual": VIRTUAL, "real": str(real)}]
+    with controlled() as one:
+        pid = one.call("targets.check", target=f"local:{real}")["pid"]
+        opened = one.call("anchors.open", target=f"local:{real}", exports=exports)
+        with controlled() as two:
+            assert two.call("targets.check", target=f"local:{real}")["pid"] == pid
+            theirs = two.call("anchors.open", target=f"local:{real}", exports=[])
+            # Its own channel, its own exports: none.
+            with pytest.raises(RpcError):
+                two.call("fs.stat", anchor=theirs["anchor"], path=f"{VIRTUAL}/a.txt")
+        # The other controller and its channel gone, this one's is as it was.
+        found = one.call("fs.stat", anchor=opened["anchor"], path=f"{VIRTUAL}/a.txt")
+        assert found["size"] == 2
+    os.kill(pid, 0)  # the anchor waits out its idle time
+    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    assert json.loads((machine / "anchor.json").read_text())["pid"] == pid
+    assert (machine / "anchor.sock").is_socket()
 
 
 def test_a_file_written_through_the_anchor_lands_on_the_target_and_reads_back(
@@ -487,6 +512,51 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
     assert exited.get("exit_code") == 4
     said = control.said("turns.output", started["sub"]).get(1, b"").decode()
     assert os.path.realpath(said.strip()) == str(real)
+
+
+def test_turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them(
+    real: Path,
+) -> None:
+    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    with controlled() as one, controlled() as two:
+        long = one.call("turns.start", argv=["/bin/sh", "-c", "echo up; exec sleep 60"])
+        one.until("turns.output", long["sub"], timeout=PATIENCE)
+        short = two.call(
+            "turns.start", argv=["/bin/sh", "-c", "pwd; exit 6"], cwd=str(real)
+        )
+        exited = two.until("turns.exited", short["sub"], timeout=PATIENCE)
+        assert exited.get("exit_code") == 6
+        cog = json.loads((machine / "cog.json").read_text())["pid"]
+        # The program is the cog's child, never a process of the controller's own.
+        assert long["pid"] != cog
+        os.kill(long["pid"], 0)
+        one.call("turns.signal", turn=long["turn"], sig=int(signal.SIGKILL))
+        exited = one.until("turns.exited", long["sub"], timeout=PATIENCE)
+        assert exited.get("signal") == int(signal.SIGKILL)
+    os.kill(cog, 0)  # the cog waits out its idle time
+    assert (machine / "cog.sock").is_socket()
+
+
+def test_closing_a_session_ends_its_turns_and_not_another_sessions(
+    real: Path,
+) -> None:
+    with controlled() as keeping:
+        kept = keeping.call("turns.start", argv=["/bin/sh", "-c", "sleep 2; echo kept"])
+        with controlled() as closing:
+            ended = closing.call("turns.start", argv=["/bin/sh", "-c", "exec sleep 60"])
+        exited = keeping.until("turns.exited", kept["sub"], timeout=PATIENCE)
+        assert exited.get("exit_code") == 0
+        said = keeping.said("turns.output", kept["sub"]).get(1, b"")
+        assert said == b"kept\n"
+        deadline = time.monotonic() + PATIENCE
+        while time.monotonic() < deadline:
+            try:
+                os.kill(ended["pid"], 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("a turn outlived its session")
 
 
 @SUPERVISED

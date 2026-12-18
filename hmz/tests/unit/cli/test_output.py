@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
-import hmz.coganchor.prices
-from hmz.cli.output import Out, Shown, colours, terminal
+from hmz.cli.output import Out, Shown, colours, terminal, unclocking
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -152,6 +152,46 @@ def test_no_clock_is_drawn_where_no_terminal_reads(
     assert capsys.readouterr() == ("", "")
 
 
+@pytest.mark.usefixtures("plain_environment")
+@pytest.mark.parametrize(
+    ("environ", "stderr", "written"),
+    [
+        ({}, "terminal", b"\r\x1b[2K\x1b[?25h"),
+        ({"NO_COLOR": "1"}, "terminal", b""),
+        ({"TERM": "dumb"}, "terminal", b""),
+        ({}, "file", b""),
+        # Closed as the process began: no terminal, though stdout is one.
+        ({}, "closed", b""),
+    ],
+)
+def test_a_clock_is_taken_down_by_its_descriptor_alone_where_one_may_be_drawn(
+    monkeypatch: pytest.MonkeyPatch,
+    environ: dict[str, str],
+    stderr: str,
+    written: bytes,
+) -> None:
+    read, write = os.pipe()
+
+    class _Descriptor(_Tty):
+        def fileno(self) -> int:
+            return write
+
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(sys, "stdout", _Tty())
+    streams = {"terminal": _Descriptor(), "file": io.StringIO(), "closed": None}
+    monkeypatch.setattr(sys, "stderr", streams[stderr])
+    with os.fdopen(read, "rb") as reading:
+        try:
+            unclocks = unclocking()
+            # As from a signal's handler, which asks no stream anything, not even which it is.
+            monkeypatch.setattr(sys, "stderr", None)
+            unclocks()
+        finally:
+            os.close(write)
+        assert reading.read() == written
+
+
 #: What every `event` record says but its kind and text, as a host writes it.
 _RECORD: dict[str, Any] = {
     "at": "t",
@@ -162,6 +202,8 @@ _RECORD: dict[str, Any] = {
     "whose": "",
     "tokens": {},
     "spent": {},
+    "cost": None,
+    "money": "",
     "key": "alice/1",
     "session": "alice/1",
     "text": "",
@@ -171,17 +213,6 @@ _RECORD: dict[str, Any] = {
 def _opened(key: str) -> mock.Mock:
     """One session opened, as `Run.opened` hands it on."""
     return mock.Mock(key=key, agent="alice")
-
-
-@pytest.fixture
-def prices(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """`hmz.coganchor.prices`, mocked: priced at fifty cents unless told otherwise."""
-    held = mock.Mock()
-    held.cost.return_value = 0.5
-    held.money.return_value = "$0.50"
-    monkeypatch.setattr(hmz.coganchor.prices, "cost", held.cost)
-    monkeypatch.setattr(hmz.coganchor.prices, "money", held.money)
-    return held
 
 
 def _shown(*events: dict[str, Any]) -> None:
@@ -243,37 +274,48 @@ def test_a_turn_says_which_conversation_it_is_in_where_there_are_several(
     ]
 
 
-def test_a_result_is_priced_and_its_answer_put_on_stdout(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+def test_a_result_says_the_daemons_price_and_puts_its_answer_on_stdout(
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     spent = {"reasoning": 3, "zeta": 1, "output": 2_500_000, "input": 1500}
-    _shown({"kind": "result", "text": "done", "spent": spent, "tokens": {"m2": spent}})
+    _shown(
+        {
+            "kind": "result",
+            "text": "done",
+            "spent": spent,
+            "tokens": {"m2": spent},
+            "cost": 0.5,
+            "money": "$0.50",
+        }
+    )
     captured = capsys.readouterr()
     assert captured.err.splitlines() == [
         "✻ input 1.5k · output 2.50M · reasoning 3 · zeta 1 · $0.50 · m2 · alice"
     ]
     assert captured.out == "done\n"
-    prices.cost.assert_called_once_with(spent, "m2")
-    prices.money.assert_called_once_with(0.5)
 
 
 def test_a_result_on_a_model_nobody_prices_has_no_price(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    prices.cost.return_value = None
     _shown({"kind": "result", "text": "", "spent": {"input": 999}, "tokens": {}})
     captured = capsys.readouterr()
     assert captured.err.splitlines() == ["✻ input 999 · m1 · alice"]
     assert captured.out == ""
-    prices.money.assert_not_called()
+
+
+def test_a_result_on_a_price_list_nobody_can_read_says_so(
+    plain: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _shown({"kind": "result", "text": "", "spent": {"input": 9}, "money": "$?"})
+    assert capsys.readouterr().err.splitlines() == ["✻ input 9 · $? · m1 · alice"]
 
 
 def test_a_result_that_spent_nothing_has_no_footer(
-    plain: None, prices: mock.Mock, capsys: pytest.CaptureFixture[str]
+    plain: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _shown({"kind": "result", "text": "answer"})
     assert capsys.readouterr() == ("answer\n", "")
-    prices.cost.assert_not_called()
 
 
 def test_the_answer_is_not_said_twice_on_one_terminal(

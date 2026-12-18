@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import io
 import os
+import queue
+import secrets
 import socket
 import threading
+import time
 from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
 
 from hmz.reach import SYNC, ProcessPipe, SocketPipe, StreamPipe, splice, stdio
+from tests import held
 from tests.unit.reach.memory import Memory
 
 if TYPE_CHECKING:
@@ -215,3 +219,50 @@ def test_a_splice_copies_each_way_and_closes_both_once_either_ends() -> None:
     assert not done.is_alive()
     assert near.closed
     assert far.closed
+
+
+def test_what_splice_carries_is_held_no_longer_than_it_is_carried() -> None:
+    marker = secrets.token_hex(24).encode()
+    reads: queue.Queue[bytes] = queue.Queue()
+    copiers: list[int] = []
+    carried, shut = threading.Event(), threading.Event()
+
+    class Source:
+        """A pipe read off a queue, which says which thread reads it."""
+
+        def recv(self, size: int) -> bytes:
+            del size
+            copiers.append(threading.get_ident())
+            return reads.get()
+
+        def sendall(self, data: bytes) -> None:
+            del data
+
+        def close(self) -> None:
+            reads.put(b"")
+
+    class Sink:
+        """A pipe that keeps nothing it is given, and says nothing until it is closed."""
+
+        def recv(self, size: int) -> bytes:
+            del size
+            shut.wait(10)
+            return b""
+
+        def sendall(self, data: bytes) -> None:
+            del data
+            carried.set()
+
+        def close(self) -> None:
+            shut.set()
+
+    joined = threading.Thread(target=splice, args=(Source(), Sink()), daemon=True)
+    joined.start()
+    reads.put(b"from the page " + marker)
+    assert carried.wait(5)
+    deadline = time.monotonic() + 5
+    while (found := held.in_thread(copiers[0], marker)) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert found == []
+    reads.put(b"")
+    joined.join(5)

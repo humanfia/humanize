@@ -214,6 +214,18 @@ def stdio() -> StreamPipe:
     return StreamPipe(0, 1, trusted=True)
 
 
+def _carried(source: Pipe, sink: Pipe) -> bool:
+    """Copies one read of `source` to `sink`; False once `source` has ended.
+
+    A frame of its own, gone before the next read waits: what is carried is held no longer.
+    """
+    read = source.recv(_CHUNK)
+    if not read:
+        return False
+    sink.sendall(read)
+    return True
+
+
 def splice(one: Pipe, other: Pipe) -> None:
     """Copies each pipe's bytes to the other until either ends, then closes both.
 
@@ -231,17 +243,22 @@ def splice(one: Pipe, other: Pipe) -> None:
 
     def copies(source: Pipe, sink: Pipe) -> None:
         try:
-            while read := source.recv(_CHUNK):
-                sink.sendall(read)
+            while _carried(source, sink):
+                pass
         except OSError:
             pass
         finally:
             ended.set()
 
-    for source, sink in ((one, other), (other, one)):
-        threading.Thread(
-            target=copies, args=(source, sink), daemon=True, name="hmz-reach"
-        ).start()
-    ended.wait()
-    one.close()
-    other.close()
+    try:
+        for source, sink in ((one, other), (other, one)):
+            threading.Thread(
+                target=copies, args=(source, sink), daemon=True, name="hmz-reach"
+            ).start()
+        ended.wait()
+    finally:
+        # Both, however it ends: a copy that could not be started among the ways.
+        try:
+            one.close()
+        finally:
+            other.close()

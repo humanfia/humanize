@@ -26,6 +26,7 @@ from hmz.tui.shell import Hints, View
 from hmz.words import t
 
 from .chips import Desk, Heading, desk, harness_name
+from .chips import named as learned
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -137,6 +138,8 @@ class Session(Screen[str | None]):
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
             self._notes(f"[$error]{escape(str(why))}[/]")
             return
+        # The harness by its product's name, which the daemon says.
+        await learned(asks)
         self._row = one
         named = harness_name(str(one.get("harness") or self._named))
         title = " ".join(str(one.get("title") or "").split()) or str(one.get("id"))

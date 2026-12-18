@@ -13,8 +13,9 @@ A flow declares roles instead of naming coding agents or models. The person who 
 
 Declare each role as a parameter of the flow function, or group them in an `AgentCollection` subclass with one annotated attribute per role. Type each role as `Agent` or a subclass that requests extra capabilities.
 
-```python
-# .hmz/flows/careful/__init__.py
+::: code-group
+
+```python [.hmz/flows/careful/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -48,12 +49,24 @@ async def careful(task: str, agents: Agents) -> str:
     )
 ```
 
+```toml [.hmz/flows/careful/hmz.toml]
+format = "0"
+type = "flow"
+id = "careful"
+name = "Careful"
+
+[entries.careful]
+function = "__init__:careful"
+```
+
+:::
+
 `coder` is required; a run without an agent for it is refused before starting. `reviewer` is typed `Agent | None` with the default `None`, so you can omit it; then `agents.reviewer` is `None`. (`NotRequired[Agent]`, as collections declared it before, still works.) A role typed `Outworlder` represents the person; Humanize fills it automatically, and nobody can assign an agent to it (see [The person as an agent](/builder/outworlder)).
 
 Run the flow with one `-a` flag per role:
 
 ```sh
-hmz exec -f @local/careful -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/careful -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-opus-4-1 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```
@@ -108,6 +121,7 @@ Each harness has its own role type and supports specific mixins. The first colum
 | `agy` | `AntigravityAgent` | | | | | | | ✓ |
 | `cursor-agent` | `CursorAgent` | | | | | ✓ | | ✓ |
 | `mcode` | `MiniMaxCodeAgent` | | | | | ✓ | | ✓ |
+| `devin` | `DevinAgent` | | | | | | | ✓ |
 | `litellm` | `LiteLLMAgent` | | | | | | | ✓ |
 | `acp` | `AcpAgent` | | | | | | | ✓ |
 
@@ -195,7 +209,7 @@ Open **New epic** and pick the flow in the **Flow** menu under the message box t
 
 ### In the terminal
 
-Run `/flow careful` to open the flow setup with one row per role.
+Run `/flow @local/careful` to open the flow setup with one row per role.
 
 ![The terminal interface's setup of careful: rows for coder and reviewer, each an agent, then budget and the rest](/shots/builder-agents-tui.svg)
 

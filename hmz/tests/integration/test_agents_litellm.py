@@ -15,8 +15,12 @@ import litellm
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, LiteLLMAgent, LiteLLMAgentConfig
-from hmz.coganchor.faking import ReflectiveTool
+from hmz.coganchor.agents import Failed
+from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+    LiteLLMAgent,
+    LiteLLMAgentConfig,
+)
+from hmz.model.reflective import ReflectiveTool
 from tests.homes import setting
 from tests.integration.doubles_agents import Endpoint, kinds, serving
 

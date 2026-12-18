@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.flows import (
-    ENV_BACKENDS,
-    ENV_POOL_BACKENDS,
     AcceleratedEnvMixin,
     AcceleratedEnvPoolMixin,
+    AppleContainerEnv,
+    AppleContainerEnvPool,
     BashEnvMixin,
     ComputeEnvMixin,
     ComputeEnvPoolMixin,
     CPUEnvMixin,
     CPUEnvPoolMixin,
+    DockerEnv,
+    DockerEnvPool,
+    DriverEnv,
+    DriverEnvPool,
     Env,
-    EnvBackendKind,
+    EnvDriverKind,
     EnvPool,
     FilesEnvMixin,
     GitEnvMixin,
@@ -31,7 +35,13 @@ from hmz.flows import (
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     ShellEnvMixin,
+    SlurmEnv,
+    SlurmEnvPool,
+    SshEnv,
+    SshEnvPool,
     SubdirEnvMixin,
+    SwarmEnv,
+    SwarmEnvPool,
     TemporaryClonedDirEnvMixin,
     WorkspaceEnvMixin,
     current_env,
@@ -39,31 +49,6 @@ from hmz.flows import (
 
 if TYPE_CHECKING:
     from unittest import mock
-
-
-@pytest.mark.parametrize(
-    ("kind", "name"),
-    [
-        (EnvBackendKind.LOCAL, "local"),
-        (EnvBackendKind.SSH, "ssh"),
-        (EnvBackendKind.DOCKER, "docker"),
-        (EnvBackendKind.SWARM, "swarm"),
-        (EnvBackendKind.APPLE_CONTAINER, "apple-container"),
-        (EnvBackendKind.SLURM, "slurm"),
-    ],
-)
-def test_a_backend_is_named_as_dash_e_names_it(kind: EnvBackendKind, name: str) -> None:
-    assert kind == name
-    assert EnvBackendKind(name) is kind
-
-
-def test_there_are_six_backends() -> None:
-    assert len(EnvBackendKind) == 6
-
-
-def test_an_unknown_backend_is_refused() -> None:
-    with pytest.raises(ValueError, match="apple_container"):
-        EnvBackendKind("apple_container")
 
 
 @pytest.mark.parametrize(
@@ -87,7 +72,7 @@ def test_an_environment_is_a_context_manager() -> None:
     assert {"__enter__", "__exit__"} <= set(dir(Env))
 
 
-# ------------------------------------------------------- common sets and backend types
+# ------------------------------------------------------- common sets and driver types
 
 EVERY_MACHINE = {
     ShellEnvMixin,
@@ -98,30 +83,74 @@ EVERY_MACHINE = {
 }
 
 
-def test_every_backend_has_its_own_environment_type() -> None:
-    assert set(ENV_BACKENDS) == set(EnvBackendKind)
-    for kind, env in ENV_BACKENDS.items():
-        mro = set(env.__mro__)
-        assert Env in mro
+def _mro(protocol: object) -> tuple[type, ...]:
+    """A protocol class's bases, which a type checker does not let it be asked for."""
+    assert isinstance(protocol, type)
+    return protocol.__mro__
+
+
+#: Each of Humanize's own drivers' environment types.
+OWN_ENVS: tuple[Any, ...] = (
+    LocalEnv,
+    SshEnv,
+    DockerEnv,
+    SwarmEnv,
+    AppleContainerEnv,
+    SlurmEnv,
+)
+
+#: Each of Humanize's own drivers' pool types: every one but local's.
+OWN_POOLS: tuple[Any, ...] = (
+    SshEnvPool,
+    DockerEnvPool,
+    SwarmEnvPool,
+    AppleContainerEnvPool,
+    SlurmEnvPool,
+)
+
+
+def test_a_driver_environment_is_bound_to_none_until_a_flow_says_which() -> None:
+    assert DriverEnv.driver == ""
+    assert DriverEnvPool.driver == ""
+    assert set(_mro(DriverEnv)) >= {Env, *EVERY_MACHINE}
+    assert EnvPool in _mro(DriverEnvPool)
+
+
+def test_every_own_driver_has_its_own_environment_type() -> None:
+    assert [env.driver for env in OWN_ENVS] == list(EnvDriverKind)
+    for env in OWN_ENVS:
+        mro = set(_mro(env))
+        assert DriverEnv in mro
         assert mro >= EVERY_MACHINE
         assert (ImageEnvMixin in mro) == (
-            kind
+            env.driver
             in {
-                EnvBackendKind.DOCKER,
-                EnvBackendKind.SWARM,
-                EnvBackendKind.APPLE_CONTAINER,
+                EnvDriverKind.DOCKER,
+                EnvDriverKind.SWARM,
+                EnvDriverKind.APPLE_CONTAINER,
             }
         )
         assert not {GitEnvMixin, BashEnvMixin, CPUEnvMixin, GPUEnvMixin} & mro
-    assert ENV_BACKENDS[EnvBackendKind.LOCAL] is LocalEnv
 
 
-def test_every_backend_but_local_has_its_own_pool_type() -> None:
-    assert set(ENV_POOL_BACKENDS) == set(EnvBackendKind) - {EnvBackendKind.LOCAL}
-    for kind, pool in ENV_POOL_BACKENDS.items():
-        mro = set(pool.__mro__)
-        assert {EnvPool, CPUEnvPoolMixin, MemoryEnvPoolMixin} <= mro
-        assert (GPUEnvPoolMixin in mro) == (kind is not EnvBackendKind.APPLE_CONTAINER)
+def test_every_own_driver_but_local_has_its_own_pool_type() -> None:
+    assert [pool.driver for pool in OWN_POOLS] == [
+        one for one in EnvDriverKind if one is not EnvDriverKind.LOCAL
+    ]
+    for pool in OWN_POOLS:
+        mro = set(_mro(pool))
+        assert {DriverEnvPool, EnvPool, CPUEnvPoolMixin, MemoryEnvPoolMixin} <= mro
+        assert (GPUEnvPoolMixin in mro) == (
+            pool.driver != EnvDriverKind.APPLE_CONTAINER
+        )
+
+
+def test_a_flows_own_driver_type_sets_its_id() -> None:
+    class Box(DriverEnv, GPUEnvMixin):
+        driver = "toy"
+
+    assert Box.driver == "toy"
+    assert LocalEnv.driver == "local"
 
 
 @pytest.mark.parametrize(
@@ -140,3 +169,9 @@ def test_every_backend_but_local_has_its_own_pool_type() -> None:
 )
 def test_a_common_set_is_its_parts(common: type, parts: set[type]) -> None:
     assert parts <= set(common.__mro__)
+
+
+def test_the_drivers_are_hmz_models_own_class() -> None:
+    import hmz.model.kinds
+
+    assert EnvDriverKind is hmz.model.kinds.EnvDriverKind

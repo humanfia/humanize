@@ -3,22 +3,29 @@
 from __future__ import annotations
 
 import errno
+import fcntl
 import os
 import re
+import secrets
 import shutil
+import socket
 import stat
+import struct
+import subprocess
 import tempfile
+import threading
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
-import hmz
+import hmz.places
 from hmz import where
 
 
 def test_the_names_in_the_directory_are_distinct_files() -> None:
-    names = {where.SOCKET, where.RECORD, where.LOG, where.LOCK}
-    assert len(names) == 4
+    names = {where.SOCKET, where.RECORD, where.LOG, where.LOCK, where.NAME}
+    assert len(names) == 5
     assert all("/" not in one for one in names)
 
 
@@ -36,7 +43,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
         assert made[0] != made[1]
         for one in made:
             assert one.is_dir()
-            assert one.parent == hmz.state().resolve() / "nofolder"
+            assert one.parent == hmz.places.state().resolve() / "nofolder"
             assert stat.S_IMODE(one.stat().st_mode) == 0o700
             assert where.folderless(one)
     finally:
@@ -45,7 +52,7 @@ def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> Non
 
 
 def test_only_a_directory_made_for_no_folder_is_folderless(tmp_path: Path) -> None:
-    holding = hmz.state().resolve() / "nofolder"
+    holding = hmz.places.state().resolve() / "nofolder"
     tmp = Path(tempfile.gettempdir()).resolve()
 
     assert where.folderless(str(holding / "tmpab12cd34"))
@@ -137,6 +144,26 @@ def test_holds_raises_where_the_file_cannot_be_made(tmp_path: Path) -> None:
         where.holds(tmp_path / "missing")
 
 
+def test_a_runner_coming_up_waits_out_a_look_at_its_lock_and_never_another_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = tmp_path / "host.json"
+    looking = os.open(f"{record}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(looking, fcntl.LOCK_SH)
+    # A look at whether a runner runs lets go in a moment: the runner coming up holds it then.
+    threading.Timer(0.05, os.close, (looking,)).start()
+    held = where.holding(record)
+    try:
+        assert held is not None
+        assert where.running(record)
+        # Another runner holding it is not waited out.
+        monkeypatch.setattr(where, "LOOKED_AT", 0.05)
+        assert where.holding(record) is None
+    finally:
+        if held is not None:
+            os.close(held)
+
+
 def test_wrote_then_held_reads_back_the_record(tmp_path: Path) -> None:
     said = {"pid": os.getpid(), "started": "2026-01-01T00:00:00Z", "protocol": 2}
     where.wrote(tmp_path, said)
@@ -225,3 +252,156 @@ def test_each_new_chat_has_a_slot_of_its_own() -> None:
     made = {where.chat() for _ in range(50)}
     assert len(made) == 50
     assert all(where.slot(one) == one for one in made)
+
+
+class _Answers:
+    """A connected socket's stand-in, answering `getsockopt` with what the system would."""
+
+    def __init__(self, said: bytes) -> None:
+        self._said = said
+
+    def getsockopt(self, level: int, name: int, size: int) -> bytes:
+        return self._said
+
+
+@pytest.mark.parametrize(
+    ("platform", "said", "uid"),
+    [
+        ("linux", struct.pack("=iII", 4321, 3_000_000_000, 5), 3_000_000_000),
+        ("darwin", struct.pack("=II", 0, 3_000_000_000) + bytes(68), 3_000_000_000),
+        ("darwin", struct.pack("=II", 1, 501) + bytes(68), None),
+        ("darwin", struct.pack("=II", 0, 501), None),
+    ],
+    ids=["linux", "mac", "mac-another-version", "mac-cut-short"],
+)
+def test_peer_is_the_user_id_the_system_says_whole_or_none(
+    monkeypatch: pytest.MonkeyPatch, platform: str, said: bytes, uid: int | None
+) -> None:
+    # A user id of 2**31 or more is the user it says, not a negative number no user is. The
+    # system is told by the credentials its sockets offer, `SO_PEERCRED` on Linux alone.
+    if platform == "linux":
+        known = getattr(socket, "SO_PEERCRED", 17)
+        monkeypatch.setattr(socket, "SO_PEERCRED", known, raising=False)
+    else:
+        monkeypatch.delattr(socket, "SO_PEERCRED", raising=False)
+    assert where.peer(cast("socket.socket", _Answers(said))) == uid
+
+
+def test_the_unit_is_in_the_user_directory_of_a_systemd_configuration(
+    tmp_path: Path,
+) -> None:
+    assert where.unit_path(tmp_path) == tmp_path / "systemd/user/hmz-daemon.service"
+    assert where.unit_path(tmp_path).name == where.UNIT
+
+
+def _manager(monkeypatch: pytest.MonkeyPatch, shows: str | None) -> list[list[str]]:
+    """`systemctl --user show-environment` answering `shows`, or failing where it is None."""
+    asked: list[list[str]] = []
+
+    def run(step: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        asked.append(step)
+        if shows is None:
+            return subprocess.CompletedProcess(step, 1, "", "Failed to connect\n")
+        return subprocess.CompletedProcess(step, 0, shows, "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return asked
+
+
+def test_configured_is_the_xdg_config_home_the_user_s_manager_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The shell's own is not where systemd looks.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
+    asked = _manager(
+        monkeypatch, f"HOME={tmp_path}\nXDG_CONFIG_HOME={tmp_path / 'cfg'}\n"
+    )
+
+    assert where.configured() == tmp_path / "cfg"
+    assert asked == [["systemctl", "--user", "show-environment"]]
+
+
+@pytest.mark.parametrize(
+    "shows",
+    [None, "LANG=C.UTF-8\n", "XDG_CONFIG_HOME=cfg\n"],
+    ids=["unasked", "unset", "relative"],
+)
+def test_configured_is_dot_config_where_the_manager_has_no_absolute_xdg_config_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shows: str | None
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "shell"))
+    _manager(monkeypatch, shows)
+
+    assert where.configured() == tmp_path / ".config"
+
+
+def test_configured_is_dot_config_where_there_is_no_systemctl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(step: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError(step[0])
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(subprocess, "run", missing)
+
+    assert where.configured() == tmp_path / ".config"
+
+
+def test_a_daemon_is_named_by_its_store_and_directory_and_a_start_by_its_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = where.daemon_id()
+    assert named == where.daemon_id()
+    assert len(named) == where.DAEMON_DIGITS
+    # Another store, or another directory, is another daemon.
+    with monkeypatch.context() as another:
+        another.setattr(hmz.places, "data", lambda: tmp_path / "other")
+        assert where.daemon_id() != named
+    (tmp_path / "elsewhere").mkdir()
+    with monkeypatch.context() as another:
+        another.setattr(where, "at", lambda: tmp_path / "elsewhere")
+        assert where.daemon_id() != named
+    # So is one on another machine that mounts the same home and keeps its directory at the same
+    # path: that machine's directory is another one, which names itself.
+    with monkeypatch.context() as another:
+        another.setattr(where, "at", lambda: tmp_path)
+        here = where.daemon_id()
+        (tmp_path / where.NAME).write_text("another machine's\n")
+        assert where.daemon_id() != here
+
+    assert where.named_for(f"{named}_abcdefgh") == named
+    assert where.named_for("abcdefgh") == ""
+    assert where.named_for("0123456789AB_abcdefgh") == ""
+
+
+def test_a_daemon_directory_is_named_once_and_by_whichever_process_names_it_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    makes = secrets.token_hex
+
+    def meanwhile(size: int | None = None) -> str:
+        if size == 16:
+            # Another process names the directory first, while this one makes its name.
+            (tmp_path / where.NAME).write_text("first\n")
+        return makes(size)
+
+    with monkeypatch.context() as racing:
+        racing.setattr(secrets, "token_hex", meanwhile)
+        named = where.daemon_id()
+
+    assert (tmp_path / where.NAME).read_text() == "first\n"
+    assert where.daemon_id() == named
+    # Nothing is left beside it.
+    assert [one.name for one in tmp_path.iterdir()] == [where.NAME]
+
+
+def test_a_daemon_directory_names_itself_for_this_user_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+
+    assert where.daemon_id() == where.daemon_id()
+    assert [one.name for one in tmp_path.iterdir()] == [where.NAME]
+    assert stat.S_IMODE((tmp_path / where.NAME).stat().st_mode) == 0o600

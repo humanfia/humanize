@@ -1,4 +1,4 @@
-"""The environment driver every backend shares, over a machine kept in memory."""
+"""The environment driver every driver shares, over a machine kept in memory."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ import pytest
 
 from hmz.flows import (
     BashEnvMixin,
-    EnvBackendKind,
     EnvCommandTimeout,
     EnvConnectionError,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
     EnvPermissionDenied,
@@ -224,17 +224,17 @@ def test_a_workdir_neither_absolute_nor_under_home_is_unavailable(workdir: str) 
 
 
 def test_a_driver_says_what_its_machine_is_and_has() -> None:
-    machine = MemoryMachine(backend=EnvBackendKind.SSH, provider="box")
+    machine = MemoryMachine(driver=EnvDriverKind.SSH, provider="box")
     driver = _driver(machine)
 
-    assert (driver.backend, driver.provider, driver.workdir) == (
-        EnvBackendKind.SSH,
+    assert (driver.driver, driver.provider, driver.workdir) == (
+        EnvDriverKind.SSH,
         "box",
         WORK,
     )
     assert (driver.cpu_count, driver.memory) == (4, 8 << 30)
     assert (driver.gpu_count, driver.gpu_memory) == (2, 16 << 30)
-    assert driver.placement() == Placement(EnvBackendKind.SSH, "box", WORK)
+    assert driver.placement() == Placement(EnvDriverKind.SSH, "box", WORK)
     assert "box" in repr(driver)
 
 
@@ -590,7 +590,7 @@ async def test_a_subdirectory_is_made_under_the_workdir_as_written() -> None:
     assert sub.workdir == PurePosixPath("/work/a/c")
     assert PurePosixPath("/work/a/c") in machine.dirs
     assert sub.available
-    assert (sub.backend, sub.provider) == (driver.backend, driver.provider)
+    assert (sub.driver, sub.provider) == (driver.driver, driver.provider)
 
 
 async def test_a_subdirectory_of_a_home_workdir_stays_under_home() -> None:
@@ -622,28 +622,11 @@ async def test_a_worktree_goes_where_it_is_told_or_under_humanize_home() -> None
 
     assert told.workdir == PurePosixPath("/work/tree")
     assert fresh.workdir.parent == home_of(STATE, WORK) / "worktrees"
+    git = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false")
+    added = (*git, "-C", "/work", "worktree", "add", "--quiet", "--detach")
     assert [argv for argv, _ in machine.started] == [
-        (
-            "git",
-            "-C",
-            "/work",
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            "/work/tree",
-            "main",
-        ),
-        (
-            "git",
-            "-C",
-            "/work",
-            "worktree",
-            "add",
-            "--quiet",
-            "--detach",
-            str(fresh.workdir),
-        ),
+        (*added, "/work/tree", "main"),
+        (*added, str(fresh.workdir)),
     ]
 
 

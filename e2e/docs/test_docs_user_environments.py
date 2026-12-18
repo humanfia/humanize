@@ -21,10 +21,10 @@ from typing import TYPE_CHECKING, Any, cast
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
-from hmz.tui.flows import Flows
-from hmz.tui.pick import Hosts
+from hmz.tui.flows.menu import Flows
+from hmz.tui.pick.runtimes import Hosts
 from tests.integration.doubles_tui import on, onto, shows
 
 if TYPE_CHECKING:
@@ -158,22 +158,23 @@ def _runtimes(world: World) -> None:
     """Saves two runtimes, which reaches neither: what the chip's menu then lists."""
     world.call(
         "runtimes.set",
-        backend="ssh",
+        driver="ssh",
         name="gpu-box",
-        fields={"host": "gpu.example", "workdir": "~/shop"},
+        config={"host": "gpu.example"},
+        workdir="~/shop",
     )
     world.call(
         "runtimes.set",
-        backend="docker",
+        driver="docker",
         name="sandbox",
-        fields={"image": "shop-dev:latest"},
+        config={"image": "shop-dev:latest"},
     )
 
 
 def _on_box(world: World) -> None:
     flow = world.workspace / ".hmz" / "flows" / "on_box"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_ON_BOX)
+    write_flow(flow, _ON_BOX)
 
 
 def _other(world: World) -> Path:
@@ -313,7 +314,7 @@ def test_an_epic_says_where_each_environment_role_works(world: World) -> None:
         go(page, "/new?flow=%40local%2Fon_box")
         row = page.locator("[data-hmz=env][data-role=box]")
         expect(row).to_be_visible()
-        row.locator("[data-hmz=pick-backend]").select_option("ssh")
+        row.locator("[data-hmz=pick-driver]").select_option("ssh")
         expect(row.locator("[data-hmz=pick-runtime]")).to_have_value("gpu-box")
         expect(page.get_by_text("Asking…")).to_have_count(0)
         heading = page.get_by_text("Environment", exact=True).first
@@ -338,7 +339,7 @@ async def test_a_role_is_placed_in_the_terminal(world: World) -> None:
     _on_box(world)
     async with world.tui((100, 30)) as (app, pilot):
         await shows(pilot, MODEL)
-        await pilot.press(*"/flow on_box", "enter")
+        await pilot.press(*"/flow @local/on_box", "enter")
         await on(pilot, Flows)
         await onto(pilot, "@box")
         await pilot.press("enter")
@@ -351,11 +352,11 @@ async def test_a_role_is_placed_in_the_terminal(world: World) -> None:
         await shows(pilot, "ssh@gpu-box", "~/shop")
         await pilot.pause(0.6)
         shots.tui(app, f"{_PAGE}-terminal-role")
-        # The machine's row opens the saved hosts of the backend, and the buttons under them.
+        # The machine's row opens the saved hosts of the driver, and the buttons under them.
         await onto(pilot, "provider")
         await pilot.press("enter")
         await on(pilot, Hosts)
-        await shows(pilot, "Choose SSH host", "gpu-box", "Other host")
+        await shows(pilot, "Choose SSH", "gpu-box", "Other host")
         await pilot.pause(0.6)
         shots.tui(app, f"{_PAGE}-terminal-host")
 

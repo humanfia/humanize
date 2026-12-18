@@ -13,7 +13,7 @@ it (`flows.get`) -- so that starting the same flow again is typing the task and 
 Start. Start asks the daemon to check the set-up first (`flows.check`), and what it refuses
 is said on the row it is about; then the epic starts the way `/flow` starts one.
 
-The form is :class:`hmz.tui.pick.Form`, its params are read by :func:`hmz.tui.asking.fields`,
+The form is :class:`hmz.tui.pick.form.Form`, its params are read by :func:`hmz.tui.asking.fields`,
 and what a dropped list does not offer -- an account, an effort, a machine not saved -- is
 picked on the sheets `/flow` picks them on.
 """
@@ -42,22 +42,10 @@ from textual.widgets.option_list import Option
 from hmz.tui import humanfia
 from hmz.tui.asking import Field, _read, _typed, fields, valued
 from hmz.tui.dropdown import Value
-from hmz.tui.pick import (
-    _APART_MARK,
-    _CHORD,
-    _FINISH,
-    _NO,
-    _STEPS,
-    _WRITES,
-    _YES,
-    LOCAL_DAEMON,
-    Action,
-    Drop,
-    Form,
-    Key,
-    Question,
-    _rpc,
-)
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.form import _STEPS, _WRITES, Form, Question
+from hmz.tui.pick.marks import _APART_MARK, _NO, _YES, Drop
+from hmz.tui.pick.sheet import _CHORD, _FINISH, Action, Key
 from hmz.tui.shell import View
 from hmz.words import t
 
@@ -796,10 +784,10 @@ class NewEpic(Form[None]):
         """What an environment role's list offers: the folder, then each runtime saved."""
         values = [Value("", t("Folder"))]
         values += [
-            Value(spec, spec, group=str(one.get("backend") or ""))
+            Value(spec, spec, group=str(one.get("driver") or ""))
             for one in self._runtimes
-            if one.get("backend") and one.get("name")
-            for spec in [f"{one['backend']}@{one['name']}"]
+            if one.get("driver") and one.get("name")
+            for spec in [f"{one['driver']}@{one['name']}"]
         ]
         if now and all(one.value != now for one in values):
             values.insert(1, Value(now, now))
@@ -1219,11 +1207,12 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
     """
     import secrets
 
-    from hmz import daemon, where
-    from hmz.daemon.link import dialed
+    from hmz import where
+    from hmz.reach import local
+    from hmz.reach.link import dialed
     from hmz.rpc import Closed, RpcError
 
-    daemon.start()
+    local.start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
         attached = peer.call(
@@ -1264,7 +1253,7 @@ def _made(app: App[None]) -> NewEpic:
         _ON.pop(app, None)
         raise SkipAction
     host = cast("Humanize", app)
-    here = str(Path(host.hmz.workspace).resolve())
+    here = str(Path.cwd().resolve())
 
     def refuses() -> str:
         if host._afar is not None:
@@ -1291,6 +1280,10 @@ def _made(app: App[None]) -> NewEpic:
                     "first."
                 )
             )
+        from hmz.tui.pick.flowsetup import declared_of
+
+        # What the flow declares is what its params are read back through: asked off the loop.
+        await asyncio.to_thread(declared_of, str(start["flow"]))
         _starts_here(host, start)
 
     async def picks(kind: str, flow: str, role: str, now: str) -> str | None:
@@ -1321,9 +1314,9 @@ def _starts_here(host: Humanize, start: Mapping[str, Any]) -> None:
     Set up through what `/flow` is saved through, which is what writes down what the folder
     runs the flow with, and started on the task as a `$` line starts it.
     """
-    from hmz.flows import Budget
-    from hmz.runtime.kept import Runs, read_back
-    from hmz.tui.pick import Chosen, params_of
+    from hmz.model.agents import Runs, read_back
+    from hmz.model.budget import Budget
+    from hmz.tui.pick.flowsetup import Chosen, params_of
 
     flow = str(start["flow"])
     backup = start.get("backup")
@@ -1357,14 +1350,22 @@ async def _picked(
     Returns:
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
-    from hmz.runtime.kept import Runs, read_back, written
-    from hmz.tui.pick import Agent, Placing, agents_here, declared_of
+    from hmz.model.agents import Runs, read_back, written
+    from hmz.tui.pick.agents import Agent
+    from hmz.tui.pick.calls import agents_here
+    from hmz.tui.pick.flowsetup import declared_of
+    from hmz.tui.pick.placing import Placing
+    from hmz.tui.pick.runtimes import read_drivers, read_machines
 
     if kind == "env":
-        return await host.push_screen_wait(Placing(role, now))
+        saved = await read_machines(LOCAL_DAEMON)
+        described = await read_drivers(LOCAL_DAEMON)
+        return await host.push_screen_wait(
+            Placing(role, now, daemon=LOCAL_DAEMON, saved=saved, described=described)
+        )
     agents, unavailable = await asyncio.to_thread(agents_here)
     agents.update(unavailable)
-    declared = declared_of(flow)
+    declared = await asyncio.to_thread(declared_of, flow)
     chosen = await host.push_screen_wait(
         Agent(
             role,

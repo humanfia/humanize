@@ -1,75 +1,55 @@
 """Running a command on the machine a target names.
 
-Six spellings, and they are two kinds of thing. ``local[:REAL]`` is this machine, where
+Seven spellings, and they are two kinds of thing. ``local[:REAL]`` is this machine, where
 ``REAL`` is the directory standing in for the target's copy of the workspace;
 ``ssh://[user@]host[:port]``, ``docker://container[?options][@endpoint]``,
-``apple-container://container`` and ``slurm://JOBID`` are machines a command is run on through
-something this machine starts -- they differ in one thing only, how a command is run over
-there, so they are one road with five prefixes, and :class:`Road` is that road. A docker
-container's prefix names the daemon holding it, which :class:`Endpoint` is, and whatever its
-options say of the user, the variables and the wrapper each command there is run as, with and
-under; an Apple container's names none, Apple's `container` reaching the containers of this Mac
-and no other; and a Slurm job's is an `srun` sharing that job's allocation, on the node it was
-given. ``tcp://host:port`` is an anchor somebody else left listening, which the coganchor
-controller dials; nothing is run on the far side of it.
+``apple-container://container``, ``slurm://JOBID`` and ``exec://NAME?argv=WORD&...`` are
+machines a command is run on through something this machine starts -- they differ in one thing
+only, how a command is run over there, so they are one road with six prefixes, and
+:class:`Road` is that road. A docker container's prefix names the daemon holding it, which
+:class:`Endpoint` is, and whatever its options say of the user, the variables and the wrapper
+each command there is run as, with and under; an Apple container's names none, Apple's
+`container` reaching the containers of this Mac and no other; a Slurm job's is an `srun`
+sharing that job's allocation, on the node it was given; and an ``exec://`` target's is
+whatever its options say, for a machine reached by a program of somebody else's rather than
+one this module knows. ``tcp://host:port`` is an anchor somebody else left listening, which
+the coganchor controller dials; nothing is run on the far side of it.
 
 Putting `coganchor` on a target is the coganchor controller's, which reaches every target
 itself; what is here is for what runs a command of its own there -- a probe, a log tail, a
-container's own tools. An `ssh` reaches a host once and every later command rides the
-connection the first one opened.
+container's own tools. An ``ssh://`` target's line is `hmz.reach.ssh`'s, the one a client's
+route to a daemon is dialled over too.
 """
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
 import os
 import re
 import shlex
-import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.unix import sockets
-
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __all__ = [
+    "EXEC",
     "Endpoint",
     "Road",
     "Target",
     "idling",
-    "reused",
-    "ssh_flags",
 ]
 
 log = logging.getLogger(__name__)
 
-#: A far-side script leaving `$s` naming Humanize's state directory on a target reached over
-#: ssh or Slurm: `hmz` in that user's XDG state directory, an `XDG_STATE_HOME` that is not
-#: absolute being ignored as the XDG spec says. The `envs/` every release up to 0.3.0 kept
-#: there in its home instead -- `$HUMANIZE_HOME`, a relative one under `$HOME`, or else
-#: `~/.hmz` -- is moved in first, where nothing is at `$s/envs` yet: never
-#: merged into one that is there, and only where `df` puts both on one filesystem, so that the
-#: move is one rename rather than a copy a probe's deadline may cut in half. A move that fails
-#: leaves it where it was. The home it leaves empty goes, and each worktree it held is repaired,
-#: its repository having named it where it was. With `mv -T` where `mv` has it (GNU, busybox),
-#: which is one rename that fails onto a directory something appeared at since it was looked
-#: for, rather than moving the old one into it.
+#: Resolve a reached machine's current state directory.
 REMOTE_STATE = r"""s=${XDG_STATE_HOME:-}; case $s in /*) ;; *) s=$HOME/.local/state;; esac
-s=$s/hmz; o=${HUMANIZE_HOME:-.hmz}; case $o in /*) ;; *) o=$HOME/$o;; esac
-on() { df -P "$1" | awk 'NR == 2 { $2 = $3 = $4 = $5 = ""; print }'; }
-{ [ ! -e "$s/envs" ] && [ -d "$o/envs" ] && mkdir -p "$s" \
-    && [ "$(on "$o/envs")" = "$(on "$s")" ] && { mv -T -- "$o/envs" "$s/envs" \
-      || { [ -e "$s/envs" ] || mv -- "$o/envs" "$s/envs"; }; } \
-    && { rmdir -- "$o"
-      for w in "$s"/envs/*/worktrees/*/; do git -C "$w" worktree repair >/dev/null; done; }
-} 2>/dev/null
+s=$s/hmz
 """
 
 #: What an Apple container's target is spelled with: `apple-container://NAME`, a container of
@@ -80,29 +60,24 @@ APPLE = "apple-container"
 #: machine submits to, whose node `srun` reaches by sharing the job's allocation.
 SLURM = "slurm"
 
+#: What a target reached through an argv prefix of its own is spelled with:
+#: `exec://NAME?argv=WORD&...`, `NAME` being what it is known by and the words, in order, what
+#: is put in front of every command to have it run there.
+EXEC = "exec"
+
+#: What an `exec://` target may say after its `?`, each `KEY=VALUE`: `argv`, a word of the
+#: prefix, any number of times; `cache` and `mirrors`, once each, the absolute directories
+#: `coganchor` and a harness's mirrors are kept in there, which the far side's shell reads as
+#: they are written; `quote=1`, after the prefix, that it hands what follows it to a shell,
+#: which has to be given one quoted string; and `owned=1`, that those
+#: directories are to be checked to be the far side's user's alone before anything goes in
+#: them.
+_EXEC_OPTIONS = ("argv", "cache", "mirrors", "quote", "owned")
+
 #: What a docker target may say after a `?` ahead of its endpoint, each `KEY=VALUE`: `user`
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
 #: with; and `exec`, a word of the wrapper each is run under, in the order they are written.
 _DOCKER_OPTIONS = ("user", "env", "exec")
-
-#: What every `ssh` this reaches for carries. `-T` because the far side is a pipe rather than a
-#: terminal, and the keepalive so that a session held open across a long turn is not dropped by
-#: something counting idle seconds.
-_SSH_OPTIONS = ("-T", "-o", "BatchMode=no", "-o", "ServerAliveInterval=30")
-
-#: And what makes the second command to a host cost nothing: the first one leaves a master
-#: connection behind, and every later one rides it rather than paying for a TCP handshake, a
-#: key exchange and an authentication of its own. A turn against a remote target opens several
-#: -- ship the program, start the serving half, and whatever the harness itself needs -- so
-#: this is most of the difference between an anchored turn starting now and starting in a
-#: second. It is on unless the setting `ssh_reuse` is `false`, which is for a machine whose sshd
-#: refuses multiplexing.
-_SSH_REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
-
-#: What a control socket's path spends after its directory: `%C`, ssh's 40-digit digest, the
-#: `-<8 digits>` of a target's own options, and the `.<16 digits>` ssh binds it under first
-#: and then renames it from.
-_CONTROL = 40 + 9 + 17
 
 
 def idling() -> list[str]:
@@ -279,9 +254,10 @@ def _ssh_shim(options: Sequence[tuple[str, str]]) -> str:
     Raises:
       OSError: If it cannot be written.
     """
-    from hmz import machine
+    from hmz.places import machine
+    from hmz.reach import ssh
 
-    flags = " ".join(shlex.quote(flag) for flag in ssh_flags(options))
+    flags = " ".join(shlex.quote(flag) for flag in ssh.flags(options))
     at = machine() / "docker-ssh" / hashlib.sha256(flags.encode()).hexdigest()[:16]
     if str(at) in _SHIMS and _touched(at / "ssh"):
         return str(at)
@@ -335,7 +311,8 @@ class Target:
     """Where the target is.
 
     Attributes:
-      host: The host, the container, or for a `slurm://` target the job's id.
+      host: The host, the container, for a `slurm://` target the job's id, or for an
+        `exec://` one the name it is known by.
       path: For a `local` target, the directory standing in for the workspace; for a
         `docker://` one, its daemon; for a `slurm://` one, the Python it names, `?python=PATH`,
         which is read and kept for the spelling and not used: `coganchor` needs none.
@@ -345,7 +322,8 @@ class Target:
         Spelled after a `?` in the target, `&` between them, each value URL-quoted. For a
         docker one, what each `docker exec` is told besides the container, as
         :data:`_DOCKER_OPTIONS` says, in the same pairs and spelled the same way, after a `?`
-        ahead of the `@` of its endpoint.
+        ahead of the `@` of its endpoint. For an `exec://` one, its prefix and what else
+        :data:`_EXEC_OPTIONS` says, spelled the same way again.
     """
 
     scheme: str
@@ -359,7 +337,7 @@ class Target:
         """Reads a target spelling.
 
         Args:
-          spec: One of the six, as the command line and the settings both write them.
+          spec: One of the seven, as the command line and the settings both write them.
 
         Returns:
           The target it names.
@@ -398,6 +376,10 @@ class Target:
             python = _python_option(query, spec)
             if job.isdigit():
                 return cls(SLURM, host=job, path=python)
+        if spec.startswith(f"{EXEC}://"):
+            name, _, query = spec[len(f"{EXEC}://") :].partition("?")
+            if name and not set("@/?#") & set(name):
+                return cls(EXEC, host=name, options=_exec_options(query, spec))
         if spec.startswith("tcp://"):
             host, _, port = spec[len("tcp://") :].rpartition(":")
             if not host or not port.isdigit():
@@ -406,7 +388,8 @@ class Target:
         raise ValueError(
             f"unsupported target {spec!r}; expected ssh://HOST, "
             f"docker://CONTAINER[@ENDPOINT], {APPLE}://CONTAINER, "
-            f"{SLURM}://JOBID[?python=PATH], tcp://HOST:PORT or local[:PATH]"
+            f"{SLURM}://JOBID[?python=PATH], {EXEC}://NAME[?argv=WORD&...], "
+            "tcp://HOST:PORT or local[:PATH]"
         )
 
     def describe(self) -> str:
@@ -433,6 +416,13 @@ class Target:
 
             python = f"?python={quote(self.path, safe='/~:@,')}" if self.path else ""
             return f"{SLURM}://{self.host}{python}"
+        if self.scheme == EXEC:
+            from urllib.parse import quote, urlencode
+
+            said = f"{EXEC}://{self.host}"
+            if self.options:
+                said += "?" + urlencode(self.options, quote_via=quote, safe="/~:@,")
+            return said
         if self.scheme == "tcp":
             return f"tcp://{self.host}:{self.port}"
         return f"local{':' + self.path if self.path else ''}"
@@ -522,6 +512,44 @@ def _docker_options(query: str, spec: str) -> tuple[tuple[str, str], ...]:
     return tuple(pairs)
 
 
+def _exec_options(query: str, spec: str) -> tuple[tuple[str, str], ...]:
+    """The options after the `?` of an `exec://` target, read.
+
+    Raises:
+      ValueError: For one that is not one of :data:`_EXEC_OPTIONS`, an empty `argv`, a
+        `cache` or `mirrors` that is not absolute or holds what the far side's shell would
+        expand (`$`, a backquote, a double quote or a backslash), a `quote` or `owned` that
+        is not `1`, a `quote` before any `argv`, any but `argv` said twice, or any value that
+        would be two lines or holds a NUL.
+    """
+    from urllib.parse import parse_qsl
+
+    if not query:
+        return ()
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+    except ValueError as error:
+        raise ValueError(
+            f"malformed target {spec!r}; expected "
+            f"{EXEC}://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1"
+        ) from error
+    for at, (key, value) in enumerate(pairs):
+        if key == "argv":
+            fits = bool(value)
+        elif key in ("cache", "mirrors"):
+            fits = value.startswith("/") and not set(value) & set('$`"\\')
+        elif key == "quote":
+            fits = value == "1" and any(said == "argv" for said, _ in pairs[:at])
+        else:
+            fits = value == "1"
+        again = key != "argv" and any(said == key for said, _ in pairs[:at])
+        if set(value) & set("\n\r\0") or again or not fits or key not in _EXEC_OPTIONS:
+            raise ValueError(
+                f"malformed target {spec!r}; {key}={value!r} is not an exec option"
+            )
+    return tuple(pairs)
+
+
 def _python_option(query: str, spec: str) -> str:
     """The Python a `slurm://` target names after its `?`, or "" for none.
 
@@ -548,26 +576,6 @@ def _python_option(query: str, spec: str) -> str:
     return pairs[0][1]
 
 
-def ssh_flags(options: Sequence[tuple[str, str]]) -> tuple[str, ...]:
-    """What `ssh` is told for a target's options, in the order they were written.
-
-    Args:
-      options: `(KEYWORD, VALUE)` pairs, as :attr:`Target.options` holds them.
-
-    Returns:
-      `-F FILE` for the config file, and `-o KEYWORD=VALUE` for each of the rest -- the value
-      in double quotes where it has a space in it, which ssh would otherwise read as two.
-    """
-    flags: list[str] = []
-    for key, value in options:
-        if key == "F":
-            flags += ["-F", value]
-        else:
-            said = f'"{value}"' if any(one.isspace() for one in value) else value
-            flags += ["-o", f"{key}={said}"]
-    return tuple(flags)
-
-
 @dataclass(frozen=True, slots=True)
 class Road:
     """How a command is run on the machine a target names.
@@ -576,7 +584,8 @@ class Road:
     down per target rather than per caller. Given an argv it answers with the argv *this*
     machine runs to have it happen over there: nothing at all for a local target, an `ssh`
     carrying one quoted string for a host, a `docker exec` or a `container exec` carrying argv
-    straight through for a container.
+    straight through for a container, and for an `exec://` target the words it names, carrying
+    argv straight through or, where it says `quote=1`, as one quoted string.
 
     Attributes:
       target: The machine.
@@ -605,20 +614,20 @@ class Road:
         """
         if target.scheme == "local":
             return cls(target, (), quotes=False)
-        if target.scheme == "ssh":
-            port = ("-p", str(target.port)) if target.port else ()
-            # The target's own options first: ssh keeps the first value it is given for a
-            # setting, so what somebody wrote for this host wins over what Humanize assumes.
+        if target.scheme == EXEC:
+            # Whatever the one who named it says reaches it, in the order said: with none,
+            # a command is run here as it is.
             return cls(
                 target,
-                (
-                    "ssh",
-                    *ssh_flags(target.options),
-                    *_SSH_OPTIONS,
-                    *_reuse(target.options),
-                    *port,
-                    target.host,
-                ),
+                tuple(word for key, word in target.options if key == "argv"),
+                quotes=("quote", "1") in target.options,
+            )
+        if target.scheme == "ssh":
+            from hmz.reach import ssh
+
+            return cls(
+                target,
+                ssh.prefix(target.host, target.port, target.options),
                 quotes=True,
             )
         if target.scheme == "docker":
@@ -679,10 +688,15 @@ class Road:
         """
         if not self.quotes:
             return [*self.prefix, *argv]
-        # One string for ssh, which hands it to the login shell there before anything runs.
-        # Quoted whole, so that shell passes the words on rather than acting on them -- and
-        # `exec` in front, so the shell becomes the command instead of waiting on it.
-        return [*self.prefix, " ".join(["exec", *(shlex.quote(word) for word in argv)])]
+        if self.target.scheme == "ssh":
+            from hmz.reach import ssh
+
+            # One string for ssh, which hands it to the login shell there before anything runs.
+            return [*self.prefix, ssh.remote(argv)]
+        # One string for a far side that reads it through a shell: quoted whole, so that shell
+        # passes the words on rather than acting on them -- and `exec` in front, so the shell
+        # becomes the command instead of waiting on it.
+        return [*self.prefix, shlex.join(["exec", *argv])]
 
     def run(
         self, argv: Sequence[str], feeding: bytes = b"", timeout: float | None = None
@@ -707,60 +721,3 @@ class Road:
             check=False,
             timeout=timeout,
         )
-
-
-#: The ssh options that make one connection serve every command, worked out once. Making the
-#: directory they name is a syscall per command otherwise, for an answer that cannot change.
-_reusing_held: tuple[str, ...] | None = None
-
-
-def reused() -> bool:
-    """Whether ssh connections are shared: the setting `ssh_reuse`, on unless it is `false`."""
-    from hmz.coganchor import settings
-
-    return settings.switch("ssh_reuse", otherwise=True)
-
-
-def _reuse(options: Sequence[tuple[str, str]] = ()) -> tuple[str, ...]:
-    """The options that let the second `ssh` to a host ride the first one's connection.
-
-    The socket lives under this user's runtime directory where there is one and in the
-    temporary directory otherwise, named by `%C` -- ssh's own digest of host, port and user,
-    which is short, which matters: a unix socket path has about a hundred bytes to live in,
-    and a Mac's temporary directory spends half of them. Where what is left is too few, it
-    lives under `/tmp` instead, and is shared there only where the directory is this user's
-    alone.
-
-    Args:
-      options: The target's own options. A digest of them joins the name where there are
-        any, so that two targets at one host and user told different things -- another key,
-        another jump host, another config -- do not ride one connection.
-    """
-    global _reusing_held  # noqa: PLW0603 -- one answer per process, for a question with one
-    if _reusing_held is None:
-        _reusing_held = ()
-        if reused():
-            name = f"hmz-ssh-{os.getuid()}"
-            under = sockets(
-                len(f"/{name}/") + _CONTROL, os.environ.get("XDG_RUNTIME_DIR", "")
-            )
-            control = os.path.join(under, name)
-            with contextlib.suppress(OSError):
-                os.mkdir(control, mode=0o700)
-            try:
-                found = os.lstat(control)
-            except OSError:
-                pass
-            else:
-                # Under `/tmp` a directory of this name may be anybody's, made first, and a
-                # socket in it one they could take this user's connections over.
-                if (
-                    stat.S_ISDIR(found.st_mode)
-                    and found.st_uid == os.getuid()
-                    and not found.st_mode & 0o077
-                ):
-                    _reusing_held = (*_SSH_REUSE, "-o", f"ControlPath={control}/%C")
-    if not options or not _reusing_held:
-        return _reusing_held
-    told = hashlib.sha256(repr(tuple(options)).encode()).hexdigest()[:8]
-    return (*_reusing_held[:-1], f"{_reusing_held[-1]}-{told}")

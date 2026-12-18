@@ -23,7 +23,9 @@ ONE = cast("Any", object())
     [
         ("all", (), providers, "providers", ("",)),
         ("all", ("claude",), providers, "providers", ("claude",)),
-        ("ways", ("claude",), providers, "ways", ("claude",)),
+        ("accounting", ("claude",), providers, "accounting", ("claude",)),
+        ("ways", ("claude",), providers, "ways", ("claude", None)),
+        ("ways", ("claude", ONE), providers, "ways", ("claude", ONE)),
         ("way", ("claude", "api"), login, "way_of", ("claude", "api")),
         ("find", ("claude", "work"), providers, "find", ("claude", "work")),
         ("where", ("claude", "work"), providers, "where", ("claude", "work")),
@@ -35,14 +37,10 @@ ONE = cast("Any", object())
             ("claude", "w", WAY, {"K": "v"}),
         ),
         ("make", ("claude", "w", WAY), login, "make", ("claude", "w", WAY, None)),
-        ("sign_in", (ONE, WAY), login, "sign_in", (ONE, WAY, None)),
-        ("sign_in", (ONE, WAY, {"a": "b"}), login, "sign_in", (ONE, WAY, {"a": "b"})),
-        ("asks", (WAY, {"a": "b"}), login, "asked", (WAY, {"a": "b"})),
         ("serves", (ONE,), providers, "serves", (ONE,)),
         ("copies", (ONE, "codex"), providers, "copies", (ONE, "codex", "")),
         ("copies", (ONE, "codex", "n"), providers, "copies", (ONE, "codex", "n")),
         ("remove", ("claude", "w"), providers, "remove", ("claude", "w")),
-        ("env", ("A=1\nB=2",), providers, "env_of", ("A=1\nB=2",)),
         ("environ", (None,), providers, "environ", (None,)),
         ("models", ("claude",), models, "offered", ("claude", "")),
         ("models", ("claude", "w"), models, "offered", ("claude", "w")),
@@ -119,39 +117,3 @@ def test_a_way_nobody_offers_adds_no_arguments(
     Accounts().write("codex", "gw", "gone")
 
     assert added.calls == [(("codex", "gw", "gone", None, ()), {})]
-
-
-@pytest.mark.parametrize(
-    ("routes", "gatewayable", "said"),
-    [
-        (True, False, "the line"),
-        (True, True, ""),
-        (False, False, ""),
-    ],
-)
-def test_a_cli_the_gateway_could_route_says_how_to_add_it_while_it_cannot(
-    monkeypatch: pytest.MonkeyPatch, *, routes: bool, gatewayable: bool, said: str
-) -> None:
-    from hmz.coganchor import backends, gateway
-    from hmz.runtime.doing import installed
-
-    def routed(profile: object) -> tuple[object, ...]:
-        return (WAY,) if routes else ()
-
-    def adding(backend: str) -> str:
-        return "the line" if backend == "litellm" else ""
-
-    monkeypatch.setattr(backends, "named", {"claude": ONE}.get)
-    monkeypatch.setattr(backends, "routed", routed)
-    monkeypatch.setattr(gateway, "gatewayable", lambda: gatewayable)
-    monkeypatch.setattr(installed, "adding", adding)
-
-    assert Accounts().wants("claude") == said
-
-
-def test_a_cli_nobody_drives_wants_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hmz.coganchor import backends
-
-    monkeypatch.setattr(backends, "named", dict[str, object]().get)
-
-    assert Accounts().wants("nope") == ""

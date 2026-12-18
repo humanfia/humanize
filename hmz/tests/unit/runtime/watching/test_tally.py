@@ -75,7 +75,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Where every backend here logs, with `backends.named` answering for them."""
     where = tmp_path / "logs"
     where.mkdir()
-    known = {"claude", "codex", "dsh", "kimi", "mcode", "litellm"}
+    known = {"claude", "dsh", "kimi", "mcode", "litellm"}
 
     def named(backend: str) -> _Profile | None:
         return _Profile(backend, where) if backend in known else None
@@ -117,7 +117,6 @@ def _claude(
     ("backend", "kinds"),
     [
         ("claude", {"input", "output", "cache_read", "cache_write"}),
-        ("codex", {"input", "output", "cache_read"}),
         ("dsh", {"input", "output", "cache_read", "cache_write"}),
         ("nobody", set[str]()),
     ],
@@ -224,12 +223,14 @@ def test_claude_one_hour_cache_writes_are_counted_beside_the_kinds_once(
     assert told.hours["opus"] == 100_000
 
 
-def test_requests_past_a_long_context_line_are_counted_beside_the_kinds_once(
+def test_requests_past_a_long_context_line_or_at_a_tier_are_counted_beside_the_kinds_once(
     home: Path, told: _Told, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def tiered(
-        request: Mapping[str, float], model: str, *, hour: float = 0.0
+        request: Mapping[str, float], model: str, *, hour: float = 0.0, tier: str = ""
     ) -> dict[str, float]:
+        if tier:
+            return {f"{kind}>{tier}": tokens for kind, tokens in request.items()}
         prompt = request.get("input", 0.0) + request.get("cache_read", 0.0)
         if model != "opus" or prompt <= 1000:
             return {}
@@ -247,22 +248,29 @@ def test_requests_past_a_long_context_line_are_counted_beside_the_kinds_once(
         home / "s1.jsonl",
         _claude("m1", {**long, "output_tokens": 1}),
         _claude("m1", {**long, "output_tokens": 500}),
-        _claude("m2", {"input_tokens": 10, "output_tokens": 5}),
+        _claude("m2", {"input_tokens": 10, "output_tokens": 5, "speed": "fast"}),
+        _claude(
+            "m2", {"input_tokens": 10, "output_tokens": 9}
+        ),  # said again, more of it
     )
     tally = _tally(told, Seen("a", "claude", "opus", idents=frozenset({"s1"})))
 
     tally.read()
 
     assert told.totals["opus"] == (
-        2561,
-        {"input": 16.0, "output": 505.0, "cache_read": 2000.0, "cache_write": 40.0},
+        2565,
+        {"input": 16.0, "output": 509.0, "cache_read": 2000.0, "cache_write": 40.0},
     )
+    # The fast request at its tier, as the turn that spent it is charged: the monitor's
+    # figure is the run's.
     assert told.tiered["opus"] == {
         "input>1000": 6.0,
         "cache_read>1000": 2000.0,
         "cache_write>1000": 40.0,
         "cache_write_1h>1000": 40.0,
         "output>1000": 500.0,
+        "input>fast": 10.0,
+        "output>fast": 9.0,
     }
 
 
@@ -357,51 +365,6 @@ def test_rows_from_before_the_session_was_opened_are_not_this_runs(
     assert told.totals["opus"][0] == 8
 
 
-def test_codex_takes_cached_reads_out_of_its_input(home: Path, told: _Told) -> None:
-    def counted(total: int, cached: int, inputs: int, out: int) -> dict[str, Any]:
-        return {
-            "payload": {
-                "info": {
-                    "last_token_usage": {
-                        "total_tokens": inputs + out,
-                        "input_tokens": inputs,
-                        "cached_input_tokens": cached,
-                        "output_tokens": out,
-                    },
-                    "total_token_usage": {"total_tokens": total},
-                }
-            }
-        }
-
-    _write(
-        home / "s1.jsonl",
-        counted(110, 60, 100, 10),
-        counted(110, 60, 100, 10),  # the same request, said again
-        counted(150, 30, 30, 10),  # wholly cached: no plain input left
-    )
-    tally = _tally(told, Seen("a", "codex", "gpt-5", idents=frozenset({"s1"})))
-
-    tally.read()
-
-    assert told.totals == {
-        "gpt-5": (150, {"input": 40.0, "cache_read": 90.0, "output": 20.0})
-    }
-
-
-def test_a_total_the_kinds_do_not_account_for_is_spent_under_no_kind(
-    home: Path, told: _Told
-) -> None:
-    _write(
-        home / "s1.jsonl",
-        {"payload": {"info": {"last_token_usage": {"total_tokens": 50}}}},
-    )
-    tally = _tally(told, Seen("a", "codex", "gpt-5", idents=frozenset({"s1"})))
-
-    tally.read()
-
-    assert told.totals == {"gpt-5": (50, {"": 50.0})}
-
-
 def test_dsh_reads_assistant_messages_alone(home: Path, told: _Told) -> None:
     _write(
         home / "s1.jsonl",
@@ -449,14 +412,19 @@ def test_pi_shaped_logs_count_answers_against_provider_and_model(
     assert total == 9
 
 
-def test_kimi_reads_each_steps_usage(home: Path, told: _Told) -> None:
+def test_kimi_reads_each_requests_usage(home: Path, told: _Told) -> None:
     _write(
         home / "s1.jsonl",
         {
-            "envelope": {
-                "timestamp": "2030-01-01T00:00:00Z",
-                "payload": {"usage": {"inputOther": 6, "output": 2}},
-            }
+            "type": "usage.record",
+            "time": 1_893_456_000_000,
+            "usage": {"inputOther": 6, "output": 2},
+        },
+        # The same request's usage again on its step's end, which is not counted twice.
+        {
+            "type": "context.append_loop_event",
+            "time": 1_893_456_000_000,
+            "event": {"type": "step.end", "usage": {"inputOther": 6, "output": 2}},
         },
     )
     tally = _tally(told, Seen("a", "kimi", "k2", idents=frozenset({"s1"})))

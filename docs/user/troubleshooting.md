@@ -27,7 +27,7 @@ Run `hmz` and send the message. Read the red line that starts with `hmz:`.
 
 ### From the command line
 
-Run `hmz chat` or `hmz exec`. Read the error line on standard error.
+Run `hmz chat` or `hmz run`. Read the error line on standard error.
 
 A failure Humanize could not classify ends with no brackets: read what the CLI printed.
 
@@ -41,12 +41,14 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(unlisted: …)` | The account may not use that model. | Pick a model the account lists: see [Coding agents](/user/agents). |
 | `(retired: …)` | The model is gone. | Pick another model or nous. |
 | `(missing: …)` | The CLI is not installed. | Run the install command the line names. |
-| `(sandboxed: …)` | The CLI could not start its own sandbox on this machine, as in a container without user namespaces. | See [Sandbox refusals](#sandbox-refusals). |
+| `(sandboxed: …)` | The CLI could not start its own sandbox, or the Linux supervisor could not verify its `/proc` mount. | See [Sandbox refusals](#sandbox-refusals). |
 | `(fenced: …)` | The flow gave the role no network, and the agent tried another host. | Nothing to sign in to. The flow must give the role network access. |
 | `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](/user/runtimes#where-the-agent-s-cli-runs). |
 | `(contended: …)` | Two turns of one CLI share one database. | Humanize retries. |
 | `(killed: …)` | The CLI was killed, often because the machine ran out of memory. | Free memory. Humanize retries once. |
 | `(dropped)` | The connection was lost. | Humanize retries once. |
+
+On `claude`, a retry of a conversation's first turn after `(dropped)`, `(killed)`, `(throttled)` or `(spent)` goes on in the conversation the failed try opened, where Claude runs on this machine and the model had answered there: Claude is told to carry on rather than given the prompt again. Any other failure, a try the model never answered, and a watchdog stop, which is not retried, start over as before.
 
 To switch accounts or models automatically on failure, set up a fallback: see [Nous: models, retries and fallback](/user/nous).
 
@@ -61,9 +63,9 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 
 ![The terminal interface answering a message that no coding agent is installed](/shots/user-troubleshooting-no-agent.svg)
 
-![hmz exec refused: HarnessNotInstalled, codex is not installed here, followed by its install command](/shots/user-troubleshooting-refused.svg)
+![hmz run stops at HarnessNotInstalled: codex is not installed here, followed by its install command](/shots/user-troubleshooting-refused.svg)
 
-`hmz exec` checks the whole command before starting any agent. A refused command runs nothing, so fix it and run it again. See [The command line](/user/command-line).
+`hmz run` checks the whole command before starting any agent. A refused command runs nothing, so fix it and run it again. See [The command line](/user/command-line).
 
 ## Fix install and startup errors
 
@@ -86,8 +88,8 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 | `hmz: the daemon cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
 | `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run `hmz` again. |
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](/user/install). |
-| `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz daemon secrets list` on that machine. Make or rotate a secret there with `hmz daemon secrets generate <name>` or `hmz daemon secrets rotate <name>`, then edit the daemon here and type the new secret. |
-| `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz daemon secrets generate <name>`. |
+| `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |
+| `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz secret create <name>`. |
 | `hmz is not installed on <name>.` on a remote daemon | The SSH machine has no `hmz`, and you clicked **Not now**, pressed <kbd>esc</kbd>, or closed the dialog that offered to install it. Humanize does not retry this machine by itself. | Click **Connect**, then **Install** in the dialog. Or install `hmz` on that machine by hand, then click **Connect**: see [Install and update](/user/install). |
 | `hmz <version> on <name> is too old to be reached: it has no daemon command.` | The `hmz` on the SSH machine was released before remote daemons existed, and Humanize did not replace it. This happens with a development build, which replaces no `hmz`. | Install a newer `hmz` on that machine by hand, then click **Connect**. |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | You run a development build, and the latest released `hmz` cannot be reached by it. Humanize installed it on the SSH machine, found this, and removed it again. | Install `hmz` on that machine from the same source as your build, then click **Connect**. |
@@ -107,13 +109,23 @@ If the CLI supports resuming, the next retry picks up the conversation. On `code
 
 A run waiting for your input is not stalled: see [Answer a flow's questions](/user/questions). To stop a run yourself, see [Stop a run](/user/stopping).
 
+When you enable [Claude background tasks](/reference/agents#claude-background-tasks), Humanize checks `claude --version` where the harness runs, using the same account as the turn. If the command cannot run there, the turn fails with its error, as the launch itself would. If it reports a version older than 2.1.339 or one Humanize cannot read, update Claude Code there, or set `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` to turn waiting off.
+
+Silence while Claude waits for its own background work is expected. Humanize waits up to 2 hours and 10 minutes from the first reply it holds for that work. Activity, new tasks and a Stop hook that sends the agent on cannot reset the limit, and it still applies with the watchdog off. At the limit, Humanize asks Claude to stop the remaining tasks and allows 15 seconds for confirmation and a final answer. The turn fails if either is missing. A hard budget, cancellation, interruption or closing the session can end the wait earlier.
+
+## Continue a Codex conversation after a crash
+
+Each `codex` process runs in a temporary home of its own, and Codex records each conversation's file under that home. When the process ends normally, Humanize rewrites the records to point at the conversation's lasting place. If the process was killed instead, or the machine restarted, the records still point into the old home. Earlier releases then failed the next message with `invalid paginated history lineage for <id>: missing source rollout`. Humanize now repairs these records before it starts the next `codex` process, so the next message in that chat works.
+
 ## Sandbox refusals {#sandbox-refusals}
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use a kernel with Landlock (5.13 or later; 6.7 or later for a role with no network) or install `bwrap`. See [The sandbox](/user/sandbox). |
-| A turn fails with a line ending `(sandboxed: …)` | The coding agent CLI could not start its own sandbox on this machine. | Run the agent on a machine where its sandbox can start. |
+| `… cannot be held to its permission on this machine: …` or `… cannot fence the agent to its permission: it needs Landlock…`, before the first turn | The machine cannot enforce the agent's permission. Humanize refuses rather than run the agent with wider access. | On Linux, use Landlock (kernel 6.2 or later, 6.7 or later to cut the network, with seccomp allowed) or install `bwrap` (0.5.0 or later) and allow it to create a private PID namespace and mount a fresh `/proc`. Cutting the network with `bwrap` also requires a private network namespace. As root, the machine must also allow `capset`. See [The sandbox](/user/sandbox). |
+| A turn fails with `… is bubblewrap 0.4, which cannot mount over /dev/null: this fence needs bubblewrap 0.5 or later` | The machine fences with bubblewrap older than 0.5.0, which cannot mount over a socket, a FIFO, or a device where devices are off, as a permission that reads the whole filesystem needs for the devices it grants. | Install bubblewrap 0.5.0 or later where it comes first on the `PATH` of the machine that runs the agent, or use Landlock (kernel 6.2 or later, 6.7 or later to cut the network, with seccomp allowed). See [The sandbox](/user/sandbox). |
+| A turn fails with a line ending `(sandboxed: …)` | The CLI could not start its own sandbox (for example, in a container without user namespaces), the Linux supervisor could not verify that `/proc` belongs to its PID namespace, or Humanize could not put the agent's fence up, as the `coganchor cog:` or `hmz internal fence:` line before it says. | For a CLI sandbox failure, run the agent where its sandbox can start. For `cannot start the supervisor in this PID namespace`, see the [Linux procfs guidance](/user/accounts#good-to-know). For a fence, act on the reason that line gives; for `this fence needs bubblewrap 0.5 or later`, see the row above. |
 | A command inside a run fails with `permission denied` or a refused connection | The sandbox is enforcing its rules. | Give the chat or the role a wider permission: see [Permissions](/user/permissions). |
+| A flow's session fails saying a CLI's own memory cannot be kept out | A setting outranks Humanize, the flow asked for the CLI on another machine, or MiMo Code has no sessions kept with the run. Humanize refuses rather than run the agent with that memory. | Do what the message ends with: see [Memory across sessions](/user/security#memory-across-sessions). |
 
 ## Fix an unresponsive remote runtime
 

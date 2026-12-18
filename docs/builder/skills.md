@@ -13,8 +13,9 @@ Set `skills` and `permission` on a role class to give its sessions skills and co
 
 In this flow, the coder can edit the project except `vendor/` and stays offline, while the reviewer is read-only and carries a flow skill.
 
-```python
-# .hmz/flows/guarded/__init__.py
+::: code-group
+
+```python [.hmz/flows/guarded/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -68,10 +69,23 @@ async def guarded(
     )
 ```
 
+```toml [.hmz/flows/guarded/hmz.toml]
+format = "0"
+type = "flow"
+id = "guarded"
+name = "Guarded"
+
+[entries.guarded]
+function = "__init__:guarded"
+```
+
+:::
+
 Place the skill directory beside the flow's code:
 
 ```text
 .hmz/flows/guarded/
+├── hmz.toml
 ├── __init__.py
 └── skills/
     └── house-style/
@@ -90,7 +104,7 @@ Check that every public function has a docstring and a test, and that no price i
 Run the flow:
 
 ```sh
-hmz exec -f @local/guarded -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 \
     -a reviewer=claude/claude-haiku-4-5 -p budget.output_tokens=20000 \
     "Add a discount code to checkout"
 ```
@@ -117,7 +131,7 @@ An entry with `#` or `://` is read as a git URL. A role without `skills` gets no
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 
-![hmz exec refuses to start: reviewer names the skill house-style, and the flow's skills folder has none of it](/shots/builder-skills-missing.svg)
+![hmz run refuses to start: reviewer names the skill house-style, and the flow's skills folder has none of it](/shots/builder-skills-missing.svg)
 
 For installed flows, installing fetches every skill a role names by a URL written as a string literal into the flow's `skills/`, so runs need no network for skills. For uninstalled flows (in `.hmz/flows/` or from a git ref), hmz fetches URLs into a local cache when a run needs them. If the flow's `skills/` and a repository have a skill with the same name, the role gets the flow's copy.
 
@@ -202,7 +216,7 @@ await scout.run("List what checkout imports.", session=await scout.spawn())
 
 `derive` only narrows. Passing a permission that the agent's own permission does not cover, or a skill it was not granted, raises `CapabilityNotGranted`.
 
-![hmz exec stops with CapabilityNotGranted: workspace-write is wider than the read-only permission the reviewer was granted](/shots/builder-skills-widened.svg)
+![hmz run stops with CapabilityNotGranted: workspace-write is wider than the read-only permission the reviewer was granted](/shots/builder-skills-widened.svg)
 
 *The flow asked for `workspace-write` on a `read-only` reviewer.*
 
@@ -222,7 +236,7 @@ async def test_each_role_is_held_to_its_own() -> None:
     coder, reviewer = fakes.FakeAgentDriver(), fakes.FakeAgentDriver()
 
     await fakes.run_fake(
-        "guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
+        "@local/guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
     )
 
     held = coder.sessions[0].permission
@@ -243,8 +257,8 @@ Fakes record the permission without enforcing it. See [Test a flow](/builder/tes
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
 - Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
 - `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
-- `litellm` and custom CLIs ignore skills. Roles filled by them run without the flow's skills. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
-- A single-file flow (`.hmz/flows/name.py`) has no `skills/` folder. Convert it to a directory to bundle skills.
+- `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
+- `skills/` is read from the flow's directory, the one holding its `hmz.toml`.
 - A human (`Outworlder`) has no skills. Calling `derive` with a non-empty `skills` on an `Outworlder` raises `CapabilityNotGranted`.
 - When calling a subflow, the agent you pass must hold at least the permission the callee's role declares, or the call raises `PermissionTooNarrow`. See [Call another flow](/builder/calling-flows).
 - Copying a flow into a project copies its skills too. See [Publish and version a flow](/builder/publishing).

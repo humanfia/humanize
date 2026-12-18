@@ -206,6 +206,7 @@ class Nous(Family):
         "nous.list",
         "nous.scan",
         "nous.set",
+        "nous.check",
         "nous.rename",
         "nous.clear",
     )
@@ -265,6 +266,39 @@ class Nous(Family):
                 graph=_sent(graph),
                 then=_sent(then),
                 idem=idem,
+            )
+        )
+
+    def check(
+        self,
+        name: str,
+        *,
+        tries: int | None = None,
+        policy: str | None = None,
+        timeout: float | None = None,
+        graph: Graph | Written | None = None,
+        then: Graph | Written | None = None,
+    ) -> Book:
+        """Checks a nous as :meth:`set` would write it, writing nothing.
+
+        Takes what :meth:`set` takes but `idem`.
+
+        Returns:
+          The book as it would be once the nous was written: the nous in its place, its name
+          and the nous its graphs name spelled as they are written.
+
+        Raises:
+          hmz.sdk.Refused: 400 for what :meth:`set` would be refused, saying why.
+        """
+        return _book(
+            self._call(
+                "nous.check",
+                name=name,
+                tries=tries,
+                policy=policy,
+                timeout=timeout,
+                graph=_sent(graph),
+                then=_sent(then),
             )
         )
 

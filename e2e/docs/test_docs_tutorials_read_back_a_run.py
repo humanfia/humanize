@@ -244,11 +244,18 @@ def test_the_epic_is_exported_and_imported_again(world: World) -> None:
     downloads.mkdir()
     with world.page(desktop=True) as page:
         _open(page, name)
-        bar = page.locator("[data-hmz=bar]")
-        export = bar.get_by_role("button", name="Export")
+        # Export is in the menu beside the epic's title.
+        page.locator("[data-hmz=epic-menu]").click()
+        export = page.get_by_role("menuitem", name="Export")
         export.hover()
         page.wait_for_timeout(500)
-        shots.web(page, f"{_PAGE}-export", clip=bar, pad=40, pointer=export)
+        shots.web(
+            page,
+            f"{_PAGE}-export",
+            clip=page.get_by_role("menu"),
+            pad=40,
+            pointer=export,
+        )
         with page.expect_download() as saving:
             export.click()
         archive = downloads / saving.value.suggested_filename
@@ -316,11 +323,19 @@ def test_a_git_repository_is_added_and_the_epic_backed_up_to_it(world: World) ->
 
         page.keyboard.press("Escape")
         _open(page, name)
-        upload = page.locator("[data-hmz=bar]").get_by_role("button", name="Upload")
+        # Upload is in the menu beside the epic's title.
+        page.locator("[data-hmz=epic-menu]").click()
+        upload = page.get_by_role("menuitem", name="Upload")
+        upload.hover()
+        page.wait_for_timeout(500)
         upload.click()
         expect(page.get_by_text(f"Uploading to {_TARGET}")).to_be_visible()
         shots.web(
-            page, f"{_PAGE}-upload", window="desktop", pointer=upload, most=shots.REEL
+            page,
+            f"{_PAGE}-upload",
+            window="desktop",
+            pointer=page.locator("[data-hmz=epic-menu]"),
+            most=shots.REEL,
         )
 
     # The push is the daemon's, made after it answered: the repository has it once it landed.

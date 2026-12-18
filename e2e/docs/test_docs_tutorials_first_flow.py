@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it at each step: one agent takes a turn, then
 a loop of turns, then a param says how many. It is put among the project's own flows, run with
-`hmz exec`, and started from the app's New epic. Run it by naming it:
+`hmz run`, and started from the app's New epic. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_first_flow.py`.
 """
 
@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -132,19 +132,24 @@ _SAYS = {
 
 
 def _written(world: World, source: str) -> None:
-    """Writes the flow where the page says to: `.hmz/flows/polish.py`, the project's only."""
+    """Writes the flow where the page says to: `.hmz/flows/polish/`, the project's only."""
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     flows.mkdir()
-    (flows / "polish.py").write_text(source.lstrip())
+    write_flow(
+        flows / "polish",
+        source.lstrip(),
+        name="Polish",
+        description="Do the task, then read it over and fix it.",
+    )
 
 
 def _exec(*params: str) -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
-        "polish",
+        "@local/polish",
         "-a",
         f"coder={AGENT}",
         *(part for one in params for part in ("-p", one)),
@@ -180,7 +185,7 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
     with world.page(desktop=True) as page:
         go(page, "/new")
         view = page.locator("[data-hmz=new-epic]")
-        picker = view.locator("[data-hmz=flow-picker]")
+        picker = view.locator("[data-hmz=start] [data-hmz=flow]")
         expect(picker.locator("b")).not_to_have_text("…")
         expect(view.get_by_text("Asking…")).to_have_count(0)
         reel.web(page, hold=1.1, pointer=picker, click=True)
@@ -204,7 +209,9 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/epics/[^/?]+$"))
         expect(page.get_by_role("button", name="Stop")).to_be_visible()
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=epic-views]").get_by_role(
+            "button", name="Graph"
+        ).click()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         reel.web(page, hold=2.2)

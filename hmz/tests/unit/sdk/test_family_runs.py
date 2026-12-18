@@ -80,12 +80,14 @@ def test_each_family_names_the_methods_it_makes() -> None:
         "runs.list",
         "runs.get",
         "runs.trace",
+        "runs.traced",
         "runs.timeline",
         "runs.span",
         "runs.bundle",
         "runs.backup",
         "runs.import",
         "runs.usage",
+        "runs.attempt",
     )
     assert Backups.METHODS == ("backups.epics", "backups.pull")
     assert Files.METHODS == (
@@ -105,12 +107,13 @@ def test_epics_are_listed_by_what_was_said_and_nothing_else() -> None:
             "limit": 1,
             "counts": {"done": 3},
             "flows": ["ralph"],
+            "unreadable": ["e0"],
         }
     )
 
     found = Runs(_client(daemon)).list(query="parser", status="done", offset=2, limit=1)
 
-    assert found == Listing([{"name": "e1"}], 3, 2, 1, {"done": 3}, ["ralph"])
+    assert found == Listing([{"name": "e1"}], 3, 2, 1, {"done": 3}, ["ralph"], ["e0"])
     assert daemon.asked("runs.list") == [
         {"q": "parser", "status": "done", "offset": 2, "limit": 1}
     ]
@@ -154,12 +157,15 @@ def test_an_epic_is_exported_to_a_file_a_chunk_at_a_time(tmp_path: Path) -> None
         "filename": "e1.hmzepic",
         "size": len(archive),
         "type": "application/vnd.hmz.epic+gzip",
+        "manifest": {"run": {"flow": "goal"}},
     }
     daemon = Daemon(runs_bundle=bundle)
     daemon.reading["r1"] = archive
     runs = Runs(_client(daemon))
 
-    assert runs.bundle("e1") == Bundle("r1", "e1.hmzepic", len(archive), bundle["type"])
+    assert runs.bundle("e1") == Bundle(
+        "r1", "e1.hmzepic", len(archive), bundle["type"], {"run": {"flow": "goal"}}
+    )
     out = runs.export("e1", tmp_path)
 
     assert out == Exported(tmp_path / "e1.hmzepic", "e1.hmzepic", len(archive))

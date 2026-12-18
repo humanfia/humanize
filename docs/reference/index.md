@@ -23,15 +23,16 @@ Look up any Humanize command, key, Python name, setting or file. To learn how to
 | [Flow API](/reference/flows) | Every public name of `hmz.flows`, with its signature and meaning. |
 | [SDK](/reference/sdk) | Every public name of `hmz.sdk`. |
 | [Agents and harnesses](/reference/agents) | Harness capabilities, agent spec grammar, effort levels, sign-in methods and fault classes. |
-| [Environments and runtimes](/reference/environments) | Environment spec grammar for `-e`, backends, saved runtime fields, target spellings and mixins. |
+| [Environments and runtimes](/reference/environments) | Environment spec grammar for `-e`, drivers, saved runtime fields, target spellings and mixins. |
 
 ## System
 
 | Page | Contents |
 | --- | --- |
 | [Daemon and wire](/reference/daemon) | Routes, carriers, listeners, named secrets and NDJSON lines. |
-| [Events and records](/reference/events) | The `hmz exec --json` event stream, epic record events and notices. |
+| [Events and records](/reference/events) | The `hmz run --json` event stream, epic record events and notices. |
 | [Trace formats](/reference/tracing) | Timeline document, Chrome trace output and harness trace readers. |
 | [settings.toml](/reference/settings) | Every `settings.toml` key, with its type, default and meaning. |
+| [hmz.toml](/reference/hmz-toml) | Every type and key of the file that describes a flow or a flowverse, archives, URLs and versions. |
 | [Environment variables](/reference/environment) | Every environment variable `hmz` reads. |
 | [Files on disk](/reference/files) | Home directory, machine directory, epic directories, chat records and backups. |

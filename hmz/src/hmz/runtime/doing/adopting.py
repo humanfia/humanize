@@ -21,18 +21,28 @@ import os
 import re
 import sqlite3
 import urllib.parse
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from hmz import data
 from hmz.coganchor import backends
-from hmz.runtime.tracing.readers import agy, mcode, mimo, opencode
+from hmz.model.agents import Found
+from hmz.places import data
 from hmz.runtime.tracing.session import mapping
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
     from pathlib import Path
 
-__all__ = ["CARRIED", "HARNESSES", "Found", "adopt", "files", "listed", "said"]
+    from hmz.coganchor.harnessed import Adoption
+
+__all__ = [
+    "Found",
+    "adopt",
+    "carried",
+    "files",
+    "harnesses",
+    "listed",
+    "said",
+]
 
 #: How much of a session's log is read at its head, and at its tail, to list it.
 _READ = 128 * 1024
@@ -48,97 +58,12 @@ _AT = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
 _MODEL = re.compile(r'"model(?:Id|Alias)?"\s*:\s*"([^"<][^"]*)"')
 #: A thread another one started or was cut from, as Codex and dsh say it on its first line.
 _CHILD = re.compile(r'"(?:parent_thread_id|forked_from_id|parentSession)"\s*:\s*"')
-_ROLLOUT = re.compile(r"rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)")
-
-
-class Found(NamedTuple):
-    """One session a harness had of its own.
-
-    Attributes:
-      harness: The CLI that had it.
-      ident: What that CLI calls it.
-      title: The first line it was told, or "" where its head says none.
-      began: When it began, as its log first says, else when its log was last written.
-      updated: When its log was last written.
-      cwd: Where it worked.
-      model: The model it last ran on, or "" where its log says none.
-      log: Its log.
-    """
-
-    harness: str
-    ident: str
-    title: str
-    began: str
-    updated: str
-    cwd: str
-    model: str
-    log: Path
 
 
 def _plain(at: str) -> str:
     """A directory as Claude Code and Qwen Code name the one they keep its sessions in."""
     return re.sub(r"[^a-zA-Z0-9]", "-", at)
 
-
-def _stemmed(path: Path) -> str:
-    return path.stem
-
-
-def _dated(path: Path) -> str:
-    """The id of a log named `<started>_<id>`, as pi and omp name one."""
-    return path.stem.partition("_")[2] or path.stem
-
-
-def _rolled(path: Path) -> str:
-    """The id of a Codex rollout, named for the moment it opened and then the id."""
-    named = _ROLLOUT.fullmatch(path.stem)
-    return named[1] if named else ""
-
-
-def _within(path: Path) -> str:
-    return path.parent.name
-
-
-def _wired(path: Path) -> str:
-    """The id of a Kimi Code session, which the directory its agents are in is named by."""
-    return path.parents[2].name
-
-
-def _encoded(path: Path) -> str:
-    """The id of a MiniMax Code session, which its directory names in URL-safe base64."""
-    return mcode.decoded(path.parent.name)
-
-
-#: Each harness that keeps a session as a log of its own: the globs its logs are found by
-#: under its home, taking `{plain}` and `{quoted}` -- the workspace as that harness names a
-#: directory after it -- and what reads a session's id off its log's path.
-_LAID: dict[str, tuple[tuple[str, ...], Callable[[Path], str]]] = {
-    "claude": (("projects/{plain}/*.jsonl",), _stemmed),
-    "codex": (
-        ("sessions/**/rollout-*.jsonl", "archived_sessions/**/rollout-*.jsonl"),
-        _rolled,
-    ),
-    "grok": (("sessions/{quoted}/*/updates.jsonl",), _within),
-    "pi": (("sessions/*/*.jsonl",), _dated),
-    "omp": (("sessions/*/*.jsonl",), _dated),
-    "qwen": (("projects/{plain}/chats/*.jsonl",), _stemmed),
-    # A wire per agent of a session, of which the session's own is its `main` agent's.
-    "kimi": (("sessions/*/session_*/agents/main/wire.jsonl",), _wired),
-    "mcode": (("v2/sessions/*/*/*/*-session_*/messages.jsonl",), _encoded),
-    # A log per format generation, and only uncompressed, which is all its reader reads.
-    "dsh": (("sessions/*/*/session.v*.jsonl",), _within),
-}
-
-#: The harnesses a session of whose own is carried on in a chat: exactly those that keep a
-#: session as files of its own, name them by its id, and carry one on from a copy of them.
-CARRIED = ("claude", "codex", "grok", "pi", "omp", "qwen")
-
-#: The harnesses whose own sessions are listed, and so can be read: those that keep a
-#: session as a log, and those that keep every session as rows of one database.
-HARNESSES = (*_LAID, "opencode", "mimo", "agy")
-
-#: What is installed of a harness that is a package of this Python and no program.
-_PACKAGES = {"dsh": "deepseek_harness"}
 
 #: Each file as it was last read, by its path: when it and its write-ahead log were written
 #: and their sizes, and what was read of it. A file that has not changed is not opened again.
@@ -159,7 +84,7 @@ def listed(workspace: Path, owned: Collection[tuple[str, str]] = ()) -> list[Fou
     # As it was named and as it resolves: a harness writes down whichever it was run under.
     spelled = {os.path.abspath(workspace), str(workspace.resolve())}  # noqa: PTH100
     found: list[Found] = []
-    for harness in HARNESSES:
+    for harness in harnesses():
         try:
             found += [
                 one
@@ -176,7 +101,10 @@ def listed(workspace: Path, owned: Collection[tuple[str, str]] = ()) -> list[Fou
 def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     """One harness's sessions that worked in a workspace, by either spelling of its path."""
     profile = backends.named(harness)
-    package = _PACKAGES.get(harness)
+    kept = _adoption(harness)
+    if kept is None:
+        return
+    package = kept.package
     if profile is None or (
         importlib.util.find_spec(package) is None
         if package
@@ -186,14 +114,19 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
     under = profile.directory()
     if under.is_relative_to(data()):
         return
-    if harness in _STORED:
-        database, rows = _STORED[harness]
+    if kept.stored is not None:
+        database, rows = kept.stored
         store = under / database
-        held = _cached(store, functools.partial(rows, harness, store)) or []
+        extras = tuple(sorted(path for glob in kept.logs for path in under.glob(glob)))
+        held: list[Found] = (
+            _cached(store, functools.partial(rows, harness, store), extras=extras) or []
+        )
         # Once each, where a session says both spellings of the workspace.
         yield from {one.ident: one for one in held if one.cwd in spelled}.values()
         return
-    globs, ident = _LAID[harness]
+    globs, ident = kept.logs, kept.ident
+    if ident is None:
+        return
     logs = {
         path
         for glob in globs
@@ -202,7 +135,7 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
             glob.format(plain=_plain(at), quoted=urllib.parse.quote(at, safe=""))
         )
     }
-    placed = _PLACED.get(harness)
+    placed = kept.placed
     # A session logged more than once is its last log: dsh keeps one per format generation.
     for named, path in {ident(path): path for path in sorted(logs)}.items():
         worked = placed(under, named, path) if placed else ""
@@ -213,10 +146,12 @@ def _of(harness: str, spelled: Collection[str]) -> Iterator[Found]:
             yield one
 
 
-def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
+def _cached[T](
+    path: Path, read: Callable[[], T], *, extras: tuple[Path, ...] = ()
+) -> T | None:
     """What one file was last read as, read again only once it has been written again."""
     stamp: tuple[int, ...] = ()
-    for at in (path, path.with_name(f"{path.name}-wal")):
+    for at in (path, path.with_name(f"{path.name}-wal"), *extras):
         with contextlib.suppress(OSError):
             stat = at.stat()
             stamp += (stat.st_mtime_ns, stat.st_size)
@@ -228,116 +163,41 @@ def _cached[T](path: Path, read: Callable[[], T]) -> T | None:
     return cast("T", kept[1])
 
 
-def _stated(state: Path) -> str:
-    """Where a Kimi Code session worked, as the state beside its agents says, or ""."""
-    try:
-        said = mapping(json.loads(state.read_bytes())).get("workDir")
-    except (OSError, ValueError):
-        return ""
-    return said if isinstance(said, str) else ""
-
-
-def _kimi(under: Path, ident: str, log: Path) -> str:
-    del under, ident
-    state = log.parents[2] / "state.json"
-    return _cached(state, functools.partial(_stated, state)) or ""
-
-
-def _mcode(under: Path, ident: str, log: Path) -> str:
-    del log
-    # In the database a session is resumed out of, which is read once for all of them.
-    places = _cached(under / mcode.DATABASE, functools.partial(mcode.workspaces, under))
-    return (places or {}).get(ident, "")
-
-
-#: Where a session worked, for a harness whose log does not say: asked of its home by the
-#: session's id and its log.
-_PLACED: dict[str, Callable[[Path, str, Path], str]] = {"kimi": _kimi, "mcode": _mcode}
-
-
 def _moment(seconds: float) -> str:
     return datetime.datetime.fromtimestamp(seconds, datetime.UTC).isoformat()
 
 
-def _queried(store: Path, query: str) -> list[sqlite3.Row]:
-    """What one query answers of a database that is its harness's own: only ever read."""
-    connection = sqlite3.connect(f"{store.as_uri()}?mode=ro", uri=True)
-    connection.row_factory = sqlite3.Row
+def _adoption(harness: str) -> Adoption | None:
+    """Where a harness keeps its own sessions, as its driver says.
+
+    Returns:
+      Its :class:`~hmz.coganchor.harnessed.Adoption`: the globs its logs are found by under
+      its home and what reads a session's id off one, or the database its sessions are rows
+      of; None for one whose driver cannot adopt, whose sessions are not listed at all.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanAdopt)
+    return packaged.adoption() if packaged is not None else None
+
+
+def harnesses() -> tuple[str, ...]:
+    """Every harness whose own sessions are listed: those whose drivers can adopt."""
+    from hmz.coganchor import harnessed
+
     try:
-        return list(connection.execute(query))
-    finally:
-        connection.close()
+        ids = list(harnessed.described())
+    except Exception:  # noqa: BLE001 -- no registry: no harness is listed
+        ids = []
+    return tuple(
+        one for one in ids if harnessed.capable(one, harnessed.CanAdopt) is not None
+    )
 
 
-def _rows(harness: str, store: Path) -> list[Found]:
-    """Every session opencode or mimocode keeps in its database that no other one started."""
-    found: list[Found] = []
-    for row in _queried(store, "select * from session"):
-        # By name, each where it is there: the fork dropped columns the original keeps.
-        held = {name: row[name] for name in row.keys()}  # noqa: SIM118 -- a Row is no mapping
-        try:
-            began, updated = (
-                _moment(float(held[name]) / 1000)
-                for name in ("time_created", "time_updated")
-            )
-            model = mapping(json.loads(held.get("model") or "null")).get("modelID")
-        except (KeyError, TypeError, ValueError):
-            continue
-        if held.get("parent_id") or not isinstance(held.get("directory"), str):
-            continue
-        found.append(
-            Found(
-                harness=harness,
-                ident=str(held["id"]),
-                title=str(held.get("title") or "").strip().partition("\n")[0][:_TITLE],
-                began=began,
-                updated=updated,
-                cwd=held["directory"],
-                model=model if isinstance(model, str) else "",
-                log=store,
-            )
-        )
-    return found
-
-
-def _summarised(harness: str, store: Path) -> list[Found]:
-    """Every conversation Antigravity summarises that no other one started, per workspace."""
-    found: list[Found] = []
-    for row in _queried(
-        store,
-        "select * from conversation_summaries where parent_conversation_id = ''",
-    ):
-        log = store.parent / agy.CONVERSATIONS / f"{row['conversation_id']}.db"
-        # Titled by what it was first told, where the CLI gave it no title of its own.
-        told = str(row["title"] or ("preview" in row.keys() and row["preview"]) or "")  # noqa: SIM118 -- a Row is no mapping
-        try:
-            written = _moment(log.stat().st_mtime)
-            uris: object = json.loads(row["workspace_uris"])
-        except (OSError, TypeError, ValueError):
-            continue
-        found += [
-            Found(
-                harness=harness,
-                ident=str(row["conversation_id"]),
-                title=told.strip().partition("\n")[0][:_TITLE],
-                began=written,
-                updated=written,
-                cwd=urllib.parse.unquote(urllib.parse.urlsplit(str(uri)).path),
-                model="",
-                log=log,
-            )
-            for uri in cast("list[Any]", uris if isinstance(uris, list) else [])
-        ]
-    return found
-
-
-#: Each harness that keeps its sessions as rows: the database they are in, under its home,
-#: and what reads every one of them out of it.
-_STORED: dict[str, tuple[str, Callable[[str, Path], list[Found]]]] = {
-    "opencode": (opencode.DATABASE, _rows),
-    "mimo": (mimo.DATABASE, _rows),
-    "agy": (agy.SUMMARIES, _summarised),
-}
+def carried(harness: str) -> bool:
+    """Whether a session a harness had of its own can be carried on in a chat."""
+    kept = _adoption(harness)
+    return kept is not None and kept.carried
 
 
 def _read(harness: str, ident: str, path: Path, worked: str = "") -> Found | None:
@@ -358,12 +218,7 @@ def _read(harness: str, ident: str, path: Path, worked: str = "") -> Found | Non
     except OSError:
         return None
     cwd = _CWD.search(head)
-    # Grok Build says where a session worked by the directory its log is in, and nowhere else.
-    worked = (
-        worked
-        or (urllib.parse.unquote(path.parent.parent.name) if harness == "grok" else "")
-        or (str(json.loads(cwd[1])) if cwd else "")
-    )
+    worked = worked or (str(json.loads(cwd[1])) if cwd else "")
     if not ident or not worked or _CHILD.search(head.partition("\n")[0]):
         return None
     written = _moment(stat.st_mtime)
@@ -490,7 +345,7 @@ def adopt(one: Found, workspace: Path, agent: str = "") -> Path:
     from hmz.runtime.runner import drove
 
     profile = backends.named(one.harness)
-    if profile is None or not profile.forks or one.harness not in CARRIED:
+    if profile is None or not profile.forks or not carried(one.harness):
         raise ValueError(
             f"{one.harness} cannot carry a session of its own on in a chat"
         )

@@ -1,4 +1,4 @@
-"""`hmz.tui.pick.Does`: what there is to do with one epic, and why resuming is not it."""
+"""`hmz.tui.pick.epics.Does`: what there is to do with one epic, and why resuming is not it."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from hmz.tui import pick
+from hmz.tui.pick import epics, runs
 
 if TYPE_CHECKING:
-    from hmz.runtime.epic import Ran
+    from hmz.model.epics import Ran
 
 
 #: What every epic offers last: copying what it is called, what it was asked, and where it is.
@@ -26,7 +26,7 @@ def _does(
     foreign: str = "",
     uploads: bool = False,
     backed: dict[str, dict[str, object]] | None = None,
-) -> pick.Does:
+) -> epics.Does:
     ran = SimpleNamespace(
         at=Path("/epics/one"),
         began="2026-10-12T01:02:03Z",
@@ -38,7 +38,7 @@ def _does(
     )
     if kind is not None:
         ran.kind = kind
-    return pick.Does(
+    return epics.Does(
         cast("Ran", ran), resumable=resumable, foreign=foreign, uploads=uploads
     )
 
@@ -122,8 +122,11 @@ def test_what_an_earlier_hmz_kept_of_a_chat_is_read_and_never_carried_on(
     ("epic", "chat"),
     [
         ({"kind": "chat", "flow": ""}, True),
+        ({"kind": "chat", "flow": "", "ref": ""}, True),
         ({"epic_kind": "chat", "kind": "host", "flow": ""}, True),
+        ({"epic_kind": "chat", "flow": ""}, True),
         ({"kind": "flow", "flow": "ralph"}, False),
+        ({"flow": "ralph"}, False),
         # A flow that happens to be called `chat` is a flow, once its kind says so.
         ({"kind": "flow", "flow": "chat"}, False),
         ({"flow": "chat"}, True),
@@ -135,7 +138,7 @@ def test_what_an_earlier_hmz_kept_of_a_chat_is_read_and_never_carried_on(
 def test_chatting_reads_the_kind_and_an_old_chat_by_its_flow(
     epic: dict[str, str] | str, chat: bool
 ) -> None:
-    assert pick.chatting(epic) is chat
+    assert runs.chatting(epic) is chat
 
 
 def test_an_epic_of_a_flow_called_chat_is_no_chat_where_its_kind_says_so() -> None:
@@ -146,5 +149,5 @@ def test_an_epic_of_a_flow_called_chat_is_no_chat_where_its_kind_says_so() -> No
 
 
 def test_a_flow_merely_named_like_chat_is_not_a_chat() -> None:
-    assert not pick.chatting("chatter")
-    assert not pick.chatting("./chat/ralph")
+    assert not runs.chatting("chatter")
+    assert not runs.chatting("./chat/ralph")

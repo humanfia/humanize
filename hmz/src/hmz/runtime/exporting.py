@@ -12,7 +12,7 @@ executable that actually took the turns. One archive. An epic written before ses
 kept holds links instead, and those are followed to the files behind them.
 
 **What it carries is the user's. What it never carries is a credential.**
-:mod:`hmz.runtime.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
+:mod:`hmz.telemetry` promises that nothing anybody typed, nothing an agent said and nothing
 out of any file leaves the machine on Humanize's initiative. A bundle is the opposite errand --
 somebody is sending their run on purpose, prompts and output and all, because a report of a bug
 without the run in it is a report nobody can develop against -- so the contents are theirs to send.
@@ -20,7 +20,7 @@ Credentials are nobody's to send. Every byte written here goes through :func:`pl
 values of every account's variables struck out literally, the shapes the vendors mint keys in struck
 out by pattern, and anything signed into a URL taken out the way a flowverse's own URL is taken
 apart before it is shown. A token in a bundle is a token in an issue tracker, forever. The
-patterns are :func:`hmz.runtime.telemetry.scrubbed`'s, so that what a report never carries and
+patterns are :func:`hmz.telemetry.scrubbed`'s, so that what a report never carries and
 what a bundle never carries are one list of credentials rather than two that drift apart.
 
 Less what the run is read by. `input_tokens` is how these backends write down what a turn
@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import errno
 import gzip
 import hashlib
 import io
@@ -56,15 +57,18 @@ import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz import telemetry
 from hmz.coganchor import backends
-from hmz.runtime import telemetry
+from hmz.model.epics import BUNDLE
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
+    MANIFEST,
     RESUME,
     SESSIONS,
     TRACES,
     chatted,
+    checked_event_paths,
     journal,
     logs,
     note,
@@ -73,15 +77,23 @@ from hmz.runtime.epic import (
     sessions,
     tree,
     under,
+    where,
+)
+from hmz.runtime.epic.lines import (
+    claims,
+    picking,
+    predecessor,
+    recorded,
+    synced,
+    unclaimed,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
-    from hmz.runtime.epic import Called, Ran, Session
+    from hmz.model.epics import Called, Ran, Session
 
 __all__ = [
-    "BUNDLE",
     "MANIFEST",
     "REDACTED",
     "STRUCK",
@@ -91,22 +103,10 @@ __all__ = [
     "logged",
     "placed",
     "plain",
-    "sized",
     "unbundle",
     "unpacked",
 ]
 
-#: What a bundle is called, which says which run it is of rather than when it was written: a
-#: run has a name already and that name holds the moment it started, so a second moment in
-#: the filename would only say when somebody pressed the key. Exporting one run twice is the
-#: same run twice, and the later archive is the earlier one plus whatever has happened since
-#: -- so it replaces it rather than leaving two nobody can tell apart.
-#: A gzipped tar all the same, under an extension of its own so that an import knows one when
-#: it is handed one.
-BUNDLE = "{epic}.hmzepic"
-
-#: What the archive says about itself.
-MANIFEST = "manifest.json"
 
 #: What a transcript goes in, for the caller that has one to hand in. There is none in a
 #: bundle asked for of a run out of `/epics` or from a command line: a run in that list may be
@@ -146,12 +146,6 @@ _PATIENCE = 20.0
 
 #: How much of what a backend says about itself is kept. Some of them print a banner.
 _ENOUGH_VERSION = 200
-
-#: What a size is said in, thousands apart, and where the digits stop mattering. A line about
-#: a file is read for whether it is small enough to attach to something.
-_UNITS = ("B", "kB", "MB", "GB", "TB")
-_THOUSAND = 1000.0
-_ROUGHLY = 10.0
 
 
 def bundle(
@@ -208,7 +202,7 @@ def bundle(
                 ran,
                 transcript,
                 lambda name, source, struck: _copies(
-                    writing, f"{epic.name}/{name}", source, struck
+                    writing, f"{epic.name}/{name}", source, struck, landed.parent
                 ),
                 lambda name, data: _puts(writing, f"{epic.name}/{name}", data),
             )
@@ -233,16 +227,24 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
       The manifest, as it was written there.
 
     Raises:
-      ValueError: For a directory holding no run.
+      ValueError: For a directory holding no run, or a destination outside the backup.
       OSError: Where what is under `into` cannot be written.
     """
     ran = read(epic)
     if ran is None:
         raise ValueError(f"{epic} is not a run")
 
-    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
-        to = into / name
+    root = into.resolve()
+
+    def destination(name: str) -> Path:
+        to = (root / name).resolve()
+        if not to.is_relative_to(root):
+            raise ValueError(f"{name!r} is outside the backup directory {into}")
         to.parent.mkdir(parents=True, exist_ok=True)
+        return to
+
+    def copies(name: str, source: Path, struck: Sequence[str]) -> bool:
+        to = destination(name)
         # A line at a time, for the reason an archive is: a nine-hour run's log is big. One
         # that goes while it is read is left out, as an archive leaves it.
         try:
@@ -258,8 +260,7 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
         return True
 
     def puts(name: str, data: bytes) -> None:
-        (into / name).parent.mkdir(parents=True, exist_ok=True)
-        (into / name).write_bytes(data)
+        destination(name).write_bytes(data)
 
     return cast("dict[str, Any]", json.loads(_writes(epic, ran, None, copies, puts)))
 
@@ -452,8 +453,10 @@ def _places(
       Where the epic now is.
 
     Raises:
-      ValueError: For a run that says no workspace, and for an epic already here.
-      OSError: Where it cannot be written.
+      ValueError: For a record that cannot be read whole, a run that says no workspace, an
+        epic already here, and one that goes on from an epic here that cannot be read.
+      OSError: Where it cannot be written, the epics where it goes cannot be held still while
+        it is put among them, or the epic it goes on from cannot be claimed.
     """
     head = _head_of(manifest)
     kept = under(_workspace_of(name, journal))
@@ -470,6 +473,7 @@ def _places(
     try:
         fills(beside)
         epic = beside / name
+        _rehomed(epic)
         _settle(epic, beside)
         if not chat and chatted(epic):
             # A chat an earlier hmz kept as an epic is a chat here, its record as it was
@@ -480,10 +484,45 @@ def _places(
             into.mkdir(parents=True, exist_ok=True)
             (epic / JOURNAL).rename(epic / CHATTED)
         note(epic, "imported", **{"from": origin, "head": head})
-        try:
-            epic.rename(into / name)
-        except OSError as why:
-            raise ValueError(f"{name} is already here, at {into / name}") from why
+        # An epic of a flow is put in place while the epics there are held still, as one
+        # picking another up is, and one that goes on from an epic there then claims it:
+        # where another did first, the line forks there, for all to see.
+        with contextlib.nullcontext() if chatted(epic) else picking(into):
+            source = None if chatted(epic) else predecessor(epic, into)
+            if source is not None:
+                # What says it goes on from that one lasts a crash before it is in place:
+                # its record, its journal where it keeps one, and the directory holding them.
+                synced(epic / JOURNAL)
+                with contextlib.suppress(FileNotFoundError):
+                    synced(epic / RESUME)
+                synced(epic)
+            try:
+                epic.rename(into / name)
+            except OSError as why:
+                raise ValueError(f"{name} is already here, at {into / name}") from why
+            if source is not None:
+                try:
+                    # In place for good before the claim, as a pick-up's epic is.
+                    synced(into)
+                    claims(source, name)
+                except Exception as why:
+                    # Not imported after all, where no claim of it was made: out of place
+                    # again, before anything read it as here. Where one was made, or may
+                    # have been, or it cannot be taken out, it stays -- the one it goes on
+                    # from claimed by its record -- and says so.
+                    stuck: OSError | None = None
+                    if unclaimed(source, name):
+                        try:
+                            (into / name).rename(epic)
+                        except OSError as failed:
+                            stuck = failed
+                        else:
+                            raise
+                    raise OSError(
+                        stuck.errno if stuck is not None else errno.EIO,
+                        f"{name} could not be imported whole ({why}): it stays at "
+                        f"{into / name}, going on from {source.name}",
+                    ) from why
     finally:
         shutil.rmtree(beside, ignore_errors=True)
         # The workspace's own directory, where this import was the first run in it
@@ -538,25 +577,23 @@ def _head_of(manifest: bytes | None) -> str:
 
 
 def _workspace_of(name: str, journal: bytes | None) -> str:
-    """Where the run says it ran, off the line its record began with.
+    """Where the run says it ran, off the `began` its record, read whole, begins with.
 
     Raises:
-      ValueError: For a run that says nowhere, which is nowhere to put it.
+      ValueError: For a record that cannot be read -- as no record here can be, read whole
+        (:func:`hmz.runtime.epic.lines.recorded`) -- and for a run that says nowhere, which
+        is nowhere to put it.
     """
-    for line in journal.splitlines() if journal is not None else ():
-        try:
-            said = json.loads(line)
-        except ValueError:
-            continue
-        if (
-            isinstance(said, dict)
-            and cast("dict[str, Any]", said).get("event") == "began"
-        ):
-            ran_in = str(cast("dict[str, Any]", said).get("workspace") or "")
-            if ran_in and Path(ran_in).is_absolute():
-                return ran_in
-            break
-    raise ValueError(f"{name} says no workspace it ran in")
+    try:
+        events = recorded(journal or b"")
+    except ValueError as why:
+        raise ValueError(
+            f"{name} cannot be imported: its record cannot be read ({why})"
+        ) from why
+    ran_in = str(events[0].get("workspace") or "") if events else ""
+    if not ran_in or not Path(ran_in).is_absolute():
+        raise ValueError(f"{name} says no workspace it ran in")
+    return ran_in
 
 
 def _settle(epic: Path, beside: Path) -> None:
@@ -570,14 +607,16 @@ def _settle(epic: Path, beside: Path) -> None:
       epic: The epic, read out of the bundle.
       beside: Somewhere to put what the bundle filed while it is being moved.
     """
+    staged = epic / SESSIONS
+    if not staged.is_dir():
+        return
     filed = beside / f".{SESSIONS}"
-    if (epic / SESSIONS).is_dir():
-        (epic / SESSIONS).rename(filed)
-    _rehomed(epic)
+    staged.rename(filed)
+    root = epic.resolve()
     for one in sessions(epic):
         source = filed / one.name
-        target = (epic / (one.where or f"{SESSIONS}/{one.name}")).resolve()
-        if not source.is_dir() or not target.is_relative_to(epic.resolve()):
+        target = where(epic, one).resolve()
+        if not source.is_dir() or not target.is_relative_to(root):
             continue
         for found in sorted(source.rglob("*")):
             if found.is_file():
@@ -587,20 +626,27 @@ def _settle(epic: Path, beside: Path) -> None:
 
 
 def _rehomed(epic: Path) -> None:
-    """Rewrites each line saying a session stayed in another machine's home to say the epic.
+    """Checks all staged records, rehoming absolute session paths before any files move.
 
     Args:
       epic: The epic, read out of the bundle.
     """
     for record in records(epic):
-        lines = record.read_text(encoding="utf-8", errors="replace").splitlines()
+        said = record.read_text(encoding="utf-8", errors="replace")
+        # A last line without its newline is what a run killed while writing it left: no
+        # line, and dropped here rather than made one nothing can read.
+        lines = said.split("\n")[:-1]
         record.write_text(
-            "".join(f"{_rehome(one)}\n" for one in lines), encoding="utf-8"
+            "".join(f"{_rehome(record, one)}\n" for one in lines), encoding="utf-8"
         )
 
 
-def _rehome(line: str) -> str:
-    """One line of a record, rewritten where it says a session stayed in a CLI's own home."""
+def _rehome(record: Path, line: str) -> str:
+    """One line of a record, rewritten where it says a session stayed in a CLI's own home.
+
+    Raises:
+      ValueError: If the event contains an invalid path field.
+    """
     try:
         said = json.loads(line)
     except ValueError:
@@ -608,12 +654,10 @@ def _rehome(line: str) -> str:
     if not isinstance(said, dict):
         return line
     held = cast("dict[str, Any]", said)
-    if (
-        held.get("event") != "opened"
-        or not Path(str(held.get("where") or "")).is_absolute()
-    ):
+    session = checked_event_paths(record, held, imported=True)
+    if session is None or session.where == held.get("where", ""):
         return line
-    return json.dumps(held | {"where": f"{SESSIONS}/{held.get('backend') or ''}"})
+    return json.dumps(held | {"where": session.where})
 
 
 def logged(epic: Path) -> dict[str, dict[str, Path]]:
@@ -657,26 +701,6 @@ def plain(said: str, struck: Sequence[str] = ()) -> str:
     return telemetry.scrubbed(said, REDACTED)
 
 
-def sized(count: int) -> str:
-    """How big something is, in the words a line about a file says it.
-
-    Args:
-      count: How many bytes.
-
-    Returns:
-      Three digits and a unit -- `912 kB`, `1.4 MB` -- since what somebody reads off a line
-      saying where a bundle landed is whether it is small enough to attach to something.
-    """
-    held = float(count)
-    for unit in _UNITS:
-        if held < _THOUSAND or unit == _UNITS[-1]:
-            if unit == _UNITS[0] or held >= _ROUGHLY:
-                return f"{held:.0f} {unit}"
-            return f"{held:.1f} {unit}"
-        held /= _THOUSAND
-    raise AssertionError  # pragma: no cover -- the loop returns at the last unit
-
-
 def _now() -> str:
     """This moment, as every file Humanize writes spells one."""
     return (
@@ -714,9 +738,9 @@ def lands(epic: str, at: str | os.PathLike[str]) -> Path:
 def _files(epic: Path) -> Iterator[tuple[str, Path]]:
     """Everything one run wrote down about itself, by the name it goes in the archive under.
 
-    The run's own record first, then a record per flow it called, then the journal a
-    resumable flow kept, the profiles of the programs it ran and of the flow's own Python, and
-    every trace gathered of it.
+    The journal a resumable flow kept first, then the run's own record and a record per flow
+    it called, the profiles of the programs it ran and of the flow's own Python, and every
+    trace gathered of it.
     Each is absent from a run that never wrote one -- a flow that is not resumable, a run
     nobody profiled -- and an absent one is left out rather than carried as an empty file.
 
@@ -728,9 +752,13 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
     """
     from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
 
+    # The journal before the records: copied while the run goes on, what the records say it
+    # spent then covers at least what the journal says it got to, never less.
+    if (epic / RESUME).is_file():
+        yield RESUME, epic / RESUME
     for one in records(epic):
         yield one.name, one
-    for name in (RESUME, PROFILE, FLOW_PROFILE):
+    for name in (PROFILE, FLOW_PROFILE):
         if (epic / name).is_file():
             yield name, epic / name
     with contextlib.suppress(OSError):
@@ -740,7 +768,11 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
 
 
 def _copies(
-    writing: tarfile.TarFile, name: str, source: Path, struck: Sequence[str]
+    writing: tarfile.TarFile,
+    name: str,
+    source: Path,
+    struck: Sequence[str],
+    spill: Path,
 ) -> bool:
     """Puts one file in the archive with every credential in it taken out.
 
@@ -753,21 +785,34 @@ def _copies(
       name: What to call it inside it.
       source: The file to read.
       struck: The values to strike out as well as the patterns.
+      spill: Where it spills to: the directory the archive is written in.
 
     Returns:
       Whether it went in. A file that went while it was being read is a bundle without it,
       and what the manifest says the bundle holds is what actually went in it.
+
+    Raises:
+      OSError: If what it spills to could not be written: a bundle without a file it could
+        read is no bundle of the run.
     """
-    with tempfile.SpooledTemporaryFile(max_size=_SPOOL) as holder:
+    with tempfile.SpooledTemporaryFile(max_size=_SPOOL, dir=os.fspath(spill)) as holder:
         size = 0
         try:
-            with source.open("r", encoding="utf-8", errors="replace") as reading:
-                for line in reading:
-                    said = plain(line, struck).encode("utf-8")
-                    holder.write(said)
-                    size += len(said)
+            reading = source.open("r", encoding="utf-8", errors="replace")
         except OSError:
             return False
+        with reading:
+            lines = iter(reading)
+            while True:
+                try:
+                    line = next(lines, None)
+                except OSError:
+                    return False
+                if line is None:
+                    break
+                said = plain(line, struck).encode("utf-8")
+                holder.write(said)
+                size += len(said)
         holder.seek(0)
         writing.addfile(_about(name, size), holder)
     return True

@@ -1,64 +1,75 @@
 """The runtimes -- the machines a flow's environments may be put on -- and what each has.
 
-A runtime is an ssh host, a docker daemon, a docker swarm, this Mac's Apple containers or the
-Slurm cluster this machine submits to, written down under a name, which an `-e` then names
-instead of spelling out how it is reached.
-The store is :mod:`hmz.coganchor.machines.store` and reading an ssh config is
-:mod:`hmz.coganchor.machines.sshconfig`; both are reached from here, and so is asking one of
-them what it has -- which is the ssh probe a run itself makes, the docker daemon's own
-`docker info`, a swarm manager's `docker info` and `docker node ls`, `container system
-status`, or the cluster's `sinfo` -- so that a runtime written down one way is one every way
-in offers a moment later, and checked the same way wherever it is checked from.
+A runtime is a machine of an env driver -- an ssh host, a docker daemon, a docker swarm, this
+Mac's Apple containers, the Slurm cluster this machine submits to, or one of any driver found
+as a package -- written down under a name, which an `-e` then names instead of spelling out how
+it is reached. Every one is the same record (:class:`~hmz.model.machines.Runtime`), whatever
+its driver: what its config may be is that driver's `Config`'s to say, asked of the driver
+imported into this process (:mod:`hmz.runtime.envdriving.hosting`) -- its schema, whether
+settings are what it takes, what it finds set up on this machine, and what a runtime has when it is
+checked. The store is :mod:`hmz.coganchor.machines.store`; both are reached from here, so that
+a runtime written down one way is one every way in offers a moment later, and checked the
+same way wherever it is checked from.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
 import os
-import subprocess
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-if TYPE_CHECKING:
-    from collections.abc import Iterable
+from hmz.model import machines
 
-    from hmz.coganchor.machines.sshconfig import SSHHost
-    from hmz.coganchor.machines.store import (
-        AppleContainerRuntime,
-        DockerRuntime,
-        Runtime,
-        SlurmRuntime,
-        SSHRuntime,
-        SwarmRuntime,
+if TYPE_CHECKING:
+    from collections.abc import (
+        Awaitable,
+        Callable,
+        Coroutine,
+        Iterable,
+        Mapping,
+        Sequence,
     )
 
-__all__ = ["Checked", "Runtimes"]
+    from hmz.envdrivers import Check
+    from hmz.model.machines import Runtime
+    from hmz.runtime.envdriving.finding import Driver
+    from hmz.runtime.envdriving.hosting import Host
+
+__all__ = ["Checked", "Described", "Discovered", "Runtimes", "checked"]
 
 #: How long a runtime is given to answer when it is checked.
 CHECKING = 30.0
+
+#: How long a driver is given to say what it is, as every driver is described.
+DESCRIBING = 30.0
 
 
 @dataclass(frozen=True, slots=True)
 class Checked:
     """What a runtime said when it was asked what it has.
 
+    Read off its driver's `Check` the same way for every driver: reached where it is usable
+    or could at least say what it has, and every other figure from what it found.
+
     Attributes:
-      reached: Whether it answered at all.
-      said: Why it did not, in its own words, or "" where it did.
-      home: Where the login's home is, for an ssh host.
+      reached: Whether it answered at all: its check was `ok`, or said what it has.
+      said: The line its check said -- why it is not usable, or what it found -- or why it
+        could not be asked.
+      home: Where the login's home is, where the driver says (`details.home`).
       cpus: How many CPUs it has.
       memory: How many bytes of memory.
-      gpus: Its GPUs, by device id: every one it lists, answering or not.
-      usable: Those of `gpus` that answer, for a docker daemon whose host could be asked
-        which do; None where nobody could ask.
+      gpus: Its GPUs, by device id: every one it lists, answering or not -- or, where it lists
+        none by id, as many as it counts, by their place.
+      usable: Those of `gpus` that answer, where the driver could ask which do; else None.
       gpu_memory: The bytes the smallest of those GPUs has, or 0 where nothing said.
-      runtimes: The OCI runtimes a docker daemon offers, its default first.
-      version: The docker daemon's version, Apple's container system's, or Slurm's.
-      short: What the runtime was written down as handing out and it has not got.
-      nodes: A swarm's nodes that may be given a task -- ready, and not drained or paused --
-        or a Slurm partition's that may be given a job -- up, and neither drained nor down
-        --, each by its host name; `cpus` and `memory` are what those have all told.
+      runtimes: What a machine may be run under -- a docker daemon's OCI runtimes -- the
+        default first.
+      version: The version of what answered, as the driver says it.
+      short: What the runtime was written down as handing out and it has not got: as the
+        driver lists it, or its line where it answered and is not usable.
+      nodes: The hosts that may take a machine -- a swarm's nodes, a Slurm partition's --
+        where `cpus` and `memory` are what those have all told.
     """
 
     reached: bool
@@ -75,68 +86,144 @@ class Checked:
     nodes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class Described:
+    """One env driver a runtime may be written down for, and the form one of it is made on.
+
+    Attributes:
+      id: What `-e` names it by, and `runtimes.<id>` keeps its runtimes under.
+      name: What it is shown as.
+      description: One line about it.
+      source: Where it was found: `builtin`, `user` or `flowverse`.
+      env_mixins: The machine mixins an environment on it may be declared with.
+      pool: The pool roles it fills: `accelerated`, `compute` or `none`.
+      here_default: Whether `-e <id>/<path>`, naming no runtime, is it on this machine.
+      schema: The JSON Schema of its `Config`, each field's form hints in it (`label`,
+        `order`, `secret`, `file`, `textarea`, `advanced`, `readOnly`); None where its driver
+        could not say.
+      discovers: Whether it finds runtimes set up on this machine (`runtimes.discover`).
+      addresses: Whether it reaches a machine nobody saved, `-e <id>@[<address>]/...`.
+      error: Why its driver could not be asked, or "" where it answered.
+    """
+
+    id: str
+    name: str
+    description: str
+    source: str
+    env_mixins: tuple[str, ...]
+    pool: str
+    here_default: bool
+    schema: dict[str, Any] | None
+    discovers: bool
+    addresses: bool
+    error: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Discovered:
+    """One runtime an env driver found set up on this machine, as it says to save it.
+
+    Attributes:
+      name: What it would be saved as.
+      config: The rest of its settings, as `runtimes.set` takes a config.
+      saved: Whether a runtime of that driver is saved under that name already.
+    """
+
+    name: str
+    config: dict[str, Any]
+    saved: bool
+
+
 class Runtimes:
     """Every runtime there is, how to make one, and asking one what it has.
 
-    A runtime is an ssh host, a docker daemon, a docker swarm, this Mac's Apple containers or
-    the Slurm cluster this machine submits to, saved under a name: used as an environment when
+    A runtime is a machine of an env driver saved under a name: used as an environment when
     an `-e` names it, and moved off down its `fallback` -- other runtimes, each
-    `<backend>:<name>` -- where it cannot hold one.
+    `<driver>:<name>` -- where it cannot hold one.
     """
 
     def kinds(self) -> list[str]:
-        """Every backend an environment can be put on, as `-e` spells each, `local` first."""
-        from hmz.flows import EnvBackendKind
+        """Every driver an environment can be put on, as `-e` spells each, `local` first."""
+        from hmz.flows import EnvDriverKind
 
-        return [kind.value for kind in EnvBackendKind]
+        return [kind.value for kind in EnvDriverKind]
 
-    def all(self, backend: str = "") -> list[Runtime]:
-        """Every runtime, or one backend's: by backend, then by name."""
+    def all(self, driver: str = "") -> list[Runtime]:
+        """Every runtime, or one driver's: by driver, then by name."""
         from hmz.coganchor.machines import store
 
-        return store.runtimes(backend)
+        return store.runtimes(driver)
 
-    def find(self, backend: str, name: str) -> Runtime | None:
-        """The runtime of that backend under that name, or None."""
+    def find(self, driver: str, name: str) -> Runtime | None:
+        """The runtime of that driver under that name, or None."""
         from hmz.coganchor.machines import store
 
-        return store.find(backend, name)
+        return store.find(driver, name)
 
-    def saved(self, backend: str, name: str) -> bool:
+    def saved(self, driver: str, name: str) -> bool:
         """Whether one is written down under that name, whether or not it reads.
 
         Raises:
-          ValueError: If the backend is not `ssh`, `docker`, `swarm`, `apple-container` or
-            `slurm`, or the name is not one a runtime may have -- which is what asks it of a
-            name before it is made.
+          ValueError: If the driver is no env driver's id, or the name is not one a
+            runtime may have -- which is what asks it of a name before it is made.
         """
         from hmz.coganchor.machines import store
 
-        return store.saved(backend, name)
+        return store.saved(driver, name)
 
-    def new(self, backend: str, name: str, **fields: Any) -> Runtime:
-        """One runtime, checked, and written nowhere.
+    def new(
+        self,
+        driver: str,
+        name: str,
+        config: Mapping[str, Any] | None = None,
+        *,
+        workdir: str = "",
+        fallback: Sequence[str] = (),
+    ) -> Runtime:
+        """One runtime, checked by its driver's `Config`, and written nowhere.
 
         Args:
-          backend: `ssh`, `docker`, `swarm`, `apple-container` or `slurm`.
+          driver: The driver's id.
           name: What it is to be called.
-          **fields: The rest of it, by field, as `held()` writes them.
+          config: Its settings as its driver's `Config` reads them, but its name: what is
+            left out is as the `Config` defaults it.
+          workdir: Where an `-e` naming it with no workdir works, or "".
+          fallback: The runtimes it falls back to, each `<driver>:<name>`.
 
         Returns:
-          It, for :meth:`add` or :meth:`write`.
+          It, its config as it was given, for :meth:`add` or :meth:`write`.
 
         Raises:
-          ValueError: For a field that backend has not got, or a value it cannot take.
+          ValueError: For a name, a workdir or a fallback no runtime may have; a driver
+            there is none of, or that cannot be loaded; or a config its `Config` does
+            not take, saying why in its words.
         """
-        from hmz.coganchor.machines import store
+        from hmz.flows import EnvError
 
-        return store.new(backend, name, **fields)
+        given = dict(config or {})
+        if taken := sorted({"driver", "name", *machines.HUMANIZE} & set(given)):
+            raise ValueError(f"say {', '.join(taken)} beside the config, not in it")
+        # What is Humanize's own first, which no driver is asked about.
+        machines.new(driver, name, workdir=workdir, fallback=list(fallback))
+
+        async def validating(host: Host) -> dict[str, Any]:
+            return await host.validate({**given, "name": name})
+
+        try:
+            _hosted(driver, validating)
+        except EnvError as why:
+            raise ValueError(str(why)) from why
+        # Kept as it was given, which the `Config` read: not as the `Config` dumps it, which
+        # may spell a field otherwise than it reads one, or mask a secret.
+        return machines.new(
+            driver, name, **given, workdir=workdir, fallback=list(fallback)
+        )
 
     def add(self, runtime: Runtime) -> Runtime:
         """Writes a new runtime down.
 
         Raises:
-          ValueError: If there is one of that backend under that name already.
+          ValueError: If there is one of that driver under that name already.
           OSError: If it cannot be written.
         """
         from hmz.coganchor.machines import store
@@ -153,80 +240,138 @@ class Runtimes:
 
         return store.write(runtime)
 
-    def remove(self, backend: str, name: str) -> bool:
+    def remove(self, driver: str, name: str) -> bool:
         """Takes one away, and says whether there was one.
 
         Raises:
-          ValueError: If the backend or the name is not one there could be.
+          ValueError: If the driver or the name is not one there could be.
         """
         from hmz.coganchor.machines import store
 
-        return store.remove(backend, name)
+        return store.remove(driver, name)
 
-    def hosts(self, config: str | os.PathLike[str] | None = None) -> list[SSHHost]:
-        """Every host an ssh config names, each as `ssh -G` resolves it: what may be imported.
+    def drivers(self) -> list[Described]:
+        """Every env driver a runtime may be written down for, and what one of it is made of.
+
+        Every driver found but `local` -- the machine hmz runs on, which has no runtimes --
+        by id: what its `hmz.toml` says, and what the driver says of its `Config`. Each is
+        asked at once, and a driver that cannot be loaded is described all the same,
+        saying why.
+        """
+        from hmz.runtime.envdriving.finding import drivers
+
+        found = [one for one in drivers().drivers if one.id != "local"]
+
+        async def describing() -> list[Described]:
+            return list(await asyncio.gather(*(_described(one) for one in found)))
+
+        return sorted(_on_a_thread(describing), key=lambda one: one.id)
+
+    def discovered(
+        self, driver: str, source: str | os.PathLike[str] | None = None
+    ) -> list[dict[str, Any]]:
+        """The runtimes an env driver finds set up on this machine, each its settings.
 
         Args:
-          config: The config file, or None for the user's own.
+          driver: The driver's id.
+          source: Where it is to look, as it reads it -- for ssh, an ssh config file --, or
+            None for where it looks by default.
+
+        Returns:
+          Each runtime's settings, its name under `name`; none for a driver that finds none.
 
         Raises:
-          OSError: If there is no `ssh`, or it cannot read the config.
+          OSError: If the driver cannot be found or started, or failed looking.
         """
-        from hmz.coganchor.machines import sshconfig
+        from hmz.flows import EnvError
 
-        return sshconfig.hosts(config)
+        where = os.fspath(source) if source is not None else ""
 
-    def import_ssh(
+        async def finding(host: Host) -> list[dict[str, Any]]:
+            if "discover" not in await host.can():
+                return []
+            return await host.discover(where)
+
+        try:
+            return _hosted(driver, finding)
+        except EnvError as why:
+            raise OSError(str(why)) from why
+
+    def discover(
+        self, driver: str, source: str | os.PathLike[str] | None = None
+    ) -> list[Discovered]:
+        """The runtimes an env driver finds set up on this machine, and which are saved.
+
+        Each as the driver says to save it, by name, in the order it found them: what
+        `runtimes.set` would be given to save it as a runtime of its own.
+
+        Args:
+          driver: The driver's id.
+          source: Where it is to look, as it reads it, or None for where it looks by default.
+
+        Raises:
+          OSError: If the driver cannot be found or started, or failed looking.
+        """
+        from hmz.coganchor.machines import store
+
+        found: list[Discovered] = []
+        for one in self.discovered(driver, source):
+            name = str(one.get("name") or "")
+            config = {
+                key: value
+                for key, value in one.items()
+                if key not in ("name", "driver", *machines.HUMANIZE)
+            }
+            found.append(
+                Discovered(
+                    name,
+                    config,
+                    bool(name) and store.find(driver, name) is not None,
+                )
+            )
+        return found
+
+    def imports(
         self,
-        config: str | os.PathLike[str] | None = None,
+        driver: str,
+        source: str | os.PathLike[str] | None = None,
         names: Iterable[str] | None = None,
         *,
         update: bool = False,
-    ) -> list[SSHRuntime]:
-        """Writes an ssh runtime down for each host an ssh config names.
+    ) -> list[Runtime]:
+        """Writes a runtime down for each one an env driver finds set up on this machine.
+
+        Which are written, and over what, is the store's to say
+        (:func:`hmz.coganchor.machines.store.imports`).
 
         Args:
-          config: The config file, or None for the user's own.
-          names: The hosts to import, by their `Host`, or None for all of them.
-          update: Whether to write over one of that name already there.
+          driver: The driver's id.
+          source: Where it is to look, or None for where it looks by default.
+          names: The ones to import, each by its name or -- for an ssh host -- its `Host`,
+            or None for every one.
+          update: Whether to write over one an import made already.
 
         Returns:
-          What was written, in the order the config names them.
+          What was written, in the order they were found.
 
         Raises:
-          ValueError: If `names` names a host the config does not.
-          OSError: If one cannot be written.
+          ValueError: If `names` names one that was not found, or the source is under a home
+            there is none of.
+          OSError: If one cannot be written, or the driver failed looking.
         """
         from hmz.coganchor.machines import store
 
-        return store.imports(config, names, update=update)
-
-    def resolve(self, runtime: SSHRuntime) -> SSHHost:
-        """What `ssh` makes of an ssh runtime -- machine, login, port, keys -- reaching nothing.
-
-        Raises:
-          OSError: If there is no `ssh`, or it cannot read the config it is told to.
-        """
-        from hmz.coganchor.machines import sshconfig
-        from hmz.coganchor.transport import ssh_flags
-
-        port = ("-p", str(runtime.port)) if runtime.port else ()
-        return sshconfig.resolve(
-            runtime.login(),
-            (*ssh_flags(runtime.settings()), *port),
-            alias=runtime.name,
-        )
+        if source is not None:
+            machines.expanded(os.fspath(source), "the source")
+        found = self.discovered(driver, source)
+        return store.imports(driver, found, names, update=update)
 
     def check(self, runtime: Runtime, seconds: float = CHECKING) -> Checked:
         """Asks a runtime what it has, waiting at most so long for it to answer.
 
-        An ssh host is asked what a run asks one when it is first reached -- its home, CPUs,
-        memory and GPUs -- down the road a run takes to it, with nobody to type a password;
-        a docker daemon is asked `docker info`, and what it was written down as handing out
-        is held up against what it has; a swarm's manager is asked `docker info`, whether it
-        manages an active swarm, and `docker node ls`, which of its nodes may take a task;
-        Apple's container system is asked whether it is running, and held up against the Mac;
-        and a Slurm cluster is asked `sinfo`, which nodes of its partition may take a job.
+        Its driver's own `check`, as this process holds it, given what the runtime is
+        written down as -- its config, its name under `name` -- and read the same way
+        whatever the driver (:func:`checked`).
 
         Args:
           runtime: The runtime.
@@ -236,345 +381,124 @@ class Runtimes:
           What it said, or why it said nothing -- never raising, even for a runtime that
           can no longer be reached the way it was written down.
         """
-        from hmz.coganchor.machines.store import (
-            AppleContainerRuntime,
-            SlurmRuntime,
-            SSHRuntime,
-            SwarmRuntime,
-        )
+        from hmz.flows import EnvError
+
+        async def checking(host: Host) -> Check:
+            return await asyncio.wait_for(host.check(runtime.settings()), seconds + 5)
 
         try:
-            if isinstance(runtime, SSHRuntime):
-                return _ssh(runtime, seconds)
-            if isinstance(runtime, SwarmRuntime):
-                return _swarm(runtime, seconds)
-            if isinstance(runtime, AppleContainerRuntime):
-                return _apple_container(runtime, seconds)
-            if isinstance(runtime, SlurmRuntime):
-                return _slurm(runtime, seconds)
-            return _docker(runtime, seconds)
-        except (ValueError, OSError, RuntimeError) as error:
+            return checked(_hosted(runtime.driver, checking))
+        except TimeoutError:
+            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
+        except (EnvError, ValueError, OSError, RuntimeError) as error:
             return Checked(reached=False, said=str(error))
 
 
-def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
-    """Runs one short command with nobody to answer it, for its status and both streams.
+def checked(said: Check) -> Checked:
+    """What a driver's `Check` says a runtime has, read the same way for every driver.
 
-    In a session of its own, so that an `ssh` wanting a password or a host key confirmed has
-    no terminal to ask on, and told never to ask a program instead, so that it fails rather
-    than waits on nobody.
+    Reached where it is `ok`, or where it said what it has though it is not usable -- short
+    of something it is to hand out. Every other figure is what it found: its resources, and
+    each of its `details` by name.
     """
-    try:
-        said = subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=seconds,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-            env={**os.environ, "SSH_ASKPASS_REQUIRE": "never"},
-            check=False,
+    details = said.details
+    has = said.resources
+
+    def listed(key: str) -> tuple[str, ...]:
+        value = details.get(key)
+        return (
+            tuple(str(one) for one in cast("list[Any]", value))
+            if isinstance(value, list)
+            else ()
         )
-    except subprocess.TimeoutExpired:
-        return 124, "", f"it did not answer within {seconds:g}s"
-    except OSError as error:
-        return 127, "", str(error)
-    return said.returncode, said.stdout, said.stderr
 
-
-def _last(said: str, status: int) -> str:
-    """The last thing a command said, or its status where it said nothing."""
-    lines = [line for line in said.strip().splitlines() if line.strip()]
-    return lines[-1].strip() if lines else f"exit status {status}"
-
-
-def _ssh(runtime: SSHRuntime, seconds: float) -> Checked:
-    """An ssh host, asked what a run asks it on the way in."""
-    from hmz.coganchor.transport import Road, Target
-    from hmz.flows import EnvConnectionError
-    from hmz.runtime.flowing.environing_ssh import PROBE_SCRIPT, facts_of
-
-    road = Road.to(Target.parse(runtime.target()))
-    status, out, err = _asked(road.line(["/bin/sh", "-c", PROBE_SCRIPT]), seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    try:
-        facts = facts_of(out)
-    except EnvConnectionError as error:
-        return Checked(reached=False, said=str(error))
-    held = facts.resources
+    reached = said.ok or has is not None
+    gpus = listed("gpus")
+    if not gpus and has is not None:
+        gpus = tuple(str(one) for one in range(has.gpu_count))
+    short = listed("short")
+    if not short and reached and not said.ok:
+        short = (said.message or "it is not usable",)
     return Checked(
-        reached=True,
-        home=str(facts.home),
-        cpus=float(held.cpu_count),
-        memory=held.memory,
-        gpus=tuple(str(one) for one in range(held.gpu_count)),
-        gpu_memory=held.gpu_memory,
-    )
-
-
-def _docker(saved: DockerRuntime, seconds: float) -> Checked:
-    """A docker daemon, asked `docker info`, and held up against what it was given.
-
-    And, where it lists a GPU, which of them answer: a GPU that has failed since the daemon's
-    CDI specs were written is listed still, and is handed to nobody -- asked of containers of
-    the runtime's image, as a run asks before it hands one out. A runtime naming a running
-    container hands out nothing and starts nothing, so it is asked only whether that
-    container is running.
-    """
-    from hmz.coganchor.machines import gpus_listed, gpus_usable
-    from hmz.runtime.flowing.environing_docker import IMAGE
-
-    began = time.monotonic()
-    asking = saved.daemon().docker("info", "--format", "{{json .}}")
-    status, out, err = _asked(asking, seconds)
-    try:
-        said: object = json.loads(out) if out.strip() else {}
-    except ValueError:
-        said = {}
-    info = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", info.get("ServerErrors") or [])]
-    if status or errors or not info.get("ServerVersion"):
-        return Checked(reached=False, said="; ".join(errors) or _last(err, status))
-    if saved.container:
-        left = seconds - (time.monotonic() - began)
-        if left <= 0:
-            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-        return _attached(saved, info, left)
-    runtimes = [str(one) for one in cast("dict[str, Any]", info.get("Runtimes") or {})]
-    default = str(info.get("DefaultRuntime") or "")
-    if default in runtimes:
-        runtimes.remove(default)
-        runtimes.insert(0, default)
-    devices = cast("list[Any]", info.get("DiscoveredDevices") or [])
-    gpus = gpus_listed(devices)
-    # Asked afresh, in what is left of the time it was given: somebody checking may have
-    # just seen to a GPU a run was told had failed.
-    left = seconds - (time.monotonic() - began)
-    answered = (
-        gpus_usable(
-            str(saved.daemon()),
-            saved.image or IMAGE,
-            devices,
-            seconds=left,
-            fresh=True,
-        )
-        if gpus and left > 0
-        else None
-    )
-    usable = None if answered is None else _answering(gpus, answered)
-    cpus, memory = float(info.get("NCPU") or 0), int(info.get("MemTotal") or 0)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    if gpus and (missing := [one for one in saved.gpus if one not in gpus]):
-        short.append(f"it has no GPU {', '.join(missing)}")
-    if usable is not None and (
-        failed := [one for one in saved.gpus if one in gpus and one not in usable]
-    ):
-        short.append(
-            f"GPU {', '.join(failed)} "
-            + ("does not answer" if len(failed) == 1 else "do not answer")
-        )
-    if saved.runtime and saved.runtime not in runtimes:
-        short.append(f"it has no OCI runtime {saved.runtime}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
+        reached=reached,
+        said=said.message or ("" if reached else "it is not usable"),
+        home=str(details.get("home") or ""),
+        cpus=float(has.cpu_count) if has is not None else 0.0,
+        memory=has.memory if has is not None else 0,
         gpus=gpus,
-        usable=usable,
-        runtimes=tuple(runtimes),
-        version=str(info.get("ServerVersion") or ""),
-        short=tuple(short),
+        usable=listed("usable") if isinstance(details.get("usable"), list) else None,
+        gpu_memory=has.gpu_memory if has is not None else 0,
+        runtimes=listed("runtimes"),
+        version=str(details.get("version") or ""),
+        short=short,
+        nodes=listed("nodes"),
     )
 
 
-def _attached(saved: DockerRuntime, info: dict[str, Any], seconds: float) -> Checked:
-    """A runtime naming a running container, whose daemon answered: whether it is running."""
-    status, out, err = _asked(
-        saved.daemon().docker(
-            "inspect",
-            "--type",
-            "container",
-            "--format",
-            "{{.State.Running}}",
-            saved.container,
-        ),
-        seconds,
+async def _described(found: Driver) -> Described:
+    """One driver found, as :meth:`Runtimes.drivers` describes it."""
+    from hmz.runtime.envdriving.hosting import hosted
+
+    said = found.manifest
+    schema: dict[str, Any] | None = None
+    can: frozenset[str] = frozenset()
+    error = ""
+    try:
+        host = hosted(found)
+        can = await asyncio.wait_for(host.can(), DESCRIBING)
+        schema = await asyncio.wait_for(host.schema(), DESCRIBING)
+    except TimeoutError:
+        error = f"it did not answer within {DESCRIBING:g}s"
+    except Exception as why:  # noqa: BLE001 -- one driver's failure is said beside it
+        error = str(why) or type(why).__name__
+    return Described(
+        id=found.id,
+        name=said.name,
+        description=said.description,
+        source=found.origin,
+        env_mixins=tuple(said.driver.env_mixins),
+        pool=said.driver.pool,
+        here_default=said.driver.here_default,
+        schema=schema,
+        discovers="discover" in can,
+        addresses=said.driver.address is not None or "address" in can,
+        error=error,
     )
-    if status or out.strip() != "true":
-        return Checked(
-            reached=False,
-            said=_last(err, status)
-            if status
-            else f"the container {saved.container} is not running",
-        )
-    return Checked(
-        reached=True,
-        cpus=float(info.get("NCPU") or 0),
-        memory=int(info.get("MemTotal") or 0),
-        version=str(info.get("ServerVersion") or ""),
-    )
 
 
-def _answering(
-    gpus: tuple[str, ...], answered: tuple[tuple[str, str], ...]
-) -> tuple[str, ...]:
-    """Which of the GPUs a daemon lists answer, by the ids it lists them by.
+def _on_a_thread[T](asking: Callable[[], Coroutine[Any, Any, T]]) -> T:
+    """Awaits something on a loop of its own, on a thread of its own.
 
-    Args:
-      gpus: What it lists, by CDI name or UUID.
-      answered: What answers, as `(name, uuid)`.
+    So that it is the same from a thread a loop runs on as from any other.
     """
-    known = {id_ for pair in answered for id_ in pair}
-    return tuple(one for one in gpus if one in known)
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(1, thread_name_prefix="hmz-runtimes") as pool:
+        return pool.submit(asyncio.run, asking()).result()
 
 
-def _apple_container(saved: AppleContainerRuntime, seconds: float) -> Checked:
-    """This Mac's Apple containers, asked `container system status`, and held up against it.
+def _hosted[T](driver: str, asking: Callable[[Host], Awaitable[T]]) -> T:
+    """Asks the env driver of an id something, from a thread that may wait.
 
     Raises:
-      OSError: If the container system could not be asked, or is not running.
+      EnvUnavailable: If no driver of that id is found, or it cannot be loaded.
+      EnvError: What the driver raised.
     """
-    from hmz.coganchor.machines.apple_container import capacity, status
+    from hmz.flows import EnvUnavailable
+    from hmz.runtime.envdriving.finding import named, project
+    from hmz.runtime.envdriving.hosting import hosted
 
-    said = status(seconds)
-    cpus, memory = capacity(said)
-    short: list[str] = []
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    server = said.get("server")
-    version = (
-        cast("dict[str, Any]", server).get("version")
-        if isinstance(server, dict)
-        else ""
-    )
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(version or ""),
-        short=tuple(short),
-    )
-
-
-def _swarm(saved: SwarmRuntime, seconds: float) -> Checked:
-    """A swarm, asked of its manager: whether it is one, and which of its nodes take a task.
-
-    `docker info` says whether the daemon is in a swarm and may manage it; `docker node ls`
-    and `docker node inspect` what each node is and has. What it was written down as handing
-    out is held up against what the nodes that may take a task have all told.
-    """
-    from hmz.coganchor.machines.swarm import nodes, swarm_of
-
-    began = time.monotonic()
-    daemon = saved.daemon()
-    status, out, err = _asked(daemon.docker("info", "--format", "{{json .}}"), seconds)
     try:
-        said: object = json.loads(out) if out.strip() else {}
-    except ValueError:
-        said = {}
-    info = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", info.get("ServerErrors") or [])]
-    if status or errors or not info.get("ServerVersion"):
-        return Checked(reached=False, said="; ".join(errors) or _last(err, status))
-    try:
-        swarm_of(info, str(daemon))
-        left = seconds - (time.monotonic() - began)
-        if left <= 0:
-            return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-        listed = nodes(str(daemon), left)
-    except OSError as error:
-        return Checked(reached=False, said=str(error))
-    ready = [one for one in listed if one.ready]
-    cpus = sum(one.cpus for one in ready)
-    memory = sum(one.memory for one in ready)
-    short: list[str] = []
-    if not ready:
-        short.append("none of its nodes may take a task")
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    if saved.gpu_resource and not any(
-        saved.gpu_resource in one.resources for one in ready
-    ):
-        short.append(f"no node advertises {saved.gpu_resource}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=str(info.get("ServerVersion") or ""),
-        short=tuple(short),
-        nodes=tuple(one.hostname for one in ready),
-    )
+        found = named(driver)
+    except OSError as why:
+        raise EnvUnavailable(f"the env driver {driver} cannot be found: {why}") from why
+    if found is None:
+        if sources := project("env-driver", driver):
+            raise EnvUnavailable(sources[0].why)
+        raise EnvUnavailable(f"there is no env driver {driver}")
+    host = hosted(found)
 
+    async def asked() -> T:
+        return await asking(host)
 
-#: The states of a Slurm node that may be given a job, as `sinfo` names them, less the `~`,
-#: `#`, `!`, `%`, `$`, `@` and `^` it adds for a node powered down, powering up or down,
-#: rebooting or reserved -- but not the `*` of one that is not responding, which may not.
-_TAKING = frozenset(
-    {"idle", "mix", "mixed", "alloc", "allocated", "comp", "completing"}
-)
-
-
-def _slurm(saved: SlurmRuntime, seconds: float) -> Checked:
-    """A Slurm cluster, asked `sinfo` which nodes of its partition may take a job.
-
-    `sinfo --version` says whether there is a Slurm here to ask at all; the nodes of the
-    runtime's partition -- the cluster's default where it names none -- and what each has
-    are then held up against what it was written down as handing out.
-    """
-    began = time.monotonic()
-    status, out, err = _asked(["sinfo", "--version"], seconds)
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    version = out.strip().removeprefix("slurm").strip()
-    left = seconds - (time.monotonic() - began)
-    if left <= 0:
-        return Checked(reached=False, said=f"it did not answer within {seconds:g}s")
-    partition = ["--partition", saved.partition] if saved.partition else []
-    status, out, err = _asked(
-        ["sinfo", "--noheader", "--Node", *partition, "--format", "%N|%c|%m|%t"], left
-    )
-    if status:
-        return Checked(reached=False, said=_last(err, status))
-    seen: dict[str, tuple[float, int]] = {}
-    for line in out.splitlines():
-        name, cpus, memory, state = [*line.strip().split("|"), "", "", "", ""][:4]
-        if (
-            not name
-            or state.endswith("*")
-            or state.rstrip("~#!%$@^").lower() not in _TAKING
-        ):
-            continue
-        try:
-            seen[name] = (float(cpus), int(memory.rstrip("+")) << 20)
-        except ValueError:
-            continue
-    cpus = sum(one[0] for one in seen.values())
-    memory = sum(one[1] for one in seen.values())
-    short: list[str] = []
-    if not seen:
-        short.append(
-            f"no node of partition {saved.partition} may take a job"
-            if saved.partition
-            else "no node of the cluster may take a job"
-        )
-    if saved.cpus > cpus:
-        short.append(f"it is to hand out {saved.cpus:g} CPUs and has {cpus:g}")
-    if saved.memory > memory:
-        short.append(f"it is to hand out {saved.memory} bytes and has {memory}")
-    return Checked(
-        reached=True,
-        cpus=cpus,
-        memory=memory,
-        version=version,
-        short=tuple(short),
-        nodes=tuple(sorted(seen)),
-    )
+    return _on_a_thread(asked)

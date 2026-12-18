@@ -13,8 +13,9 @@ Call `await agent.fork(session)` to create a new session that keeps the original
 
 This flow has a coder read the code once, then forks the session twice. Both forks run at the same time, each trying a different approach in its own git worktree.
 
-```python
-# .hmz/flows/two_ways/__init__.py
+::: code-group
+
+```python [.hmz/flows/two_ways/__init__.py]
 import asyncio
 
 from hmz.flows import (
@@ -67,6 +68,18 @@ async def two_ways(
     return await asyncio.gather(*(attempt(way) for way in WAYS))
 ```
 
+```toml [.hmz/flows/two_ways/hmz.toml]
+format = "0"
+type = "flow"
+id = "two_ways"
+name = "Two ways"
+
+[entries.two_ways]
+function = "__init__:two_ways"
+```
+
+:::
+
 `fork` returns a new session of the same agent. The original session is unchanged, and forks never see each other's turns. The session you fork must have taken at least one turn.
 
 Calling `fork` sends nothing on its own. The fork is cut on its first turn, and the environment that turn works in sets where the fork works. Each fork inherits the conversation history, effort, skills and tools, and tracks its own `usage`.
@@ -76,7 +89,7 @@ Call `derive_worktree` to give each attempt its own checkout so they do not over
 Run the flow in a git repository with at least one commit:
 
 ```sh
-hmz exec -f @local/two_ways -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/two_ways -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -154,7 +167,7 @@ from hmz.sdk import fakes
 
 def test_both_ways_carry_the_reading() -> None:
     coder = fakes.FakeAgentDriver()
-    asyncio.run(fakes.run_fake("two_ways", "Add a discount", agents={"coder": coder}))
+    asyncio.run(fakes.run_fake("@local/two_ways", "Add a discount", agents={"coder": coder}))
 
     reading, *branches = coder.sessions
     assert [branch.forked_from for branch in branches] == [reading, reading]

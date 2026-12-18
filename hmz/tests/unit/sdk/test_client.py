@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from unittest import mock
 
 import pytest
 
-import hmz.daemon
 import hmz.reach.daemons
+import hmz.reach.local
 import hmz.rpc.pipe
 from hmz import where
 from hmz.sdk.client import Client
@@ -21,7 +22,7 @@ def test_the_client_is_the_one_every_frontend_holds() -> None:
 def reached(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     """Starting the daemon, its socket and a session over it, each a stand-in."""
     held = mock.Mock()
-    monkeypatch.setattr(hmz.daemon, "start", held.start)
+    monkeypatch.setattr(hmz.reach.local, "start", held.start)
     monkeypatch.setattr(where, "at", held.at)
     monkeypatch.setattr(where, "connects", held.connects)
     monkeypatch.setattr(hmz.rpc.pipe, "SocketPipe", held.pipe)
@@ -40,8 +41,32 @@ def test_local_starts_the_daemon_and_holds_a_session_of_its_own(
     reached.connects.return_value.settimeout.assert_called_once_with(None)
     reached.pipe.assert_called_once_with(reached.connects.return_value, trusted=True)
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="ci", kind="cli"
+        reached.pipe.return_value, name="ci", kind="cli", newest=False
     )
+
+
+def test_local_reaches_a_daemon_once_more_where_one_goes_as_it_is_reached(
+    reached: mock.Mock,
+) -> None:
+    session = mock.Mock()
+    gone = ConnectionResetError("unix: closed before it said hello.")
+    reached.over.side_effect = [gone, session]
+
+    assert Client.local() is session
+    # Started again, which waits on the daemon that went, and reached once more.
+    assert reached.start.call_count == 2
+    assert reached.connects.call_count == 2
+
+    # Once: a daemon that goes again is said.
+    reached.over.side_effect = [gone, gone]
+    with pytest.raises(ConnectionResetError):
+        Client.local()
+    # Neither a daemon that would not speak this protocol, which is said at once.
+    reached.over.side_effect = [OSError(98, "older")]
+    reached.start.reset_mock()
+    with pytest.raises(OSError, match="older"):
+        Client.local()
+    reached.start.assert_called_once_with()
 
 
 def test_local_cannot_reach_a_daemon_that_will_not_start(reached: mock.Mock) -> None:
@@ -57,8 +82,13 @@ def test_ai_chan_speaks_over_her_scoped_link_and_starts_no_daemon(
 ) -> None:
     import socket
 
+    def ours(_: object) -> int:
+        return os.getuid()
+
     held = mock.Mock()
     monkeypatch.setattr(socket, "socket", held.socket)
+    # What listens on her link is this user's, as the system would say of the daemon's.
+    monkeypatch.setattr(where, "peer", ours)
     monkeypatch.setenv("HUMANIZE_AICHAN_LINK", "/tmp/humanize-1/ai-ab.sock")
 
     made = Client.local(kind="ai-chan")
@@ -69,7 +99,7 @@ def test_ai_chan_speaks_over_her_scoped_link_and_starts_no_daemon(
         "/tmp/humanize-1/ai-ab.sock"
     )
     reached.over.assert_called_once_with(
-        reached.pipe.return_value, name="", kind="ai-chan"
+        reached.pipe.return_value, name="", kind="ai-chan", newest=False
     )
 
 

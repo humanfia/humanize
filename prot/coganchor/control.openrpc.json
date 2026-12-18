@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor node control channel",
-    "version": "1.1.0",
-    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor cog --control stdio` or `coganchor anchor --control stdio` (trusted; lines carried directly), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`; the controller sends calls and `link.signal`. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor`, with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
+    "version": "3.2.0",
+    "description": "The control channel between the `coganchor controller` (client) and one cog, anchor or relay (server). `info.version` is the node protocol. Carriers: the standard input and output of `coganchor anchor --control stdio`, `coganchor attach anchor` or `coganchor attach cog` (trusted; lines carried directly; `attach anchor` and `attach cog` carry them unread to and from a connection to the Unix-domain socket of `coganchor anchor --listen unix:...` or `coganchor cog --listen unix:...`, the user's shared anchor or cog of the machine, a connection to the cog's beginning with the channel's `node.hello` call), or a TCP connection to `coganchor anchor --control tcp:...` carried inside TLS 1.3 PSK under the anchor's secret, the controller as TLS client. An anchor serving many channels (`--control tcp:` or `--listen unix:`) keeps each channel's role, scopes, edges, commands and tunnels apart from every other's; the shared cog keeps each channel's edges, state and turns apart from every other's, and runs the turns of every channel at once. One channel carries many turns and sessions at once, a controller keeping one channel to each shared node: every call and notification names the turn, scope, command, tunnel or edge it is of, and ending one ends nothing else of the channel's. A scope (`scope.open`) is the exports one turn or session of the controller's is served from on an anchor's channel: the channel's calls that name it as `scope`, and the requests on the channel's edges that name it as their authority. A side that stops reading or writing closes the channel both ways; a node ends every edge, program and tunnel of a channel when it ends. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Node-to-controller notifications are under `x-notifications`, and the one call a node makes of the controller, `turn.callback` (a cog's), under the root extension `x-calls`; the controller sends calls and `link.signal`, and answers every call the node makes. An unknown call is -32601 `There is no method <method>.` The `fs.*`, `exec.*` and `tunnel.*` methods are those of the controller's openrpc.json without `anchor` and with `scope`, the open scope of this channel they are of (an unknown one 404 `There is no scope <scope>.`), served from its exports with effects as node.proto states; an operating-system failure is 409 with `data.errno`. Edges between nodes: an edge is one byte stream named by an edge name and keyed by its edge secret, carried by TCP, a Unix-domain socket, a WebRTC data channel, or a hop through a relay. Every edge carries TLS 1.3 PSK under its edge secret, its client side the TLS client; a handshake not complete within 30 seconds, or a PSK identity other than the edge's, is closed. A direct edge then carries the HTTP/2 connection of node.proto, which any number of turns share: every request on it names as its authority (`http://<scope>`) the scope it is of, and is served from that scope of the server side's channel alone -- an anchor's exports opened by `scope.open`, a cog's state offered by `state.offer` -- a request naming no open scope being answered gRPC `UNAVAILABLE`, or HTTP 503 by S3; a hop carries, unread, the bytes of the edge spliced through it. A WebRTC carrier has one ordered, reliable data channel labelled `hmz` opened by the offerer (the `link.dial` side), whose binary messages of at most 16384 bytes carry the stream; a text message closes it, and a data channel not open 30 seconds after the answer is closed.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -12,7 +12,7 @@
     {
       "name": "node.hello",
       "summary": "Say the controller's node protocol; learn what the node is.",
-      "description": "The first call. Accepted where `protocol` has the node's major version and a minor version no greater than its own; refused otherwise with 426, `data.protocol` the node's. Answers what `Node.Hello` of node.proto answers, paths as strings.",
+      "description": "The first call. Accepted where `protocol` has the node's major version and a minor version no greater than its own; refused otherwise with 426, `data.protocol` the node's. Answers what `Node.Hello` of node.proto answers, paths as strings, `exports` the exports the node was started with (`--export`) or none. An anchor also says `digest`, the digest of its build as `coganchor attach anchor` compares it.",
       "params": [
         {
           "name": "protocol",
@@ -46,8 +46,8 @@
     },
     {
       "name": "node.configure",
-      "summary": "Set the node's role, exports, edge secrets and ICE servers.",
-      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `exports` replaces the exports; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone. `exports` given to an anchor started with `--export` is 403 `This anchor serves the exports it was started with.` `target_edge` (cog only) names the edge to the cog's target.",
+      "summary": "Set the node's role, edge secrets and ICE servers.",
+      "description": "The second call; any other call before `node.hello` and `node.configure` is -32600 `The controller says node.hello and node.configure first.` MAY be called again at any time: `role` MUST be the first one given, else 409 `A node keeps its role.`; `edge_secrets` is merged, a null value forgetting that edge's secret. A cog's role is `cog` alone.",
       "params": [
         {
           "name": "role",
@@ -61,16 +61,6 @@
           }
         },
         {
-          "name": "exports",
-          "required": false,
-          "schema": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Export"
-            }
-          }
-        },
-        {
           "name": "edge_secrets",
           "required": false,
           "schema": {
@@ -81,13 +71,6 @@
                 "null"
               ]
             }
-          }
-        },
-        {
-          "name": "target_edge",
-          "required": false,
-          "schema": {
-            "$ref": "#/components/schemas/Edge"
           }
         },
         {
@@ -137,13 +120,118 @@
           "$ref": "#/components/errors/InternalError"
         },
         {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "scope.open",
+      "summary": "On an anchor, open a scope of this channel: the exports one turn or session is served from.",
+      "description": "Opens `scope`, serving `exports` (none where empty or absent; an anchor started with `--export` serves those, and refuses other `exports` with 403 `This anchor serves the exports it was started with.`) to this channel's calls that name it as `scope` and to the requests on this channel's edges that name it as their authority, until `scope.close` or the channel's end. The result includes `exports` as described by `node.hello`. An export whose real directory cannot be opened is 400 `cannot open the export '<real>': <strerror>`. A scope open already is 409 `There is a scope <scope> already.` With an optional `fence` object and an export, the target evaluates its own rules and stores under auto without turn scratch. The result also includes `readonly` for requested writes lost to Landlock, if any. Checking may probe bubblewrap and create private mount directories. A non-object `fence` is -32602 `scope.open takes fence as an object.`",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
+          "name": "exports",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Export"
+            }
+          }
+        },
+        {
+          "name": "fence",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/TargetFence"
+          }
+        }
+      ],
+      "result": {
+        "name": "opened",
+        "schema": {
+          "type": "object",
+          "required": [
+            "exports"
+          ],
+          "properties": {
+            "exports": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/Served"
+              }
+            },
+            "readonly": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Each requested write Landlock withdraws, keyed by absolute path, with a protected store responsible for it. Omitted when empty."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
+        },
+        {
           "$ref": "#/components/errors/Forbidden"
         },
         {
           "$ref": "#/components/errors/Conflict"
         }
+      ]
+    },
+    {
+      "name": "scope.close",
+      "summary": "On an anchor, close a scope of this channel, and end what was started in it.",
+      "description": "Closes `scope`: its exports are served no more, on this channel or its edges, and the commands, tunnels and unfinished writes started in it end. Nothing else of the channel's ends. Answered `{}` whether or not it was open.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        }
       ],
-      "paramStructure": "by-name"
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ]
     },
     {
       "name": "link.listen",
@@ -416,9 +504,66 @@
     },
     {
       "name": "turn.start",
-      "summary": "On a cog, run its program, once.",
-      "description": "Answered once the program has started, on a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`. A second call is 409 `This cog has already started its turn.`; a call before the target edge is up is 503 `The target edge is not up.`",
+      "summary": "On a cog, run a turn: its program, once.",
+      "description": "Runs `argv` once as the turn `turn` of this channel, under `options`, with `env` (where given; the cog's own environment otherwise) as its whole environment and, for a plain turn, in `cwd` (where given); a relative path among `options` is taken against `cwd`. A plain turn runs its program on the cog's machine; any other runs it against the edge `target_edge` names, which it then needs, every request it makes on that edge naming `scope` as its authority, which it then needs too, so that the turn is served from that scope of the anchor's channel and no other turn's. Answered once the program has been forked on the cog's machine, with its `pid`; with `{}` once the turn has ended without one, or at once for a turn whose program runs on its target (`native`). On a terminal of `winsize` (default [24, 80]) where `tty`, on pipes otherwise; the program never shares the control channel. Output comes as `turn.output` in the order written and, last, `turn.exited`, both naming `turn`. Any number of turns of any number of channels run at once, each a name of its channel's own while it runs: one running already is 409 `There is a turn <turn> already.` Options the cog refuses are -32602 or 400 with why; a turn with a target before its edge is up is 503 `The target edge is not up.`; a plain program held to nothing that cannot be started is 409 with `data.errno`, and is no turn; a channel that has ended is 503. A turn with the option `callbacks` is given a callback token of its own, which ends with it (coganchor.1, *--callbacks*); every line a callback connection of it sends is called for as `turn.callback` on this channel.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
+          }
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "name": "target_edge",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "scope",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
         {
           "name": "tty",
           "required": false,
@@ -435,9 +580,15 @@
         }
       ],
       "result": {
-        "name": "ok",
+        "name": "started",
         "schema": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       },
       "errors": [
@@ -455,14 +606,24 @@
         },
         {
           "$ref": "#/components/errors/Unavailable"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
         }
       ],
       "paramStructure": "by-name"
     },
     {
       "name": "turn.stdin",
-      "summary": "Write to the program's standard input; `eof` then closes it. Answered `{}` whether or not it runs.",
+      "summary": "Write to the standard input of the program of `turn`; `eof` then closes it. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "data",
           "required": true,
@@ -499,8 +660,15 @@
     },
     {
       "name": "turn.signal",
-      "summary": "Send `sig` to the program. Answered `{}` whether or not it runs.",
+      "summary": "Send `sig` to the program of `turn` (its process group, for a plain turn's), or, where it runs on the target, to the turn: the first of each while it runs goes on to it, and a second `SIGINT` or `SIGTERM`, or one before it runs, gives the turn up. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "sig",
           "required": true,
@@ -530,8 +698,15 @@
     },
     {
       "name": "turn.resize",
-      "summary": "Set the window of the program's terminal. Answered `{}` whether or not it runs.",
+      "summary": "Set the window of the terminal of `turn`. Answered `{}` whether or not it runs.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "rows",
           "required": true,
@@ -567,15 +742,138 @@
       "paramStructure": "by-name"
     },
     {
+      "name": "turn.stop",
+      "summary": "End `turn` as the channel's end would: its program killed or, where it runs on the target, given up. Answered `{}` whether or not it runs.",
+      "description": "Ends the turn `turn` of this channel and nothing else the channel carries: a program forked on the cog's machine is killed, now or as soon as it is forked; a turn whose program runs on its target is given up, as two `SIGINT`s give it up. Its end comes as `turn.exited`, as any turn's does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ]
+    },
+    {
+      "name": "state.offer",
+      "summary": "On a cog, serve the state directories of a turn of `options` to the requests naming `scope` on every edge of this channel whose server side the cog is.",
+      "description": "From then on an edge of this channel whose server side the cog is serves the requests naming `scope` as their authority, by S3, each state directory of a turn of `options` (`coganchor(1)`, `--native`) as bucket `e<index>`, beside the cog's `Node`; options naming none serve none. A state directory that cannot be opened is 400 `cannot open the export '<dir>': <strerror>`. A scope offered already is 409 `There is a scope <scope> already.` Answered `{}`.",
+      "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/BadRequest"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "paramStructure": "by-name"
+    },
+    {
+      "name": "state.withdraw",
+      "summary": "On a cog, serve `scope` no more on the edges of this channel.",
+      "description": "From then on a request naming `scope` on an edge of this channel whose server side the cog is is answered as one naming no open scope. Answered `{}` whether or not it was offered.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        }
+      ],
+      "result": {
+        "name": "ok",
+        "schema": {
+          "type": "object"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        }
+      ]
+    },
+    {
       "name": "state.pull",
-      "summary": "On a cog the client side of `edge`, whose server side is a cog: copy every file that cog serves its state in into the same state directories here.",
-      "description": "Every key `ListObjectsV2` lists in each bucket `e<index>` the server side serves (`coganchor(1)`, `--native`) is fetched by `GetObject` and landed, as `PutObject` lands a file, at the path the key names below the directory of the same index on this cog's machine, with the mode and modification time the server gave it. Answered `{files}`, the number of files copied. An `edge` that is not up is 503 `The edge <edge> is not up.`; a bucket of an index this cog has no directory of, and a key with an empty or `..` segment, are 409 with `data.errno`.",
+      "summary": "On a cog the client side of `edge`, whose server side is a cog: copy every file that cog serves its state in into the state directories here of a turn of `options`.",
+      "description": "Every key `ListObjectsV2` lists in each bucket `e<index>` the server side serves for `scope`, every request naming it as its authority, (`coganchor(1)`, `--native`) is fetched by `GetObject` and landed, as `PutObject` lands a file, at the path the key names below the state directory of the same index of a turn of `options` (`coganchor(1)`, `--native`) on this cog's machine, with the mode and modification time the server gave it. Answered `{files}`, the number of files copied. An `edge` that is not up is 503 `The edge <edge> is not up.`; a bucket of an index this cog has no directory of, and a key with an empty or `..` segment, are 409 with `data.errno`.",
       "params": [
         {
           "name": "edge",
           "required": true,
           "schema": {
             "$ref": "#/components/schemas/Edge"
+          }
+        },
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
+          "name": "options",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnOptions"
           }
         }
       ],
@@ -619,6 +917,13 @@
       "paramStructure": "by-name",
       "params": [
         {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
           "name": "path",
           "required": true,
           "schema": {
@@ -647,6 +952,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "`kind` is `file`, `dir`, `link` or `other`; `target` is given for a link. A final link is not followed."
@@ -656,6 +964,13 @@
       "summary": "List a directory.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -705,6 +1020,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "One entry per name, in the directory's order; `mode` and `mtime_ns` are the directory's own."
@@ -714,6 +1032,13 @@
       "summary": "Read at most 1 MiB of a file from offset.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -784,6 +1109,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "Answers at most `length` (default and maximum 1048576) bytes from `offset` (default 0); `eof` whether they reach the end; `size`, `mode` and `mtime_ns` of the file as opened for this call. A directory is 409 EISDIR; a missing path 409 ENOENT."
@@ -793,6 +1121,13 @@
       "summary": "Append to the session's pending write of a path; eof lands it atomically.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -866,15 +1201,25 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "`offset` 0 begins the session's pending write of `path`, replacing any; another `offset` appends where it equals the length written so far, else 409 `Write at <size>.` With `eof` (default true) the write lands atomically: the path holds the old content or the new and no other, a symbolic link at the path is followed, missing parent directories are made, the mode is `mode` masked to 0o7777 or the path's existing mode, and the modification time is `mtime_ns` where given. `data` holds at most 1048576 bytes, else 413. A pending write unused for 600 seconds is dropped."
+      "description": "`offset` 0 begins the session's pending write of `path`, replacing any; another `offset` appends where it equals the length written so far, else 409 `Write at <size>.` With `eof` (default true) the write lands atomically: the path holds the old content or the new and no other, a symbolic link at the path is followed inside its export, missing parent directories are made, the mode is `mode` masked to 0o7777 or the path's existing mode, and the modification time is `mtime_ns` where given. `data` holds at most 1048576 bytes, else 413. A pending write unused for 600 seconds is dropped."
     },
     {
       "name": "fs.mkdir",
       "summary": "Make a directory.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -921,6 +1266,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "`mode` defaults to 0o777. With `parents`, makes every missing parent and does not fail where the path is already a directory."
@@ -930,6 +1278,13 @@
       "summary": "Remove an empty directory.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -962,6 +1317,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
@@ -970,6 +1328,13 @@
       "summary": "Remove a name.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1002,6 +1367,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
@@ -1010,6 +1378,13 @@
       "summary": "Rename src to dst; replace false refuses an existing dst.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "src",
           "required": true,
@@ -1056,6 +1431,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "With `replace` false, fails with EEXIST where `dst` exists; otherwise replaces it."
@@ -1065,6 +1443,13 @@
       "summary": "Make a symbolic link at path naming target.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1104,6 +1489,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
@@ -1112,6 +1500,13 @@
       "summary": "Make dst a hard link to src.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "src",
           "required": true,
@@ -1151,15 +1546,25 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Makes `dst` a hard link to what a symbolic link at `src` names, or to `src`."
+      "description": "Makes `dst` a hard link to `src`; a symbolic link at `src` is refused with EOPNOTSUPP."
     },
     {
       "name": "fs.readlink",
       "summary": "Read a symbolic link.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1198,14 +1603,25 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
     {
       "name": "fs.chmod",
       "summary": "Set a path's mode, masked to 0o7777.",
+      "description": "A symbolic link at `path` is refused with EOPNOTSUPP.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1245,6 +1661,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
@@ -1253,6 +1672,13 @@
       "summary": "Set a file's size.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1292,6 +1718,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ]
     },
@@ -1300,6 +1729,13 @@
       "summary": "Set times; an absent or null one is kept, both absent set both to now.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "path",
           "required": true,
@@ -1352,15 +1788,25 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "An absent time is kept; both absent set both to now."
+      "description": "An absent time is kept; both absent set both to now. A symbolic link at `path` is refused with EOPNOTSUPP."
     },
     {
       "name": "exec.start",
       "summary": "Run a command on an anchor; its output comes as exec.output.",
       "paramStructure": "by-name",
       "params": [
+        {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
         {
           "name": "argv",
           "required": true,
@@ -1462,6 +1908,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "Runs a command on the anchor's machine,, and answers once it runs. Output comes as `exec.output` and, last, `exec.exited`. `fence` is a `TargetFence` drawn around the anchor's own paths; `sandbox` is `landlock`, `bwrap` or anything else for automatic. A fence the machine cannot hold fails with 409 EPERM, a malformed one with 409 EIO, and the command does not run."
@@ -1678,6 +2127,13 @@
       "paramStructure": "by-name",
       "params": [
         {
+          "name": "scope",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Scope"
+          }
+        },
+        {
           "name": "host",
           "required": true,
           "schema": {
@@ -1728,6 +2184,9 @@
         },
         {
           "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
         }
       ],
       "description": "Opens a TCP connection from the anchor's machine to `host`:`port`, and answers once it is open. Its bytes come as `tunnel.data`, its end as `tunnel.data` with empty `data` and `eof` true."
@@ -1786,148 +2245,6 @@
         }
       ],
       "description": "Writes `data` to the connection, then shuts its writing half where `eof`. An unknown `tunnel` is 404 `There is no tunnel <tunnel>.`"
-    },
-    {
-      "name": "tunnel.listen",
-      "summary": "Listen on a socket of the anchor's own; each connection made to it is a tunnel.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "name",
-          "required": true,
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 32,
-            "pattern": "^[^/\\u0000]+$",
-            "not": {
-              "enum": [
-                ".",
-                ".."
-              ]
-            }
-          },
-          "description": "The socket's file name in the anchor's directory."
-        }
-      ],
-      "result": {
-        "name": "listen",
-        "schema": {
-          "type": "object",
-          "required": [
-            "listen",
-            "path",
-            "dir",
-            "exe"
-          ],
-          "properties": {
-            "listen": {
-              "$ref": "#/components/schemas/Handle"
-            },
-            "path": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The socket the anchor listens on."
-            },
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            },
-            "exe": {
-              "type": "string",
-              "description": "The `coganchor` serving the anchor, as its machine names it; empty where it cannot say."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "description": "Listens on a Unix-domain stream socket called `name` in the anchor's directory, as the controller's `tunnel.listen` says. Each connection made to it is announced as `tunnel.accepted` before any `tunnel.data` of it, then carried as a tunnel: its bytes come as `tunnel.data`, the end of its writing as `tunnel.data` with empty `data` and `eof` true, and `tunnel.send` writes to it, `eof` shutting its writing half."
-    },
-    {
-      "name": "tunnel.programs",
-      "summary": "Put programs in the anchor's directory, taking away those put there before.",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "programs",
-          "required": true,
-          "schema": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": [
-                "name",
-                "argv"
-              ],
-              "properties": {
-                "name": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 32,
-                  "pattern": "^[^/.\\u0000][^/\\u0000]*$",
-                  "not": {
-                    "enum": [
-                      ".",
-                      ".."
-                    ]
-                  }
-                },
-                "argv": {
-                  "$ref": "#/components/schemas/Argv"
-                }
-              },
-              "additionalProperties": false
-            }
-          }
-        }
-      ],
-      "result": {
-        "name": "programs",
-        "schema": {
-          "type": "object",
-          "required": [
-            "dir"
-          ],
-          "properties": {
-            "dir": {
-              "type": "string",
-              "pattern": "^/",
-              "description": "The anchor's directory."
-            }
-          },
-          "additionalProperties": true
-        }
-      },
-      "errors": [
-        {
-          "$ref": "#/components/errors/InvalidRequest"
-        },
-        {
-          "$ref": "#/components/errors/InvalidParams"
-        },
-        {
-          "$ref": "#/components/errors/InternalError"
-        },
-        {
-          "$ref": "#/components/errors/Conflict"
-        }
-      ],
-      "description": "Makes each of `programs`, each `name` once and not beginning with `.`, an executable file of mode 0700 in the anchor's directory (`tunnel.listen`) that runs its `argv` with the arguments it was run with after them, and removes every program an earlier call put there that is not among them. Each is replaced whole: a program run while it is replaced runs as it was or as it is. A `name` that is a socket of the anchor's is 409 `<name> is in use.`"
     }
   ],
   "x-notifications": [
@@ -2028,26 +2345,6 @@
       ]
     },
     {
-      "name": "tunnel.accepted",
-      "summary": "A connection made to a socket `tunnel.listen` listens on, now the tunnel `tunnel`.",
-      "params": [
-        {
-          "name": "listen",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
-          }
-        },
-        {
-          "name": "tunnel",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Handle"
-          }
-        }
-      ]
-    },
-    {
       "name": "tunnel.data",
       "summary": "Bytes from a tunnel; empty `data` with `eof` true is its end.",
       "params": [
@@ -2079,6 +2376,13 @@
       "summary": "Bytes the cog's program wrote, in the order written.",
       "params": [
         {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
           "name": "stream",
           "required": true,
           "schema": {
@@ -2096,8 +2400,15 @@
     },
     {
       "name": "turn.exited",
-      "summary": "The cog's program ended, with `exit_code` or `signal`; sent last, after all its output.",
+      "summary": "The program of the turn `turn` ended, with `exit_code` or `signal`; sent last, after all its output.",
       "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
         {
           "name": "exit_code",
           "required": false,
@@ -2144,7 +2455,7 @@
       "Path": {
         "type": "string",
         "pattern": "^/",
-        "description": "An absolute virtual path. `.` and empty segments are dropped and `..` collapsed before it is matched against an export; a leading `//` is kept. Paths compare equal after removing a leading `/private` before `/etc`, `/tmp` or `/var`, and, on `darwin`, after Unicode case folding."
+        "description": "An absolute virtual path. `.` and empty segments are dropped and `..` collapsed before it is matched against an export; a leading `//` is kept. Paths compare equal after removing a leading `/private` before `/etc`, `/tmp` or `/var`, and, on `darwin`, after Unicode case folding. The `fs.*` methods resolve a path beneath its export's real directory, held open since the export was given: a path a symbolic link would lead out of the export is refused with EXDEV, and nothing is done."
       },
       "Data": {
         "type": "string",
@@ -2454,8 +2765,30 @@
           },
           "fence": {
             "$ref": "#/components/schemas/Able"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$",
+            "description": "(An anchor.) The digest of its build: what names the `coganchor-<digest>` a controller shipped, or, for a build not shipped, the digest of its path, size and modification time."
           }
         }
+      },
+      "TurnName": {
+        "type": "string",
+        "minLength": 1,
+        "description": "A turn's name, its channel's own while the turn runs."
+      },
+      "TurnOptions": {
+        "type": "object",
+        "description": "A turn's options: each key a turn option of `coganchor(1)` without its leading `--`, `_` read as `-`. A text or a number is `--key=value`, `true` is `--key`, `false` and `null` are left out, an array repeats the option once per item (a pair `[A, B]` as `A=B`), and an object is its JSON. A key that is no turn option is -32602 `<method> takes options.<key> as a cog option.`, or the reason a command line of them would be refused.",
+        "propertyNames": {
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        }
+      },
+      "Scope": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+        "description": "A scope's name, its channel's own while it is open."
       }
     },
     "errors": {
@@ -2510,7 +2843,60 @@
       "Unavailable": {
         "code": 503,
         "message": "<target> cannot be reached from here."
+      },
+      "BadRequest": {
+        "code": 400,
+        "message": "Refused as asked: what was asked cannot be run as it is."
       }
     }
-  }
+  },
+  "x-calls": [
+    {
+      "name": "turn.callback",
+      "summary": "Of the controller, by a cog: one line a callback connection of a turn sent.",
+      "description": "Called by the cog for each line, in order, that a connection to the socket of the running turn `turn` of this channel sends after a `callback.hello` naming the turn's token (coganchor.1, *--callbacks*): `line` without its line feed, and `kind`, the connection's. The next line of that connection is not called for before this call is answered. Answered with `line`, the cog writes it and a line feed back to the connection; answered `{}`, it writes nothing. Answered with an error, or not answered before the channel ends, the cog closes the connection. Once the turn has ended no more calls are made for it.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/TurnName"
+          }
+        },
+        {
+          "name": "kind",
+          "required": true,
+          "schema": {
+            "enum": [
+              "tools",
+              "cli",
+              "hook",
+              "said"
+            ]
+          }
+        },
+        {
+          "name": "line",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "answered",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "string",
+              "pattern": "^[^\\n]*$"
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    }
+  ]
 }

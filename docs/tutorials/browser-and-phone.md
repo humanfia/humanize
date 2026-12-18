@@ -97,17 +97,25 @@ Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
 listen = ["tcp://0.0.0.0:41817"]
 ```
 
+Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
+
+```sh
+hmz daemon install
+```
+
+Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+
 Make a secret for the computer that runs `hmz web`, named for it:
 
 ```sh
-hmz daemon secrets generate studio
+hmz secret create studio
 ```
 
 Copy the secret it prints, 8 groups of 4 letters and digits joined by `-`. It is shown only once. The listener opens once the secret exists.
 
 ### In the page
 
-Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, its host name or IP address in **Host**, `41817` in **Port**, paste the secret into **Secret**, and tap **Add**.
+Open **Settings**, then **Daemons**. Under **New daemon**, tap **TCP**. Enter `devbox` in **Name**, its host name or IP address and port in **Address**, as `devbox:41817`, paste the secret into **Secret**, and tap **Add**.
 
 ![The New daemon form: TCP chosen, a name, an address and a secret](/shots/tutorials-browser-and-phone-add.svg)
 
@@ -127,7 +135,7 @@ The computer running `hmz web` connects to `devbox`, not your phone, so `devbox`
 - Reached the page from your phone through a forwarded port.
 - Navigated with the sidebar drawer on a small screen.
 - Allowed system notifications and saw the dot that marks an unread chat.
-- Added a second machine with a secret from `hmz daemon secrets generate` and switched between daemons.
+- Added a second machine with a secret from `hmz secret create` and switched between daemons.
 
 ## Next
 

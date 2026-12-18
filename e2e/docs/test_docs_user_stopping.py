@@ -3,7 +3,7 @@
 Each interface a run is stopped from, as the page tells it: the app's Stop button and what
 it asks first, Force stop on an epic still unwinding, Stop in the sidebar's menu and the
 button that stops one turn of a chat; the terminal's two presses of ctrl+c and the epic's own
-page in the monitor; and `hmz exec` interrupted from its terminal. Run it by naming it:
+page in the monitor; and `hmz run` interrupted from its terminal. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_stopping.py`.
 
 One flow is staged here beside the world's: `tidy_loop`, a loop of the project's own that
@@ -27,7 +27,7 @@ import psutil
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_tui import screen, shows
 
@@ -68,7 +68,7 @@ _ROUNDS = [
 _TIDY_LOOP = '''
 """Tidy loop -- the task again and again, and a moment to put things away when it is stopped.
 
-    hmz exec -f @local/tidy_loop -a agent=claude/claude-opus-4-1 -p budget.duration=30m "the task"
+    hmz run -f @local/tidy_loop -a agent=claude/claude-opus-4-1 -p budget.duration=30m "the task"
 """
 
 import asyncio
@@ -126,7 +126,7 @@ def _tidy(world: World) -> None:
     """Writes the project's own loop, the one that lingers on its way out."""
     at = world.workspace / ".hmz" / "flows" / "tidy_loop"
     at.mkdir(parents=True)
-    (at / "__init__.py").write_text(_TIDY_LOOP)
+    write_flow(at, _TIDY_LOOP)
 
 
 def _row(page: Page, title: str = "Add a discount") -> Locator:
@@ -190,7 +190,9 @@ def test_an_epic_is_stopped_in_the_app(world: World) -> None:
         _look(page, "a2-asked")
         reel.web(page, hold=1.8, pointer=yes, click=True, caption="it asks first")
         yes.click()
-        expect(page.get_by_role("button", name="Export")).to_be_visible(timeout=60_000)
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_have_count(
+            0, timeout=60_000
+        )
         expect(page.get_by_text("Reading its turns")).to_have_count(0)
         expect(_row(page).get_by_text("Stopped")).to_be_visible(timeout=30_000)
         page.wait_for_timeout(600)
@@ -378,7 +380,7 @@ async def test_a_turn_of_a_chat_is_stopped_in_the_terminal(world: World) -> None
 
 
 def _interrupted(world: World, after: float = 5.0) -> threading.Thread:
-    """Interrupts the `hmz exec` started from here, as ctrl+c does, once its epic is going."""
+    """Interrupts the `hmz run` started from here, as ctrl+c does, once its epic is going."""
     here = str(world.workspace)
 
     def waits() -> None:
@@ -392,7 +394,7 @@ def _interrupted(world: World, after: float = 5.0) -> threading.Thread:
         for one in psutil.Process().children(recursive=True):
             with contextlib.suppress(psutil.Error, OSError):
                 line = one.cmdline()
-                if "exec" in line and _TASK in line and "sh" not in line[0]:
+                if "run" in line and _TASK in line and "sh" not in line[0]:
                     one.send_signal(signal.SIGINT)
 
     thread = threading.Thread(target=waits, daemon=True)
@@ -400,7 +402,7 @@ def _interrupted(world: World, after: float = 5.0) -> threading.Thread:
     return thread
 
 
-def test_exec_is_stopped_by_ctrl_c(world: World) -> None:
+def test_run_is_stopped_by_ctrl_c(world: World) -> None:
     world.says({"discount": {"text": _ROUNDS, "after": 1.5}})
     stopping = _interrupted(world)
     shots.cli(
@@ -408,7 +410,7 @@ def test_exec_is_stopped_by_ctrl_c(world: World) -> None:
             "sh",
             "-c",
             (
-                f"hmz exec -f {_FLOW} -a agent={AGENT} -p budget.duration=30m"
+                f"hmz run -f {_FLOW} -a agent={AGENT} -p budget.duration=30m"
                 f' "{_TASK}"; echo "exit status $?"'
             ),
         ],

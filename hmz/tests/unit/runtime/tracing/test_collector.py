@@ -39,7 +39,9 @@ def homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         Backend("claude", root / "absent"),
     )
     (root / "unreadable").mkdir(parents=True)
-    monkeypatch.setattr(collector, "backends", types.SimpleNamespace(PROFILES=profiles))
+    monkeypatch.setattr(
+        collector, "backends", types.SimpleNamespace(harnesses=lambda: profiles)
+    )
     return root
 
 

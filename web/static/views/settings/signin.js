@@ -6,9 +6,6 @@
 
 import { t } from '../../i18n.js'
 
-/** What stands before the way of a harness that is reached through the gateway. */
-const GATEWAY = 'through a local LiteLLM gateway: '
-
 const SAID = new Map([
   ['sign in to a Claude subscription, as `claude auth login` does', t('sign in to a Claude subscription, as `claude auth login` does')],
   ['sign in to an Anthropic Console account, billed per token, as `claude auth login --console` does', t('sign in to an Anthropic Console account, billed per token, as `claude auth login --console` does')],
@@ -127,6 +124,9 @@ const SAID = new Map([
   ['a MiniMax API key, from the platform', t('a MiniMax API key, from the platform')],
   ['where the key is from: en, for platform.minimax.io, or cn, for platform.minimaxi.com', t('where the key is from: en, for platform.minimax.io, or cn, for platform.minimaxi.com')],
   ['which of its APIs it speaks: openai-completions, for chat completions, or openai-responses, for responses', t('which of its APIs it speaks: openai-completions, for chat completions, or openai-responses, for responses')],
+  ['sign in to a Devin or Windsurf account, in a browser', t('sign in to a Devin or Windsurf account, in a browser')],
+  ['sign in by pasting a token, on a machine with no browser', t('sign in by pasting a token, on a machine with no browser')],
+  ['a Devin or Windsurf API key, read directly by devin acp', t('a Devin or Windsurf API key, read directly by devin acp')],
 ])
 
 /**
@@ -137,6 +137,5 @@ const SAID = new Map([
  */
 export function signSaid(about) {
   const said = String(about || '')
-  if (said.startsWith(GATEWAY)) return t('through a local LiteLLM gateway: {way}', { way: signSaid(said.slice(GATEWAY.length)) })
   return SAID.get(said) || said
 }

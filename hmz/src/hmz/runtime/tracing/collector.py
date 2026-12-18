@@ -13,45 +13,39 @@ import dateparser
 from hmz.coganchor import backends
 
 from . import chrome
-from .readers import (
-    agy,
-    claude,
-    codex,
-    dsh,
-    grok,
-    kimi,
-    litellm,
-    mcode,
-    mimo,
-    omp,
-    opencode,
-    pi,
-    qwen,
-)
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from .profile import Process, Sample
     from .session import Session
 
-#: Which reader reads which backend's logs. Where those logs are, and in what order the
-#: backends are gone through, is :mod:`hmz.coganchor.backends`.
-_READERS = {
-    "agy": agy.collect,
-    "claude": claude.collect,
-    "codex": codex.collect,
-    "dsh": dsh.collect,
-    "grok": grok.collect,
-    "kimi": kimi.collect,
-    "litellm": litellm.collect,
-    "mcode": mcode.collect,
-    "mimo": mimo.collect,
-    "omp": omp.collect,
-    "opencode": opencode.collect,
-    "pi": pi.collect,
-    "qwen": qwen.collect,
-}
+
+def _reader(
+    harness: str,
+) -> (
+    Callable[
+        [
+            pathlib.Path,
+            pathlib.Path | None,
+            tuple[str, ...] | None,
+            tuple[float, float],
+        ],
+        list[Session],
+    ]
+    | None
+):
+    """What reads one harness's sessions: its driver's, or None for one whose driver cannot.
+
+    Where its logs are, and in what order the harnesses are gone through, is
+    :mod:`hmz.coganchor.backends`.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(harness, harnessed.CanReadTraces)
+    if packaged is not None:
+        return packaged.collect
+    return None
 
 
 def _profiled(
@@ -264,12 +258,12 @@ def _gathered(
     window = (bounds[0], bounds[1])
     places = [pathlib.Path(one) for one in kept or ()]
     collected: list[Session] = []
-    for each in backends.PROFILES:
-        reader = _READERS.get(each.name)
+    for each in backends.harnesses():
+        reader = _reader(each.name)
         # Only the backends somebody has written a reader for: the rest keep their sessions
         # in a format nobody has taken apart yet, and a home directory being there is not a
         # reason to fail the whole trace. Being a database is no longer one of the reasons --
-        # opencode and mimocode keep theirs in SQLite and are read with a query.
+        # opencode's and mimocode's drivers keep theirs in SQLite and read it with a query.
         if reader is None:
             continue
         # The CLI's own home, and every place Humanize kept a session of it: a directory

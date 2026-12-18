@@ -28,7 +28,7 @@ import pytest
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT, MODEL
+from e2e.docs.conftest import AGENT, MODEL, write_flow
 from e2e.web.doubles_browser import go
 from tests.integration.doubles_anchor import fakes
 from tests.integration.doubles_tui import shows
@@ -209,8 +209,8 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 
 def _saved(world: World) -> None:
     """Saves both runtimes as the page's steps leave them."""
-    world.call("runtimes.import", names=[_HOST])
-    world.call("runtimes.set", backend="docker", name=_DOCKER, fields={"image": _IMAGE})
+    world.imports(_HOST)
+    world.call("runtimes.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _heard(session: Session, sub: str, kind: str) -> int:
@@ -265,15 +265,19 @@ def test_a_server_is_imported_from_the_ssh_config_and_checked(
         expect(page.get_by_text("No other runtime yet.")).to_be_visible()
         reel = shots.Reel(f"{_PAGE}-import", window="desktop")
         reel.web(page, hold=1.6)
-        _top(page, "[data-hmz=import-runtimes]")
-        read = page.get_by_role("button", name="Read SSH config")
-        reel.web(page, hold=1.2, pointer=read, click=True)
-        read.click()
-        tick = page.locator("label.check", has_text=_HOST).locator("input")
+        finding = page.locator("[data-hmz=discover-runtimes]")
+        expect(finding.locator("#discover-driver")).to_have_value("ssh")
+        _top(page, "[data-hmz=discover-runtimes]")
+        find = finding.get_by_role("button", name="Find", exact=True)
+        reel.web(page, hold=1.2, pointer=find, click=True)
+        find.click()
+        tick = finding.locator("[data-hmz=discovered-one]", has_text=_HOST).locator(
+            "input[type=checkbox]"
+        )
         expect(tick).to_be_visible()
         reel.web(page, hold=1.2, pointer=tick, click=True)
         tick.check()
-        bring = page.get_by_role("button", name="Import", exact=True)
+        bring = finding.get_by_role("button", name="Add picked")
         reel.web(page, hold=1.0, pointer=bring, click=True)
         bring.click()
         row = page.locator("[data-hmz=runtime]", has_text=_HOST)
@@ -288,7 +292,7 @@ def test_a_server_is_imported_from_the_ssh_config_and_checked(
 
 
 def test_a_chat_is_started_on_the_server(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     world.says({"discount": {**_WORK, "after": 1.5}})
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
@@ -322,7 +326,7 @@ def test_a_chat_is_started_on_the_server(world: World, far: Fakes) -> None:
 def test_its_files_changes_and_terminal_are_the_servers(
     world: World, far: Fakes
 ) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     world.says({"discount": _WORK})
     chat = _chat(world, _ENV, _TASK)
     with world.page(desktop=True) as page:
@@ -368,13 +372,13 @@ def test_its_files_changes_and_terminal_are_the_servers(
 
 
 def test_a_docker_daemon_is_saved_as_a_runtime(world: World, far: Fakes) -> None:
-    world.call("runtimes.import", names=[_HOST])
+    world.imports(_HOST)
     with world.page(desktop=True) as page:
         go(page, "/new/chat")
         _box(page)
         go(page, "/settings/runtimes")
         expect(page.locator("[data-hmz=runtime]")).to_have_count(1)
-        page.locator("#runtime-backend").select_option("docker")
+        page.locator("#runtime-driver").select_option("docker")
         page.locator("#runtime-name").fill(_DOCKER)
         page.locator("#runtime-image").fill(_IMAGE)
         _top(page, "[data-hmz=write-runtime]")
@@ -394,13 +398,13 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
     _saved(world)
     flow = world.workspace / ".hmz" / "flows" / "on_box"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_ON_BOX)
+    write_flow(flow, _ON_BOX)
     world.says({"discount": {**_WORK, "after": 0.8}})
     with world.page(desktop=True) as page:
         go(page, "/new?flow=%40local%2Fon_box")
         row = page.locator("[data-hmz=env][data-role=box]")
         expect(row).to_be_visible()
-        row.locator("[data-hmz=pick-backend]").select_option("ssh")
+        row.locator("[data-hmz=pick-driver]").select_option("ssh")
         expect(row.locator("[data-hmz=pick-runtime]")).to_have_value(_HOST)
         row.locator("[data-hmz=pick-dir-there]").fill(_THERE)
         expect(page.get_by_text("Asking…")).to_have_count(0)
@@ -410,7 +414,7 @@ def test_a_flow_with_a_role_for_another_machine_is_started_there(
     reel.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/on_box",
             "-a",
@@ -431,6 +435,7 @@ async def test_the_runtimes_in_the_terminal_interface(world: World, far: Fakes) 
     async with world.tui((100, 26)) as (app, pilot):
         await shows(pilot, MODEL)
         await pilot.press(*"/settings runtimes", "enter")
-        await shows(pilot, _HOST, _DOCKER)
+        # Each row says what it holds once its driver has said what its fields are.
+        await shows(pilot, f"Image: {_IMAGE}", f"Alias: {_HOST}")
         await pilot.pause(0.5)
         shots.tui(app, f"{_PAGE}-tui")

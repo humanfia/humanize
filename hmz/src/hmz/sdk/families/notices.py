@@ -12,15 +12,14 @@ import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from hmz.model.notices import KINDS
+
 from . import Family, Subscription
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
 __all__ = ["KINDS", "Notice", "Notices"]
-
-#: Every kind of notice a daemon makes.
-KINDS = ("done", "failed", "stopped", "asked", "listening")
 
 #: How long one wait for a notice is, between looks at whether the session still stands.
 _LOOK = 1.0

@@ -132,7 +132,7 @@ hmz chat start -a claude/claude-haiku-4-5 '!git log --oneline'
 
 ![hmz chat start, run with a !git log line: it prints the chat's id, the command, and the one commit](/shots/user-chat-input-cli.svg)
 
-`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz exec -f <name>` instead. See [The command line](/user/command-line).
+`hmz chat say` refuses Humanize commands like `/clear` and `$` lines that name a flow. To start a flow from the shell, run `hmz run -f <name>` instead. See [The command line](/user/command-line).
 
 ## What each CLI takes {#what-each-cli-takes}
 

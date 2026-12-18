@@ -46,10 +46,16 @@ pub const PROFILES: &[AgentProfile] = &[
         state_paths: &["~/.codex"],
     },
     // Settings, rules and login under one directory; the versions of the CLI itself, which
-    // it re-execs from, under another.
+    // it re-execs from, under another; and Grok Build's home, which is both for a
+    // `cursor-agent` Grok Build installed.
     AgentProfile {
         name: Cow::Borrowed("cursor-agent"),
-        state_paths: &["~/.cursor", "~/.local/share/cursor-agent"],
+        state_paths: &["~/.cursor", "~/.local/share/cursor-agent", "~/.grok"],
+    },
+    // Config, data and cache at their default XDG locations.
+    AgentProfile {
+        name: Cow::Borrowed("devin"),
+        state_paths: &["~/.config/devin", "~/.local/share/devin", "~/.cache/devin"],
     },
     AgentProfile {
         name: Cow::Borrowed("dsh"),
@@ -225,6 +231,9 @@ pub fn resolve(argv: &[OsString]) -> io::Result<Resolved> {
     if profile.name == "codex" {
         programs.extend(codex_runtime_programs(&program, &shebang));
     }
+    if profile.name == "mimo" {
+        programs.extend(mimo_vendored(&program));
+    }
     programs.extend(beside(&program));
 
     // A path is kept as it was given, bytes and all; a name is what `PATH` found it as.
@@ -344,6 +353,14 @@ fn beside(program: &str) -> Vec<String> {
         .collect()
 }
 
+/// The native binary an npm install of mimocode runs (`mimo_driver.vendored`): since 0.1.16
+/// the package's `mimo.js` is a launcher of the binary its install fetched into the package's
+/// own `vendor/`, and that binary is the agent.
+fn mimo_vendored(program: &str) -> Vec<String> {
+    let vendor = join(dirname(program), "vendor");
+    vec![join(&vendor, "mimo"), join(&vendor, "mimo.exe")]
+}
+
 /// The Node, native CLI and code-mode host that implement Codex
 /// (`statepaths._codex_runtime_programs`).
 fn codex_runtime_programs(program: &str, shebang: &[String]) -> Vec<String> {
@@ -460,13 +477,13 @@ pub fn normpath(path: &str) -> String {
 /// A variable as Python's `os.environ` has it: set is set, whatever its bytes (a value
 /// that is not UTF-8 is carried lossily, every path here being a string).
 fn env_string(name: &str) -> Option<String> {
-    std::env::var_os(name).map(|one| one.to_string_lossy().into_owned())
+    crate::fence::seat::var_os(name).map(|one| one.to_string_lossy().into_owned())
 }
 
 /// This process's working directory, as a string (`/` where it has none, which Python
 /// would raise for instead).
 fn getcwd() -> String {
-    std::env::current_dir()
+    crate::fence::seat::current_dir()
         .map(|one| one.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "/".to_owned())
 }

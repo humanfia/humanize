@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any
 from textual.app import App
 from textual.widgets import OptionList, Static
 
-import hmz.daemon
 from hmz.tui import humanfia, shell, stored
 from hmz.tui.shell import Hints
+from hmz.tui.views import transfers
 from hmz.tui.views.transfers import VIEWS, Download, Import, moves, moving
 
 if TYPE_CHECKING:
@@ -97,17 +97,22 @@ async def test_a_transfer_that_fails_says_why_in_red(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def how() -> str:
-        raise ValueError("c.txt is not a .hmzepic file")
+        raise ValueError("c.txt is not a .hmzepic file at https://me:secret@h")
 
-    verses = SimpleNamespace(plain=str)
-    monkeypatch.setattr(hmz.daemon, "Hmz", lambda: SimpleNamespace(verses=verses))
+    def plain(said: str) -> str:
+        return said.replace("me:secret@", "***@")
+
+    # Scrubbed, as whatever git said is: a target is added with a token in its URL.
+    monkeypatch.setattr(transfers, "plain", plain)
     app = _Stands()
     async with app.run_test(size=(100, 24)) as pilot:
         one = moves(app, "import", "Importing c.txt…", how)
         await _landed(pilot, app)
 
         assert (one.done, one.failed) == (True, True)
-        assert app.shown == [("[dim]c.txt is not a .hmzepic file[/dim]", "red")]
+        assert app.shown == [
+            ("[dim]c.txt is not a .hmzepic file at https://***@h[/dim]", "red")
+        ]
 
 
 def _held(key: str, task: str) -> Any:

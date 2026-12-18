@@ -1,4 +1,4 @@
-"""What starts a flow: the `hmz exec` line, the checks before a run, and the run written down."""
+"""What starts a flow: the checks before a run, and the run written down."""
 
 from __future__ import annotations
 
@@ -8,18 +8,19 @@ import contextlib
 import datetime
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 import pydantic
 import pytest
 
-from hmz.coganchor import prices, providers
+from hmz.coganchor import nous, prices, providers
 from hmz.flows import (
     Budget,
     BudgetExceeded,
-    EnvBackendKind,
+    EnvDriverKind,
     EnvError,
     FlowCancelled,
     FlowNotFound,
@@ -29,126 +30,17 @@ from hmz.flows import (
     Usage,
 )
 from hmz.model import Refused
+from hmz.model.epics import Drove
 from hmz.runtime import epic, flowing
+from hmz.runtime import runner as runner_
 from hmz.runtime.flowing import environments, harnesses
 from hmz.runtime.flowing import specs as flowing_specs
-from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
+from hmz.runtime.flowing.specs import AgentSpec, EnvSpec, parse_agents, parse_envs
 from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES, Ask
-from hmz.runtime.runner import Line, Runner, read_line
+from hmz.runtime.runner import Recorder, Runner, spent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable
-
-
-# ------------------------------------------------------------------ the line
-
-
-def test_a_whole_line_is_read() -> None:
-    line = read_line(
-        [
-            "-f",
-            "ralph",
-            "-a",
-            "builder=claude/opus:high,reviewer=codex@me/o3",
-            "-e",
-            "box=local/srv",
-            "-p",
-            "rounds=3,budget.cost=5",
-            "--params",
-            "budget.duration=1h",
-            "--profile-flow",
-            "--profile-environment",
-            "--resume",
-            "--json",
-            "--",
-            "-do it",
-        ]
-    )
-
-    assert line.flow == "ralph"
-    assert line.task == "-do it"
-    assert [str(one) for one in line.agents] == [
-        "builder=claude/opus:high",
-        "reviewer=codex@me/o3:auto",
-    ]
-    assert line.envs == (
-        EnvSpec("box", line.envs[0].backend, "", PurePosixPath("/srv")),
-    )
-    assert line.params == {"rounds": "3"}
-    assert line.budget == Budget(cost=5.0, duration=datetime.timedelta(hours=1))
-    assert (line.profile_flow, line.profile_environment) == (True, True)
-    assert (line.resume, line.as_json) == (True, True)
-
-
-def test_a_bare_line_is_a_flow_and_a_task() -> None:
-    line = read_line(["--flow", "chat", "hello"])
-
-    assert line == Line("chat", "hello")
-    assert line.agents == line.envs == ()
-    assert line.params == {}
-    assert line.budget is None
-    assert (line.profile_flow, line.profile_environment) == (False, False)
-    assert (line.resume, line.as_json) == (False, False)
-
-
-def test_repeated_flags_add_up_in_order() -> None:
-    line = read_line(
-        [
-            "-f",
-            "x",
-            "-a",
-            "b=claude/opus",
-            "--agents",
-            "c=codex/o3",
-            "-e",
-            "d=local/a",
-            "t",
-        ]
-    )
-
-    assert [one.role for one in line.agents] == ["b", "c"]
-    assert [one.role for one in line.envs] == ["d"]
-
-
-@pytest.mark.parametrize(
-    ("argv", "says"),
-    [
-        (["task"], "the following arguments are required: -f/--flow"),
-        (["-f", "x"], "the following arguments are required: task"),
-        (["-f", "x", "--nope", "t"], "unrecognized arguments: --nope"),
-        (["-f", "x", "-a", "builder", "t"], "-a 'builder'"),
-        (["-f", "x", "-a", "b=claude/opus,b=codex/o3", "t"], "given twice"),
-        (["-f", "x", "-a", "b=claude/opus,", "t"], "expected one agent"),
-        (["-f", "x", "-e", "", "t"], "an item is empty"),
-        (["-f", "x", "-e", "box", "t"], "-e 'box'"),
-        (["-f", "x", "-e", "box=local@/srv", "t"], "local takes no provider"),
-        (["-f", "x", "-e", "box=nowhere/srv", "t"], "is not a backend"),
-        (["-f", "x", "-e", "1box=local/srv", "t"], "is not an identifier"),
-        (["-f", "x", "-e", "box=ssh/srv", "t"], "ssh needs a host"),
-        (["-f", "x", "-p", "rounds", "t"], "-p"),
-        (["-f", "x", "-p", "budget.nope=1", "t"], "not a limit"),
-        (["-f", "x", "-p", "budget.cost=lots", "t"], "budget.cost"),
-        (["-f", "x", "-p", "budget.output_tokens=1.5", "t"], "budget.output_tokens"),
-        (["-f", "x", "-p", "budget.graceful=perhaps", "t"], "true or false"),
-        (["-f", "x", "--backup", "lab", "--backup", "none", "t"], "names no target"),
-    ],
-)
-def test_a_line_that_is_not_one_exits_saying_why(
-    argv: list[str], says: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with pytest.raises(SystemExit) as exited:
-        read_line(argv)
-
-    assert exited.value.code == 2
-    assert says in capsys.readouterr().err
-
-
-def test_help_loads_no_flow(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exited:
-        read_line(["--help"])
-
-    assert exited.value.code == 0
-    assert "hmz exec" in capsys.readouterr().out
 
 
 # ------------------------------------------------------------------ the flow
@@ -183,7 +75,7 @@ class EnvRole:
     required: bool = True
     auto: bool = False
     resources: bool = False
-    backend: EnvBackendKind | None = None
+    driver: EnvDriverKind | None = None
 
 
 @dataclass(frozen=True)
@@ -262,7 +154,7 @@ class Agent:
 class Env:
     """An environment driver, as far as a runner reads one."""
 
-    backend: str = "local"
+    driver: str = "local"
     provider: str = ""
     workdir: str = "/srv"
     closed: int = 0
@@ -274,7 +166,19 @@ class Env:
             raise RuntimeError("would not close")
 
     def placement(self) -> str:
-        return f"{self.backend}:{self.workdir}"
+        return f"{self.driver}:{self.workdir}"
+
+
+@dataclass(frozen=True)
+class Listed:
+    """One reading of the price list, as far as a runner reads one."""
+
+    price: Callable[[str], object | None]
+
+    def quote(self, usage: object, model: str) -> SimpleNamespace:
+        """A turn at `model` is priced whole where the model is listed at all."""
+        del usage
+        return SimpleNamespace(complete=self.price(model) is not None)
 
 
 @dataclass
@@ -284,6 +188,8 @@ class Flowing:
     impl: Impl
     refuses: BaseException | None = None
     opened_agents: list[AgentSpec] = field(default_factory=list[AgentSpec])
+    #: Whether each agent opened keeps its CLI's own memory, as it was opened.
+    memories: list[bool] = field(default_factory=list[bool])
     opened_envs: list[EnvSpec] = field(default_factory=list[EnvSpec])
     env_refuses: BaseException | None = None
     agent_refuses: BaseException | None = None
@@ -305,17 +211,20 @@ class Flowing:
         self.named = named
         return self.impl
 
-    def open_agent(self, spec: AgentSpec, name: str = "") -> Agent:
+    def open_agent(
+        self, spec: AgentSpec, name: str = "", *, memory: bool = True
+    ) -> Agent:
         if self.agent_refuses is not None:
             raise self.agent_refuses
         self.opened_agents.append(spec)
+        self.memories.append(memory)
         return Agent(str(spec.harness), spec.model, spec.effort, spec.provider)
 
     def open_env(self, spec: EnvSpec, role: object) -> Env:
         if self.env_refuses is not None:
             raise self.env_refuses
         self.opened_envs.append(spec)
-        return Env(str(spec.backend), spec.provider, str(spec.workdir))
+        return Env(str(spec.driver), spec.provider, str(spec.workdir))
 
     async def run_flow(self, impl: Impl, task: str, **said: Any) -> Any:
         said["task"] = task
@@ -365,7 +274,9 @@ def engine_(declared: Declaration, monkeypatch: pytest.MonkeyPatch) -> Flowing:
     monkeypatch.setattr(environments, "settle", made.settle)
     monkeypatch.setattr(flowing_specs, "fallbacks", _nowhere)
     monkeypatch.setattr(providers, "find", made.find)
-    monkeypatch.setattr(prices, "price", made.priced.get)
+    monkeypatch.setattr(
+        prices, "read", lambda: cast("Any", Listed(price=made.priced.get))
+    )
 
     def ready(*, stopped: object = None) -> bool:
         made.readied += 1
@@ -460,19 +371,20 @@ def test_specs_are_opened_as_drivers_and_spelled_as_given(engine_: Flowing) -> N
         "builder=claude/opus:high",
         "reviewer=codex/o3:auto",
     ]
+    # A flow's agents keep their CLI's own memory out of every turn.
+    assert engine_.memories == [False, False]
     assert [str(one) for one in engine_.opened_envs] == ["box=local/srv"]
     assert set(runner.agents) == {"builder", "reviewer"}
     assert runner.used == {"box": "local/srv"}
 
 
 def test_specs_a_line_read_are_taken_as_they_are(engine_: Flowing) -> None:
-    line = read_line(
-        ["-f", "ralph", "-a", "builder=claude/opus", "-e", "box=local/a", "t"]
-    )
+    agents = parse_agents(["builder=claude/opus"])
+    envs = parse_envs(["box=local/a"])
 
-    runner = _runner(agents=line.agents, envs=line.envs)
+    runner = _runner(agents=agents, envs=envs)
 
-    assert engine_.opened_agents == list(line.agents)
+    assert engine_.opened_agents == agents
     assert runner.used == {"box": "local/a"}
 
 
@@ -558,12 +470,12 @@ def test_environments_the_flow_cannot_take_are_refused(
         _runner(envs=envs)
 
 
-def test_a_role_typed_as_a_backends_own_takes_no_other_backend(
+def test_a_role_typed_as_a_drivers_own_takes_no_other_driver(
     engine_: Flowing,
 ) -> None:
     engine_.impl.declared = Declaration(
         agents=engine_.impl.declared.agents,
-        envs=(EnvRole("box", backend=EnvBackendKind.DOCKER),),
+        envs=(EnvRole("box", driver=EnvDriverKind.DOCKER),),
     )
 
     with pytest.raises(
@@ -573,7 +485,7 @@ def test_a_role_typed_as_a_backends_own_takes_no_other_backend(
 
 
 def test_an_environment_role_given_twice_is_refused(engine_: Flowing) -> None:
-    (spec,) = read_line(["-f", "x", "-e", "box=local/a", "t"]).envs
+    (spec,) = parse_envs(["box=local/a"])
 
     with pytest.raises(Refused, match="duplicate environment role 'box'"):
         _runner(envs=[spec, spec])
@@ -646,12 +558,22 @@ def test_any_other_refusal_opening_an_environment_is_refused(engine_: Flowing) -
 # ------------------------------------------------------------------ picking up
 
 
-def _picked_up(at: Path) -> Path:
-    at.mkdir(parents=True, exist_ok=True)
-    (at / epic.RESUME).write_text(
-        json.dumps({"t": "call", "id": 1, "parent": 0}) + "\n"
-    )
-    return at
+#: A journal a run going on from it replays: the header, and a call at the top.
+SAVED = (
+    {"t": "journal", "v": 1},
+    {"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0},
+)
+
+
+def _picked_up(workspace: Path, *, saved: bool = True) -> Path:
+    """An epic of `ralph` in `workspace`, over and done, that saved progress where `saved`."""
+    with epic.Epic(
+        "ralph", "t", workspace, ref="official/ralph", resumable=True
+    ) as one:
+        if saved:
+            one.resume.write_text("".join(json.dumps(said) + "\n" for said in SAVED))
+        one.write("usage", cost=1.0, output_tokens=1, seconds=1.0)
+    return one.path
 
 
 def test_a_flow_that_cannot_be_picked_up_is_not(engine_: Flowing) -> None:
@@ -664,31 +586,91 @@ def test_resuming_with_nothing_to_resume_is_refused(
 ) -> None:
     engine_.impl.resumable = True
 
-    with pytest.raises(Refused, match="has no run to resume here"):
+    with pytest.raises(Refused, match="has no run to resume here") as nothing:
         _runner(resume=True, workspace=tmp_path)
-    with pytest.raises(Refused, match="has no saved progress"):
-        _runner(resume=tmp_path / "empty")
+    with pytest.raises(Refused, match="has no saved progress") as unsaved:
+        _runner(resume=_picked_up(tmp_path, saved=False), workspace=tmp_path)
+    with pytest.raises(Refused, match="no epic is kept at") as missing:
+        _runner(resume=tmp_path / "empty", workspace=tmp_path)
+    # Refused where it was looked for, leaving nothing behind there.
+    assert not (tmp_path / ".picking").exists()
+    # Only the one that saved no progress says so, apart from every other refusal.
+    assert unsaved.value.data == {"unsaved": True}
+    assert "unsaved" not in nothing.value.data | missing.value.data
+    # The newest of a line still going is passed over, and nothing older of it is picked
+    # up in its place: said as such, never as nothing saved.
+    first = _picked_up(tmp_path)
+    with (
+        epic.taking(first, tmp_path) as took,
+        epic.Epic(
+            "ralph", "t", tmp_path, ref="official/ralph", resumable=True, taken=took
+        ) as going,
+    ):
+        with pytest.raises(Refused) as refused:
+            _runner(resume=True, workspace=tmp_path)
+        assert str(refused.value).endswith(
+            f"has no run to resume here: {going.path.name}, the newest epic of its "
+            "line, is still going"
+        )
+
+
+def test_an_epic_whose_pick_up_lock_cannot_be_held_is_refused_as_such(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    unsaved = _picked_up(tmp_path, saved=False)
+    (unsaved.parent / ".picking").mkdir()
+
+    # Read as `runs.get` reads it: what stands in the way, never as saving nothing.
+    with pytest.raises(Refused, match="cannot be resumed") as refused:
+        _runner(resume=unsaved, workspace=tmp_path)
+    assert "unsaved" not in refused.value.data
 
 
 def test_a_run_is_picked_up_from_the_epic_named_or_the_newest(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    named = _picked_up(tmp_path / "named")
+    named = _picked_up(tmp_path)
 
-    assert _runner(resume=named).picked_up == named
-    assert _runner(resume=str(named)).picked_up == named
+    assert _runner(resume=named, workspace=tmp_path).picked_up == named
+    assert _runner(resume=str(named), workspace=tmp_path).picked_up == named
+    # By its name alone, as `hmz epic list` prints one: of the workspace's epics.
+    assert _runner(resume=named.name, workspace=tmp_path).picked_up == named
 
-    with epic.Epic("ralph", "t", tmp_path, ref="official/ralph", resumable=True) as one:
-        _picked_up(one.path)
-    assert _runner(resume=True, workspace=tmp_path).picked_up == one.path
+    newest = _picked_up(tmp_path)
+    assert _runner(resume=True, workspace=tmp_path).picked_up == newest
+
+
+def test_a_cost_cap_holds_the_line_or_refuses_before_any_work(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    picked = _picked_up(tmp_path)
+
+    # What the line spent counts against the cost once: 1 of the 5 is left 4.
+    assert _runner(resume=picked, workspace=tmp_path).budget == Budget(cost=4.0)
+    with pytest.raises(Refused, match=r"its line has spent \$1\.00 of cost=1 already"):
+        _runner(resume=picked, workspace=tmp_path, budget=Budget(cost=1.0))
+    # A line whose spend cannot be counted holds no finite cost, and no infinite one less.
+    (picked / epic.JOURNAL).write_text(
+        (picked / epic.JOURNAL).read_text().replace('"cost": 1.0', '"cost": null')
+    )
+    with pytest.raises(Refused, match="what its line spent cannot be counted"):
+        _runner(resume=picked, workspace=tmp_path)
+    unlimited = Budget(cost=math.inf)
+    assert _runner(resume=picked, workspace=tmp_path, budget=unlimited).budget == (
+        unlimited
+    )
 
 
 def test_a_run_imported_from_a_workspace_not_here_is_not_picked_up(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    named = _picked_up(tmp_path / "named")
+    named = tmp_path / "named"
+    named.mkdir()
+    (named / epic.RESUME).write_text("".join(json.dumps(said) + "\n" for said in SAVED))
     (named / epic.JOURNAL).write_text(
         json.dumps({"event": "began", "workspace": str(tmp_path / "gone")})
         + "\n"
@@ -702,22 +684,84 @@ def test_a_run_imported_from_a_workspace_not_here_is_not_picked_up(
         _runner(resume=named)
 
 
+# ------------------------------------------------------------------ what a run spent
+
+
+@pytest.mark.parametrize(
+    ("usage", "settled", "cost"),
+    [
+        (Usage(cost=1.5, output_tokens=3), True, 1.5),
+        # A turn under way, something spent that could not be priced, no sum of dollars.
+        (Usage(cost=1.5, output_tokens=3), False, None),
+        (Usage(cost=1.5, output_tokens=3, cost_complete=False), True, None),
+        (Usage(cost=-2.0, output_tokens=3), True, None),
+        (Usage(cost=math.inf, output_tokens=3), True, None),
+    ],
+)
+def test_a_figure_says_its_cost_only_where_it_is_all_the_epic_spent(
+    tmp_path: Path, usage: Usage, settled: bool, cost: float | None
+) -> None:
+    with epic.Epic("f", "t", tmp_path) as written:
+        spent(written, usage, event="spending", settled=settled)
+        said = json.loads(epic.journal(written.path).read_text().splitlines()[-1])
+
+    assert said.get("cost") == cost
+    assert said["output_tokens"] == 3
+
+
+def test_a_run_over_writes_nothing_more_of_what_it_spent(tmp_path: Path) -> None:
+    with epic.Epic("f", "t", tmp_path, resumable=True) as written:
+        recorder = Recorder(written)
+        recorder.began(lambda: Usage(cost=1.0))
+        assert recorder.turning()
+        # Over with a turn of it under way: what that goes on to spend is in no figure.
+        assert not recorder.finished().cost_complete
+        record = epic.journal(written.path)
+        before = record.read_text()
+
+        # A turn that outlived its run: its end says nothing, and nothing starts after it.
+        assert recorder.turned()
+        assert not recorder.turning()
+        assert record.read_text() == before
+
+
 # ------------------------------------------------------------------ prices
 
 
 def test_a_cap_nothing_prices_is_said_before_the_first_turn(engine_: Flowing) -> None:
-    runner = _runner(agents={"builder": Agent(model="mystery")})
+    # A driver handed over made says what it spends in dollars: no price list holds it.
+    runner = _runner(
+        agents={"builder": "claude/mystery", "reviewer": Agent(model="scripted")}
+    )
 
     said = runner.unreadable()
 
-    assert (
-        said == "nobody lists a price for mystery, so cost=5 cannot stop what it spends"
+    assert said == (
+        "nobody lists a price for claude/mystery (via builder), so cost=5 cannot stop "
+        "what it spends"
     )
     assert engine_.readied == 1
     # Asked once a run, whichever way it was started.
     runner.unreadable()
     assert engine_.readied == 1
     assert engine_.refreshed == 0
+
+
+def test_a_run_is_priced_by_the_list_its_start_was_admitted_by(
+    engine_: Flowing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        runner_, "strict", lambda: SimpleNamespace(on=True, by="settings")
+    )
+    listed: dict[str, object] = {"opus": "listed"}
+    monkeypatch.setattr(prices, "read", lambda: Listed(price=dict(listed).get))
+    runner = _runner(agents={"builder": "claude/opus"})
+    runner.admit()
+
+    # A refresh landing after the start was admitted, which the run reads nothing of.
+    listed.clear()
+
+    assert runner.unreadable() == ""
 
 
 def test_a_cap_over_priced_models_is_readable(engine_: Flowing) -> None:
@@ -739,10 +783,10 @@ def test_a_run_with_no_cost_cap_fetches_prices_without_waiting(
 def test_a_price_that_is_not_a_number_refuses_the_run_capped_or_not(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch, budget: dict[str, float]
 ) -> None:
-    def price(model: str) -> None:
+    def read() -> None:
         raise prices.PriceError("prices opus's output tokens at nan dollars")
 
-    monkeypatch.setattr(prices, "price", price)
+    monkeypatch.setattr(prices, "read", read)
     runner = _runner(budget=budget)
 
     with pytest.raises(Refused, match="opus's output tokens at nan"):
@@ -816,7 +860,7 @@ class Asked:
 def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -855,7 +899,7 @@ def test_a_watched_run_is_timed_by_what_its_agents_say_and_not_by_its_waits(
 def test_an_unwatched_run_is_not_timed(
     engine_: Flowing, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     Clock.made.clear()
     monkeypatch.setattr(telemetry, "Still", Clock)
@@ -911,7 +955,7 @@ def test_a_run_is_written_down_and_returns_what_the_flow_did(
     )
     # The role, and the agent filling it under its own name.
     assert ran["agents"] == (
-        epic.Drove("builder", "claude", "opus", "high", name="NeiKos496"),
+        Drove("builder", "claude", "opus", "high", name="NeiKos496"),
     )
     assert ran["envs"] == ("box=local/srv",)
     assert ran["params"] == {"rounds": 2}
@@ -929,20 +973,56 @@ def test_a_run_is_written_down_and_returns_what_the_flow_did(
 
 
 def test_a_role_named_by_a_virtual_nous_is_written_down_at_its_concrete_one(
-    engine_: Flowing, tmp_path: Path
+    engine_: Flowing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec = AgentSpec(
-        "builder", HarnessKind.CLAUDE, "work", "opus", "high", "claude", "smart"
-    )
+    def virtual(name: str) -> bool:
+        return name == "smart"
+
+    def entry(name: str, _rules: object = None) -> str:
+        assert name == "smart"
+        return "claude@work/opus:high"
+
+    monkeypatch.setattr(nous, "virtual", virtual)
+    monkeypatch.setattr(nous, "entry", entry)
+    # Read where `smart` started before it was written again: the run reads it in its own.
+    spec = AgentSpec("builder", HarnessKind.CODEX, "", "old", "low", "codex", "smart")
     engine_.found["claude", "work"] = object()
     runner = Runner("ralph", agents=[spec], budget=BUDGET, workspace=tmp_path)
 
     asyncio.run(runner.arun("fix it"))
 
     (drove,) = _ran(runner)["agents"]
-    assert drove == epic.Drove("builder", "claude", "opus", "high", "work", drove.name)
+    assert drove == Drove("builder", "claude", "opus", "high", "work", drove.name)
     # Which `-a` reads back, as a spec has to.
     assert drove.spec == "claude@work/opus:high"
+
+
+def test_a_driver_given_made_starts_where_the_runs_book_does_for_any_run(
+    engine_: Flowing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def virtual(name: str) -> bool:
+        return name == "smart"
+
+    def entry(name: str, _rules: object = None) -> str:
+        assert name == "smart"
+        return "claude@work/opus:high"
+
+    def made(model: str, effort: str, provider: str) -> harnesses.FlowHarness:
+        at = AgentSpec("builder", HarnessKind.CLAUDE, provider, model, effort, "claude")
+        return harnesses.FlowHarness(
+            replace(at, nous="smart"), cast("Any", object), cast("Any", object()), None
+        )
+
+    monkeypatch.setattr(nous, "virtual", virtual)
+    monkeypatch.setattr(nous, "entry", entry)
+    # Made where `smart` started before it was written again.
+    with pytest.raises(Refused, match="starts at claude@work/opus:high now"):
+        Runner("ralph", agents={"builder": made("old", "low", "")}, budget=BUDGET)
+    held = made("opus", "high", "work")
+    # Given to one runner and then to another: nothing of a run is kept on the driver.
+    for _ in range(2):
+        runner = Runner("ralph", agents={"builder": held}, budget=BUDGET)
+        assert runner.agents["builder"] is held
 
 
 def test_an_environment_given_as_a_driver_is_probed_where_it_stands(
@@ -969,7 +1049,7 @@ class Live:
 def test_a_report_made_during_a_run_says_what_was_running_and_on_what(
     engine_: Flowing, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.runtime import telemetry
+    from hmz import telemetry
 
     top = Live("official/ralph")
     calls = (top, Live("official/inner", 1, top))
@@ -1041,7 +1121,7 @@ def test_a_resumable_flow_keeps_its_journal_in_the_epic(
     engine_: Flowing, tmp_path: Path
 ) -> None:
     engine_.impl.resumable = True
-    picked = _picked_up(tmp_path / "before")
+    picked = _picked_up(tmp_path)
     runner = _runner(resume=picked, workspace=tmp_path, profile_environment=False)
 
     runner.run("again")
@@ -1049,7 +1129,9 @@ def test_a_resumable_flow_keeps_its_journal_in_the_epic(
     said = engine_.ran[0]
     assert said["journal"] == _ran(runner)["at"] / epic.RESUME
     assert said["resume"] is True
-    assert _ran(runner)["picked_up"] == "before"
+    assert _ran(runner)["picked_up"] == picked.name
+    # Its cost cap counts what the line spent before it, once: 1 of the 5.
+    assert said["budget"] == Budget(cost=4.0)
 
 
 def test_the_engine_refusing_before_the_flow_was_called_is_a_refusal(
@@ -1079,7 +1161,9 @@ def test_the_engine_refusing_once_the_flow_was_called_is_raised_as_it_was(
         _runner(workspace=tmp_path).run("t")
 
 
-@pytest.mark.parametrize("why", [FlowCancelled("stop"), BudgetExceeded("spent")])
+@pytest.mark.parametrize(
+    "why", [asyncio.CancelledError(), KeyboardInterrupt(), BudgetExceeded("spent")]
+)
 def test_a_run_stopped_or_out_of_budget_ends_stopped(
     why: BaseException, engine_: Flowing, tmp_path: Path
 ) -> None:
@@ -1297,7 +1381,7 @@ def test_a_flow_called_inside_the_run_is_written_in_a_record_of_its_own(
     ("raised", "how"),
     [
         (RuntimeError("x"), "failed"),
-        (FlowCancelled("x"), "stopped"),
+        (FlowCancelled("x"), "failed"),
         (BudgetExceeded("x"), "stopped"),
         (asyncio.CancelledError(), "stopped"),
     ],
@@ -1401,20 +1485,6 @@ def test_what_a_run_spent_is_the_engines_reckoning_kept_when_it_ends(
 
 
 # ------------------------------------------------------------------ backups
-
-
-@pytest.mark.parametrize(
-    ("argv", "backup"),
-    [
-        ([], None),
-        (["--backup", "lab", "--backup", "home"], ("lab", "home")),
-        (["--backup", "none"], ()),
-    ],
-)
-def test_the_backup_targets_are_read_off_the_line(
-    argv: list[str], backup: tuple[str, ...] | None
-) -> None:
-    assert read_line(["-f", "x", *argv, "t"]).backup == backup
 
 
 @pytest.fixture

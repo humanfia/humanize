@@ -7,11 +7,10 @@ assistant answers is shown to them; a question it stops to ask mid-turn is put t
 their next line answers it. The first turn is the one allowed to fail out loud, and ends the
 chat failed; a later one that fails is said in the conversation and the chat goes on.
 
-A chat takes the input its harness takes natively: what a line
-typed in a chat means is :func:`resolve`'s answer, from the harness's catalog
-(:class:`hmz.coganchor.agents.native.NativeCommand`), the names hmz keeps for itself
-(:data:`RESERVED`), the flows installed here, and the chat's preference for a `$` name that is
-both a native skill and a flow.
+A chat takes the input its harness takes natively: what a line typed in a chat means is
+:func:`hmz.model.chat.resolve`'s answer, from the harness's catalog, the names hmz keeps for
+itself, the flows installed here, and the chat's preference for a `$` name that is both a
+native skill and a flow.
 
 What a chat runs on is what a flow's run runs on, and nothing of the flow: the assistant is
 opened as :class:`hmz.runtime.runner.Runner` opens an agent, in the workspace a run would call
@@ -19,7 +18,8 @@ its own -- or in a git worktree of it, where the chat was started in one -- and 
 written down in a record of its own, as a run's epic is (:mod:`hmz.runtime.epic`), and backed
 up as a run's is -- with no engine, no budget and no journal between them. The assistant is
 given every capability its harness has and the web besides, since a person talking to a coding
-agent expects what they would get at its own prompt.
+agent expects what they would get at its own prompt -- what its CLI remembers across sessions
+among it, which a flow's turns keep out (:attr:`hmz.coganchor.agents.config.AgentConfig.memory`).
 
 A chat is kept as it stands without anything being kept for it: the conversation's own files
 are in the chat's directory already, where every session a run opens keeps them in its epic,
@@ -33,21 +33,26 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import math
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
+from hmz.model.chat import resolve
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Sequence
 
     from hmz.coganchor.agents import Event
     from hmz.coganchor.agents.base import AgentBase, SessionBase
     from hmz.coganchor.agents.native import NativeCommand
     from hmz.coganchor.launch import Launch
     from hmz.flows import AskUserHookResult, Permission, ReflectiveTool, Usage
+    from hmz.model.chat import Prefer, Resolved
+    from hmz.model.epics import Drove, Ran
     from hmz.runtime.backing import Keeping
-    from hmz.runtime.epic import Drove, Epic, Ran
+    from hmz.runtime.epic import Epic
     from hmz.runtime.flowing import AgentDriver, EnvDriver, SessionHandle
     from hmz.runtime.flowing.harnesses import Listener
     from hmz.runtime.flowing.specs import AgentSpec
@@ -55,110 +60,8 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.viewing import HeldEnv
     from hmz.runtime.runner import Opened
 
-#: What `$<name>` means where it names both a native skill and a flow.
-Prefer = Literal["native", "flow"]
-
 #: What a chat's assistant may touch unless it is said otherwise: its workspace to write in.
 PERMISSION = "workspace-write"
-
-#: The `/` commands every frontend keeps for hmz in a chat. Those
-#: the harnesses also have -- `clear`, `resume`, `exit`, `quit`, `btw` -- do in a chat what the
-#: harness's own command of that name does.
-RESERVED: frozenset[str] = frozenset(
-    {
-        "btw",
-        "chat",
-        "clear",
-        "epics",
-        "exit",
-        "flow",
-        "prefer",
-        "quit",
-        "resume",
-        "settings",
-    }
-)
-
-
-@dataclass(frozen=True, slots=True)
-class Resolved:
-    """What one line typed in a chat is.
-
-    Attributes:
-      kind: `reserved`, an hmz command (`name` is which); `flow`, a flow to start (`name`
-        is which, `rest` its task); `native`, the harness's own input, served as `entry`
-        says; `refused`, input the chat cannot take, `why` saying why; `prose`, words said
-        to the assistant.
-      name: The command, flow or native name, where there is one.
-      rest: What follows the name.
-      entry: The catalog entry a `native` line is served by.
-      why: Why a `refused` line was refused.
-    """
-
-    kind: Literal["reserved", "flow", "native", "refused", "prose"]
-    name: str = ""
-    rest: str = ""
-    entry: NativeCommand | None = None
-    why: str = ""
-
-
-def resolve(
-    line: str,
-    *,
-    catalog: Sequence[NativeCommand],
-    flows: Collection[str],
-    prefer: Prefer,
-    listed: bool = True,
-) -> Resolved:
-    """Reads one line typed in a chat.
-
-    Args:
-      line: The line, stripped.
-      catalog: The harness's native catalog for the conversation, empty for none.
-      flows: The names a flow can be named by here, as a `$` line names one.
-      prefer: The chat's preference, which decides a `$` name that is both.
-      listed: Whether the catalog is all the harness lists, which it is once its conversation
-        has taken a turn (:attr:`Chat.listed`). Until then a `/` name it does not hold yet is
-        said to the harness, which may list it later, rather than refused.
-
-    Returns:
-      What the line is.
-    """
-    if not line or line[0] not in "/$!@":
-        return Resolved("prose")
-    sigil, body = line[0], line[1:]
-    name, _, rest = body.partition(" ")
-    rest = rest.strip()
-    if sigil == "/" and name in RESERVED:
-        return Resolved("reserved", name, rest)
-    if sigil in "!@":
-        entry = next((e for e in catalog if e.sigil == sigil), None)
-        if entry is None:
-            return Resolved("prose")
-        if entry.how == "refuse":
-            return Resolved("refused", "", body, entry, entry.about)
-        return Resolved("native", "", body, entry)
-    entry = next((e for e in catalog if e.sigil == sigil and e.name == name), None)
-    if sigil == "$":
-        flow = name in flows
-        if entry is not None and (not flow or prefer == "native"):
-            return Resolved("native", name, rest, entry)
-        if flow:
-            return Resolved("flow", name, rest)
-        return Resolved("prose")
-    if entry is not None:
-        if entry.how == "refuse":
-            return Resolved(
-                "refused",
-                name,
-                rest,
-                entry,
-                f"/{name} is served only by the harness's own interactive interface",
-            )
-        return Resolved("native", name, rest, entry)
-    if listed and any(e.sigil == "/" for e in catalog):
-        return Resolved("refused", name, rest, None, f"no such command: /{name}")
-    return Resolved("prose")
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,7 +387,7 @@ class Chat:
         if self._local is None:
             raise ValueError("no chat is going here")
         said = _assistant(wanted.spec)
-        driver = agent_drivers({ASSISTANT: said}, wanted.name)[ASSISTANT]
+        driver = agent_drivers({ASSISTANT: said}, wanted.name, memory=True)[ASSISTANT]
         watch = getattr(driver, "watch", None)
         if callable(watch):
             for listener in self._listeners:
@@ -721,14 +624,16 @@ class Chat:
             # A chat carried on is the one assistant still, so its sessions go on being
             # written down under the name its record gave it.
             named = before.agents[-1].name if before and before.agents else ""
-            driver = agent_drivers({ASSISTANT: said}, named)[ASSISTANT]
+            driver = agent_drivers({ASSISTANT: said}, named, memory=True)[ASSISTANT]
             for listener in self._listeners:
                 watch = getattr(driver, "watch", None)
                 if callable(watch):
                     watch(listener)
             if spec.role is not None or not env:
-                local = local_env(
-                    spec.role.workdir if spec.role else Path(workdir or workspace)
+                # Off the loop: opening it waits on its driver.
+                local = await asyncio.to_thread(
+                    local_env,
+                    spec.role.workdir if spec.role else Path(workdir or workspace),
                 )
                 env = ""
             else:
@@ -792,8 +697,7 @@ class Chat:
                     kind="chat",
                     agents=[_drove(said, driver.name)],
                     backup=backup,
-                    picked_up=carried,
-                    reopened=carried is not None,
+                    reopens=carried,
                     prefer=self._prefer,
                     permission=None
                     if self.permission in (None, PERMISSION)
@@ -876,7 +780,7 @@ class HeldWorkspace:
 
         self.loop = loop
         where = local.placement()
-        chain = f"{where.backend}@{where.provider}{where.workdir}"
+        chain = f"{where.driver}@{where.provider}{where.workdir}"
         self._held = (HeldEnv("workspace", chain, None, local, frozenset()),)
 
     def held_envs(self) -> tuple[HeldEnv, ...]:
@@ -1150,8 +1054,8 @@ class _Talk:
         As the chat's agent from then on: recorded in the chat as a `set` and remembered for the
         workspace's next chat.
         """
-        from hmz.coganchor.backends import AUTO
-        from hmz.runtime.epic import Drove
+        from hmz.model.accounts import AUTO
+        from hmz.model.epics import Drove
         from hmz.runtime.kept import Runs
         from hmz.runtime.settings import Settings
 
@@ -1344,8 +1248,8 @@ class _Talk:
         Returns:
           Whether it now runs as `wanted`; where not, it is left as it ran.
         """
-        from hmz.coganchor.backends import AUTO
         from hmz.flows import HarnessError
+        from hmz.model.accounts import AUTO
 
         _, model, effort = _at(wanted)
         lines = [f"/model {model}"] if model != self._as[1] else []
@@ -1377,7 +1281,8 @@ class _Talk:
         chat with the model and effort it had, its record saying so again, and says why. As
         :meth:`_carried` returns.
         """
-        from hmz.runtime.epic import Drove, read
+        from hmz.model.epics import Drove
+        from hmz.runtime.epic import read
 
         chat, had = self._chat, self._driver
         cli, model, effort = self._as
@@ -1496,13 +1401,25 @@ class _Spending:
         """Nothing spent."""
         self._lock = threading.Lock()
         self._cost = 0.0
+        self._complete = True
         self._output_tokens = 0
         self._seconds = 0.0
 
-    def add(self, *, cost: float, output_tokens: int, duration: float) -> None:
-        """Adds what a turn spent since it last said, from whichever thread it says it on."""
+    def add(
+        self,
+        *,
+        cost: float,
+        output_tokens: int,
+        duration: float,
+        complete: bool = True,
+    ) -> None:
+        """Adds what a turn spent since it last said, from whichever thread it says it on.
+
+        What could not all be priced leaves what the chat spent not known from then on.
+        """
         with self._lock:
             self._cost += cost
+            self._complete = self._complete and complete
             self._output_tokens += output_tokens
             self._seconds += duration
 
@@ -1515,6 +1432,7 @@ class _Spending:
                 cost=self._cost,
                 output_tokens=self._output_tokens,
                 duration=datetime.timedelta(seconds=self._seconds),
+                cost_complete=self._complete and math.isfinite(self._cost),
             )
 
 
@@ -1546,7 +1464,7 @@ def _drove(said: AgentSpec, name: str) -> Drove:
 
 def _at(runs: Drove) -> tuple[str, str, str]:
     """An assistant's CLI, model and effort, the effort spelt as a line names it."""
-    from hmz.coganchor.backends import written
+    from hmz.model.accounts import written
 
     return runs.backend, runs.model, written(runs.effort)
 
@@ -1557,7 +1475,7 @@ def _running(handle: SessionHandle) -> tuple[str, str] | None:
     What the conversation runs at, which is the agent's only where the CLI's command moved
     the agent: Codex's moves the conversation alone.
     """
-    from hmz.coganchor.backends import written
+    from hmz.model.accounts import written
 
     agent = getattr(handle, "agent", None)
     if agent is None:
@@ -1614,15 +1532,28 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
     """The chat to carry on, checked, and what its record said before it is opened again.
 
     Raises:
-      Refused: For one that is not a chat or is going on already, and for one that cannot be
-        continued here: another workspace's.
+      Refused: For one that is not a chat, for one another process holds (409), for one
+        whose record cannot be read now (503), and for one that cannot be continued here:
+        another workspace's.
     """
     from hmz.model import Refused
-    from hmz.runtime.epic import CHATTED, going, journal, read
+    from hmz.model.epics import Liveness
+    from hmz.runtime.epic import CHATTED, historical, journal, liveness, read
 
     if resume is None:
         return None, None
-    ran = read(resume)
+    if historical(resume):
+        raise Refused(
+            f"{resume.name} worked in an earlier directory left in place by hmz migrate"
+        )
+    try:
+        ran = read(resume, strict=True)
+    except OSError as why:
+        raise Refused(
+            f"The record of chat {resume.name} cannot be read: {why.strerror or why}.",
+            code=503,
+            data={"unreadable": True},
+        ) from why
     # One an earlier hmz kept as an epic is no chat until it is moved.
     if ran is None or not ran.chat or journal(resume).name != CHATTED:
         raise Refused(f"{resume.name} is not a chat, so there is no chat to carry on")
@@ -1630,8 +1561,10 @@ def _carried(resume: Path | None, workspace: Path) -> tuple[Path | None, Ran | N
         raise Refused(
             f"{resume.name}: the chat cannot be continued here: it is of {ran.workspace}"
         )
-    if going(resume):
-        raise Refused(f"{resume.name} is going on already")
+    # Held by another process: carried on there. One that nothing can tell of is carried
+    # on here only by the process that takes its lock, as it is opened again.
+    if liveness(resume) is Liveness.RUNNING:
+        raise Refused(f"{resume.name} goes on in another process already", code=409)
     return resume, ran
 
 
@@ -1682,9 +1615,10 @@ def _conversation(before: Ran) -> tuple[Kept | None, str]:
     if not before.sessions:
         return None, _restarted("it was not kept as it stopped")
     last = before.sessions[-1]
-    try:
-        harness = HarnessKind(last.backend)
-    except ValueError:
+    from hmz.runtime.flowing.spi import harness_of
+
+    harness = harness_of(last.backend)
+    if harness is HarnessKind.ACP and last.backend != HarnessKind.ACP:
         return None, _restarted(f"no harness here is called {last.backend}")
     return Kept(harness, last.ident, where(before.at, last)), ""
 
@@ -1836,7 +1770,7 @@ def env_spec(said: object) -> str:
     """An env a chat is put in, checked as `-e` reads one, and spelled as it writes it.
 
     Args:
-      said: `<backend>[@<provider>][/<workdir>]`.
+      said: `<driver>[@<provider>][/<workdir>]`.
 
     Returns:
       It, as `-e` spells it after `<role>=`.
@@ -1847,7 +1781,7 @@ def env_spec(said: object) -> str:
     from hmz.runtime.flowing.specs import parse_envs
 
     if not isinstance(said, str) or not said.strip():
-        raise ValueError("env is <backend>[@<runtime>][/<directory>]")
+        raise ValueError("env is <driver>[@<runtime>][/<directory>]")
     (spec,) = parse_envs([f"workspace={said.strip()}"])
     return str(spec).partition("=")[2]
 
@@ -1867,7 +1801,8 @@ async def _env_at(env: str) -> EnvDriver:
         (spec,) = parse_envs([f"workspace={env}"])
     except ValueError as why:
         raise EnvUnavailable(str(why)) from why
-    local = open_env(spec)
+    # Off the loop: opening a directory here waits on its driver.
+    local = await asyncio.to_thread(open_env, spec)
     try:
         await probe(local)
     except BaseException:
@@ -1882,7 +1817,7 @@ def _spelt(local: EnvDriver) -> str:
     from hmz.runtime.flowing.specs import spelled
 
     where = local.placement()
-    return spelled(str(where.backend), where.provider, where.workdir)
+    return spelled(str(where.driver), where.provider, where.workdir)
 
 
 def _priced() -> None:

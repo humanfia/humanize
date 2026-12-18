@@ -21,7 +21,7 @@
 
     <rect x="32" y="248" width="216" height="56" rx="8" fill="#3b1f2c" stroke="#ff94c2" stroke-width="1.5"/>
     <text x="52" y="272">The command line</text>
-    <text x="52" y="292" font-size="12" fill="#ff94c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz exec</text>
+    <text x="52" y="292" font-size="12" fill="#ff94c2" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz run</text>
 
     <path d="M248 60 C 296 60, 296 150, 342 150" fill="none" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#a)"/>
     <path d="M248 132 C 296 132, 296 162, 342 162" fill="none" stroke="#9aa9b0" stroke-width="1.5" marker-end="url(#a)"/>

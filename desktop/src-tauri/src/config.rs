@@ -8,7 +8,19 @@ use std::path::{Path, PathBuf};
 
 /// The `hmz` `config.json` names, where it names one.
 pub fn hmz() -> Option<PathBuf> {
-    named(&crate::former::data()?.join("config.json"))
+    named(&data()?.join("config.json"))
+}
+
+/// The desktop app's data directory, under its bundle identifier.
+fn data() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    let base = std::env::home_dir().map(|home| home.join("Library/Application Support"));
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let base: Option<PathBuf> = None;
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
+    Some(base?.join(conf["identifier"].as_str()?))
 }
 
 /// The `hmz` the file at `at` names, where it names one.

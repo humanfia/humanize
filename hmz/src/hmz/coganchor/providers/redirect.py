@@ -8,9 +8,10 @@ credential map, under a seccomp-filtered ptrace supervisor -- the same technique
 runs a whole session under -- and the handful of syscalls that name one of its credential
 files are handed a path inside the provider's directory instead.
 
-Only those paths. Everything else the agent does is untouched and runs at native speed, and
-the agent is told none of it: what it reads back is a credentials file at the name it wrote,
-and what it writes when a token is refreshed lands where it read from.
+Only those paths. Everything else the agent does runs at native speed, untouched but for the
+few calls its supervisor could not follow, which fail; and the agent is told none of it: what
+it reads back is a credentials file at the name it wrote, and what it writes when a token is
+refreshed lands where it read from.
 
 Two supervisors cannot be nested -- a process has one tracer -- so a turn that is also
 anchored is not wrapped in this: the anchor is told the same swaps and its own supervisor

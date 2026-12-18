@@ -5,39 +5,48 @@ from __future__ import annotations
 import pytest
 
 import hmz.model
-import hmz.runtime
-import hmz.runtime.flowing.fakes
-import hmz.runtime.flowing.spi
+import hmz.model.asks
 import hmz.sdk
+import hmz.sdk.accounts
+import hmz.sdk.envdrivers
+import hmz.sdk.epics
+import hmz.sdk.flows
+import hmz.sdk.harnessdrivers
+import hmz.sdk.nous
 import hmz.sdk.running
+import hmz.sdk.runtimes
 
 
 @pytest.mark.parametrize(
     ("name", "layer"),
     [
-        ("Accounts", hmz.runtime),
-        ("Ask", hmz.runtime.flowing.spi),
-        ("Epics", hmz.runtime),
-        ("NousBook", hmz.runtime),
-        ("Flows", hmz.runtime),
-        ("Flowverses", hmz.runtime),
+        ("Accounts", hmz.sdk.accounts),
+        ("Ask", hmz.model.asks),
+        ("Epics", hmz.sdk.epics),
+        ("NousBook", hmz.sdk.nous),
+        ("Flows", hmz.sdk.flows),
+        ("Flowverses", hmz.sdk.flows),
         ("Hmz", hmz.sdk.running),
         ("Refused", hmz.model),
         ("Run", hmz.sdk.running),
-        ("Runtimes", hmz.runtime),
+        ("Runtimes", hmz.sdk.runtimes),
+        ("EnvDrivers", hmz.sdk.envdrivers),
+        ("HarnessDrivers", hmz.sdk.harnessdrivers),
     ],
 )
 def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> None:
     assert getattr(hmz.sdk, name) is getattr(layer, name)
 
 
-def test_all_is_exactly_the_eleven_names() -> None:
+def test_all_is_exactly_the_thirteen_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
+        "EnvDrivers",
         "Epics",
         "Flows",
         "Flowverses",
+        "HarnessDrivers",
         "Hmz",
         "NousBook",
         "Refused",
@@ -47,7 +56,7 @@ def test_all_is_exactly_the_eleven_names() -> None:
     ]
 
 
-def test_fakes_is_one_module_offering_the_runtimes_drivers() -> None:
+def test_fakes_is_one_module_offering_the_nine_names() -> None:
     fakes = hmz.sdk.fakes
     assert fakes is hmz.sdk.fakes
     assert sorted(fakes.__all__) == [
@@ -61,7 +70,6 @@ def test_fakes_is_one_module_offering_the_runtimes_drivers() -> None:
         "Reply",
         "run_fake",
     ]
-    assert fakes.FakeAgentDriver is hmz.runtime.flowing.fakes.FakeAgentDriver
 
 
 def test_fakes_is_reached_as_a_name_and_not_as_a_module() -> None:

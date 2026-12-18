@@ -16,7 +16,7 @@ An epic is one run of a flow on one task. Before it starts, you set the agent fo
 | Flow | The flow to run: installed or local. See [Find and install flows](/user/flows). | Yes |
 | Task | What the flow is to do, in your own words. | Yes |
 | Agents | A [nous](/user/nous) for each agent role: harness, account, model and [effort](/user/efforts). | For each required role |
-| Environments | A place for each environment role: a backend, a [runtime](/user/runtimes) and a directory. | For each required role |
+| Environments | A place for each environment role: a driver, a [runtime](/user/runtimes) and a directory. | For each required role |
 | Params | Settings the flow declares. | Only those without a default |
 | Budget | A limit on cost, time or output tokens. See [Budgets](/user/budgets). | At least one limit |
 | Backup | [Backup targets](/user/backups) that receive the epic. | No |
@@ -43,7 +43,7 @@ The epic runs on the [daemon](/user/daemons) the app shows, named at the foot of
 
 | Section | What to do |
 | --- | --- |
-| **Environment** | Shown only when the flow has environment roles. For each environment role, set a **Backend**, a **Runtime** (when the backend is not this machine: a saved one, **Add runtime…**, or **Other host…** for SSH), and a **Directory** (on this machine, leave empty to use the starting folder). |
+| **Environment** | Shown only when the flow has environment roles. For each environment role, set a **Driver**, a **Runtime** (when the driver is not this machine: a saved one, **Add runtime…**, or **Other host…** for SSH), and a **Directory** (on this machine, leave empty to use the starting folder). |
 | **Agents** | Click a role's chip to pick a virtual nous by name, or select **Harness**, **Account**, **Model** and **Effort**. Roles that can stay empty are marked **Optional**. Hover over a role's name to see its required harness, permissions and skills. |
 | **Parameters** | Fill one field per param. Shown only when the flow has params. |
 | **Budget** | Set at least one of **Cost, $**, **Time, min** or **Output tokens**. Each limit has its own box (**Cost graceful**, **Time graceful**, **Tokens graceful**), ticked at first: ticked, the active turn may finish when the limit is reached. |
@@ -54,15 +54,15 @@ The starting **Folder** is picked from the **Folder** chip under the message box
 
 If a required role is empty (`Pick an agent for reviewer.`) or no limit is set (`Set at least one limit of the budget.`), the page refuses to start, opens the panel and jumps to the missing field.
 
-As you fill the form, the daemon checks the setup, as `hmz flows check` does. Its reason for refusing, or a budget limit nothing can enforce, shows above the message box. The check never stops you from starting.
+As you fill the form, the daemon checks the setup, as `hmz flow check` does. Its reason for refusing, or a budget limit nothing can enforce, shows above the message box. The check never stops you from starting.
 
-Click **Save setup** at the foot of the **Flow setup** panel to save the form for that flow in that folder without starting an epic, as `hmz flows setup` does. The page shows `Setup saved.`, and the next new epic of that flow there opens with the same setup. **Save setup** is hidden when **No folder** is picked.
+Click **Save setup** at the foot of the **Flow setup** panel to save the form for that flow in that folder without starting an epic, as `hmz flow setup` does. The page shows `Setup saved.`, and the next new epic of that flow there opens with the same setup. **Save setup** is hidden when **No folder** is picked.
 
 If no flow is installed, the page shows `No flow installed yet.` and a button for **Open Flows**.
 
 ## In the terminal {#in-the-terminal}
 
-Type `/flow review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
+Type `/flow @local/review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
 
 ![The page of a flow in the terminal interface: a row for each role, Parameters, Budget, profiling and Backup](/shots/user-epics-roles.svg)
 
@@ -71,7 +71,7 @@ Select a row with the arrow keys and press <kbd>enter</kbd> to open it.
 | Row | What opens |
 | --- | --- |
 | An agent role | A sheet with `CLI`, `Account`, `Model`, `Effort`, and `Swarm` (if the model supports it). |
-| An environment role | A form with `Backend`, the machine when the backend is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz exec` format). |
+| An environment role | A form with `Driver`, the machine when the driver is not `local` (`Host`, `Daemon`, `Docker swarm` or `Slurm cluster`), `Workdir`, and `As -e` (where you can type the spec in `hmz run` format). |
 | `Parameters` | A form with one row per param. The main row shows only modified values. |
 | `Budget` | `duration`, `cost`, `output_tokens`, and a `graceful_` switch for each. Type durations as `30m`, `1h30m` or `PT2H`. |
 | `Profile flow`, `Profile environment` | `On` or `Off`. |
@@ -86,7 +86,7 @@ Changes apply only when you save. Press <kbd>tab</kbd> to reach **Save**, or pre
 Start the flow on a task:
 
 ```text
-/flow review_loop Add a discount code to checkout
+/flow @local/review_loop Add a discount code to checkout
 ```
 
 ![Setting a flow up in the terminal, saving it and starting it on a task](/shots/user-epics-terminal.svg)
@@ -95,10 +95,10 @@ Start the flow on a task:
 
 ## From the command line {#from-the-command-line}
 
-Run `hmz exec` to pass the full setup on one line and run the epic to completion in the current directory.
+Run `hmz run` to pass the full setup on one line and run the epic to completion in the current directory.
 
 ```sh
-hmz exec -f @local/review_loop \
+hmz run -f @local/review_loop \
   -a actor=claude/claude-haiku-4-5:high \
   -a reviewer=claude/claude-opus-4-1 \
   -e 'repo=local/~/shop' \
@@ -106,29 +106,29 @@ hmz exec -f @local/review_loop \
   'Add a discount code to checkout'
 ```
 
-![hmz exec running the flow: each agent's turn and what it answered](/shots/user-epics-exec.svg)
+![hmz run running the flow: each agent's turn and what it answered](/shots/user-epics-exec.svg)
 
 | Option | What it sets | Written as |
 | --- | --- | --- |
 | `-f`, `--flow` | The flow | A name (`rlar`, `@local/review_loop`), a path starting with `.`, `/` or `~`, or `git+URL` |
 | `-a`, `--agents` | An agent role | `ROLE=CLI[@ACCOUNT]/MODEL[:EFFORT]`, or `ROLE=NAME` for a virtual nous |
-| `-e`, `--envs` | An environment role | `ROLE=BACKEND[@RUNTIME][/WORKDIR]`, for example `repo=ssh@gpu-box/srv/shop` |
+| `-e`, `--envs` | An environment role | `ROLE=DRIVER[@RUNTIME][/WORKDIR]`, for example `repo=ssh@gpu-box/srv/shop` |
 | `-p`, `--params` | A param or budget limit | `KEY=VALUE`; `budget.cost=5`, `budget.duration=30m`, `budget.output_tokens=20000`, `budget.graceful=off` |
 | `--backup` | A backup target | A target's name (repeatable), or `none` |
 | `--profile-flow`, `--profile-environment` | Profiling | No value |
 
 You can repeat `-a`, `-e` and `-p`, or pass comma-separated values to a single flag. If you omit effort, the harness uses its default. If you omit `--backup`, the epic uses the default targets from settings.
 
-`hmz exec` refuses to start without a budget:
+`hmz run` refuses to start without a budget:
 
-![hmz exec refusing a line that sets no budget](/shots/user-epics-refused.svg)
+![hmz run refusing a line that sets no budget](/shots/user-epics-refused.svg)
 
 See the [CLI reference](/reference/cli) for full option syntax, and [The command line](/user/command-line) for output format, `--json`, and exit statuses.
 
 ## Good to know {#good-to-know}
 
 - The app and terminal remember each flow's last setup per folder. The app saves when an epic starts; the terminal saves when you save the flow's page.
-- `hmz exec` uses only its command-line arguments. It ignores saved setups and never installs a flow.
+- `hmz run` uses only its command-line arguments. It ignores saved setups and never installs a flow.
 - In the terminal, `/flow <flow> <task>` starts immediately if the flow is already set up, or opens the setup page first if not.
 - You cannot pick another flow in the terminal while one is running (`A flow cannot be chosen while one is running.`).
 - On the command line, put `--` before any task that starts with a dash.

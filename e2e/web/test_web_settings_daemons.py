@@ -75,6 +75,7 @@ def test_the_app_and_the_daemon_are_set_apart(project: Path, engine: str) -> Non
                 "Accounts",
                 "Nous",
                 "Runtimes",
+                "Env drivers",
                 "Backup",
                 "Usage",
             ]
@@ -243,7 +244,7 @@ def test_a_daemon_is_reached_over_tcp_and_p2p_with_its_secret(
         expect(form.locator("#daemon-address")).to_have_count(0)
         kinds.get_by_role("button", name="TCP", exact=True).click()
         expect(about.locator("h3")).to_have_text("Reach over TCP")
-        expect(about).to_contain_text("hmz daemon secrets generate")
+        expect(about).to_contain_text("hmz secret create")
         # With only Local, the page says so, and what its secrets are.
         expect(page.locator("[data-hmz=daemons-none]")).to_contain_text("Only Local")
         expect(page.locator("[data-hmz=daemons-about]")).to_contain_text(
@@ -427,16 +428,12 @@ def test_a_host_of_the_ssh_config_is_picked(project: Path, engine: str) -> None:
         expect(form.locator("#daemon-alias")).to_have_value("gpu")
 
 
-#: The hosts of the ssh config, as `ssh -G` resolves them, which reads the real home's.
+#: The hosts of the ssh config, as its ssh driver finds them, which reads the real home's.
 _HOSTS = {
-    "hosts": [
+    "found": [
         {
-            "alias": "gpu",
-            "host": "gpu.example",
-            "user": "ann",
-            "port": 2200,
-            "identity_files": ["~/.ssh/gpu"],
-            "proxy_jump": "",
+            "name": "gpu",
+            "config": {"alias": "gpu", "made": "imported"},
             "saved": False,
         }
     ]
@@ -446,7 +443,7 @@ _HOSTS = {
 def test_a_custom_daemon_is_written_a_part_at_a_time(
     project: Path, engine: str
 ) -> None:
-    wire = Wire(faked={"runtimes.hosts": lambda _: {"result": _HOSTS}})
+    wire = Wire(faked={"runtimes.discover": lambda _: {"result": _HOSTS}})
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/daemons")
         form = page.locator("[data-hmz=write-daemon]")

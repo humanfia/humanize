@@ -1,0 +1,16 @@
+# Devin CLI: held open over the Agent Client Protocol it serves (`devin acp --process-model
+# in-process`), one process a conversation.
+format = "0"
+type = "harness-driver"
+id = "devin"
+name = "Devin CLI"
+description = "Cognition's coding agent on the command line, held open over ACP for each conversation."
+
+[driver]
+object = "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver"
+aliases = ["devin-cli"]
+agent-mixins = []
+reflective = ["cli", "mcp"]
+environment = true
+# After the other coding-agent CLIs, before `litellm` (140) and `acp` (150).
+order = 135

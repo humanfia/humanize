@@ -21,7 +21,7 @@ from hmz.flows import (
     Access,
     AskUserHookAgentMixin,
     AskUserHookResult,
-    EnvBackendKind,
+    EnvDriverKind,
     EnvUnavailable,
     HarnessKind,
     HarnessRefused,
@@ -31,6 +31,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.model import Refused
+from hmz.model.epics import Drove, Ran
 from hmz.runtime import epic, flowing
 from hmz.runtime.chatting import (
     TURN_OPEN,
@@ -42,7 +43,6 @@ from hmz.runtime.chatting import (
     Role,
     carried_as,
     env_spec,
-    resolve,
 )
 from hmz.runtime.flowing import harnesses
 from hmz.runtime.flowing.spi import HookTable, Kept, Placement, TurnRequest
@@ -209,7 +209,7 @@ class Env:
     )
 
     def placement(self) -> Placement:
-        return Placement(EnvBackendKind.LOCAL, "", PurePosixPath(str(self.workdir)))
+        return Placement(EnvDriverKind.LOCAL, "", PurePosixPath(str(self.workdir)))
 
     async def derive_worktree(self, *, ref: object, dir: object) -> Env:  # noqa: A002
         self.derived.append((ref, dir))
@@ -238,6 +238,8 @@ class Wired:
     workspace: Path
     flows: set[str] = field(default_factory=set[str])
     specs: list[AgentSpec] = field(default_factory=list["AgentSpec"])
+    #: Whether each assistant opened keeps its CLI's own memory, as it was opened.
+    memories: list[bool] = field(default_factory=list[bool])
     accounts: set[str] = field(default_factory=set[str])
     #: Where each local environment was asked for.
     placed: list[Path] = field(default_factory=list[Path])
@@ -249,8 +251,9 @@ def wired(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Wired:
     workspace.mkdir()
     made = Wired(Driver(), Env(workspace.resolve()), workspace)
 
-    def open_agent(spec: AgentSpec, name: str = "") -> Driver:
+    def open_agent(spec: AgentSpec, name: str = "", *, memory: bool = False) -> Driver:
         made.specs.append(spec)
+        made.memories.append(memory)
         return made.driver
 
     def local_env(at: Path) -> Env:
@@ -292,7 +295,7 @@ def _events(at: Path) -> list[dict[str, Any]]:
     return [json.loads(one) for one in epic.journal(at).read_text().splitlines()]
 
 
-def _ran(at: Path) -> epic.Ran:
+def _ran(at: Path) -> Ran:
     ran = epic.read(at)
     assert ran is not None
     return ran
@@ -329,6 +332,8 @@ def test_each_answer_is_shown_and_the_next_message_is_the_next_turn(
     assert (wired.driver.closes, wired.env.closes) == (1, 1)
     assert ended == ChatEnd(ended.at, "stopped")
     assert [str(one) for one in wired.specs] == ["assistant=claude/haiku:low"]
+    # A chat keeps its CLI's own memory as the person set it up.
+    assert wired.memories == [True]
 
 
 def test_a_chat_is_written_down_as_one_spending_without_a_budget(
@@ -1253,7 +1258,7 @@ def test_a_chat_with_a_virtual_nous_is_written_down_at_its_concrete_one(
     def virtual(name: str) -> bool:
         return name == "smart"
 
-    def entry(name: str) -> str:
+    def entry(name: str, _rules: object = None) -> str:
         return "claude/opus:high"
 
     monkeypatch.setattr(nous, "virtual", virtual)
@@ -1351,47 +1356,6 @@ def test_a_chat_with_no_conversation_kept_is_carried_on_in_a_new_one(
     )
 
 
-def test_a_chat_an_earlier_humanize_wrote_as_the_flow_chat_is_carried_on_once_moved(
-    wired: Wired,
-) -> None:
-    at = epic.under(wired.workspace) / "20260101T000000.000Z-abcdef"
-    at.mkdir(parents=True)
-    written: list[dict[str, Any]] = [
-        {
-            "event": "began",
-            "flow": "chat",
-            "task": "hi",
-            "workspace": str(wired.workspace.resolve()),
-            "resumable": True,
-            "agents": [],
-        },
-        {
-            "event": "opened",
-            "at": "2026-01-01T00:00:01Z",
-            "agent": "x",
-            "backend": "claude",
-            "session": "old",
-            "where": "sessions/claude",
-        },
-        {"event": "ended", "how": "done"},
-    ]
-    (at / epic.JOURNAL).write_text("".join(json.dumps(one) + "\n" for one in written))
-    # Until it is moved it is no chat to carry on, and nothing is written beside its record.
-    with pytest.raises(Refused, match="is not a chat"):
-        _had(wired, Person(), task="go", resume=at)
-    assert [one.name for one in at.iterdir()] == [epic.JOURNAL]
-    # Moved among the chats, as the daemon moves it as it starts, it is a chat as any other.
-    assert epic.migrated() == ([at.name], {})
-    (at,) = epic.chats(wired.workspace)
-
-    _had(wired, Person(), task="go", resume=at)
-
-    assert wired.driver.sessions[0].carried == Kept(
-        HarnessKind.CLAUDE, "old", at / "sessions" / "claude"
-    )
-    assert [one["event"] for one in _events(at)].count("reopened") == 1
-
-
 def test_what_is_not_a_chat_here_is_not_carried_on(wired: Wired) -> None:
     with epic.Epic("ralph", "t", wired.workspace) as flow:
         pass
@@ -1406,7 +1370,7 @@ def test_what_is_not_a_chat_here_is_not_carried_on(wired: Wired) -> None:
         _had(wired, Person(), resume=other.path)
     with (
         epic.Epic("", "t", wired.workspace, kind="chat") as going,
-        pytest.raises(Refused, match="is going on already"),
+        pytest.raises(Refused, match="goes on in another process already"),
     ):
         _had(wired, Person(), resume=going.path)
     assert wired.driver.opened == []
@@ -1422,22 +1386,6 @@ def test_a_preference_set_once_the_chat_has_ended_writes_nothing_after_its_end(
 
     assert chat.prefer == "flow"
     assert _events(ended.at)[-1]["event"] == "ended"
-
-
-def test_a_slash_name_is_said_until_the_harness_has_listed_its_catalogue() -> None:
-    # pi lists `/compact` before it has been asked for its own commands.
-    early = [NativeCommand("/", "compact", "compacts", "call")]
-
-    before = resolve(
-        "/fix-tests now", catalog=early, flows=(), prefer="native", listed=False
-    )
-    after = resolve("/fix-tests now", catalog=early, flows=(), prefer="native")
-
-    assert before.kind == "prose"
-    assert (after.kind, after.why) == ("refused", "no such command: /fix-tests")
-    # What it does list is served either way.
-    listed = resolve("/compact", catalog=early, flows=(), prefer="native", listed=False)
-    assert (listed.kind, listed.entry) == ("native", early[0])
 
 
 def test_a_model_or_effort_changed_in_a_chat_is_its_agent_from_then_on(
@@ -1581,6 +1529,7 @@ def test_a_chat_given_another_model_and_effort_is_carried_on_at_them_by_its_harn
         ("claude", "haiku", "low"),
         ("claude", "opus", "high"),
     ]
+    assert wired.memories == [True, True]
     assert person.shown == ["did: hi", "did: more", "did: and more"]
     (set_,) = [one for one in _events(ended.at) if one["event"] == "set"]
     assert (set_["agents"][0]["model"], set_["agents"][0]["effort"]) == ("opus", "high")
@@ -1717,7 +1666,7 @@ def test_a_chat_keeps_its_harness_and_its_account_and_says_what_to_do_instead(
     wired: Wired,
 ) -> None:
     wired.accounts.add("work")
-    now = epic.Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
+    now = Drove("assistant", "claude", "haiku", "low", "", "NeiKos496")
 
     assert carried_as(now, "claude/opus:high") == now._replace(
         model="opus", effort="high"

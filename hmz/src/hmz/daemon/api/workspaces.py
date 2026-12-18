@@ -43,7 +43,7 @@ def place(workspace: str, *, made: bool = False) -> Path:
             Code.REFUSED, f"Say the workspace as a whole path, not {workspace}."
         )
     if not made and not at.is_dir():
-        if not where.folderless(at.resolve()):
+        if not where.owned_folderless(at.resolve()):
             raise RpcError(Code.NOT_FOUND, f"There is no directory {at}.")
         # The machine cleans its temporary directory: a folderless workspace is made again.
         at.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -57,8 +57,8 @@ def statuses() -> dict[str, dict[str, Any]]:
       Each host's status with its `workspace`, its whole path, and its `slot`, by workspace
       and slot; a host that would not answer is left out.
     """
-    from hmz import daemon
     from hmz.daemon import routing
+    from hmz.reach import local
 
     said: dict[str, dict[str, Any]] = {}
     if routing.serving is not None:
@@ -71,7 +71,7 @@ def statuses() -> dict[str, dict[str, Any]]:
             }
         return said
     with contextlib.suppress(Exception):
-        for one in daemon.daemons():
+        for one in local.daemons():
             with contextlib.suppress(Exception):
                 workspace = str(Path(one.workspace).resolve())
                 said[f"{workspace}\0{one.slot}"] = {
@@ -106,6 +106,18 @@ def going() -> list[str]:
         for status in statuses().values()
         if status.get("state") in _GOING
     ]
+
+
+def epics_going() -> bool:
+    """Whether an epic is going anywhere on the machine: a chat's host, or Ai-chan's, is none.
+
+    A chat and Ai-chan run no flow, so nothing installed is loaded by them as they go.
+    """
+    return any(
+        status.get("state") in _GOING
+        and not str(status.get("slot") or "").startswith(("chat:", "ai:"))
+        for status in statuses().values()
+    )
 
 
 def listed(
@@ -176,7 +188,7 @@ def _answer(call: Call) -> dict[str, Any]:
         [
             one
             for at in reversed(lists())
-            if at.name not in hers and (one := read(at)) is not None
+            if at.name not in hers and (one := read(at)) is not None and not one.ai
         ]
         for lists in (every, chats)
     )

@@ -13,8 +13,9 @@ Write a `for` or `while` loop around `run`. Flows are async Python, so there is 
 
 Run an agent in a loop until your check passes. In this flow, each round spawns a fresh session, runs the coder, and then runs the project's tests to check the exit status.
 
-```python
-# .hmz/flows/until_green/__init__.py
+::: code-group
+
+```python [.hmz/flows/until_green/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -67,10 +68,22 @@ async def until_green(
     return False
 ```
 
-Pass a budget when you run it. `hmz exec` requires one.
+```toml [.hmz/flows/until_green/hmz.toml]
+format = "0"
+type = "flow"
+id = "until_green"
+name = "Until green"
+
+[entries.until_green]
+function = "__init__:until_green"
+```
+
+:::
+
+Pass a budget when you run it. `hmz run` requires one.
 
 ```sh
-hmz exec -f @local/until_green -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/until_green -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
@@ -100,6 +113,8 @@ for _ in range(params.rounds):
 | Use it when | earlier attempts would mislead the next one | each round builds on what the last one learned |
 | Cost | every round reads the project again | the conversation grows with every round |
 | In the official flowverse | `ralph_loop` | `stateful_ralph`, `continue_loop` |
+
+Neither reads what a CLI remembers across sessions: Humanize keeps each harness's own memory out of a flow's turns. See [Memory across sessions](/user/security#memory-across-sessions).
 
 In Humanize Desktop, a fresh-session loop shows one session per round:
 
@@ -190,7 +205,7 @@ async def test_it_stops_at_the_first_green_run() -> None:
     workspace = fakes.FakeEnvDriver(run=lambda argv, env: next(results))
 
     done = await fakes.run_fake(
-        "until_green", "add a coupon", agents={"coder": coder}, local=workspace
+        "@local/until_green", "add a coupon", agents={"coder": coder}, local=workspace
     )
 
     assert done is True

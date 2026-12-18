@@ -12,20 +12,19 @@ import re
 from hmz import page
 from hmz.coganchor import backends
 
-_GATEWAY = "through a local LiteLLM gateway: "
 _ROW = re.compile(
     r"^  \['((?:[^'\\]|\\.)*)', t\('((?:[^'\\]|\\.)*)'\)\],$", re.MULTILINE
 )
 
 
 def _given() -> set[str]:
-    """Every description a harness gives, the gateway's prefix taken off as the page does."""
+    """Every description a harness gives."""
     found: set[str] = set()
     for profile in backends.profiles():
-        for way in (*profile.ways, *backends.routed(profile)):
+        for way in profile.ways:
             for said in (way.about, *(one.about for one in way.asks)):
                 if said:
-                    found.add(said.removeprefix(_GATEWAY))
+                    found.add(said)
     return found
 
 
@@ -35,8 +34,7 @@ def test_the_page_says_every_sign_in_description_the_harnesses_give() -> None:
     )
     rows = _ROW.findall(source)
 
-    # Each keyed by the text it says, and the gateway's prefix as the daemon writes it.
+    # Each keyed by the text it says.
     assert rows
     assert all(key == said for key, said in rows)
-    assert f"'{_GATEWAY}'" in source
     assert {key.replace("\\'", "'") for key, _ in rows} == _given()

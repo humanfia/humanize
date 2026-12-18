@@ -2,7 +2,7 @@
 
 The flow is the page's own, as the page prints it: `until_green` hands a coder the task round
 after round, a fresh session each round, until the project's tests pass. It is run with
-`hmz exec`, read back in the app as an epic of two sessions, run again as one long session,
+`hmz run`, read back in the app as an epic of two sessions, run again as one long session,
 and run once more with a turn that stalls, which the watchdog ends and the loop survives.
 Run it by naming it: `uv run pytest e2e/docs/test_docs_builder_loops.py`.
 """
@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
+from tests.homes import setting
 
 if TYPE_CHECKING:
-    import pytest
     from playwright.sync_api import Page
 
     from e2e.docs.conftest import World
@@ -159,14 +159,14 @@ def _staged(world: World, source: str = _UNTIL_GREEN) -> None:
     flows = world.workspace / ".hmz" / "flows"
     shutil.rmtree(flows)
     (flows / "until_green").mkdir(parents=True)
-    (flows / "until_green" / "__init__.py").write_text(source.lstrip())
+    write_flow(flows / "until_green", source.lstrip())
     world.committed("Test the discount code", {"tests/test_checkout.py": _TEST})
 
 
 def _exec() -> list[str]:
     return [
         "hmz",
-        "exec",
+        "run",
         "-f",
         "@local/until_green",
         "-a",
@@ -221,12 +221,10 @@ def test_one_session_for_every_round_is_one_session_in_the_app(world: World) -> 
         shots.web(page, f"{_PAGE}-one", window="desktop", most=shots.REEL)
 
 
-def test_a_turn_that_stalls_is_ended_and_the_loop_goes_on(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_turn_that_stalls_is_ended_and_the_loop_goes_on(world: World) -> None:
     _staged(world)
     world.says(_STALLS)
-    # Five seconds of silence in place of fifteen minutes, said to the daemon, which is what
-    # holds the epic and so what watches its turns: the page says the picture's window is.
-    monkeypatch.setenv("HUMANIZE_WATCHDOG", "5")
+    # Five seconds of silence in place of fifteen minutes, in the setting `watchdog` the
+    # daemon reads, which is what holds the epic and so what watches its turns.
+    setting("watchdog", value=5)
     shots.cli(_exec(), f"{_PAGE}-watchdog")

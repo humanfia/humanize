@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz import config
 from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
 from hmz.coganchor.fence import (
@@ -45,6 +44,7 @@ from hmz.coganchor.fence import (
     needs,
     unheld,
 )
+from hmz.places import config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -676,6 +676,8 @@ def test_loads_fills_what_was_left_unsaid() -> None:
         '{"listen": 80}',
         '{"online": "yes"}',
         '{"tmp": 3}',
+        '{"stage": 3}',
+        '{"stage": "relative/staged"}',
     ],
 )
 def test_loads_refuses_what_is_not_a_fence(said: str) -> None:
@@ -734,15 +736,30 @@ def test_natives_are_the_kinds_the_settings_name(said: str, named: set[str]) -> 
 @pytest.mark.parametrize(
     ("said", "net", "wanted", "unwanted"),
     [
-        ("", False, ("Landlock (Linux 5.13", "bubblewrap"), ()),
-        ("", True, ("Landlock ABI 4", "network namespace"), ()),
+        (
+            "",
+            False,
+            ("Landlock ABI 3 (Linux 6.2", "bubblewrap", "PID namespace", "/proc"),
+            (),
+        ),
+        (
+            "",
+            True,
+            ("Landlock ABI 4", "PID namespace", "/proc", "network namespace"),
+            (),
+        ),
         (
             'sandbox = {backend = "landlock"}',
             True,
             ("Landlock ABI 4",),
             ("bubblewrap",),
         ),
-        ('sandbox = {backend = "bwrap"}', False, ("bubblewrap",), ("Landlock",)),
+        (
+            'sandbox = {backend = "bwrap"}',
+            False,
+            ("bubblewrap", "PID namespace", "fresh /proc"),
+            ("Landlock", "network namespace"),
+        ),
     ],
 )
 def test_needs_names_what_the_chosen_backend_needs(
@@ -881,13 +898,16 @@ def test_what_a_fence_carves_out_is_held_where_coganchor_says_it_is(
     )
 
     assert unheld(carved) == why
-    assert asked == [
-        [
-            "able",
-            f"--policy={json.dumps(json.loads(carved.dumps()))}",
-            "--sandbox=auto",
-        ]
-    ]
+    ((verb, said, sandbox),) = asked
+    policy = json.loads(said.removeprefix("--policy="))
+    # Every store of this caller's, whatever the fence names: coganchor judges each one where
+    # the fence's links lead.
+    assert str(config() / "settings.toml") in policy.pop("private")
+    assert (verb, policy, sandbox) == (
+        "able",
+        json.loads(carved.dumps()),
+        "--sandbox=auto",
+    )
     answering(monkeypatch, asked, b'{"fs":true,"net":true,"unheld":null}')
     assert unheld(carved) is None
     # Nothing carved out, or a Mac, which carves out with Seatbelt: nothing is asked.

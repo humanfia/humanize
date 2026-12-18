@@ -1,33 +1,12 @@
-// The one table the page names a harness, a model and an effort by: a harness and a model as its
-// vendor writes it, where its id is what `-a`
-// spells -- `claude` is `Claude Code`, `claude-fable-5-2` is `Fable 5.2` -- and an effort by the
-// page's own word for it, said in the page's language as every text of the page is: `xhigh` is
-// `Extra high`. An id the table does not hold is said as it is written. Nothing here is drawn
-// and nothing but the page's languages is imported, so that every part of the page says the
-// same name and the table is tested alone.
+// The one place the page names a harness, a model and an effort by: a harness as its harness
+// driver's `hmz.toml` names the product, which the daemon says (`harnessdrivers.list`), where its
+// id is what `-a` spells -- `claude` is `Claude Code`; a model as its vendor writes it --
+// `claude-fable-5-2` is `Fable 5.2`; and an effort by the page's own word for it, said in the
+// page's language as every text of the page is: `xhigh` is `Extra high`. An id nothing names is
+// said as it is written. Nothing here is drawn and nothing but the page's languages is imported,
+// so that every part of the page says the same name and the names are tested alone.
 
 import { t } from './i18n.js'
-
-/** Every harness Humanize drives, by the name its vendor gives the product. */
-export const HARNESSES = {
-  agy: 'Antigravity',
-  claude: 'Claude Code',
-  codex: 'Codex',
-  'cursor-agent': 'Cursor CLI',
-  dsh: 'DeepSeek Harness',
-  grok: 'Grok Build',
-  kimi: 'Kimi Code',
-  litellm: 'LiteLLM',
-  mcode: 'MiniMax Code',
-  mimo: 'MiMo Code',
-  omp: 'Oh My Pi',
-  opencode: 'OpenCode',
-  pi: 'Pi',
-  qwen: 'Qwen Code',
-}
-
-/** The other ids a harness is asked for by (`aliases`, hmz/src/hmz/coganchor/backends.py). */
-const ALIASES = { antigravity: 'agy', 'claude-code': 'claude', 'cursor-cli': 'cursor-agent' }
 
 /** Every rung of every harness's ladder, in the page's language; `xhigh` and Cursor's `extra-high` are one name. `Ultracode` is a product's name, kept as written. */
 export const EFFORTS = {
@@ -97,10 +76,20 @@ const MODELS = [
   [/^as configured$/, () => t('As configured')],
 ]
 
-/** A harness by its vendor's name for it: `claude` is `Claude Code`; one unknown, as written. */
+/** Each harness by its product name as the daemon last said it (`harnessdrivers.list`), by every name it answers to. */
+const learned = new Map()
+
+/** Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases; one saying none keeps what was known. */
+export function learnHarnesses(harnesses) {
+  for (const one of harnesses || []) {
+    if (!one || !one.name) continue
+    for (const each of [one.id, ...(one.aliases || [])]) if (each) learned.set(each, one.name)
+  }
+}
+
+/** A harness by its vendor's name for it, as the daemon said: `claude` is `Claude Code`; one it has not named, as written. */
 export function harnessName(id) {
-  const known = Object.hasOwn(ALIASES, id) ? ALIASES[id] : id
-  return Object.hasOwn(HARNESSES, known) ? HARNESSES[known] : id || ''
+  return learned.has(id) ? learned.get(id) : id || ''
 }
 
 /** The region and the vendor a cloud writes before a model it serves: `us.anthropic.`, `anthropic.`. */
@@ -153,3 +142,15 @@ export function effortName(id) {
 
 /** A flowverse as the page names it: Humanize's own with a capital, another as it was called. */
 export const verseName = (name) => (name === 'official' ? t('Official') : name)
+
+/**
+ * A flow's name without the entry point it names, as a flowverse installs and updates it:
+ * `@theirs/demo:x` is `@theirs/demo`, and one with no `:<key>` is itself.
+ */
+export const flowOf = (name) => String(name || '').replace(/:[^/:]*$/, '')
+
+/** The entry point a flow's name names, '' for one that names none: `@theirs/demo:x` is `x`. */
+export const entryOf = (name) => /:([^/:]*)$/.exec(String(name || ''))?.[1] ?? ''
+
+/** A version as the page says it: a prerelease marked so. */
+export const versionName = (one) => (one.prerelease ? t('{version} (pre)', { version: one.version }) : one.version)

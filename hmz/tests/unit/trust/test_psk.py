@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import ssl
 import threading
 from typing import TYPE_CHECKING
 
@@ -13,7 +14,6 @@ from hmz.trust.secrets import Secret, generate
 from tests.unit.trust.doubles_trust import End, pipe
 
 if TYPE_CHECKING:
-    import ssl
     from collections.abc import Callable
 
 SECRET = generate()
@@ -51,29 +51,14 @@ def shake(
 def test_both_ends_holding_one_secret_open_a_session() -> None:
     dialed, answered, _, _ = shake(SECRET, finder(laptop=SECRET))
     client, daemon = dialed.result(10), answered.result(10)
-    assert daemon.device == "laptop"
-    assert client.device == "box"
+    # The identity the handshake was completed under, which the daemon admits the session by.
+    assert daemon.identity == SECRET.identity()
     client.sendall(b'{"jsonrpc":"2.0"}\n')
     assert daemon.recv(100) == b'{"jsonrpc":"2.0"}\n'
     daemon.sendall(b"back\n")
     assert client.recv(100) == b"back\n"
     client.close()
     assert daemon.recv(100) == b""
-    daemon.close()
-
-
-def test_the_session_is_tls13_psk_of_a_sha256_suite_and_alpn_hmz() -> None:
-    dialed, answered, client_end, _ = shake(SECRET, finder(laptop=SECRET))
-    client, daemon = dialed.result(10), answered.result(10)
-    tls: ssl.SSLObject = client._tls  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
-    assert tls.version() == "TLSv1.3"
-    assert tls.selected_alpn_protocol() == "hmz"
-    suite = tls.cipher()
-    assert suite is not None
-    assert suite[0] in psk.CIPHERS
-    # No certificate crosses: what the client sent holds no X.509 at all.
-    assert b"\x30\x82" not in bytes(client_end.sent)
-    client.close()
     daemon.close()
 
 
@@ -87,11 +72,11 @@ def test_a_wrong_secret_is_refused_with_the_name_and_nothing_is_sent() -> None:
     assert daemon_end.closed
 
 
-def test_a_secret_of_another_name_opens_as_that_name() -> None:
+def test_a_secret_of_another_name_opens_under_its_own_identity() -> None:
     other = generate()
     dialed, answered, _, _ = shake(other, finder(laptop=SECRET, phone=other))
     client, daemon = dialed.result(10), answered.result(10)
-    assert daemon.device == "phone"
+    assert daemon.identity == other.identity()
     client.close()
     daemon.close()
 
@@ -133,6 +118,35 @@ def test_reading_and_writing_at_once_from_two_threads() -> None:
     daemon.close()
 
 
+class Unread(End):
+    """An end whose other side stops reading once told to: every write after waits, for good."""
+
+    reading = True
+
+    def sendall(self, data: bytes, /) -> None:
+        if self.reading:
+            super().sendall(data)
+            return
+        threading.Event().wait(30)
+
+
+def test_the_daemons_end_closes_at_once_whether_or_not_its_client_reads() -> None:
+    client_end, daemon_end = pipe()
+    stuck = Unread(daemon_end._arriving, daemon_end._leaving)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    pool = concurrent.futures.ThreadPoolExecutor(3)
+    dialed = pool.submit(psk.dial, client_end, SECRET, "box")
+    answered = pool.submit(psk.answer, stuck, finder(laptop=SECRET))
+    client, daemon = dialed.result(10), answered.result(10)
+    stuck.reading = False
+
+    # Nothing to say that could wait on a client that reads nothing: the carrier just closes.
+    pool.submit(daemon.close).result(5)
+
+    assert stuck.closed
+    pool.shutdown(wait=False)
+    client.close()
+
+
 class Lingering(End):
     """An end whose close leaves the pipe open: a carrier whose own end comes late."""
 
@@ -151,4 +165,42 @@ def test_a_close_notify_on_a_pipe_left_open_ends_the_reading() -> None:
     client.close()
     assert daemon.recv(100) == b""
     assert not daemon_end.closed
+    daemon.close()
+
+
+def test_the_daemon_sends_no_ticket_a_session_could_be_resumed_with() -> None:
+    client_end, daemon_end = pipe()
+    pool = concurrent.futures.ThreadPoolExecutor(1)
+    answered = pool.submit(psk.answer, daemon_end, finder(laptop=SECRET))
+    pool.shutdown(wait=False)
+    # A client of the standard library's own, which keeps whatever ticket it is sent.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
+    context.check_hostname = False
+    context.set_alpn_protocols([psk.ALPN])
+    context.set_psk_client_callback(lambda _: (SECRET.identity(), SECRET.psk()))
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    client = context.wrap_bio(incoming, outgoing)
+
+    def carried[T](step: Callable[[], T]) -> T:
+        """Runs a step of the client's TLS, carrying its records each way until it is done."""
+        while True:
+            try:
+                done = step()
+            except ssl.SSLWantReadError:
+                if said := outgoing.read():
+                    client_end.sendall(said)
+                incoming.write(client_end.recv(1 << 16))
+            else:
+                if said := outgoing.read():
+                    client_end.sendall(said)
+                return done
+
+    carried(client.do_handshake)
+    daemon = answered.result(10)
+    daemon.sendall(b"said")
+    # Read after whatever the daemon sent as its handshake ended, a ticket among it.
+    assert carried(lambda: client.read(4)) == b"said"
+    assert client.session is not None
+    assert not client.session.has_ticket
     daemon.close()

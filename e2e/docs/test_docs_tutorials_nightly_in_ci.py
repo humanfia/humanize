@@ -20,10 +20,8 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import tomlkit
-
 from e2e.docs import shots
-from hmz import config
+from tests.homes import setting
 from tests.integration.conftest import FLOWS
 
 if TYPE_CHECKING:
@@ -38,9 +36,9 @@ _TASK = "Do the first open item in TODO.md.\n"
 #: The line the job runs, as the page has it kept in the repository.
 _NIGHTLY = """\
 #!/bin/sh
-# What the nightly job runs. More options of `hmz exec` go after it: a budget is required.
-hmz exec \\
-  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.1.0#ralph_loop' \\
+# What the nightly job runs. More options of `hmz run` go after it: a budget is required.
+hmz run \\
+  -f 'git+https://github.com/humanfia/flows@ralph_loop-v0.2.0#ralph_loop' \\
   -a agent=claude/claude-opus-4-1:high \\
   "$@" "$(cat TASK.md)"
 """
@@ -101,7 +99,7 @@ def _released(tmp_path: Path) -> None:
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "ralph_loop")
-    _git(repo, "tag", "ralph_loop-v0.1.0")
+    _git(repo, "tag", "ralph_loop-v0.2.0")
 
 
 def _project(world: World) -> None:
@@ -138,19 +136,11 @@ def _target(world: World) -> None:
     """Writes a backup target into settings, as the job's step does: a bare repository."""
     held = world.home / "epics.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(held)], check=True)
-    settings = config() / "settings.toml"
-    assert not settings.exists(), "the made-up home has settings of its own to keep"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(
-        tomlkit.dumps(
-            {
-                "backup": {
-                    "targets": [
-                        {"name": "nightly", "url": str(held), "policies": ["end"]}
-                    ]
-                }
-            }
-        )
+    # Beside what the made-up home's settings hold already.
+    setting(
+        "backup",
+        "targets",
+        value=[{"name": "nightly", "url": str(held), "policies": ["end"]}],
     )
 
 

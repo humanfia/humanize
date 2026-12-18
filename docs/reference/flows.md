@@ -79,21 +79,37 @@ Arguments of `flow`:
 | `envs` | `None` | Environment roles, as an `EnvCollection` subclass. `None` reads them off the function. |
 | `params` | `None` | Configuration parameters, as a `FlowParams` subclass. `None` reads them off the function, or `FlowParams` where it takes none. |
 | `pools` | `None` | Pools the flow acquires environments from as it goes, as an `EnvPoolCollection` subclass. See [Pools](#pools). |
-| `name` | `None` | Name in its module, used after the colon in a ref. `None` uses the function name. |
+| `name` | `None` | The flow's own name, shown where its entry point names none. `None` uses the function name. |
 | `description` | `None` | One-line summary. `None` uses the first line of the docstring. |
-| `hidden` | `False` | Hide from interactive flow lists. You can still run and load it by ref. |
+| `hidden` | `False` | Mark a helper flow: a module imported outside any flow's directory never stands for it. Flow lists show only the entry points `hmz.toml` declares. |
 | `resumable` | `False` | Allow resuming an interrupted run. Provides a `FlowState`. |
 
 Refs that `load` takes:
 
 | Ref | Names |
 | --- | --- |
-| `:<subflow>` | A flow in the caller's module. |
-| `<flow>`, `<flow>:<subflow>` | A flow by name, looked up beside the calling flow first, then in `.hmz/flows/`, `~/.local/share/hmz/flows/`, the official flowverse and every other flowverse, in that order. The bare form loads the flow named after the directory or file, or the single visible flow in it. |
-| `<user>/<flow>`, `<user>/<flow>:<subflow>` | A flow under that GitHub user in the official flowverse (or in an installed flow's own flowverse). |
-| `@<flowverse>/<flow>`, `@<flowverse>/<user>/<flow>`, each with an optional `:<subflow>` | A flow of that flowverse only. `@local` and `@user` take a single name, as in `@local/shipped`. |
-| `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<subflow>` | A path. The first that exists of `<path>/__init__.py`, `<path>` and `<path>.py` is used. |
-| `<pip-style-vcs-url>[#<subdir>][:<subflow>]` | A flow in a repository, at its root or in the directory after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.1.0#humanize1:rlcr`. |
+| `:<key>` | Another entry point of the caller's flow, as its `hmz.toml` declares it. |
+| `<id>`, `<id>:<key>` | Search the caller's own location for a sibling, then user flows, then flows installed from `official`, then flows installed from other flowverses. Only project callers search `.hmz/flows/` for siblings. Omitting the key requires a single entry point. Otherwise `FlowNotFound` lists the keys. |
+| `@<flowverse>/<id>`, with an optional `:<key>` | A flow of that flowverse only, as in `@local/shipped:shipped`. |
+| `./<path>`, `/<path>`, `~/<path>`, each with an optional `:<key>` | A flow directory, or a `.zip`, `.tar`, `.tar.gz`, `.tgz` or `.tar.xz` archive of one. |
+| `<pip-style-vcs-url>[#<subdir>][:<key>]` | A flow in a repository, at its root or in the directory (or archive) after `#`. Example: `git+https://github.com/humanfia/flows@humanize1-v0.3.0#humanize1:rlcr`, RLCR at one of its tags. |
+
+A flow is a directory holding an `hmz.toml`, or an archive holding one at its root or in its one top-level directory (every key and rule: [hmz.toml](/reference/hmz-toml)):
+
+```toml
+format = "0"
+type = "flow"
+id = "shipped"                   # [a-z][a-z0-9_-]*
+name = "Shipped"
+description = "The task as a goal, then a review."
+
+[entries.main]                   # the <key> of <id>:<key>
+function = "__init__:shipped"    # <module>:<function>, the function decorated with @flow
+name = "Shipped"                 # optional: shown instead of the flow's own name
+description = "..."              # optional: shown instead of its docstring
+```
+
+`<module>` is a dotted path from the flow's directory, `__init__` for its own `__init__.py`. Humanize imports the directory as a package for relative imports and adds it to `sys.path` only during package import. After import, plain names remain available for sibling `.py` files and packages with `__init__.py` present at load time whose names are Python identifiers. Both forms refer to the same module. Namespace directories, extension modules and standalone `.pyc` files do not get these plain names. A loaded flow's `ref` is `<id>:<key>`.
 
 ### Flow
 
@@ -137,6 +153,7 @@ Passed roles must cover what the flow declares. An omitted `Outworlder` or `Loca
 | `budget` | `Budget` | Active budget for this call: the tighter of its own and its caller's. |
 | `flow` | `Flow` | The flow being called. |
 | `resumed` | `bool` | Whether this call resumes an earlier run. |
+| `attempt` | `str` | What the start of the epic this call is part of is called; a resume is a start of its own. |
 | `state` | `FlowState` or `None` | State kept across runs, or `None` if the flow is not resumable. |
 | `usage` | `Usage` | Total usage of this call and its child calls so far. |
 
@@ -286,6 +303,7 @@ Use a harness-typed role to require a specific CLI and all mixins in its row. Pa
 | `OhMyPiAgent` | `OMP` | `omp` | `Steering`, `AskUserHook`, `ForkInPlace` |
 | `AntigravityAgent` | `AGY` | `agy` | none |
 | `DeepSeekHarnessAgent` | `DSH` | `dsh` | `GoalCommand` |
+| `DevinAgent` | `DEVIN` | `devin` | none |
 | `LiteLLMAgent` | `LITELLM` | `litellm` | `Fork`. Direct model call with no CLI or tools; ignores the default environment, and `env` on turns must be `None`. |
 | `AcpAgent` | `ACP` | `acp` | `ForkInPlace`. Custom CLI driven over the Agent Client Protocol; it forks only if it offers forking. |
 
@@ -363,6 +381,7 @@ class Usage(BaseModel):
     duration: timedelta = timedelta(0)
     cost: float = 0.0
     output_tokens: int = 0
+    cost_complete: bool = True
 ```
 
 | Name | Meaning |
@@ -374,8 +393,9 @@ class Usage(BaseModel):
 | Field | Meaning |
 | --- | --- |
 | `duration` | Wall-clock time limit in `Budget`; active agent turn time in `Usage`. |
-| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. |
+| `cost` | Cost in USD. Use `Budget(cost=math.inf)` for unlimited. In `Usage`, priced at the price list the epic read when it started. |
 | `output_tokens` | Output tokens allowed or spent. |
+| `cost_complete` | In `Usage`, whether `cost` is everything the turns cost. `False` once something they spent could not be priced (a model the price list has no price for, or none named, a kind of token it has no price of its own for, tokens whose long-context tier the harness leaves unknown, tokens served at a service tier Humanize has no price for at that model, a web search), was spent by a harness that does not report every token at the model that served it, was spent in a turn whose harness cannot say exactly what it spent (such as a try left, gone or cut off, with some of what it reported settled by no answer or totals), or was spent in a turn given up on while its harness could still be spending. `cost` then counts only what could be counted. It stays `False`. |
 | `graceful` | A single boolean for all limits, or a `Graceful` instance. |
 | `graces` | `graceful` normalized to a `Graceful` instance. |
 
@@ -388,7 +408,8 @@ Guides: [Environment roles](/builder/environments), [Worktrees, clones and scrat
 | `EnvCollection` | Base class for declaring environment roles, read as `AgentCollection` is. |
 | `Env` | A working directory on a machine. Also a context manager: `with env:` makes it the default environment. |
 | `LocalEnv` | An `Env` bound automatically to the run's starting workspace. Cannot be passed with `-e`. |
-| `EnvBackendKind` | String enum of machine backends. |
+| `EnvDriverKind` | An env driver's id: a `str` subclass taking any `[a-z][a-z0-9-]*`, with Humanize's own six as constants. |
+| `DriverEnv`, `DriverEnvPool[E]` | An environment or pool type bound to the driver its `driver` class attribute names. See [Driver-typed roles](/reference/environments#driver-typed-roles). |
 | `Machine` | The machine an `Env` is on, without its working directory. Opaque; pass it as `harness_runtime`. |
 | `SequenceNotStr` | A sequence of strings (excluding `str` itself) used for argument lists. |
 | `current_env()` | Returns the default environment: where a turn without `env` works at this point. Raises `FlowRuntimeError` outside a flow call. |
@@ -421,7 +442,9 @@ def current_env() -> Env
 
 The default environment is that of the innermost open `with` block, or else the one the flow call inherited: the epic's workspace for the top call, or the caller's default at the moment of the call for a called flow. An inherited one has `role` `""` and grants no mixin; an environment entered with `with` keeps its own. A `litellm` agent ignores it. See [The default environment](/builder/environments#the-default-environment).
 
-| `EnvBackendKind` | Value | Machine |
+`EnvDriverKind(id)` is any id an env driver package may have, whether or not one is installed, and raises `ValueError` for anything else; made of one of the ids below it is that constant itself. Iterating the class yields the six below.
+
+| `EnvDriverKind` | Value | Machine |
 | --- | --- | --- |
 | `LOCAL` | `local` | This machine. |
 | `SSH` | `ssh` | Remote machine over SSH. |
@@ -487,8 +510,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `ShellEnvMixin` | `getenv`, `environ` | The value of one variable (`None` if unset), or every variable, that `exec` would give a program: the machine's own, with the environment's `setenv` values on top. Asks the machine with `env -0`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or `EnvError` if the machine cannot be asked. |
 | `ShellEnvMixin` | `setenv` | Gives a variable `value` in every later `exec` and `shell`, or unsets it there, the machine's own value included, if `value` is `None`. It overrides the machine's value, and a Docker runtime's `exec_env`. Raises `ValueError` for a name that is empty or holds `=` or NUL, or a value that holds NUL. |
 | `BashEnvMixin` | `exec`, `shell` | Run a script string via `bash -c`. Requires `bash` on the machine. A string `exec` on a role without this mixin raises `CapabilityNotGranted`. |
-| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory if needed. Raises `ValueError` if `subdir` is absolute or escapes `workdir`, or `EnvError` if creation fails. |
-| `FilesEnvMixin` | `read` | Reads file bytes at a relative or absolute `path`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
+| `SubdirEnvMixin` | `derive_subdir` | An environment at `subdir` inside `workdir`, creating the directory and those above it if needed; a symbolic link at `subdir` itself must lead to a directory that exists. It shares this environment's workspace (see below). Raises `ValueError` if `subdir` is absolute or escapes `workdir`, `EnvPermissionDenied` if a symbolic link on the way leads out of the workspace, or `EnvError` if creation fails. |
+| `FilesEnvMixin` | `read` | Reads file bytes at `path`: relative to `workdir`, absolute, or `~/...`. Raises `EnvFileNotFound` or `EnvPermissionDenied`. |
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
 | `RewindableEnvMixin` | `snapshot`, `rewind`, `snapshots` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` on roles. |
@@ -499,6 +522,8 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `TemporaryClonedDirEnvMixin` | `destroy_temp_clone` | Deletes the temporary copy for `id` and frees the ID. |
 | `ScratchDirEnvMixin` | `derive_scratch` | Returns an environment in an empty directory beside `workdir` keyed by `id`. With `as_`, it is granted exactly that type's mixins, which must be ones this environment was granted and no git ones, else `CapabilityMissing`. Raises `ScratchError`. |
 | `ScratchDirEnvMixin` | `destroy_scratch` | Deletes the scratch directory for `id`. Raises `ScratchError`. |
+
+A relative `path` given to `read` or `write` stays inside the environment's workspace: its `workdir`, or for an environment from `derive_subdir`, the workspace of the environment it was derived from. Its `.` and `..` are taken as written, and a symbolic link on the way is followed only while it stays inside; a link with an absolute target counts as inside only where it names the workspace by its path as given. A path that would lead outside raises `EnvPermissionDenied`, and nothing outside is read or written. The workspace is the directory at its path at each call; on a runtime, the one found at the first such call, held open until the environment it is the workspace of (never one from `derive_subdir`, which shares it) is released or destroyed and the calls in flight through it have ended, or until that environment is closed or the connection is made again; the next such call finds it again. An absolute or `~/...` path is read or written as given, every link on the way followed.
 
 Temporary clones and scratch directories are deleted when the flow call that created them ends, unless the run's top flow is resumable. `GitEnvMixin` ignores git-ignored files and a top-level `.hmz/` directory. Declaring `BashEnvMixin`, `GitWorktreeEnvMixin`, or `GitEnvMixin` on a machine without the required binary raises `CapabilityMissing` before the flow starts.
 
@@ -545,7 +570,7 @@ A flow that declares pools is called with `pools`, a mapping from pool role to `
 
 Guide: [Hooks](/builder/hooks).
 
-A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit.
+A hook is an async function that takes a moment's params and returns its result for every session of the agent. Returning a default-constructed result makes no changes. An exception a hook raises fails the turn: `run` raises it. A hook called from inside the harness that has not answered within 900 seconds is skipped; `ASK_USER` has no such limit. If the harness stops waiting sooner, its own policy for an unanswered hook applies.
 
 | Name | Meaning |
 | --- | --- |
@@ -600,7 +625,7 @@ The runtime fills `Outworlder` roles automatically (never via `-a`). In a top-le
 
 | Member | Meaning |
 | --- | --- |
-| `away` | `True` when no one can answer (`/afk` is active or running under `hmz exec`). |
+| `away` | `True` when no one can answer (`/afk` is active or running under `hmz run`). |
 | `new` | Creates a virtual outworlder answered by the flow via `on_outworlder_run`. Starts `away` until a hook is set. |
 | `spawn` | Opens a session. `face` sets a custom web UI page for questions (`None` renders a form from `output_schema`). |
 | `run` | Asks the person a question alongside `context` and returns the text or `output_schema` response. |
@@ -730,6 +755,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `DurationExceeded` | `BudgetExceeded`, `TimeoutError` | Budget `duration` elapsed. |
 | `CostExceeded` | `BudgetExceeded` | Budget `cost` was spent. |
 | `OutputTokensExceeded` | `BudgetExceeded` | Budget `output_tokens` were spent. |
+| `CostUnknown` | `FlowRuntimeError` | Under [strict cost caps](/user/budgets#strict), a turn under a finite `cost` limit spent what cannot be counted. The turn stopped at once; every later turn under that limit raises it too. An epic whose own budget's `cost` is finite ends refused. |
 | `FlowCancelled` | `FlowRuntimeError` | The run was cancelled externally. |
 | `StateNotSerializable` | `FlowRuntimeError`, `TypeError` | A value assigned to `FlowState` is not JSON-serializable. |
 | `OutworlderAway` | `FlowRuntimeError` | The outworlder is away and the prompt has no default answer. |
@@ -762,7 +788,7 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `EnvConnectionError` | `EnvError`, `ConnectionError` | Connection to a remote environment failed or dropped. |
 | `EnvCommandTimeout` | `EnvError`, `TimeoutError` | `exec` exceeded `timeout` and was killed. Partial output is on `stdout` and `stderr`. |
 | `EnvFileNotFound` | `EnvError`, `FileNotFoundError` | `read` target does not exist. |
-| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command. |
+| `EnvPermissionDenied` | `EnvError`, `PermissionError` | The environment refused a read, a write or a command, or a relative path led out of the workspace. |
 | `WorktreeError` | `EnvError` | `derive_worktree` failed (not a git repo, bad ref, or target directory exists). |
 | `TempCloneBusy` | `EnvError` | `derive_temp_clone` was called with an `id` already in use. |
 | `ScratchError` | `EnvError` | Creating or removing a scratch directory failed. |

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -132,7 +132,7 @@ async def test_notes_go_back_until_approved() -> None:
     )
 
     approved = await fakes.run_fake(
-        "review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
+        "@local/review_loop", "add a coupon", agents={"actor": actor, "reviewer": reviewer}
     )
 
     assert approved is True
@@ -144,7 +144,7 @@ async def test_it_gives_up_after_its_rounds() -> None:
     reviewer = fakes.FakeAgentDriver(reply={"approved": False, "notes": "not yet"})
 
     approved = await fakes.run_fake(
-        "review_loop",
+        "@local/review_loop",
         "add a coupon",
         agents={"reviewer": reviewer},
         params={"rounds": 2},
@@ -238,7 +238,7 @@ _YES = {"json": {"approved": True, "notes": "The empty cart is covered. Tests pa
 #: The page's line that runs the flow for real.
 _EXEC = [
     "hmz",
-    "exec",
+    "run",
     "-f",
     "@local/review_loop",
     "-a",
@@ -255,7 +255,7 @@ def _flow(world: World, body: str) -> None:
     """Writes the page's flow in the project, with one body or the other."""
     flow = world.workspace / ".hmz" / "flows" / "review_loop"
     flow.mkdir(parents=True, exist_ok=True)
-    (flow / "__init__.py").write_text(_HEAD + body)
+    write_flow(flow, _HEAD + body)
 
 
 def _uvx(world: World, monkeypatch: pytest.MonkeyPatch) -> None:

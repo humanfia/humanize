@@ -1,16 +1,17 @@
-//! What an anchor serves on its control channel: `fs.*`, `exec.*` and
-//! `tunnel.*`, with the params and results of the controller's methods of the same names, less
-//! `anchor`.
+//! What an anchor serves on its control channel: `scope.open` and `scope.close`, and `fs.*`,
+//! `exec.*` and `tunnel.*`, with the params and results of the controller's methods of the same
+//! names, less `anchor` and with the `scope` they are of. Closing a scope ends the commands,
+//! tunnels and pending writes started in it, and nothing else of the channel's.
 //!
-//! The work is the anchor's own: [`fsops`] for the metadata operations and for a file being
-//! written, [`sessions::exec`] for a command, [`tunnel::connect`] for a tunnel and
-//! [`forwards`] for a connection made to a socket it listens on, each a [`Sink`] fed in order
-//! from a thread of its own, whose output comes back as notifications.
+//! The work is the anchor's own: [`fsops`] for the metadata operations and, by a `Landing`, a
+//! file being written; [`sessions::exec`] for a command and [`tunnel::connect`] for a tunnel,
+//! each a [`Sink`] fed in order from a thread of its own, whose output comes back as
+//! notifications.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::File;
-use std::io::{Read as _, Seek as _, SeekFrom};
-use std::os::unix::fs::MetadataExt as _;
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -19,11 +20,12 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
 
-use crate::anchor::{ExportTable, Outbox, Sink, fsops, sessions, tunnel};
+use crate::anchor::fsops::{self, Landing};
+use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
+use crate::beneath::Last;
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
-use crate::node::edges::BoxFuture;
-use crate::node::forwards::{self, Forwards};
-use crate::proto::{Frame, Kind, Meta, Op, ProtocolError, RemoteError, Stream};
+use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
+use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
 
 /// The most bytes one `fs.read` or `fs.write` carries.
 pub const MOST: usize = 1 << 20;
@@ -177,33 +179,37 @@ impl Outbox for Notified {
     }
 }
 
-/// A file being written in pieces (`fs.write`), not yet landed.
+/// A file being written in pieces (`fs.write`), not yet landed: a temporary file beside
+/// where it lands, removed unless it lands.
 struct Pending {
-    writer: Box<dyn Sink>,
+    landing: Landing,
+    temp: OsString,
+    /// The temporary, open to write; `None` once it has landed, or failed to.
+    file: Option<File>,
+    mode: Option<u32>,
     size: usize,
     touched: Instant,
 }
 
-/// What the file a pending write landed as says of itself.
-struct Landed(Mutex<Option<Meta>>);
-
-impl Outbox for Landed {
-    fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
-        if frame.kind == Kind::Rsp {
-            *locked(&self.0) = Some(frame.meta);
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if self.file.take().is_some() {
+            self.landing.discard(&self.temp);
         }
-        Ok(())
     }
 }
+
+/// The commands or tunnels of a channel, by name: each with the scope it was started in.
+type Exchanges = Mutex<HashMap<String, (String, Arc<Exchange>)>>;
 
 /// An anchor's operations on its control channel.
 #[derive(Default)]
 pub struct AnchorOps {
     ids: AtomicU64,
-    execs: Mutex<HashMap<String, Arc<Exchange>>>,
-    tunnels: Mutex<HashMap<String, Arc<Exchange>>>,
-    pending: Mutex<HashMap<String, Pending>>,
-    forwards: Mutex<Forwards>,
+    execs: Exchanges,
+    tunnels: Exchanges,
+    /// Files being written, by scope and path.
+    pending: Mutex<HashMap<(String, String), Pending>>,
 }
 
 impl AnchorOps {
@@ -217,7 +223,7 @@ impl AnchorOps {
 
     fn exchange(
         &self,
-        table: &Mutex<HashMap<String, Arc<Exchange>>>,
+        table: &Exchanges,
         method: &str,
         key: &str,
         params: &Map<String, Value>,
@@ -228,7 +234,7 @@ impl AnchorOps {
             .ok_or_else(|| params_refused(method, format!("{key} as a text")))?;
         locked(table)
             .get(named)
-            .cloned()
+            .map(|(_, exchange)| Arc::clone(exchange))
             .ok_or_else(|| refuse(404, format!("There is no {key} {named}.")))
     }
 
@@ -294,6 +300,7 @@ impl AnchorOps {
 
     fn exec(
         self: &Arc<Self>,
+        scope: String,
         params: &Map<String, Value>,
         notify: Notify,
         exports: Arc<ExportTable>,
@@ -312,14 +319,19 @@ impl AnchorOps {
                 }
             }),
         });
-        let sink = sessions::exec(id, params, exports, outbox).map_err(|e| failed(&e))?;
-        locked(&self.execs).insert(name.clone(), Exchange::start(name.clone(), sink));
+        let sink = sessions::exec(id, params, None, exports, outbox).map_err(|e| failed(&e))?;
+        locked(&self.execs).insert(name.clone(), (scope, Exchange::start(name.clone(), sink)));
         Ok(json!({"exec": name}))
     }
 
     /// `tunnel.open {host, port}` -> `{tunnel}`, answered once the connection is made
     /// or with the errno it failed with.
-    async fn tunnel(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
+    async fn tunnel(
+        self: &Arc<Self>,
+        scope: String,
+        params: &Map<String, Value>,
+        notify: Notify,
+    ) -> Answer {
         let name = self.next("tunnel");
         let id = self.ids.fetch_add(1, Ordering::Relaxed);
         let ops = Arc::downgrade(self);
@@ -350,143 +362,76 @@ impl AnchorOps {
                 )));
             }
         }
-        locked(&self.tunnels).insert(name.clone(), Exchange::start(name.clone(), sink));
+        locked(&self.tunnels).insert(name.clone(), (scope, Exchange::start(name.clone(), sink)));
         Ok(json!({"tunnel": name}))
     }
 
-    /// `tunnel.listen {name}` -> `{listen, path, dir, exe}`: a socket called `name` in the
-    /// anchor's own directory, each connection to which is announced as `tunnel.accepted` and
-    /// carried as a tunnel.
-    fn listen(self: &Arc<Self>, params: &Map<String, Value>, notify: Notify) -> Answer {
-        const METHOD: &str = "tunnel.listen";
-        let name = params
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|name| forwards::plain(name))
-            .ok_or_else(|| params_refused(METHOD, "name as a plain file name"))?
-            .to_owned();
-        let mut held = locked(&self.forwards);
-        if held.taken(&name) {
-            return Err(refuse(409, format!("{name} is in use.")));
+    /// `scope.open {scope, exports?, fence?}`: the scope opened on the channel, its
+    /// exports as `node.hello` says them.
+    fn open(&self, params: &Map<String, Value>, scopes: &Scopes) -> Answer {
+        const METHOD: &str = "scope.open";
+        if let Some(other) = params
+            .keys()
+            .find(|key| *key != "scope" && *key != "exports" && *key != "fence")
+        {
+            return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
         }
-        let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, None));
-        let dir = held.dir().map_err(os)?;
-        let path = dir.join(&name);
-        // Waited on through the runtime, but accepted as a plain socket that the runtime's
-        // reactor never holds: on macOS a Unix-domain stream registered with kqueue may have
-        // its `shutdown` of writing never reach the peer (see `controller::proxy`).
-        let listener = std::os::unix::net::UnixListener::bind(&path)
-            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
-            .and_then(|listener| {
-                // SAFETY: the listener is owned by the `AsyncFd`, so its descriptor stays open
-                // and the same for as long as it is registered.
-                unsafe { tokio::io::unix::AsyncFd::register(listener) }
-                    .map_err(|refused| refused.into_parts().1)
-            })
-            .map_err(os)?;
-        let listen = self.next("listen");
-        let ops = Arc::downgrade(self);
-        let named = listen.clone();
-        let accepting = tokio::spawn(async move {
-            loop {
-                let Ok(mut ready) = listener.readable().await else {
-                    return;
-                };
-                let accepted = match ready.try_io(|listener| listener.get_ref().accept()) {
-                    Ok(accepted) => accepted,
-                    Err(_would_block) => continue,
-                };
-                let Some(ops) = ops.upgrade() else {
-                    return;
-                };
-                let Ok((stream, _)) = accepted else {
-                    drop(ops);
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    continue;
-                };
-                if let Err(error) = ops.accepted(&named, stream, Arc::clone(&notify)) {
-                    tracing::info!("listen {named}: {}", error.strerror);
-                }
+        let scope = scope_of(METHOD, params)?;
+        let fence = match params.get("fence") {
+            None => None,
+            Some(Value::Object(policy)) => Some(policy),
+            Some(_) => return Err(params_refused(METHOD, "fence as an object")),
+        };
+        let exports = match params.get("exports") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(given)) if given.is_empty() => None,
+            Some(Value::Array(_)) if scopes.given().is_some() => {
+                return Err(refuse(
+                    403,
+                    "This anchor serves the exports it was started with.",
+                ));
             }
+            Some(Value::Array(given)) => {
+                Some(Arc::new(crate::node::control::export_table(METHOD, given)?))
+            }
+            Some(_) => return Err(params_refused(METHOD, "exports as an array")),
+        };
+        if !scopes.open(&scope, exports) {
+            return Err(refuse(409, format!("There is a scope {scope} already.")));
+        }
+        let served = scopes.get(&scope).flatten();
+        let mut answer = json!({
+            "exports": served.as_ref().map_or_else(|| json!([]), |table| table.hello()),
         });
-        held.listened(name, listen.clone(), accepting.abort_handle());
-        Ok(forwards::answer(&listen, &path, &dir))
+        if let (Some(table), Some(policy)) = (served, fence)
+            && let Some(store) = crate::fence::abroad::readonly(policy, &table)
+        {
+            answer["readonly"] = store;
+        }
+        Ok(answer)
     }
 
-    /// One connection made to a socket listened on: announced, then carried as a tunnel.
-    fn accepted(
-        self: &Arc<Self>,
-        listen: &str,
-        stream: std::os::unix::net::UnixStream,
-        notify: Notify,
-    ) -> Result<(), RemoteError> {
-        stream
-            .set_nonblocking(false)
-            .map_err(|e| RemoteError::from_io(&e, None))?;
-        let name = self.next("tunnel");
-        let ops = Arc::downgrade(self);
-        let forgotten = name.clone();
-        let over: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
-            if let Some(ops) = ops.upgrade() {
-                locked(&ops.tunnels).remove(&forgotten);
-            }
-        });
-        // Held from before it is announced until it is in the table: what the controller
-        // sends it once it has heard of it waits for it there, and so does its own end.
-        let mut tunnels = locked(&self.tunnels);
-        // Said before anything it carries is: what it carries is the tunnel's, which the
-        // controller has to have heard of first.
-        notify("tunnel.accepted", json!({"listen": listen, "tunnel": name}));
-        let sink = forwards::carried(name.clone(), stream, notify, over)?;
-        tunnels.insert(name.clone(), Exchange::start(name, sink));
-        Ok(())
+    /// `scope.close {scope}` -> `{}`: the scope closed, and what was started in it ended.
+    fn close(&self, params: &Map<String, Value>, scopes: &Scopes) -> Answer {
+        const METHOD: &str = "scope.close";
+        if let Some(other) = params.keys().find(|key| *key != "scope") {
+            return Err(refuse(-32602, format!("{METHOD} takes no {other}.")));
+        }
+        let scope = scope_of(METHOD, params)?;
+        scopes.close(&scope);
+        self.forget(&scope);
+        Ok(json!({}))
     }
 
-    /// `tunnel.programs {programs: [{name, argv}]}` -> `{dir}`: a program in the anchor's own
-    /// directory for each, which runs its `argv` with the words it is run with after it; every
-    /// program written before that is not among them is taken away.
-    fn programs(&self, params: &Map<String, Value>) -> Answer {
-        const METHOD: &str = "tunnel.programs";
-        let wrong = || params_refused(METHOD, "programs as a list of {name, argv}");
-        let listed = params
-            .get("programs")
-            .and_then(Value::as_array)
-            .ok_or_else(wrong)?;
-        let mut programs: Vec<(String, Vec<String>)> = Vec::with_capacity(listed.len());
-        for one in listed {
-            let one = one.as_object().ok_or_else(wrong)?;
-            let name = one
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|name| forwards::plain(name) && !name.starts_with('.'))
-                .ok_or_else(wrong)?;
-            let argv: Vec<String> = one
-                .get("argv")
-                .and_then(Value::as_array)
-                .and_then(|argv| {
-                    argv.iter()
-                        .map(|word| word.as_str().map(str::to_owned))
-                        .collect::<Option<Vec<_>>>()
-                })
-                .filter(|argv| !argv.is_empty())
-                .ok_or_else(wrong)?;
-            if one.len() != 2 || programs.iter().any(|(had, _)| had == name) {
-                return Err(wrong());
-            }
-            programs.push((name.to_owned(), argv));
-        }
-        let mut held = locked(&self.forwards);
-        if let Some((name, _)) = programs.iter().find(|(name, _)| held.listening(name)) {
-            return Err(refuse(409, format!("{name} is in use.")));
-        }
-        let dir = held
-            .stock(&programs)
-            .map_err(|e| failed(&RemoteError::from_io(&e, None)))?;
-        Ok(json!({"dir": dir.to_string_lossy()}))
+    /// Ends the commands, tunnels and pending writes of `scope`.
+    fn forget(&self, scope: &str) {
+        locked(&self.execs).retain(|_, (of, _)| of != scope);
+        locked(&self.tunnels).retain(|_, (of, _)| of != scope);
+        locked(&self.pending).retain(|(of, _), _| of != scope);
     }
 
     /// `fs.write {path, data, offset?, mode?, mtime_ns?, eof?}` -> `{size}`.
-    fn write(&self, params: &Map<String, Value>, exports: &ExportTable) -> Answer {
+    fn write(&self, scope: &str, params: &Map<String, Value>, exports: &ExportTable) -> Answer {
         const METHOD: &str = "fs.write";
         let path = params
             .get("path")
@@ -506,20 +451,31 @@ impl AnchorOps {
         };
         let eof = params.get("eof").and_then(Value::as_bool).unwrap_or(true);
         let mtime_ns = params.get("mtime_ns").and_then(Value::as_i64);
+        let path = (scope.to_owned(), path);
         let mut pending = locked(&self.pending);
         pending.retain(|_, one| one.touched.elapsed() < PENDING);
         if offset == 0 {
-            let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path.clone()));
-            if let Some(mode) = params.get("mode").filter(|mode| !mode.is_null()) {
-                request.insert("mode".into(), mode.clone());
-            }
-            let landed = Arc::new(Landed(Mutex::new(None)));
-            let writer = fsops::write(0, &request, &[], exports, landed).map_err(|e| failed(&e))?;
+            // Any integer, masked to 0o7777 as it lands.
+            let mode = match params.get("mode") {
+                None | Some(Value::Null) => None,
+                Some(said) => Some(
+                    said.as_i64()
+                        .ok_or_else(|| params_refused(METHOD, "mode as an integer"))?
+                        as u32,
+                ),
+            };
+            let landing = exports
+                .walk(&path.1, Last::Landing)
+                .map_err(|e| failed(&e))?;
+            let landing = Landing::at(landing);
+            let (temp, file) = landing.spare().map_err(|e| failed(&e))?;
             pending.insert(
                 path.clone(),
                 Pending {
-                    writer,
+                    landing,
+                    temp,
+                    file: Some(file),
+                    mode,
                     size: 0,
                     touched: Instant::now(),
                 },
@@ -531,7 +487,9 @@ impl AnchorOps {
             return Err(refuse(409, format!("Write at {had}.")));
         };
         if !data.is_empty() {
-            if let Err(error) = one.writer.feed(Stream::Data, &data) {
+            let written = one.file.as_mut().map(|file| file.write_all(&data));
+            if let Some(Err(error)) = written {
+                let error = RemoteError::from_io(&error, Some(&one.landing.beside(&one.temp)));
                 pending.remove(&path);
                 return Err(failed(&error));
             }
@@ -544,14 +502,23 @@ impl AnchorOps {
         }
         let mut one = pending.remove(&path).expect("pending");
         drop(pending);
-        one.writer.end(Stream::Data).map_err(|e| failed(&e))?;
-        if let Some(mtime_ns) = mtime_ns {
-            let mut request = Meta::new();
-            request.insert("path".into(), Value::from(path));
-            request.insert("mtime_ns".into(), Value::from(mtime_ns));
-            fsops::run(Op::Utime, &request, exports).map_err(|e| failed(&e))?;
-        }
+        let file = one
+            .file
+            .take()
+            .expect("a pending write holds its file until it lands");
+        one.landing
+            .commit(&one.temp, file, one.mode, mtime_ns)
+            .map_err(|e| failed(&e))?;
         Ok(json!({"size": size}))
+    }
+}
+
+/// The `scope` a call names: a name of one.
+fn scope_of(method: &str, params: &Map<String, Value>) -> Result<String, Refusal> {
+    match params.get("scope") {
+        Some(Value::String(scope)) if is_edge_name(scope) => Ok(scope.clone()),
+        Some(_) => Err(params_refused(method, "scope as a scope name")),
+        None => Err(refuse(-32602, format!("{method} needs scope."))),
     }
 }
 
@@ -581,24 +548,21 @@ fn read(params: &Map<String, Value>, exports: &ExportTable) -> Answer {
     };
     let offset = number("offset", 0)?;
     let length = number("length", MOST as u64)?.min(MOST as u64);
-    let real = exports.resolve(path).map_err(|e| failed(&e))?;
-    let named = crate::proto::json::from_os(real.as_os_str());
-    let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, Some(&named)));
-    let mut file = File::open(&real).map_err(os)?;
-    let info = file.metadata().map_err(os)?;
-    if info.is_dir() {
-        return Err(os(std::io::Error::from_raw_os_error(libc::EISDIR)));
-    }
+    let (mut file, info, real) = exports
+        .walk(path, Last::Referent)
+        .and_then(fsops::open_read)
+        .map_err(|e| failed(&e))?;
+    let os = |error: std::io::Error| failed(&RemoteError::from_io(&error, Some(&real)));
     file.seek(SeekFrom::Start(offset)).map_err(os)?;
-    let mut held = Vec::with_capacity(length.min(info.size()) as usize);
+    let size = info.size() as u64;
+    let mut held = Vec::with_capacity(length.min(size) as usize);
     file.take(length).read_to_end(&mut held).map_err(os)?;
-    let size = info.size();
     Ok(json!({
         "data": b64(&held),
         "eof": offset + held.len() as u64 >= size,
         "size": size,
         "mode": info.mode(),
-        "mtime_ns": info.mtime() * 1_000_000_000 + info.mtime_nsec(),
+        "mtime_ns": info.mtime_ns(),
     }))
 }
 
@@ -634,35 +598,63 @@ impl Ops for Arc<AnchorOps> {
         if let Some(answer) = self.handed_on(method, &params) {
             return Box::pin(async move { answer });
         }
+        match method {
+            "scope.open" => {
+                let answer = self.open(&params, &context.scopes);
+                return Box::pin(async move { answer });
+            }
+            "scope.close" => {
+                let answer = self.close(&params, &context.scopes);
+                return Box::pin(async move { answer });
+            }
+            _ => {}
+        }
+        let known = ["fs.read", "fs.write", "exec.start", "tunnel.open"].contains(&method)
+            || op_of(method).is_some();
+        if !known {
+            let refused = refuse(-32601, format!("There is no method {method}."));
+            return Box::pin(async move { Err(refused) });
+        }
         let ops = Arc::clone(self);
         let method = method.to_owned();
         Box::pin(async move {
-            match method.as_str() {
-                "tunnel.open" => return ops.tunnel(&params, notify).await,
-                "tunnel.listen" => return ops.listen(&params, notify),
-                "tunnel.programs" => return ops.programs(&params),
-                _ => {}
-            }
-            let exports = context.exports.ok_or_else(|| {
-                failed(&RemoteError::new(
-                    libc::EACCES,
-                    "path is outside every export",
-                ))
-            })?;
-            let work = move || match method.as_str() {
-                "fs.read" => read(&params, &exports),
-                "fs.write" => ops.write(&params, &exports),
-                "exec.start" => ops.exec(&params, notify, exports),
-                _ => match op_of(&method) {
-                    Some(op) => fsops::run(op, &params, &exports)
-                        .map(Value::Object)
-                        .map_err(|e| failed(&e)),
-                    None => Err(refuse(-32601, format!("There is no method {method}."))),
-                },
+            let mut params = params;
+            let scope = scope_of(&method, &params)?;
+            params.remove("scope");
+            let exports = context
+                .scopes
+                .get(&scope)
+                .ok_or_else(|| refuse(404, format!("There is no scope {scope}.")))?;
+            let answer = if method == "tunnel.open" {
+                ops.tunnel(scope.clone(), &params, notify).await
+            } else {
+                let exports = exports.ok_or_else(|| {
+                    failed(&RemoteError::new(
+                        libc::EACCES,
+                        "path is outside every export",
+                    ))
+                })?;
+                let (working, named) = (Arc::clone(&ops), scope.clone());
+                let work = move || match method.as_str() {
+                    "fs.read" => read(&params, &exports),
+                    "fs.write" => working.write(&named, &params, &exports),
+                    "exec.start" => working.exec(named, &params, notify, exports),
+                    _ => match op_of(&method) {
+                        Some(op) => fsops::run(op, &params, &exports)
+                            .map(Value::Object)
+                            .map_err(|e| failed(&e)),
+                        None => Err(refuse(-32601, format!("There is no method {method}."))),
+                    },
+                };
+                tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| {
+                    Err(refuse(-32603, format!("Something went wrong here: {e}")))
+                })
             };
-            tokio::task::spawn_blocking(work)
-                .await
-                .unwrap_or_else(|e| Err(refuse(-32603, format!("Something went wrong here: {e}"))))
+            // Closed meanwhile: what this call started in it ends as the close ended the rest.
+            if context.scopes.get(&scope).is_none() {
+                ops.forget(&scope);
+            }
+            answer
         })
     }
 
@@ -674,6 +666,5 @@ impl Ops for Arc<AnchorOps> {
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();
         locked(&self.pending).clear();
-        locked(&self.forwards).end();
     }
 }

@@ -5,7 +5,7 @@ description: Run a flow from a Python script with the SDK, follow its events, an
 
 # Drive Humanize from Python
 
-Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz exec` do.
+Write a Python script with `hmz.sdk` to run a flow, print agent events, answer questions in code, read token usage, and stop a slow run. Your script talks to the daemon the same way the desktop app and `hmz run` do.
 
 ![Your script asks the daemon to run a flow and follows it; the daemon holds the epic, and Humanize Desktop shows the same epic](/diagrams/tutorials-drive-from-python-1.svg)
 
@@ -13,13 +13,24 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 
 ## What you need
 
-- Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project, or `pip install hmz` in a virtual environment.
+- Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project whose `requires-python` is `>=3.13`, or `pip install hmz` in a virtual environment.
 - One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](/user/agents).
 - A project folder. This tutorial uses `~/shop`.
 
 ## 1. Add a flow to the project
 
-Save this flow as `.hmz/flows/ship.py` in your project. Humanize names a project flow after its file: `ship`.
+Save this flow as `.hmz/flows/ship/__init__.py` in your project, and describe it in `.hmz/flows/ship/hmz.toml` beside it. Prefix the manifest's `id` with `@local/` to run this project flow as `@local/ship`.
+
+```toml
+format = "0"
+type = "flow"
+id = "ship"
+name = "ship"
+
+[entries.ship]
+function = "__init__:ship"
+```
+
 
 ```python
 from typing import Literal
@@ -81,7 +92,7 @@ Save this script as `drive.py` in the project directory:
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "ship",
+    "@local/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -122,7 +133,7 @@ run.wait()
 print(f"result: {run.result!r}, raised: {run.raised!r}")
 ```
 
-Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz exec --json`. Keep callbacks short because they run on another thread.
+Register both callbacks before calling `start()`. Humanize calls `opened` once per agent session, and `watch` for every event, such as a turn beginning, a tool call, text, a result, or a notice. Each event is a dictionary with keys including `kind` and `text`, matching the output of `hmz run --json`. Keep callbacks short because they run on another thread.
 
 `start()` returns once the epic has started, and `wait()` blocks until the epic ends. Afterward, `run.result` holds the return value and `run.raised` holds any exception.
 
@@ -165,10 +176,10 @@ Add these lines to the end of `drive.py`:
 ```python
 usage = run.usage
 print(f"spent: {usage.output_tokens} output tokens, {usage.duration.total_seconds():.0f}s")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 ```
 
-Read `run.usage` during or after the run to get `output_tokens`, `cost` in US dollars, and agent turn `duration`. `run.epic` is the directory where the daemon stores the epic's record.
+Read `run.usage` during or after the run to get `output_tokens`, `cost` in US dollars, and agent turn `duration`. `run.epic` is the name the daemon keeps the epic under.
 
 ![The script now ends with two more lines: spent 202 output tokens in 2s, and the epic's name](/shots/tutorials-drive-from-python-spent.svg)
 
@@ -208,4 +219,4 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 - [The Python SDK](/builder/sdk): everything else `Hmz` and `Run` can do.
 - [The person as an agent](/builder/outworlder): how a flow asks questions and handles away status.
 - [Test a flow](/builder/testing): run a flow with scripted agents and zero tokens.
-- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz exec`.
+- [Run a flow every night in CI](/tutorials/nightly-in-ci): run the same job with `hmz run`.

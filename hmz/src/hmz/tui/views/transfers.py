@@ -4,19 +4,16 @@ Three pages, each a way an epic crosses a machine's edge. **Download** lists wha
 target holds and brings one epic or chat here; **Import** reads a `.hmzepic` somebody exported
 back in; **Export** writes a recorded epic out as one. What lists and lands a download is the
 Download sheet's own (:mod:`hmz.tui.stored`), and the two forms that ask for a path are
-`/epics`'s (:class:`hmz.tui.pick.ImportingEpic`, :class:`hmz.tui.pick.Exporting`), so a path
-is finished as it is typed here as it is there. Each reads and writes through this machine's
-daemon, as `/epics` does: what a target holds and what it brings, the archive it packs and the
-one it reads back in.
+`/epics`'s (:class:`hmz.tui.pick.runs.ImportingEpic`, :class:`hmz.tui.pick.runs.Exporting`), so
+a path is finished as it is typed here as it is there. Each reads and writes through this
+machine's daemon, as `/epics` does: what a target holds and what it brings, the archive it packs
+and the one it reads back in.
 
 A transfer is the interface's rather than the page's: it is started off the event loop on
 the interface itself, so `esc` leaves the page and the bytes go on moving, and any of the
 three pages opened again shows it where it stands -- still going, with how long it has taken,
 or what came of it. What came of it is said in the transcript too.
 """
-
-# The rows are drawn with the pieces every list of epics is drawn with, which are `pick`'s.
-# pyright: reportPrivateUsage=false
 
 from __future__ import annotations
 
@@ -34,9 +31,10 @@ from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
+from hmz.model.verses import plain
 from hmz.tui import humanfia, stored
-from hmz.tui.pick import (
-    LOCAL_DAEMON,
+from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.runs import (
     Exporting,
     ImportingEpic,
     _asked_for,
@@ -59,7 +57,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
 
-    from hmz.runtime.epic import Ran
+    from hmz.model.epics import Ran
 
 __all__ = ["VIEWS", "Download", "Export", "Import", "Moving", "moves", "moving"]
 
@@ -126,14 +124,12 @@ def moves(
     moving(app).append(one)
 
     async def goes() -> None:
-        from hmz.daemon import Hmz
-
         try:
             one.said = await asyncio.to_thread(how)
         except Exception as why:  # noqa: BLE001 -- whatever stopped it, it has stopped
             # Scrubbed, as everywhere git's own words are drawn: a target is added with a
             # token in its URL.
-            one.said, one.failed = Hmz().verses.plain(str(why) or repr(why)), True
+            one.said, one.failed = plain(str(why) or repr(why)), True
         one.took, one.done = time.monotonic() - one.began, True
         show = getattr(app, "show", None)
         if callable(show):
@@ -401,15 +397,13 @@ class Download(Transfer):
     @work(group="held", exclusive=True)
     async def _fetches(self) -> None:
         """Reads what the target holds off the event loop, which is a `git fetch`."""
-        from hmz.daemon import Hmz
-
         target, self._held = self._target, None
         self._said = escape(t("Fetching {target}…", target=target))
         self._fill()
         try:
             self._held, self._here = await asyncio.to_thread(stored.held, target)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
-            said = stored.failed(target, Hmz().verses.plain(str(why)))
+            said = stored.failed(target, plain(str(why)))
             self._held, self._said = [], f"[$error]{escape(said)}[/]"
         else:
             self._said = ""
@@ -615,7 +609,7 @@ class Export(Transfer):
     @work
     async def _exports(self, name: str) -> None:
         """Asks where one epic's archive goes, and starts writing it there."""
-        from hmz.runtime.exporting import sized
+        from hmz.model.figures import sized
 
         ran = next((one for one in self._ran or [] if one.name == name), None)
         if ran is None:

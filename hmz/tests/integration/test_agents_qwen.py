@@ -2,9 +2,7 @@
 
 The stand-in takes ordinary turns as stream-json messages on a stdin held open, and a turn held
 to a shape as plain stdin, answering both in the same `system`, `assistant` and `result`
-records. A turn that failed says so in its result. Told an `--auth-type`, it asks the endpoint
-it was pointed at for the answer -- a local LiteLLM gateway, run for real, in front of an
-`Endpoint`.
+records. A turn that failed says so in its result.
 """
 
 from __future__ import annotations
@@ -15,27 +13,27 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import providers
+from hmz.coganchor import AnchorConfig
 from hmz.coganchor.agents import (
     Failed,
+    ReflectiveTool,
+    Unserved,
+)
+from hmz.coganchor.agents.hooks import UNTABLED, Moment
+from hmz.coganchor.machines import AnchoredConfig
+from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
-    ReflectiveTool,
 )
-from hmz.coganchor.agents.hooks import Moment
-from hmz.coganchor.gateway import gatewayable
-from tests.homes import rehome, setting
+from tests.homes import setting
 from tests.integration.doubles_agents import (
     CHATTING,
-    Endpoint,
     Standins,
     kinds,
-    serving,
     standins,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 CONFIG = QwenCodeAgentConfig(model="qwen-stand-in", effort="high")
@@ -209,62 +207,6 @@ def test_a_hung_turn_is_ended_by_the_watchdog(
         QwenCodeAgent(CONFIG).new()("hang")
 
 
-@pytest.fixture
-def endpoint() -> Iterator[Endpoint]:
-    yield from serving()
-
-
-@pytest.mark.skipif(not gatewayable(), reason="the [litellm] extra is not installed")
-@pytest.mark.timeout(240)
-def test_qwen_under_an_account_a_gateway_holds_is_pointed_at_it(
-    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    held = standins(
-        tmp_path,
-        monkeypatch,
-        "OPENAI_BASE_URL",
-        "OPENAI_API_KEY",
-        "QWEN_DEFAULT_AUTH_TYPE",
-        "LITELLM_GATEWAY_KEY",
-    )
-    held.install("qwen", CHATTING + QWEN)
-    rehome(monkeypatch, tmp_path / "hmz")
-    monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    monkeypatch.setenv("OPENAI_API_KEY", "lying-about")
-    providers.add(
-        "qwen",
-        "gw",
-        way="litellm-openai-gateway",
-        env={
-            "LITELLM_GATEWAY_URL": endpoint.url,
-            "LITELLM_GATEWAY_KEY": "upstream-secret",
-            "LITELLM_GATEWAY_API": "openai",
-        },
-    )
-    agent = QwenCodeAgent(
-        QwenCodeAgentConfig(model="stand-in", effort="", provider="gw")
-    )
-    try:
-        said = agent.new()("hello")
-        through = agent.gateway
-        assert through is not None
-    finally:
-        agent.stop()
-
-    assert said == "hello"
-    assert [one["model"] for one in endpoint.asked] == ["stand-in"]
-    launch = held.calls("qwen")[0]
-    assert launch.flag("--auth-type") == "openai"
-    assert launch.env == {
-        "HMZ_TEST_INHERITED": "from-the-flow",
-        "OPENAI_BASE_URL": through.url,
-        "OPENAI_API_KEY": through.key,
-        "QWEN_DEFAULT_AUTH_TYPE": "openai",
-        "LITELLM_GATEWAY_KEY": None,
-    }
-    assert not through.running
-
-
 class Word(BaseModel):
     word: str
 
@@ -290,6 +232,27 @@ def test_a_tool_of_the_flows_own_is_reached_through_the_settings_file(
     session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
     assert session("tool whisper HI") == "whisper:hi"
     assert len({one.pid for one in qwen.calls()}) == 2
+
+
+def test_a_turn_run_in_a_mirror_is_refused_a_gate(
+    qwen: Standins, tmp_path: Path
+) -> None:
+    """Refused before Qwen Code starts, saying what to do instead."""
+    mirror = tmp_path / "mirror"
+    (mirror / "desk").mkdir(parents=True)
+    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
+    agent = QwenCodeAgent(
+        QwenCodeAgentConfig(
+            model="qwen-stand-in",
+            effort="high",
+            machine=AnchoredConfig(anchor=anchor),
+        )
+    )
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _occasion: None)
+    with pytest.raises(Unserved, match="cannot gate this turn") as refused:
+        agent.new("/far/desk")("hello")
+    assert str(refused.value) == UNTABLED
+    assert qwen.calls() == []
 
 
 def test_the_run_s_hooks_go_beside_the_user_s_in_a_copy_of_their_settings(

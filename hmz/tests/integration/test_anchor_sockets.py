@@ -8,7 +8,11 @@ that nothing under it would fit -- and is bound, which is what refuses a path to
 from __future__ import annotations
 
 import ast
+import contextlib
+import json
 import os
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -17,12 +21,11 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor.agents.clis import Shelf
-from hmz.coganchor.agents.hooks import Hooks, Moment
-from hmz.coganchor.agents.preload import Watch
-from hmz.coganchor.agents.tools import Toolbox
-from hmz.coganchor.faking import ReflectiveCommand, ReflectiveTool
-from hmz.coganchor.unix import LONGEST
+from hmz.coganchor import binary
+from hmz.coganchor.transport import Road, Target
+from hmz.reach.unix import LONGEST
+from tests.homes import setting
+from tests.integration.doubles_anchor import RpcError, controlled, fakes
 
 
 @pytest.fixture
@@ -40,41 +43,49 @@ def _binds(path: str) -> None:
     Path(path).unlink()
 
 
-def test_each_socket_of_a_harness_fits(
-    long: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_native_turns_relay_binds_its_socket_however_long_its_path(
+    long: Path,
 ) -> None:
-    monkeypatch.setattr(tempfile, "tempdir", str(long))
-    hooks = Hooks(frozenset(Moment), "a")
-    gate = hooks.gate()
-    watch = Watch(hooks)
-    box = Toolbox()
-    shelf = Shelf()
-    shelf.shelves(
-        1,
-        (
-            ReflectiveTool(
-                "one",
-                "One.",
-                mode="cli",
-                commands=(ReflectiveCommand("go", "Go.", print),),
-            ),
-        ),
+    # Its directory is the machine directory's, never one of a temporary directory every
+    # fenced program may write in, however long that leaves its socket's path: bound through
+    # the directory, and reached from inside it.
+    exe = binary.found()
+    assert exe is not None
+    environ = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+    relay = subprocess.Popen(
+        [str(exe), "internal", "relay", "--cli", "tix"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env={**environ, "TMPDIR": str(long)},
     )
     try:
-        for at in (gate.address(), watch.address(), box.address()):
-            assert at
-            assert not at.startswith(str(long))
-            assert len(at.encode()) <= LONGEST
-            assert Path(at).is_socket()
-        sock = os.path.join(shelf.where(), "cli.sock")  # noqa: PTH118
-        assert not sock.startswith(str(long))
-        assert len(sock.encode()) <= LONGEST
-        assert Path(sock).is_socket()
+        assert relay.stdout is not None
+        dir_ = Path(relay.stdout.readline().decode().strip())
+        sock = dir_ / "s"
+        assert str(sock).startswith(str(long.resolve()))
+        assert len(str(sock).encode()) > LONGEST
+        assert sock.is_socket()
+        assert (dir_ / "tix").is_file()
+        assert (dir_ / "coganchor").resolve() == Path(exe).resolve()
+        reached = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import os, socket, sys; os.chdir(sys.argv[1]); "
+                    "socket.socket(socket.AF_UNIX).connect('s')"
+                ),
+                str(dir_),
+            ],
+            check=False,
+            timeout=30,
+        )
+        assert reached.returncode == 0
     finally:
-        gate.close()
-        watch.close()
-        box.close()
-        shelf.close()
+        assert relay.stdin is not None
+        relay.stdin.close()
+        assert relay.wait(timeout=30) == 0
+    assert not dir_.exists(), "the directory goes with the relay"
 
 
 def _prefix(environ: dict[str, str]) -> list[str]:
@@ -85,7 +96,7 @@ def _prefix(environ: dict[str, str]) -> list[str]:
             "-c",
             (
                 "from hmz.coganchor.transport import Road, Target\n"
-                "print(list(Road.to(Target.parse('ssh://me@box?IdentityFile=/k')).prefix))"
+                "print(list(Road.to(Target.parse('ssh://me@box?F=/dev/null&IdentityFile=/k')).prefix))"
             ),
         ],
         env=environ,
@@ -120,3 +131,102 @@ def test_an_ssh_control_directory_not_this_users_alone_is_not_shared() -> None:
         prefix = _prefix(environ)
     assert not any(one.startswith("ControlPath=") for one in prefix)
     assert "ControlMaster=auto" not in prefix
+
+
+@pytest.mark.parametrize(
+    ("host_config", "configured"),
+    [("ControlPath /custom/%C", True), ("ControlMaster auto", False), ("", False)],
+)
+def test_python_and_native_roads_follow_the_hosts_ssh_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_config: str, configured: bool
+) -> None:
+    ssh = shutil.which("ssh")
+    assert ssh is not None
+    config = tmp_path / "ssh config"
+    config.write_text(f"Host box\n  {host_config}\n")
+    target = Target("ssh", host="guest@box", port=2222, options=(("F", str(config)),))
+    python = Road.to(target).prefix
+
+    # Resolve the same file with OpenSSH in the controller. Record its first session locally.
+    far = fakes(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_SSH_CONFIG_READER", ssh)
+    far.fail(monkeypatch, "ssh", "session recorded")
+    with controlled() as control, pytest.raises(RpcError):
+        control.call("anchors.open", target=target.describe(), exports=[])
+    calls = far.calls("ssh")
+    assert calls
+    for words in (python, *calls):
+        assert ("ControlMaster=auto" in words) is not configured
+        assert ("ControlPersist=120" in words) is not configured
+        paths = [word for word in words if word.startswith("ControlPath=")]
+        if configured:
+            assert paths == []
+        else:
+            assert len(paths) == 1
+            assert f"/hmz-ssh-{os.getuid()}/%C-" in paths[0]
+
+
+def test_disabled_ssh_reuse_overrides_target_and_config_control_paths(
+    tmp_path: Path,
+) -> None:
+    setting("ssh_reuse", value=False)
+    config = tmp_path / "ssh config"
+    config.write_text("Host box\n  ControlMaster auto\n  ControlPath /custom/%C\n")
+    target = Target(
+        "ssh", host="box", options=(("F", str(config)), ("ControlPath", "/target"))
+    )
+    prefix = Road.to(target).prefix
+    assert prefix[:7] == (
+        "ssh",
+        "-o",
+        "ControlPath=none",
+        "-F",
+        str(config),
+        "-o",
+        "ControlPath=/target",
+    )
+
+    dump = subprocess.run(
+        [prefix[0], "-G", *prefix[1:]], check=True, capture_output=True, text=True
+    )
+    lines = dump.stdout.splitlines()
+    assert "controlmaster auto" in lines
+    assert all(
+        line.lower() == "controlpath none"
+        for line in lines
+        if line.startswith("controlpath ")
+    )
+
+
+def test_the_shared_anchors_socket_is_reached_however_long_its_path(long: Path) -> None:
+    try:
+        program = binary.here()
+    except FileNotFoundError as missing:
+        pytest.skip(str(missing))
+    environ = {k: v for k, v in os.environ.items() if k != "XDG_RUNTIME_DIR"}
+    environ["TMPDIR"] = str(long)
+    machine = long / f"hmz-{os.getuid()}"
+    attached = subprocess.Popen(
+        [str(program), "attach", "anchor", "--idle", "30"],
+        env=environ,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    assert attached.stdin is not None
+    assert attached.stdout is not None
+    try:
+        attached.stdin.write(
+            b'{"jsonrpc": "2.0", "id": 1, "method": "node.hello",'
+            b' "params": {"protocol": "3.0.0"}}\n'
+        )
+        attached.stdin.flush()
+        said = json.loads(attached.stdout.readline())
+        assert said["result"]["role"] == "anchor"
+        assert len(str(machine / "anchor.sock").encode()) > LONGEST
+        assert (machine / "anchor.sock").is_socket()
+    finally:
+        attached.stdin.close()
+        attached.wait(timeout=30)
+        record = json.loads((machine / "anchor.json").read_text())
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(record["pid"], signal.SIGTERM)

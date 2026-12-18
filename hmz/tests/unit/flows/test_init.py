@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import hmz.flows
 from hmz.flows import agents, asking, defining, envs, errors, faces, hooks
+from hmz.model import reflective
 
-MODULES = (agents, asking, defining, envs, errors, faces, hooks)
-
-#: What it hands on from coganchor rather than writes: the reflective tool types.
-FAKES = {"ReflectiveTool", "ReflectiveCommand"}
+MODULES = (agents, asking, defining, envs, errors, faces, hooks, reflective)
 
 
 def test_the_package_offers_exactly_what_its_modules_do() -> None:
-    offered = FAKES | {name for module in MODULES for name in module.__all__}
+    offered = {name for module in MODULES for name in module.__all__}
     assert set(hmz.flows.__all__) == offered
     assert len(hmz.flows.__all__) == len(offered)
 

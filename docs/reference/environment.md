@@ -13,8 +13,8 @@ Set run-related variables in the daemon's environment. Flows and agents run insi
 
 | Process | Environment it has |
 | --- | --- |
-| `hmz`, `hmz exec`, `hmz chat`, `hmz web` | The shell you ran it from. |
-| The daemon | The environment of the first `hmz` that started it. A daemon run by `hmz daemon serve` with no terminal (the service `hmz daemon install` sets up) takes your login shell's environment instead. |
+| `hmz`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
+| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz daemon serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations at installation. |
 | A run and its harnesses | The daemon's, with the changes listed under [Set by Humanize](#set-by-humanize). |
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |
@@ -28,7 +28,7 @@ An empty value counts as unset.
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](/reference/files). |
-| `HUMANIZE_HOME` | a path | unset | Read only to find the home a release up to 0.3.0 kept in that directory, which is moved into the four directories above before `~/.hmz` is. A relative path is taken from the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
+| `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](/reference/files#moving-from-hmz). |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
@@ -75,18 +75,17 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `PATH` | Where Humanize finds harnesses. |
 | `SHELL` | The login shell a daemon started with no terminal queries for its environment. Default: your account's shell, else `/bin/sh`. |
 | `UV_TOOL_BIN_DIR` | Added to the `PATH` of a daemon started with no terminal, along with `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. |
-| `TMPDIR` | The temporary directory. Where `XDG_RUNTIME_DIR` names no directory of yours, it holds the machine directory, with the daemon's socket and lock, so two `hmz` processes with different `TMPDIR` values reach different daemons. |
+| `TMPDIR` | Where `XDG_RUNTIME_DIR` is unusable, the daemon socket and lock live in the caller's effective temporary directory. A headless daemon and its children keep that directory as `TMPDIR`. The installed service records the same fallback at installation. |
 | `XDG_CONFIG_HOME` | Default `~/.config`. Where Humanize looks for harness configuration and credentials. |
 | `XDG_RUNTIME_DIR` | Where it is an absolute path to a directory you own, holds the machine directory, `hmz`, with the daemon's socket and lock, so two `hmz` processes with different `XDG_RUNTIME_DIR` values reach different daemons. Also the parent directory for shared `ssh` connection sockets. Falls back to the temporary directory if unset. |
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
 | `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](/user/export) with `wslpath -u`. No other path is translated. |
-| `NO_PROXY`, `no_proxy` | Preserved, with `127.0.0.1` and `localhost` added, for turns that go through a local gateway. |
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `hmz/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](/builder/harness-drivers) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |
@@ -103,6 +102,7 @@ Humanize reads each harness's home variable to find its sessions, state, and cre
 | `mimo` | `XDG_DATA_HOME` | `mimocode` | `~/.local/share/mimocode` |
 | `cursor-agent` | `CURSOR_CONFIG_DIR` | | `~/.cursor` |
 | `mcode` | `MINIMAX_DATA_DIR` | | `~/.minimax` |
+| `devin` | `XDG_DATA_HOME` | `devin` | `~/.local/share/devin` |
 
 For `qwen`, Humanize also watches the settings files `QWEN_CODE_SYSTEM_SETTINGS_PATH` and `QWEN_CODE_SYSTEM_DEFAULTS_PATH` name, so a change to them reaches the next turn.
 
@@ -159,20 +159,24 @@ claude
   ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_AWS_API_KEY ANTHROPIC_AWS_BASE_URL
   ANTHROPIC_AWS_WORKSPACE_ID ANTHROPIC_BASE_URL ANTHROPIC_BEDROCK_BASE_URL
   ANTHROPIC_BEDROCK_MANTLE_BASE_URL ANTHROPIC_CONFIG_DIR ANTHROPIC_CUSTOM_HEADERS
-  ANTHROPIC_FEDERATION_RULE_ID ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_FOUNDRY_AUTH_TOKEN
-  ANTHROPIC_FOUNDRY_BASE_URL ANTHROPIC_FOUNDRY_RESOURCE ANTHROPIC_GOOGLE_CLOUD_BASE_URL
-  ANTHROPIC_GOOGLE_CLOUD_LOCATION ANTHROPIC_GOOGLE_CLOUD_PROJECT
-  ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID ANTHROPIC_IDENTITY_TOKEN ANTHROPIC_IDENTITY_TOKEN_FILE
-  ANTHROPIC_MODEL ANTHROPIC_OAUTH_TOKEN ANTHROPIC_ORGANIZATION_ID ANTHROPIC_PROFILE
-  ANTHROPIC_SCOPE ANTHROPIC_SERVICE_ACCOUNT_ID ANTHROPIC_VERTEX_BASE_URL
+  ANTHROPIC_DEFAULT_FABLE_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_MODEL
+  ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_FEDERATION_RULE_ID
+  ANTHROPIC_FOUNDRY_API_KEY ANTHROPIC_FOUNDRY_AUTH_TOKEN ANTHROPIC_FOUNDRY_BASE_URL
+  ANTHROPIC_FOUNDRY_RESOURCE ANTHROPIC_GOOGLE_CLOUD_BASE_URL ANTHROPIC_GOOGLE_CLOUD_LOCATION
+  ANTHROPIC_GOOGLE_CLOUD_PROJECT ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID
+  ANTHROPIC_IDENTITY_TOKEN ANTHROPIC_IDENTITY_TOKEN_FILE ANTHROPIC_MODEL
+  ANTHROPIC_OAUTH_TOKEN ANTHROPIC_ORGANIZATION_ID ANTHROPIC_PROFILE ANTHROPIC_SCOPE
+  ANTHROPIC_SERVICE_ACCOUNT_ID ANTHROPIC_SMALL_FAST_MODEL ANTHROPIC_VERTEX_BASE_URL
   ANTHROPIC_VERTEX_PROJECT_ID ANTHROPIC_WORKSPACE_ID AWS_BEARER_TOKEN_BEDROCK AWS_PROFILE
   AWS_REGION CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR CLAUDE_CODE_OAUTH_REFRESH_TOKEN
   CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR
   CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH
   CLAUDE_CODE_SKIP_BEDROCK_AUTH CLAUDE_CODE_SKIP_FOUNDRY_AUTH CLAUDE_CODE_SKIP_MANTLE_AUTH
-  CLAUDE_CODE_SKIP_VERTEX_AUTH CLAUDE_CODE_USE_ANTHROPIC_AWS
-  CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_FOUNDRY
-  CLAUDE_CODE_USE_GATEWAY CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_VERTEX CLOUD_ML_REGION
+  CLAUDE_CODE_SKIP_VERTEX_AUTH CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE
+  CLAUDE_CODE_USE_ANTHROPIC_AWS CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD
+  CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_FOUNDRY CLAUDE_CODE_USE_GATEWAY
+  CLAUDE_CODE_USE_MANTLE CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL
+  CLOUD_ML_REGION
 
 agy
   AGY_ADC_AUTH AGY_LLM_GATEWAY_API_KEY AGY_LLM_GATEWAY_CA_CERT AGY_LLM_GATEWAY_HEADERS
@@ -279,7 +283,7 @@ cursor-agent
 mcode
   MAVIS_REGION MCODE_API_BASE_URL MCODE_AUTH_BASE_URL MCODE_AUTH_PROVIDER MCODE_CLIENT_ID
   MCODE_GATEWAY_FORMAT MCODE_GATEWAY_MODEL MCODE_GATEWAY_URL MCODE_PROVIDER_API_KEY
-  MCODE_REGION MINIMAX_API_KEY MINIMAX_CN_API_KEY
+  MCODE_REGION MINIMAX_API_KEY MINIMAX_CN_API_KEY MINIMAX_PROFILE
 
 litellm
   ANTHROPIC_API_KEY AWS_PROFILE AWS_REGION_NAME AZURE_API_BASE AZURE_API_KEY
@@ -288,7 +292,7 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is the local gateway, not a harness.
+`litellm` is a model called from Humanize's own process, not a CLI.
 
 ## Set by Humanize
 
@@ -301,22 +305,30 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](/user/ai-chan)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |
 | the account's variables | every turn, sign-in, and model listing under an account | as the account holds them |
-| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_NO_MODEL_FALLBACK` | every `claude` turn | `1` |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` | every `claude` turn | `1` unless the account or, if unset there, the daemon sets `0`, `false`, `no` or `off` (case-insensitive). These enable [background tasks](/reference/agents#claude-background-tasks). |
+| `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ANTHROPIC_SMALL_FAST_MODEL`, `CLAUDE_CODE_SUBAGENT_MODEL` | every `claude` turn sent to an `ANTHROPIC_BASE_URL` (not a cloud) on a model that is not Anthropic's (`opusplan` is left alone), when `claude` starts on this machine (not under a native placement or a harness on another machine, which start in an environment of that machine's own); given in the turn's `--settings`, which outranks the user's own settings | what the turn's environment sets for each, and otherwise the agent's model (`ANTHROPIC_SMALL_FAST_MODEL`: the Haiku family's), so subagents and Claude Code's own small requests run on it; a family whose alias the environment names as `CLAUDE_CODE_SUBAGENT_MODEL`, such as `sonnet`, is left as Claude Code makes it |
+| `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` | the same turns, unless the turn's environment sets `CLAUDE_CODE_SUBAGENT_MODEL` itself | `1`, so a subagent definition or an `Agent` call that names another model runs on the agent's |
 | `GROK_FOLDER_TRUST` | every `grok` turn | `0` |
+| `GROK_MEMORY` | `grok` turns of a flow | `0`, which turns off Grok Build's memory |
 | `DSH_PERMISSION_MODE`, `DSH_HOME` | every `dsh` turn | `danger-full-access`; the home Humanize keeps for the agent |
 | `PKG_NATIVE_CACHE_PATH` | `dsh` turns inside the sandbox | the sandbox's scratch directory |
 | `OPENCODE_PERMISSION`, `MIMOCODE_PERMISSION` | `opencode` and `mimo` turns with a sandbox or a web search setting | the tool permissions that follow from them, as JSON |
+| `MIMOCODE_CONFIG_CONTENT` | `mimo` turns of a flow, and `mimo` turns offered a flow's tools or skills | its configuration, as JSON: what you exported, with the flow's tools and skills added and, in a flow, `memory.disable_write` on |
 | `MIMOCODE_DISABLE_CLAUDE_CODE` | `mimo` turns whose sandbox cannot read `~/.claude.json` | `1` |
+| `MIMOCODE_ENABLE_EXA` | `mimo` turns of an agent allowed to search the web | `1`, which turns on its `websearch` and `codesearch` tools |
+| `OPENCODE_DB`, `MIMOCODE_DB` | every `opencode` and `mimo` turn | `opencode.db` and `mimocode.db`, the database under the data directory that Humanize reads sessions from, whatever the build's channel or an exported value says |
 | `NODE_COMPILE_CACHE` | `pi` and `qwen` turns on this machine, unless already set | a cache directory of Humanize's |
-| `NODE_OPTIONS`, `HMZ_PRELOAD_AT` | `kimi`, `pi`, `qwen`, and `mimo` turns on this machine that a flow hooks into | a `--require` added to `NODE_OPTIONS`; the address the preload reports to. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
-| `PATH` | turns of an agent a flow gives command lines | a directory holding those commands, put first |
+| `NODE_OPTIONS` | `kimi`, `pi`, and `qwen` turns a flow hooks into | a `--require` of the preload the turn's cog writes, added to it. The preload sets `HMZ_PRELOAD_IN` for the processes that turn starts. |
+| `HMZ_CALLBACK` | turns of an agent a flow gives tools, command lines or hooks | `<token>:<socket>`: the turn's callback token and the socket in the turn's own directory that its cog serves its callbacks on (on the target, its relay's), which `coganchor internal tools`, `hook` and `cli` and the preload reach the flow through |
+| `PATH` | the same turns | the turn's own directory, put first: `coganchor` and a program per command line |
 | `TMPDIR`, `TMP`, `TEMP` | everything inside the sandbox | the sandbox's scratch directory |
 | `XDG_CACHE_HOME`, `UV_CACHE_DIR`, `npm_config_cache`, `PIP_CACHE_DIR`, `GOCACHE` | inside the sandbox, where the usual location is not writable | a directory under the scratch directory |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `https_proxy`, `http_proxy`, `all_proxy` | inside the sandbox with the network closed | the sandbox's proxy on `127.0.0.1`. Empties `NO_PROXY` and `no_proxy` and sets `NODE_USE_ENV_PROXY` to `1`. |
 | `NVIDIA_VISIBLE_DEVICES` | containers of Docker environments | `void`, except when Docker's `--gpus` hands out the GPUs |
 | `HOME` | containers of Docker and Apple container environments | `/tmp`, unless the environment's own variables set it |
 | `TERM` | a terminal opened in an environment | `xterm-256color` |
-| `LITELLM_LOCAL_MODEL_COST_MAP` | the local LiteLLM gateway | `True`. `DATABASE_URL`, `LITELLM_MASTER_KEY`, and `CONFIG_FILE_PATH` are removed. |
+| `LITELLM_LOCAL_MODEL_COST_MAP` | the process a `litellm` turn is called from, unless already set | `True` |
 | `GIT_TERMINAL_PROMPT` | the `git` that backs up epics | `0` |
 | `SSH_ASKPASS_REQUIRE` | the `ssh` that checks a runtime | `never`: fails rather than prompts |
 

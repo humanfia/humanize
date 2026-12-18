@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
+from e2e.docs.conftest import write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 _TASK = "Add a coupon code to checkout"
 
-#: Step 1 of the page: the project's own flow, `.hmz/flows/ship.py`.
+#: Step 1 of the page: the project's own flow, `.hmz/flows/ship/`.
 _SHIP = '''
 from typing import Literal
 
@@ -76,7 +77,7 @@ _FIRST = """
 from hmz.sdk import Hmz
 
 run = Hmz().run(
-    "ship",
+    "@local/ship",
     "Add a coupon code to checkout",
     agents={"coder": "claude/claude-haiku-4-5"},
     budget={"output_tokens": 20000},
@@ -124,7 +125,7 @@ _GIVEN = "    outworlder=Reviewer(),\n"
 _SPENT = """
 usage = run.usage
 print(f"spent: {usage.output_tokens} output tokens, {usage.duration.total_seconds():.0f}s")
-print("epic:", run.epic.name)
+print("epic:", run.epic)
 """
 
 #: Step 6: what replaces `run.wait()`, to stop a run that takes too long.
@@ -176,7 +177,7 @@ def _staged(world: World, script: str) -> None:
     """Puts the flow among the project's own and the script beside it, as the page says to."""
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "ship.py").write_text(_SHIP)
+    write_flow(flows / "ship", _SHIP)
     (world.workspace / "drive.py").write_text(script)
 
 

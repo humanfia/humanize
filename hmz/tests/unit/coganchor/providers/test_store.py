@@ -8,27 +8,28 @@ from pathlib import Path
 
 import pytest
 
-from hmz import data
-from hmz.coganchor import backends, gateway, providers
+from hmz.coganchor import backends, providers
 from hmz.coganchor.providers import (
     ENV,
     LOCAL,
-    Provider,
     add,
+    at,
+    command,
     composed,
     copies,
-    env_of,
     environ,
     filled,
     find,
     hushed,
     ready,
     remove,
-    routed,
     serves,
+    swaps,
     ways,
     where,
 )
+from hmz.model.accounts import Provider
+from hmz.places import data
 
 
 def humanize() -> Path:
@@ -62,6 +63,47 @@ def test_a_backend_that_is_not_one_is_refused() -> None:
 # --------------------------------------------------------------------------- add / find
 
 
+@pytest.mark.parametrize("cli", ["opencode", "mimo"])
+def test_account_grants_follow_the_contents_of_the_shared_provider_file(
+    cli: str,
+) -> None:
+    account = add(cli, "work")
+    auth = at(account) / "home/auth.json"
+    mcp = auth.with_name("mcp-auth.json")
+    mcp.write_text("{}")
+    entries = {"refresh": {"type": "api", "key": "example-refreshToken"}}
+    auth.write_text(json.dumps(entries))
+    assert providers.grants(account) == ([auth], [mcp])
+
+    entries["second"] = {"type": "oauth", "refresh": "example"}
+    auth.write_text(json.dumps(entries))
+    read, write = providers.grants(account)
+    assert not read
+    assert set(write) == {auth, mcp}
+
+
+def test_grok_external_renewal_does_not_grant_the_settings_directory() -> None:
+    account = add("grok", "work")
+    auth = at(account) / "home/auth.json"
+    auth.write_text('{"auth_mode":"external","access_token":"example"}')
+    assert providers.grants(account) == ([], [auth])
+
+    mcp = auth.with_name("mcp_credentials.json")
+    mcp.write_text('{"refresh_token":"example"}')
+    read, write = providers.grants(account)
+    assert not read
+    assert set(write) == {auth, mcp}
+
+
+def test_a_refreshable_file_grants_its_parent_for_replacement() -> None:
+    account = add("devin", "work")
+    auth = at(account) / "home/credentials.toml"
+    auth.write_text('api_key = "example"')
+    assert providers.grants(account) == ([auth], [])
+    auth.write_text('refresh_token = "example"')
+    assert providers.grants(account) == ([], [auth.parent])
+
+
 def test_a_provider_is_read_back_as_it_was_written_down() -> None:
     made = add(
         "claude", "work", "key", {"ANTHROPIC_API_KEY": "sk-test"}, ("--flag", "x")
@@ -76,7 +118,7 @@ def test_a_provider_is_read_back_as_it_was_written_down() -> None:
     assert dict(found.env) == {"ANTHROPIC_API_KEY": "sk-test"}
     assert found.args == ("--flag", "x")
     assert found.made.endswith("Z")
-    assert found.at == where("claude", "work")
+    assert at(found) == where("claude", "work")
 
 
 def test_a_provider_made_under_an_alias_is_kept_under_the_backends_name() -> None:
@@ -122,8 +164,8 @@ def test_the_account_this_machine_is_signed_into_is_always_found() -> None:
 
     assert found == Provider(cli="claude", name=LOCAL, way="")
     assert found is not None
-    assert found.swaps() == ()
-    assert found.at == profile("claude").directory()
+    assert swaps(found) == ()
+    assert at(found) == profile("claude").directory()
 
 
 @pytest.mark.parametrize(
@@ -221,13 +263,13 @@ def test_a_turn_is_answered_at_every_path_the_backend_keeps_a_credential_at(
     made = add("claude", "work")
     at = where("claude", "work")
 
-    swaps = dict(made.swaps())
+    swapped = dict(swaps(made))
 
-    assert swaps[str(user / ".claude" / ".credentials.json")] == str(
+    assert swapped[str(user / ".claude" / ".credentials.json")] == str(
         at / "home" / ".credentials.json"
     )
-    assert swaps[str(user / ".claude.json")] == str(at / "user" / ".claude.json")
-    assert swaps[str(user / ".config" / "anthropic")] == str(
+    assert swapped[str(user / ".claude.json")] == str(at / "user" / ".claude.json")
+    assert swapped[str(user / ".config" / "anthropic")] == str(
         at / "config" / "anthropic"
     )
 
@@ -244,7 +286,7 @@ def test_a_credential_reached_through_a_link_is_answered_under_both_names(
     made = add("codex", "work")
     instead = str(where("codex", "work") / "home" / "auth.json")
 
-    assert made.swaps() == (
+    assert swaps(made) == (
         (str(linked / "auth.json"), instead),
         (os.path.realpath(linked / "auth.json"), instead),
     )
@@ -253,7 +295,7 @@ def test_a_credential_reached_through_a_link_is_answered_under_both_names(
 def test_making_a_provider_makes_the_places_its_credentials_will_land() -> None:
     made = add("claude", "work")
 
-    for _, instead in made.swaps():
+    for _, instead in swaps(made):
         assert Path(instead).parent.is_dir()
 
 
@@ -270,102 +312,57 @@ def test_ready_makes_again_what_was_taken_away() -> None:
 def test_a_backend_that_keeps_no_credentials_needs_no_supervisor() -> None:
     made = add("dsh", "work", "key", {"DEEPSEEK_API_KEY": "sk"})
 
-    assert made.swaps() == ()
-    assert made.command(["dsh", "-p", "hi"]) == ["dsh", "-p", "hi"]
+    assert swaps(made) == ()
+    assert command(made, ["dsh", "-p", "hi"]) == ["dsh", "-p", "hi"]
 
 
 def test_the_command_a_turn_is_spawned_as_names_every_path_it_is_answered_at() -> None:
     made = add("codex", "work")
 
-    command = made.command(["codex", "exec"])
+    launched = command(made, ["codex", "exec"])
 
-    assert command == ["codex", "exec"]
-    assert command.cred is not None
-    for named, instead in made.swaps():
+    assert launched == ["codex", "exec"]
+    assert launched.cred is not None
+    for named, instead in swaps(made):
         said = [os.path.normpath(named), os.path.normpath(instead)]
-        assert said in command.cred["map"]
+        assert said in launched.cred["map"]
 
 
-def test_held_is_what_is_written_down() -> None:
-    made = Provider(cli="codex", name="w", way="key", env={"A": "1"}, args=("-x",))
+def test_what_is_written_down_is_the_whole_account() -> None:
+    add("codex", "w", "key", {"A": "1"}, ("-x",))
 
-    assert made.held() == {
+    said = json.loads((where("codex", "w") / "provider.json").read_text())
+
+    assert {key: value for key, value in said.items() if key != "made"} == {
         "cli": "codex",
         "name": "w",
         "way": "key",
         "env": {"A": "1"},
         "args": ["-x"],
-        "made": "",
     }
 
 
 # --------------------------------------------------------------------------------- ways
 
 
-def test_a_backend_offers_its_own_ways_and_then_variables_of_your_own(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(gateway, "gatewayable", lambda: False)
+def test_a_backend_offers_its_own_ways_and_then_variables_of_your_own() -> None:
     offered = ways("claude-code")
 
     assert offered[-1] == ENV
     assert offered[:-1] == profile("claude").ways
 
 
-def test_a_backend_a_gateway_can_speak_to_offers_litellms_ways_through_one(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(gateway, "gatewayable", lambda: True)
-    claude = profile("claude")
-    offered = ways("claude")
-
-    assert offered == (*claude.ways, *backends.routed(claude), ENV)
-    assert "litellm-openai-gateway" in [one.name for one in offered]
-
-
-def test_no_way_goes_through_a_gateway_that_cannot_be_started_here(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(gateway, "gatewayable", lambda: False)
-
-    assert not any(one.name.startswith(backends.ROUTED) for one in ways("claude"))
-
-
 @pytest.mark.parametrize("cli", ["dsh", "litellm"])
-def test_some_backends_offer_only_the_ways_they_name(
-    monkeypatch: pytest.MonkeyPatch, cli: str
-) -> None:
-    monkeypatch.setattr(gateway, "gatewayable", lambda: False)
+def test_some_backends_offer_only_the_ways_they_name(cli: str) -> None:
     assert ENV not in ways(cli)
     assert ways(cli) == profile(cli).ways
-
-
-def test_dsh_offers_litellms_ways_through_a_gateway_and_no_variables_of_your_own(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(gateway, "gatewayable", lambda: True)
-    dsh = profile("dsh")
-
-    assert ways("dsh") == (*dsh.ways, *backends.routed(dsh))
 
 
 def test_a_backend_there_is_not_offers_nothing() -> None:
     assert ways("nobody") == ()
 
 
-# ------------------------------------------------------------------ env_of / filled
-
-
-def test_variables_of_your_own_are_read_off_the_lines_they_were_typed_as() -> None:
-    said = "\n# a comment\n A = 1 \nB=two=three\n\nEMPTY=\n"
-
-    assert env_of(said) == {"A": "1", "B": "two=three", "EMPTY": ""}
-
-
-@pytest.mark.parametrize("said", ["NOEQUALS", "=value", "  = x"])
-def test_a_line_that_is_not_a_variable_is_refused(said: str) -> None:
-    with pytest.raises(ValueError, match="is not NAME=VALUE"):
-        env_of(said)
+# ------------------------------------------------------------------------- filled
 
 
 def test_an_answer_is_filled_into_whatever_a_way_wrote_it_into() -> None:
@@ -400,54 +397,6 @@ def test_a_turn_under_a_provider_is_run_without_every_other_account() -> None:
     assert "ANTHROPIC_AUTH_TOKEN" in gone
     assert "CLAUDE_CODE_OAUTH_TOKEN" in gone
     assert "ANTHROPIC_API_KEY" not in gone
-
-
-def test_an_account_a_gateway_holds_is_hushed_from_the_cli_too() -> None:
-    claude = profile("claude")
-    made = Provider(
-        cli="claude",
-        name="w",
-        way="litellm-openai-key",
-        env={"OPENAI_API_KEY": "upstream", "ANTHROPIC_API_KEY": "also"},
-    )
-
-    gone = hushed(made, claude)
-
-    assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} <= gone
-
-
-@pytest.mark.parametrize(
-    ("cli", "way", "expected"),
-    [
-        ("claude", "litellm-openai-key", True),
-        ("claude", "anthropic-gateway", False),
-        ("litellm", "litellm-openai-key", False),
-    ],
-)
-def test_an_account_goes_through_a_gateway_by_the_way_it_was_made(
-    cli: str, way: str, expected: bool
-) -> None:
-    assert routed(Provider(cli=cli, name="w", way=way)) is expected
-    assert routed(None) is False
-
-
-def test_the_composed_environment_of_a_gateways_account_is_none_of_its_own(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "lying-about")
-    monkeypatch.setenv("KEPT", "1")
-    made = Provider(
-        cli="claude",
-        name="w",
-        way="litellm-openai-gateway",
-        env={"LITELLM_GATEWAY_URL": "https://gw.example", "OPENAI_API_KEY": "k"},
-    )
-
-    env = composed(made, profile("claude"))
-
-    assert env["KEPT"] == "1"
-    assert "LITELLM_GATEWAY_URL" not in env
-    assert "OPENAI_API_KEY" not in env
 
 
 @pytest.mark.parametrize("which", ["provider", "profile"])

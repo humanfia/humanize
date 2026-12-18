@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from playwright.sync_api import expect
 
 from e2e.docs import shots
-from e2e.docs.conftest import AGENT
+from e2e.docs.conftest import AGENT, write_flow
 from e2e.web.doubles_browser import go
 
 if TYPE_CHECKING:
@@ -117,7 +117,7 @@ def _staged(world: World) -> None:
     _runs_commands()
     flows = world.workspace / ".hmz" / "flows"
     flows.mkdir(parents=True, exist_ok=True)
-    (flows / "offline.py").write_text(_FLOW)
+    write_flow(flows / "offline", _FLOW)
     world.says(
         {
             "NOTES": {
@@ -145,7 +145,7 @@ def test_a_role_with_no_network_reaches_no_host(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             "@local/offline",
             "-a",
@@ -174,7 +174,7 @@ def test_the_app_shows_what_the_fence_refused(world: World) -> None:
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("refused")
         # The panel shut, and the command opened to what it really printed.
-        page.get_by_role("button", name="Toggle panel").click()
+        page.locator("[data-hmz=pane-details]").click()
         page.wait_for_timeout(800)
         thread.get_by_text("Bash:").first.click()
         page.wait_for_timeout(800)

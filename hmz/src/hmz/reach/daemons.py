@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
     from types import TracebackType
 
-    from hmz.coganchor.transport import Road
     from hmz.reach import Route
     from hmz.rpc import Call, Kind, Pipe
 
@@ -52,7 +51,9 @@ __all__ = [
     "Dialing",
     "Remotes",
     "Unreached",
+    "carried",
     "said",
+    "secret",
     "secured",
 ]
 
@@ -94,6 +95,114 @@ _EARLIER = frozenset(
 #: The settings a batch apply carries from one daemon to others, by the page each is set on:
 #: never the accounts, which only a secret sets.
 CARRIED = ("general", "nous", "runtimes", "backup")
+
+
+def carried(
+    pages: Sequence[str],
+    *,
+    settings: Mapping[str, Any],
+    nous: Mapping[str, Any],
+    runtimes: Mapping[str, Any],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The RPC calls that write one daemon's settings to another, of the pages asked for.
+
+    Made of what the daemon carried from answers -- `settings.get`, `nous.list` and
+    `runtimes.list` -- so that a frontend builds them as a client of it. A backup target's URL
+    goes as `settings.get` shows it, with nothing signed into it, so that a target that signs
+    in is refused there rather than its secret carried.
+
+    Args:
+      pages: Which of :data:`CARRIED`.
+      settings: What `settings.get` answered there.
+      nous: What `nous.list` answered there.
+      runtimes: What `runtimes.list` answered there.
+
+    Returns:
+      Each method and its parameters, in the order they are called.
+    """
+    sent: list[tuple[str, dict[str, Any]]] = []
+    if "general" in pages:
+        general: dict[str, Any] = {"details": settings["details"]}
+        if settings.get("reports") is not None:
+            general["reports"] = settings["reports"]
+        sent.append(("settings.set", general))
+    if "nous" in pages:
+        sent += [
+            (
+                "nous.set",
+                {
+                    "name": one["name"],
+                    "tries": one["tries"],
+                    "policy": one["policy"],
+                    "timeout": one["timeout"],
+                    "graph": one["graph"],
+                    "then": one["then"],
+                },
+            )
+            # Each nous after every virtual one its graphs name, so that each write names
+            # only nous the daemon already has.
+            for one in _named_first(nous["nous"])
+        ]
+    if "runtimes" in pages:
+        sent.extend(
+            (
+                "runtimes.set",
+                {
+                    "driver": one["driver"],
+                    "name": one["name"],
+                    "config": dict(one.get("config") or {}),
+                    "workdir": one.get("workdir") or "",
+                    "fallback": list(one.get("fallback") or ()),
+                    "replace": True,
+                },
+            )
+            for one in runtimes["runtimes"]
+            # One a daemon of an earlier release answered, its fields beside its name, is
+            # none to write over another's: its config would be sent as nothing.
+            if isinstance(one.get("config"), dict)
+        )
+    if "backup" in pages:
+        backup = settings["backup"]
+        sent.append(
+            (
+                "settings.set",
+                {
+                    "backup": {
+                        "targets": [dict(one) for one in backup["targets"]],
+                        "defaults": list(backup["defaults"]),
+                    }
+                },
+            )
+        )
+    return sent
+
+
+def _named_first(every: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Every nous, each after the virtual nous its graph and its `then` name."""
+    held = {one["name"]: one for one in every}
+    done: list[Mapping[str, Any]] = []
+    seen: set[str] = set()
+
+    def names(graph: Mapping[str, Any] | None) -> list[str]:
+        nodes = graph["nodes"] if graph is not None else ()
+        return [
+            name
+            for node in nodes
+            for name in (node["use"], *(one["nous"] for one in node["among"]))
+        ]
+
+    def visit(one: Mapping[str, Any]) -> None:
+        if one["name"] in seen:
+            return
+        seen.add(one["name"])
+        for name in [*names(one["graph"]), *names(one["then"])]:
+            if name in held:
+                visit(held[name])
+        done.append(one)
+
+    for one in every:
+        visit(one)
+    return done
 
 
 class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is named
@@ -249,7 +358,7 @@ def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     Raises:
       OSError: If the file cannot be written.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     def changing(held: dict[str, Any]) -> None:
         daemons = _read(held)
@@ -283,7 +392,7 @@ class Daemons:
 
     def all(self) -> list[dict[str, Any]]:
         """Every daemon written down, `{name, routes, secret?}`, in order."""
-        from hmz.coganchor import settings
+        from hmz import settings
 
         return _read(settings.read())
 
@@ -345,7 +454,7 @@ class Daemons:
         Raises:
           OSError: If the ssh config cannot be read.
         """
-        from hmz.coganchor.machines import sshconfig
+        from hmz.reach import sshconfig
 
         daemons = self.all()
         names = {one["name"] for one in daemons}
@@ -372,7 +481,7 @@ class Daemons:
           LookupError: For a host the ssh config does not name.
           OSError: If the ssh config cannot be read, or the file written.
         """
-        from hmz.coganchor.machines import sshconfig
+        from hmz.reach import sshconfig
 
         if not wanted:
             raise ValueError("Say aliases as the hosts to bring in, by their Host.")
@@ -491,10 +600,9 @@ _CHECKED = (
     "exit 1; }; }"
 )
 
-#: What `ssh` is told for the probe and the install before what the route says, since ssh
-#: keeps the first value it is given: nothing is asked of anybody, since nobody is at a
-#: terminal to answer.
-_UNASKED = (("BatchMode", "yes"), ("ConnectTimeout", "20"))
+#: How long, in seconds, `ssh` may take to connect for the probe and the install, which ask
+#: nobody anything, since nobody is at a terminal to answer.
+_CONNECTING = 20.0
 
 #: How long, in seconds, asking a host what it has may take.
 _PROBING = 60.0
@@ -533,6 +641,23 @@ def _entry(name: str) -> dict[str, Any] | None:
     return Daemons().find(name)
 
 
+def secret(text: str) -> str:
+    """A daemon's secret as the user typed it, as it is written down beside the daemon.
+
+    Args:
+      text: It, with or without its spaces, `-` and capitals.
+
+    Returns:
+      It as it is shown and typed: `abcd-efgh-...`, eight groups of four.
+
+    Raises:
+      ValueError: If it is not a secret.
+    """
+    from hmz.trust.secrets import Secret
+
+    return Secret.read(text).text
+
+
 def said(lines: Sequence[str]) -> dict[str, str]:
     """What a host answered the probe with, by what each line says it is."""
     found: dict[str, str] = {}
@@ -546,24 +671,6 @@ def said(lines: Sequence[str]) -> dict[str, str]:
 def _last(lines: Sequence[str], otherwise: str) -> str:
     """The last line said, or what is said otherwise."""
     return next((line for line in reversed(lines) if line.strip()), otherwise).strip()
-
-
-def _road(route: Route) -> Road:
-    """How a command is run on the host of an `ssh` route, asking nobody anything.
-
-    Raises:
-      ValueError: For a destination `ssh` would read as an option or as more than one.
-    """
-    from hmz.coganchor.transport import Road, Target
-    from hmz.reach import command
-
-    command(route)
-    login = f"{route.user}@{route.host}" if route.user else route.host
-    return Road.to(
-        Target(
-            "ssh", host=login, port=route.port or 0, options=(*_UNASKED, *route.options)
-        )
-    )
 
 
 #: Where a client's notifications wait for its listener: each `(method, params)`, then None.
@@ -587,6 +694,7 @@ class _Session:
         client: str = "",
         kind: Kind = "sdk",
         until: float | None = None,
+        newest: bool = False,
     ) -> None:
         """Opens the session over a carrier secured.
 
@@ -599,6 +707,7 @@ class _Session:
           kind: What this client is.
           until: When, on the monotonic clock, the 30 seconds its carrier was started with
             end; 30 seconds from now where it is `None`.
+          newest: Whether hello asks the daemon to learn the newest release first.
 
         Raises:
           _Failed: If the daemon refused hello or did not answer it by then, or the carrier
@@ -616,7 +725,7 @@ class _Session:
         try:
             left = OPENING if until is None else max(until - time.monotonic(), 0)
             here = client or socket.gethostname().split(".")[0]
-            self.said = hello(self.peer, here, kind, timeout=left)
+            self.said = hello(self.peer, here, kind, timeout=left, newest=newest)
         except RpcError as why:
             self.peer.close()
             raise _Failed(why.message) from why
@@ -688,31 +797,44 @@ class Client:
         self._closed = False
 
     @classmethod
-    def over(cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk") -> Self:
+    def over(
+        cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+    ) -> Self:
         """A client of a session of its own, over a trusted pipe to a daemon: hello said.
 
         Args:
           pipe: The pipe: this machine's daemon's socket, or a socket pair to a private one.
           name: What this client is called, `""` for this machine's host name.
           kind: What it is: `sdk`, `cli`, `tui`.
+          newest: Whether hello asks the daemon to learn the newest release first, where it
+            never did: what `newer` is to be read for, waiting a few seconds at most.
 
         Raises:
+          ConnectionResetError: If the daemon closed before it said hello: it went as it was
+            reached.
           OSError: If the daemon refused hello or did not answer it -- `EADDRINUSE`, saying
             why, where it speaks another protocol.
         """
         import errno
 
         from hmz.reach import Route
-        from hmz.rpc import Code, RpcError
+        from hmz.rpc import Closed, Code, RpcError
 
         try:
             session = _Session(
-                pipe, Route.parse("unix:"), "this daemon", client=name, kind=kind
+                pipe,
+                Route.parse("unix:"),
+                "this daemon",
+                client=name,
+                kind=kind,
+                newest=newest,
             )
         except _Failed as why:
             cause = why.__cause__
             if isinstance(cause, RpcError) and cause.code == Code.PROTOCOL_MISMATCH:
                 raise OSError(errno.EADDRINUSE, str(why)) from why
+            if isinstance(cause, Closed):
+                raise ConnectionResetError(errno.ECONNRESET, str(why)) from why
             raise OSError(str(why)) from why
         return cls(session, owned=True)
 
@@ -727,9 +849,19 @@ class Client:
         return str(self._session.said.get("protocol", ""))
 
     @property
+    def newer(self) -> str:
+        """A release of hmz newer than the daemon's, as the daemon last learned it, or ""."""
+        return str(self._session.said.get("newer", ""))
+
+    @property
     def device(self) -> str:
         """The name of the secret this session was let in by, `local` over a trusted carrier."""
         return str(self._session.said.get("device", ""))
+
+    @property
+    def daemon(self) -> str:
+        """Which daemon this is (its machine, store and directory), as it says; "" for none."""
+        return str(self._session.said.get("daemon", ""))
 
     def call(
         self,
@@ -743,12 +875,15 @@ class Client:
 
         Raises:
           Refused: With the error's message, `code` and `data` where the daemon answers one,
-            and `code` 503 where the session has ended.
+            and `code` 503 where the session has ended. Data `{lost: true}` says its answer
+            was lost rather than refused -- the session ended under it, or a host it was
+            carried to went before it answered -- so that it may have been carried out.
           TimeoutError: If no answer came within `seconds`.
         """
-        from hmz.rpc import Closed, RpcError
+        from hmz.rpc import Closed, RpcError, Unsent
 
         if self._closed or self._session.peer.closed:
+            # Never sent: nothing of it was carried out.
             raise Refused(_WENT, code=503)
         given = dict(params or {})
         if idem is not None:
@@ -757,8 +892,10 @@ class Client:
             return self._session.peer.call(method, given, timeout=seconds)
         except RpcError as why:
             raise Refused(why.message, code=why.code, data=why.data) from why
-        except Closed as why:
+        except Unsent as why:
             raise Refused(_WENT, code=503) from why
+        except Closed as why:
+            raise Refused(_WENT, code=503, data={"lost": True}) from why
         except TimeoutError:
             raise TimeoutError(f"no answer to {method!r} in {seconds}s") from None
 
@@ -812,7 +949,7 @@ class Client:
 
 def _ice() -> list[dict[str, Any]]:
     """The STUN and TURN servers the settings file names, which a `p2p` route meets through."""
-    from hmz.coganchor import settings
+    from hmz import settings
 
     servers: object = settings.read().get("ice_servers")
     listed = cast("list[object]", servers) if isinstance(servers, list) else []
@@ -1106,8 +1243,11 @@ class _Remote:
         Raises:
           _Failed: If there is none it can use, saying why.
         """
+        from hmz.reach import ssh
+        from hmz.reach.dialing import ssh_prefix
+
         try:
-            on = _road(route)
+            on = ssh_prefix(route, _CONNECTING)
         except ValueError as why:
             raise _Failed(str(why)) from why
         found = self._probed(on)
@@ -1131,7 +1271,7 @@ class _Remote:
         self._tells(INSTALLING, wanted)
         lines: list[str] = []
         script = _INSTALL.format(wanted=named, checked="" if pinned else _CHECKED)
-        installing = self._started(on.line(["sh", "-c", script]))
+        installing = self._started([*on, ssh.remote(["sh", "-c", script])])
         for line in _lines(installing, _INSTALLING):
             lines.append(line)
             if line.strip():
@@ -1175,8 +1315,15 @@ class _Remote:
                 self._declined = True
                 raise _Failed(missing)
 
-    def _probed(self, on: Road) -> dict[str, str]:
-        probing = self._started(on.line(["sh", "-c", _PROBE]))
+    def _probed(self, on: tuple[str, ...]) -> dict[str, str]:
+        """What the probe says of the host, run over `ssh` there behind the prefix `on`.
+
+        Raises:
+          _Failed: If it did not answer, saying why.
+        """
+        from hmz.reach import ssh
+
+        probing = self._started([*on, ssh.remote(["sh", "-c", _PROBE])])
         lines = list(_lines(probing, _PROBING))
         if probing.wait() != 0 or "daemon" not in said(lines):
             raise _Failed(_last(lines, f"{self.name} did not answer."))

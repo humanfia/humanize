@@ -38,11 +38,12 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz import machine
 from hmz.coganchor import launch, providers
-from hmz.coganchor.backends import Model, elsewhere, named, speaking
+from hmz.coganchor.backends import elsewhere, named, unclaimed
+from hmz.model.accounts import Model, overdue
+from hmz.places import machine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -51,17 +52,12 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["STALE", "ask", "asked", "offered", "stale", "where"]
+__all__ = ["ask", "asked", "offered", "stale", "where"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
 #: this at a prompt, so the cost of waiting too long is a spinner rather than a lost answer.
 WAITING = 180.0
-
-#: How long what a backend said it runs is taken as what it runs. Vendors move their lists
-#: under a kept one -- `grok-4.5` was offered, and a fortnight later was an `unknown model id`
-#: -- and every id in a list nobody asked again is offered as if it were not.
-STALE = datetime.timedelta(days=7)
 
 #: Where every catalogue is kept, under Humanize's directory for this machine: one directory
 #: per backend, and one file in it per account.
@@ -71,51 +67,6 @@ _UNDER = "models"
 #: letter or a digit, so one starting with anything else is never somebody's account.
 _LOCAL = "_local"
 
-#: The id the one thing said to Claude Code is sent under, which it answers by.
-_ASKS = "models"
-
-#: How Claude Code describes a model named by `ANTHROPIC_CUSTOM_MODEL_OPTION`, which is the
-#: one entry whose `value` is a name somebody chose rather than one Claude ships.
-_CUSTOM = "Custom model"
-
-#: What Claude Code writes on the end of a model to mean that model at its largest window. A
-#: way of running the model rather than a model, so it comes off the id: the backend asked for
-#: one under that spelling answers that there is no such model.
-_WINDOW = re.compile(r"\[[^\]]*\]$")
-
-#: What codex marks the models it offers with. It has others it does not offer, and a list of
-#: what can be chosen is the ones it lists.
-_LISTED = "list"
-
-#: What opencode and mimocode write after a model to say how much it holds.
-_ABOUT = " — "
-
-#: The advisory catalogue shipped by the official DeepSeek adapter. Its preview SDK has no
-#: model-list request, so where the account names no endpoint this is both what asking it
-#: answers and what a first prompt offers before there is a cache to read.
-_DSH_MODELS = ("deepseek-v4-flash", "deepseek-v4-pro")
-
-#: The same for Qwen Code, which has no command that lists what it runs: it is a client of an
-#: OpenAI-compatible endpoint, so the catalogue belongs to the account rather than to the CLI.
-#: These are what it ships pointed at, for an account that names no endpoint of its own; one
-#: that does is answered by that endpoint, which is where its catalogue was all along.
-_QWEN_MODELS = ("qwen3-coder-plus", "qwen3-coder-flash")
-
-#: The backends whose catalogue is written down here rather than asked for, which is what a
-#: prompt offers before either has been asked.
-_ADVISORY = {"dsh": _DSH_MODELS, "qwen": _QWEN_MODELS}
-
-#: MiniMax's own models as MiniMax Code 0.5.9's table has them, each with the rungs it takes.
-#: `mcode provider list` lists what has been added to it and nothing of its own -- the two
-#: MiniMax sources it lists always come back with no models -- so these are written down here,
-#: as its `--model` takes them. Only one of them takes a rung at all; the others are refused a
-#: turn given one, and are offered at none.
-_MCODE_MODELS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("minimax/MiniMax-M3", ()),
-    ("minimax/MiniMax-M3.1-Flash-Preview", ("max", "xhigh", "high", "medium", "low")),
-    ("minimax/MiniMax-M2.7", ()),
-    ("minimax/MiniMax-M2.7-highspeed", ()),
-)
 
 #: How long an endpoint is given to say what it serves. Short beside `WAITING`, which is a
 #: coding agent starting up: this is one request, and one that does not answer promptly is
@@ -185,16 +136,14 @@ def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
     """
     found = _written(cli, provider)
     profile = named(cli)
-    if not found and profile is not None and profile.name in speaking():
+    if not found and profile is not None and profile.name in unclaimed():
         # The protocol says nothing about which models an agent runs: that is the agent's own
         # to know, and it runs as whoever installed it configured it. One row so that an
         # agent can be configured at all.
         return (Model(profile.efforts[0], profile.efforts, profile.swarms),)
-    if not found and profile is not None and profile.name in _ADVISORY:
-        return tuple(
-            Model(name, profile.efforts, profile.swarms)
-            for name in _ADVISORY[profile.name]
-        )
+    advisory = _asked_how(profile.name).advisory if profile is not None else ()
+    if not found and profile is not None and advisory:
+        return tuple(Model(name, profile.efforts, profile.swarms) for name in advisory)
     return found
 
 
@@ -221,15 +170,9 @@ def stale(cli: str, provider: str = "") -> bool:
       provider: The account, or "" for the CLI as it already runs.
 
     Returns:
-      True for one never asked, or asked longer than :data:`STALE` ago.
+      True for one never asked, or asked longer than :data:`hmz.model.accounts.STALE` ago.
     """
-    try:
-        when = datetime.datetime.strptime(
-            asked(cli, provider), "%Y-%m-%dT%H:%M:%SZ"
-        ).replace(tzinfo=datetime.UTC)
-    except ValueError:
-        return True
-    return datetime.datetime.now(datetime.UTC) - when > STALE
+    return overdue(asked(cli, provider))
 
 
 def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, ...]:
@@ -264,17 +207,12 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
     profile = named(cli)
     if profile is None:
         raise ValueError(f"{cli}: no such coding agent")
-    reading = _READING.get(profile.name)
+    reading = _asked_how(profile.name).read
     if reading is None:
         raise ValueError(f"{profile.name} has no way of being asked what it runs")
-    held = providers.find(profile.name, provider) if provider else None
     # Where it is written, settled before anybody is asked: an answer that takes its time
     # is kept where it was asked for, wherever this machine's directory is by then.
     at = where(profile.name, provider)
-    if held is not None and providers.routed(held):
-        found = _routed(profile, held)
-        _write(at, found)
-        return tuple(found)
     environ, run = _asking(profile, provider, seconds)
     served = _served(profile, environ)
     if (
@@ -301,58 +239,6 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
             found.append(model)
     _write(at, found)
     return tuple(found)
-
-
-#: The backends whose way of being pointed at a gateway takes no effort for any model: agy
-#: refuses `--effort` for every model of `AGY_LLM_GATEWAY_MODELS`, which is the whole of what
-#: it may name there (1.3.3) -- so a model offered at a rung would be every turn refused.
-_UNLADDERED = frozenset({"agy"})
-
-
-def _routed(profile: Profile, held: providers.Provider) -> list[Model]:
-    """What an account a local LiteLLM gateway holds runs, which is litellm's to say.
-
-    Not the CLI's: pointed at the gateway, it would answer with the models it ships. And not
-    the gateway's either, which would answer with the one wildcard it was told: what a turn
-    may name is what is behind it -- the endpoint a gateway account names, asked as litellm's
-    own gateway accounts are, or litellm's catalogue of the provider a key or a cloud is for.
-
-    Args:
-      profile: The backend the account is for, whose ladder a model that reasons takes.
-      held: The account.
-
-    Returns:
-      The models, each at that backend's whole ladder where it reasons and at none where it
-      does not -- and at none at all for a backend of :data:`_UNLADDERED`.
-
-    Raises:
-      ValueError: If the endpoint the account names would not say, or litellm is not
-        installed here.
-    """
-    from hmz.coganchor.gateway import prefix
-
-    ladder = () if profile.name in _UNLADDERED else profile.efforts
-    litellm = named("litellm")
-    assert litellm is not None  # noqa: S101 -- one of Humanize's own
-    environ = dict(held.env)
-    if _pointed(litellm, environ):
-        served = _served(litellm, environ)
-        if served is None:
-            raise ValueError(
-                f"{_pointed(litellm, environ)} would not say what it serves"
-            )
-        return [Model(one.name, ladder, profile.swarms) for one in served]
-    said = f"{prefix(held)}/"
-    return [
-        Model(one.name, ladder if one.efforts else (), profile.swarms)
-        for one in _litellm(litellm, _unasked)
-        if one.name.startswith(said)
-    ]
-
-
-def _unasked(*_said: object) -> str:
-    """What litellm's catalogue is read with, which runs nothing."""
-    return ""
 
 
 def _asking(
@@ -394,7 +280,7 @@ def _asking(
         # Under the provider's own credential paths, which is the whole of what makes the
         # answer that account's rather than this machine's.
         done = launch.run(
-            held.command(argv) if held is not None else argv,
+            providers.command(held, argv) if held is not None else argv,
             input=said,
             capture_output=True,
             text=True,
@@ -568,599 +454,6 @@ def _secret(profile: Profile, environ: Mapping[str, str]) -> str:
     return ""
 
 
-def _rungs(profile: Profile, said: object) -> tuple[str, ...]:
-    """The efforts one model takes, out of what its backend said of that model.
-
-    The backend's own ladder narrowed rather than replaced: the order is how hard each is,
-    which is the backend's to say and not something a list of names carries, and a rung it
-    takes without documenting is one no such list will ever name.
-
-    Args:
-      profile: The backend.
-      said: What it said this model takes, however it said it, or nothing where it said
-        nothing about this one.
-
-    Returns:
-      The efforts, hardest first. The whole ladder where the backend said nothing of this
-      model -- a model it says nothing about is one it will take any of these for, and a
-      turn has to be asked for at one of them -- and where it named none this backend has a
-      word for. The undocumented rungs are added to a ladder that was narrowed, never to one
-      that was never spoken about: they are a way of running a model rather than the only way.
-    """
-    if not isinstance(said, list) or not said:
-        return profile.efforts
-    spoken = {str(one) for one in cast("list[Any]", said)}
-    kept = tuple(
-        rung for rung in profile.efforts if rung in spoken or rung in profile.beyond
-    )
-    return kept or profile.efforts
-
-
-def _claude(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Claude Code's catalogue, which is what its own `/model` list is drawn from.
-
-    A session opened to say one thing to and never given a turn: the control request that asks
-    what may be run is answered before any of it is a conversation, so finding out costs
-    nothing but the start-up.
-
-    Args:
-      profile: Claude Code's own.
-      run: What puts the question.
-
-    Returns:
-      One per model this account may name, in the order it offered them.
-
-    Raises:
-      ValueError: If it refused, or said nothing this can read.
-    """
-    said = run(
-        [
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-        ],
-        json.dumps(
-            {
-                "type": "control_request",
-                "request_id": _ASKS,
-                "request": {"subtype": "list_models"},
-            }
-        )
-        + "\n",
-    )
-    return [
-        Model(
-            _claude_name(one),
-            _rungs(profile, one.get("supportedEffortLevels")),
-            profile.swarms,
-        )
-        for one in _answered(said)
-    ]
-
-
-def _claude_name(model: dict[str, Any]) -> str:
-    """The name a Claude model may be asked for, preserving an explicit custom alias.
-
-    Claude normally gives a stable canonical id in ``resolvedModel`` and a short alias in
-    ``value``. A model named by `ANTHROPIC_CUSTOM_MODEL_OPTION` is the exception: whoever set
-    that variable chose the alias, and the alias is what they can pass to `--model`, so a
-    catalogue that answered with the canonical id would be answering with a name they never
-    asked for. Claude marks those entries, which is how one is told from the rest.
-    """
-    value = model.get("value")
-    described = model.get("description")
-    custom = isinstance(described, str) and described.startswith(_CUSTOM)
-    chosen = (
-        value
-        if custom and isinstance(value, str) and value
-        else model.get("resolvedModel") or value
-    )
-    return _WINDOW.sub("", str(chosen or ""))
-
-
-def _answered(said: str) -> list[dict[str, Any]]:
-    """The models out of a stream of control responses, which is what Claude Code answers in.
-
-    Args:
-      said: Everything it printed.
-
-    Returns:
-      One entry per model, as it gave them.
-
-    Raises:
-      ValueError: If it refused the question, or never answered it.
-    """
-    for line in said.splitlines():
-        try:
-            message = json.loads(line)
-        except ValueError:
-            continue  # a line of something else, which a stream of these may carry
-        if not isinstance(message, dict):
-            continue
-        held = cast("dict[str, Any]", message)
-        answer = cast("dict[str, Any]", held.get("response") or {})
-        if held.get("type") != "control_response" or answer.get("request_id") != _ASKS:
-            continue
-        if answer.get("subtype") != "success":
-            raise ValueError(
-                str(answer.get("error") or "it would not say what it runs")
-            )
-        listed = cast("dict[str, Any]", answer.get("response") or {})
-        return [
-            cast("dict[str, Any]", one)
-            for one in cast("list[Any]", listed.get("models") or [])
-            if isinstance(one, dict)
-        ]
-    raise ValueError("it said nothing about what it runs")
-
-
-def _codex(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Codex's own catalogue, which it renders as JSON and says the efforts in.
-
-    Args:
-      profile: Codex's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at the reasoning levels it said that model takes.
-
-    Raises:
-      ValueError: If what it rendered cannot be read.
-    """
-    said = _loaded(run(["debug", "models"]))
-    found: list[Model] = []
-    for one in cast("list[Any]", said.get("models") or []):
-        model = cast("dict[str, Any]", one)
-        # It has models it does not offer -- a review model of its own, the open ones -- and
-        # a list of what can be chosen is the ones it says can be.
-        if model.get("visibility") != _LISTED:
-            continue
-        levels = [
-            cast("dict[str, Any]", rung).get("effort")
-            for rung in cast("list[Any]", model.get("supported_reasoning_levels") or [])
-        ]
-        found.append(
-            Model(str(model.get("slug") or ""), _rungs(profile, levels), profile.swarms)
-        )
-    return found
-
-
-def _kimi(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Kimi Code's models, which are the ones its providers between them front.
-
-    Args:
-      profile: Kimi Code's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it is configured for, at the efforts it said each takes.
-
-    Raises:
-      ValueError: If what it dumped cannot be read.
-    """
-    said = _loaded(run(["provider", "list", "--json"]))
-    return [
-        Model(
-            str(name),
-            _rungs(profile, cast("dict[str, Any]", one).get("supportEfforts")),
-            profile.swarms,
-        )
-        for name, one in cast("dict[str, Any]", said.get("models") or {}).items()
-    ]
-
-
-def _dsh(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """The advisory catalogue shipped by the official DeepSeek Harness adapter.
-
-    The rc6 Python SDK has no model-list request. These are the two defaults its bundled
-    `@deepseek-ai/dsh-llm-deepseek` composition publishes; that adapter also accepts an
-    uncatalogued DeepSeek model id when one is named explicitly. An account that sets
-    `DEEPSEEK_BASE_URL` is answered by that endpoint instead and never reaches this.
-
-    Args:
-      profile: DeepSeek Harness's own.
-      _run: Unused because its SDK protocol exposes no catalogue method.
-
-    Returns:
-      The official adapter's advisory models, in its own order.
-    """
-    return [Model(name, profile.efforts, profile.swarms) for name in _ADVISORY["dsh"]]
-
-
-#: The providers litellm's own catalogue is read for: the ones its ways in give an account of.
-_LITELLM_PROVIDERS = frozenset(
-    {
-        "openai",
-        "anthropic",
-        "gemini",
-        "xai",
-        "openrouter",
-        "deepseek",
-        "groq",
-        "mistral",
-        "bedrock",
-        "vertex_ai",
-        "azure",
-    }
-)
-
-
-#: The catalogue of models and prices litellm ships, beside its own package.
-_LITELLM_CATALOGUE = "model_prices_and_context_window_backup.json"
-
-
-def _litellm(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """The chat models litellm knows how to call, as a turn names them: `provider/id`.
-
-    Read off the catalogue litellm itself ships rather than asked of anybody: it is a library,
-    not a CLI, and what it can call is what it knows the price and the shape of. Read as the
-    file it ships, without importing litellm, which is seconds of an interface opening spent
-    loading a library nothing is about to call. A gateway account is answered by its endpoint
-    instead and never reaches this.
-
-    Args:
-      profile: litellm's own.
-      _run: Unused, there being no command to run.
-
-    Returns:
-      Every chat model of a provider litellm has a way in for, at the whole ladder where
-      litellm says the model reasons and at none where it says it does not.
-
-    Raises:
-      ValueError: If litellm is not installed here.
-    """
-    import importlib.util
-    from pathlib import Path
-
-    found_at = importlib.util.find_spec("litellm")
-    if found_at is None or found_at.origin is None:
-        raise ValueError(f"litellm is not installed here: {profile.installs}")
-    shipped = Path(found_at.origin).parent / _LITELLM_CATALOGUE
-    try:
-        read: object = json.loads(shipped.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as why:
-        raise ValueError(f"litellm's own catalogue could not be read: {why}") from why
-    listed = cast("dict[str, Any]", read) if isinstance(read, dict) else {}
-    found: list[Model] = []
-    for name, raw in listed.items():
-        if not isinstance(raw, dict):
-            continue
-        said = cast("dict[str, Any]", raw)
-        listed_as = str(said.get("litellm_provider") or "")
-        # By family rather than exactly: litellm files Vertex's models under
-        # `vertex_ai-language-models` and the like, and Bedrock's newer ones under
-        # `bedrock_converse`, and a turn names every one of them by the family.
-        provider = next(
-            (
-                one
-                for one in _LITELLM_PROVIDERS
-                if listed_as == one or listed_as.startswith((f"{one}-", f"{one}_"))
-            ),
-            None,
-        )
-        if said.get("mode") != "chat" or provider is None:
-            continue
-        spelled = name if name.startswith(f"{provider}/") else f"{provider}/{name}"
-        efforts = profile.efforts if said.get("supports_reasoning") else ()
-        found.append(Model(spelled, efforts, profile.swarms))
-    return found
-
-
-def _pi(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Pi's models, which it prints as a table of the providers it has credentials for.
-
-    pi is a client of whichever providers you have signed in to rather than a backend with
-    models of its own, so what it lists is what this install can actually reach.
-
-    Args:
-      profile: pi's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at pi's own thinking levels -- which it says of itself
-      rather than of each model.
-    """
-    found: list[Model] = []
-    for line in run(["--list-models"]).splitlines():
-        columns = line.split()
-        # The line that names the columns is not a model, and neither is a line with no room
-        # for a provider and an id in it.
-        if len(columns) < 2 or columns[:2] == ["provider", "model"]:  # noqa: PLR2004
-            continue
-        found.append(
-            Model(f"{columns[0]}/{columns[1]}", profile.efforts, profile.swarms)
-        )
-    return found
-
-
-def _omp(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What omp runs, which it lists as JSON with the efforts each model takes.
-
-    A client of whichever providers it is signed in to or holds a key of, as pi is, so what it
-    lists is what this install can reach -- its `models.yml` providers among them.
-
-    Args:
-      profile: omp's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at the efforts omp says it takes and `off` beside them,
-      which every model that thinks takes and none lists. A model that does not think is
-      offered at no rung.
-
-    Raises:
-      ValueError: If what it printed cannot be read.
-    """
-    found: list[Model] = []
-    for one in cast(
-        "list[Any]", _loaded(run(["models", "--json"])).get("models") or []
-    ):
-        model = cast("dict[str, Any]", one)
-        if not model.get("selector"):
-            continue
-        efforts = (
-            _rungs(profile, model.get("thinking")) if model.get("reasoning") else ()
-        )
-        found.append(Model(str(model["selector"]), efforts, profile.swarms))
-    return found
-
-
-def _agy(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What Antigravity CLI runs, which it lists as a slug and the name a person reads.
-
-    Two columns a line, so the slug is the first word: the rest is what its own picker shows.
-    It has to be signed in to answer -- the catalogue is the account's -- and says so where the
-    list would be.
-
-    Args:
-      profile: Antigravity CLI's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, each at the one effort its own name carries -- it lists
-      `gemini-3.7-flash-high`, `-medium` and `-low` as three models rather than as one model
-      at three efforts. A model whose name carries none is offered at the whole ladder, that
-      being the name the CLI takes `--effort` beside: its driver sends the flag exactly where
-      the name has not already answered, and the CLI refuses it by name for a model that
-      turns out to take none. Except a model an enterprise gateway was told it serves, which
-      takes no effort at all and is offered at none.
-    """
-    found: list[Model] = []
-    for line in run(["models"]).splitlines():
-        columns = line.split()
-        # A line with nothing on it, and the line that says to sign in, are not models.
-        if not columns or len(columns) < 2:  # noqa: PLR2004
-            continue
-        name = columns[0]
-        # A model of `AGY_LLM_GATEWAY_MODELS` -- which, set, is the whole of what agy lists --
-        # has no name for a person to read but its id, so it is listed as that id twice. agy
-        # refuses `--effort` for every one of them (1.2.16), and a model offered at a rung is
-        # one a picker gives the hardest of: every turn of the account would be refused.
-        if " ".join(columns[1:]) == name:
-            found.append(Model(name, (), profile.swarms))
-            continue
-        # The end of the name rather than a word of it, unlike Cursor's: these ids are the
-        # model and then the rung, `gemini-3.7-flash-high`, with nothing written after it.
-        carried = next(
-            (rung for rung in profile.efforts if name.endswith(f"-{rung}")), ""
-        )
-        found.append(
-            Model(name, (carried,) if carried else profile.efforts, profile.swarms)
-        )
-    return found
-
-
-def _grok(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """Grok Build's catalogue, which it prints as a list with the default marked.
-
-    A banner about how it is signed in, then the default, then one model a line behind a
-    marker: a star for the one it would use and a dash for the rest. It fetches the live
-    catalogue to answer, so what comes back is what this account may actually name.
-
-    Args:
-      profile: Grok Build's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at its own reasoning levels -- which it says of itself rather
-      than of each model, so a level a model does not advertise is refused when it is asked
-      for rather than left out here.
-    """
-    found: list[Model] = []
-    for line in run(["models"]).splitlines():
-        said = line.strip()
-        # The lines about a model are the only marked ones; the banner and the default are
-        # sentences, and a sentence is not a model.
-        if not said.startswith(("* ", "- ")):
-            continue
-        name = said[2:].removesuffix(" (default)").strip()
-        if name:
-            found.append(Model(name, profile.efforts, profile.swarms))
-    return found
-
-
-def _cursor(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What Cursor Agent runs, which it prints under a heading with a tip under it.
-
-    One model a line -- the id, then the name a person reads behind a dash, and `(current)` or
-    `(default)` against the ones it is at now. The catalogue is the account's, so a run that is
-    not signed in says so where the list would be.
-
-    Args:
-      profile: Cursor Agent's own.
-      run: What puts the question.
-
-    Returns:
-      One per model it offers, at the rungs this account's own list spells for it rather than
-      at the ladder the backend has. A model whose own name carries a rung is offered at that
-      one alone, its name being what it runs at -- `gpt-5-high` is not a model to ask for
-      `low`, and neither is `gpt-5-low-fast`, which says the same thing with the service it
-      runs on behind it. One whose name carries none is offered at the rungs its own variants
-      are listed under, `gpt-5.2` at the three `gpt-5.2-low`, `gpt-5.2-high` and
-      `gpt-5.2-xhigh` are listed for -- and at none at all where the list has no variant of
-      it, which is `composer-2.5` and `auto` and every id belonging to an endpoint of
-      somebody else's. Offering more than that is what put `gpt-5.2-medium` on a command
-      line: a rung Cursor refuses the whole turn for, named by a picker that had read the
-      list it was not in.
-    """
-    listed: list[str] = []
-    for line in run(["--list-models"]).splitlines():
-        said = _plain(line).strip()
-        # A model line is the id, and then either nothing, the name a person reads behind a
-        # dash, or the brackets that mark the one it is at. The heading above the list and
-        # the tip below it are sentences, and a sentence is not a model.
-        name, _, rest = said.partition(" ")
-        if not name or (rest and not rest.startswith(("- ", "("))):
-            continue
-        listed.append(name)
-    return [Model(name, _variants(profile, name, set(listed))) for name in listed]
-
-
-def _variants(profile: Profile, model: str, listed: set[str]) -> tuple[str, ...]:
-    """Which of Cursor's rungs one listed id runs at, hardest first.
-
-    Args:
-      profile: Cursor Agent's own, which is where the ladder is written down.
-      model: The id, as the account listed it.
-      listed: Every id the account listed, which is what says whether a variant exists.
-
-    Returns:
-      The one its own name carries, where it carries one, and otherwise the ones its variants
-      are listed under -- nothing at all for an id with neither, which is a model that runs at
-      whatever Cursor gives it.
-    """
-    # A rung is a stretch of the name rather than the end of it: `gpt-5-low-fast` is the `low`
-    # model asked for over the faster service, and `-fast` is not a rung. Written as the
-    # hyphens either side of it so that `extra-high` is read as the rung it is rather than as
-    # the `high` inside it, and read hardest first so that it is reached before that `high`.
-    carried = next(
-        (rung for rung in profile.efforts if f"-{rung}-" in f"-{model}-"), ""
-    )
-    if carried:
-        return (carried,)
-    return tuple(rung for rung in profile.efforts if f"{model}-{rung}" in listed)
-
-
-#: What a CLI wraps a word in to colour it, which is not part of what the word says.
-_COLOURED = re.compile(r"\x1b\[[0-9;]*m")
-
-
-def _plain(said: str) -> str:
-    """One line with whatever colour a CLI put round it taken off.
-
-    Args:
-      said: The line, as it was printed.
-
-    Returns:
-      The words alone.
-    """
-    return _COLOURED.sub("", said)
-
-
-def _qwen(profile: Profile, _run: Callable[..., str]) -> list[Model]:
-    """What Qwen Code runs where its account names no endpoint to ask instead.
-
-    It has no command that lists them: it is an OpenAI-compatible client, so its catalogue is
-    the account's rather than the CLI's, and there is nothing here to ask. An account that
-    sets `OPENAI_BASE_URL` never reaches this -- the endpoint is asked and answers -- so these
-    are the ids Qwen Code ships pointed at, for the account that named nowhere else.
-
-    Args:
-      profile: Qwen Code's own.
-      _run: Unused, there being no question to put.
-
-    Returns:
-      The advisory models, in the order Qwen Code offers them.
-    """
-    return [Model(name, profile.efforts, profile.swarms) for name in _ADVISORY["qwen"]]
-
-
-def _mcode(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What MiniMax Code runs: every model added to it, and then MiniMax's own.
-
-    What has been added comes from `mcode provider list --json`, each model under the provider
-    it was added to, and the one it will run by default first. None of those takes a rung --
-    what a provider added by hand can be asked for is nothing MiniMax Code knows, and it
-    refuses `--effort` for a model that has not said -- so each is offered at none.
-
-    Args:
-      profile: MiniMax Code's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, which is how its `--model` takes one.
-
-    Raises:
-      ValueError: If what it printed cannot be read.
-    """
-    said = _loaded(run(["provider", "list", "--json"]))
-    added: list[tuple[bool, str]] = []
-    for one in cast("list[Any]", said.get("providers") or []):
-        provider = cast("dict[str, Any]", one)
-        if provider.get("enabled") is False:
-            continue
-        for held in cast("list[Any]", provider.get("models") or []):
-            model = cast("dict[str, Any]", held)
-            if model.get("modelId"):
-                added.append(
-                    (
-                        not model.get("selected"),
-                        f"{provider.get('providerId', '')}/{model['modelId']}",
-                    )
-                )
-    found = [
-        Model(name, (), profile.swarms)
-        for _, name in sorted(added, key=lambda one: one[0])
-    ]
-    return found + [
-        Model(name, _rungs(profile, list(rungs)) if rungs else (), profile.swarms)
-        for name, rungs in _MCODE_MODELS
-    ]
-
-
-def _listed(profile: Profile, run: Callable[..., str]) -> list[Model]:
-    """What opencode and mimocode list, which is a model a line and its size after it.
-
-    Args:
-      profile: The backend's own.
-      run: What puts the question.
-
-    Returns:
-      One per model, as `provider/id`, at the variants that backend takes -- which are the
-      provider's rather than the model's, so it says them of itself.
-    """
-    found: list[Model] = []
-    for line in run(["models"]).splitlines():
-        name = line.split(_ABOUT)[0].strip()
-        # Every model of these is a provider's, so a line with no provider in it is a line
-        # about something else -- a banner, a warning, a blank.
-        if "/" in name:
-            found.append(Model(name, profile.efforts, profile.swarms))
-    return found
-
-
-def _loaded(said: str) -> dict[str, Any]:
-    """One JSON object out of what a backend printed.
-
-    Args:
-      said: What it printed.
-
-    Returns:
-      The object.
-
-    Raises:
-      TypeError: If it printed something that is not an object.
-      ValueError: If it printed something that is not JSON at all.
-    """
-    held = json.loads(said)
-    if not isinstance(held, dict):
-        raise TypeError("expected an object saying what it runs")
-    return cast("dict[str, Any]", held)
-
-
 def _kept(cli: str, provider: str) -> dict[str, Any]:
     """What was written down for one account, or nothing where nothing readable was."""
     try:
@@ -1244,22 +537,23 @@ def _write(at: Path, models: list[Model]) -> None:
     )
 
 
-#: How each backend is asked what it runs. One entry per backend that has a way of being
-#: asked, which is every one of them: a backend nobody can ask is a backend nobody can choose
-#: a model of, and there would be nothing to offer at the prompt.
-_READING: dict[str, Callable[[Profile, Callable[..., str]], list[Model]]] = {
-    "agy": _agy,
-    "claude": _claude,
-    "codex": _codex,
-    "cursor-agent": _cursor,
-    "dsh": _dsh,
-    "grok": _grok,
-    "kimi": _kimi,
-    "litellm": _litellm,
-    "mcode": _mcode,
-    "pi": _pi,
-    "omp": _omp,
-    "qwen": _qwen,
-    "opencode": _listed,
-    "mimo": _listed,
-}
+class _Asking(NamedTuple):
+    """How one backend is asked what it runs, as its harness driver's `Listing` says."""
+
+    read: Callable[[Profile, Callable[..., str]], list[Model]] | None
+    advisory: tuple[str, ...]
+
+
+def _asked_how(cli: str) -> _Asking:
+    """How a backend is asked what it runs: its harness driver's :class:`~harnessed.Listing`.
+
+    A backend whose driver cannot list its models -- or that no driver answers, as a CLI
+    added by hand -- is asked no way, offers nothing before it is and takes an effort ladder.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(cli, harnessed.CanListModels)
+    if packaged is not None:
+        said = packaged.listing()
+        return _Asking(said.read, said.advisory)
+    return _Asking(None, ())

@@ -42,8 +42,8 @@ def loops(_humanize_home: None) -> None:
     """
     import shutil
 
+    from hmz.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
-    from hmz.runtime.flowing.verses import OFFICIAL
     from tests.integration.conftest import FLOWS
 
     shutil.copytree(

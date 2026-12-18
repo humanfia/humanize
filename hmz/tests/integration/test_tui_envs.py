@@ -11,9 +11,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import TextArea
 
-from hmz.daemon import Link
+from hmz.reach.link import Link
 from hmz.tui import Humanize
-from hmz.tui.envs import Changes, Conflict, Editing, Envs, Files
+from hmz.tui.envs.editor import Editing
+from hmz.tui.envs.pages import Changes, Envs, Files
+from hmz.tui.envs.sheets import Conflict
 from tests.integration.doubles_tui import (
     SIZE,
     nothing_installed,
@@ -46,7 +48,7 @@ ENVS: list[dict[str, Any]] = [
         "chain": "coder",
         "parent": None,
         "run": 1,
-        "backend": "local",
+        "driver": "local",
         "provider": "local",
         "workdir": WORKDIR,
         "available": True,
@@ -61,7 +63,7 @@ ENVS: list[dict[str, Any]] = [
         "chain": "coder>fork",
         "parent": "1:coder",
         "run": 1,
-        "backend": "local",
+        "driver": "local",
         "provider": "local",
         "workdir": "/w2",
         "available": True,
@@ -76,7 +78,7 @@ ENVS: list[dict[str, Any]] = [
         "chain": "tester",
         "parent": None,
         "run": 1,
-        "backend": "docker",
+        "driver": "docker",
         "provider": "box",
         "workdir": "/src",
         "available": False,

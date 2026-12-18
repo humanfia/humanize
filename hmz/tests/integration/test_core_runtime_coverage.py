@@ -2,11 +2,12 @@
 
 Each unit's `prot/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
 and the destinations it connects to. Read here against the sources of each program hmz ships --
-`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API and the
-SDK), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*` or `COGANCHOR_*` name a
-program's code spells is one its units' `env` lists, and one an `env` lists is one some code
-spells; a host an `http://` or `https://` literal of the code names is one its units' `network`
-lists, but for the few written down here, each with why nothing connects to it.
+`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API, the
+SDK and the env driver API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
+or `COGANCHOR_*` name a program's code spells is one its units' `env` lists, and one an `env`
+lists is one some code spells; a host an `http://` or `https://` literal of the code names is
+one its units' `network` lists, but for the few written down here, each with why nothing
+connects to it.
 """
 
 from __future__ import annotations
@@ -25,7 +26,17 @@ PROT = ROOT / "prot"
 #: The sources of every program hmz ships, as source files of each language they are in, each
 #: with the units of `prot/` that program is.
 PROGRAMS = {
-    ROOT / "hmz" / "src" / "hmz": ("daemon", "cli", "tui", "web", "flow", "sdk"),
+    ROOT / "hmz" / "src" / "hmz": (
+        "daemon",
+        "connector",
+        "cli",
+        "tui",
+        "web",
+        "flow",
+        "sdk",
+        "envdriver",
+        "harnessdriver",
+    ),
     # The page `hmz web` serves, a unit of its own beside the package.
     ROOT / "web" / "static": ("web",),
     ROOT / "coganchor" / "src": ("coganchor",),
@@ -68,11 +79,9 @@ HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)
 #: The hosts the code spells that no hmz process connects to, and why.
 NOT_CONNECTED = {
     "www.w3.org": "the SVG namespace of the page's drawings, an identifier and not a destination",
-    "www.apple.com": "the public identifier of the plist DTD in the launchd agent hmz writes",
     "example.com": "an example in the text the interfaces show",
-    "git.example.com": "an example in the help of `hmz flowverses add`",
-    "llm.example.org": "an example in the help of `hmz accounts add`",
-    "llm2.example.org": "an example in the help of `hmz accounts add`",
+    "llm.example.org": "an example in the help of `hmz account add`",
+    "llm2.example.org": "an example in the help of `hmz account add`",
     "api.example.com": "an example in a docstring",
     "gw.example": "an example in a docstring",
     # The base URL a way in fills into an account's variable: the harness connects to it, on
@@ -85,6 +94,7 @@ NOT_CONNECTED = {
     # The command an error tells the user to run to install a harness, which hmz never runs.
     "omp.sh": "the install command of `omp`, shown to the user",
     "cursor.com": "the install command of `cursor-agent`, shown to the user",
+    "cli.devin.ai": "the install command of `devin`, shown to the user",
 }
 
 

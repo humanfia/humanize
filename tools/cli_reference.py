@@ -99,7 +99,7 @@ def _leaf(said: dict[str, Any]) -> list[str]:
     missing = sorted(shared - taken)
     if missing:
         names = ", ".join(f"`{name}`" for name in missing)
-        out += [f"Asks no daemon, and takes no {names}.", ""]
+        out += [f"Asks no daemon to do anything, and takes no {names}.", ""]
     if said["examples"]:
         out += _table(
             ("Example", "What it does"),
@@ -135,6 +135,18 @@ def _extra(said: dict[str, Any]) -> list[str]:
     return _table(("Status", "Meaning"), extra) if extra else []
 
 
+def _under(said: dict[str, Any]) -> list[str]:
+    """The commands of a group, in order: a group under it said by its own heading first."""
+    out: list[str] = []
+    for one in said["commands"]:
+        if "commands" in one:
+            out += [f"### {one['command']}", "", _cell(one["description"]), ""]
+            out += _under(one)
+        else:
+            out += _leaf(one) + _extra(one)
+    return out
+
+
 def section() -> str:
     """The declared commands as the reference writes them, a heading a command."""
     out: list[str] = []
@@ -142,17 +154,13 @@ def section() -> str:
         if command.passes is not None:
             continue
         said = tree.described([name], command)
-        leaves = _leaves(said)
-        if leaves == [said]:
-            out += [f"## hmz {name}", ""]
-        else:
-            out += [f"## hmz {name}", "", _cell(said["description"]), ""]
-            out += ["```text", *(leaf["usage"] for leaf in leaves), "```", ""]
-        for leaf in leaves:
-            body = _leaf(leaf)
+        if "commands" not in said:
             # A command that is its own group is said under the one heading.
-            out += body[2:] if leaves == [said] else body
-            out += _extra(leaf)
+            out += [f"## hmz {name}", "", *_leaf(said)[2:], *_extra(said)]
+            continue
+        out += [f"## hmz {name}", "", _cell(said["description"]), ""]
+        out += ["```text", *(leaf["usage"] for leaf in _leaves(said)), "```", ""]
+        out += _under(said)
     return "\n".join(out).rstrip("\n") + "\n"
 
 

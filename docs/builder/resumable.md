@@ -15,8 +15,9 @@ Pass `resumable=True` to `@flow`. Your flow receives `ctx.state`, a mapping save
 
 This flow runs for four rounds, saving the round count and the conversation after each turn.
 
-```python
-# .hmz/flows/in_rounds/__init__.py
+::: code-group
+
+```python [.hmz/flows/in_rounds/__init__.py]
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -58,6 +59,18 @@ async def in_rounds(
     return params.rounds
 ```
 
+```toml [.hmz/flows/in_rounds/hmz.toml]
+format = "0"
+type = "flow"
+id = "in_rounds"
+name = "In rounds"
+
+[entries.in_rounds]
+function = "__init__:in_rounds"
+```
+
+:::
+
 Humanize saves only what you write to `ctx.state`. On a first run, `ctx.state` is empty. On a resumed run, it holds what the earlier epic saved, and `ctx.resumed` is `True`.
 
 | Operation | What it does |
@@ -80,22 +93,22 @@ Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow i
 1. Run the flow. Here, a small budget stops the epic after two rounds:
 
 ```sh
-hmz exec -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=160 "Add a discount code to checkout"
 ```
 
-![hmz exec runs rounds 1 and 2, then stops because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
+![hmz run running rounds 1 and 2, then stopping because the budget's output tokens are spent](/shots/builder-resumable-stopped.svg)
 
 2. Run it again with `--resume`. A new epic starts from the saved state and continues at round 3:
 
 ```sh
-hmz exec -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
+hmz run -f @local/in_rounds --resume -a coder=claude/claude-haiku-4-5 \
     -p budget.output_tokens=20000 "Add a discount code to checkout"
 ```
 
-![hmz exec --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
+![hmz run --resume runs rounds 3 and 4 only](/shots/builder-resumable-resumed.svg)
 
-`--resume` picks up the newest epic of this flow in the current directory that saved progress and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`.
+`--resume` picks up the newest epic of this flow in the current directory that no epic resumed yet, saved progress, and is not running. If the flow is not resumable, the command fails with `<flow> does not support resuming, so there is no run to resume`. If no such epic exists, it fails with `<flow> has no run to resume here: none saved any progress`, or with `<flow> has no run to resume here: <epic>, the newest epic of its line, is still going` where that is why. If that epic cannot be resumed, the command fails saying why, and never falls back to an older epic.
 
 ## Save a conversation
 
@@ -122,7 +135,7 @@ Humanize writes state changes to `resume.jsonl` in the epic's directory, with on
 
 ![The journal of the first epic printed with cat: a call line, a session line, and a set line for each write of session and done](/shots/builder-resumable-journal.svg)
 
-A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified, so you can resume the same epic multiple times. See [Files on disk](/reference/files).
+A resumed epic starts with a compacted copy of the journal and appends to it. The original journal is never modified. An epic is resumed once: a resume checks it and puts the new epic in place under a lock, so a second resume fails with `<epic> cannot be resumed: it was picked up already by <epic>; the newest epic of its line is <epic>`. Resume the newest epic of the line instead. See [Files on disk](/reference/files).
 
 ## Resume subflows
 
@@ -134,7 +147,7 @@ Humanize keeps the temporary clones and scratch directories of a resumable epic 
 
 ## Resume from Python
 
-Pass `resume=True` to `Hmz().run` to pick up the newest epic, or pass an epic's directory to pick up a specific one. Use `Hmz().epics` to inspect saved state without running the flow.
+Pass `resume=True` to `Hmz().run` to pick up the newest epic, or pass an epic's name to pick up a specific one. Use `Hmz().epics` to inspect saved state without running the flow.
 
 ```python
 # carry_on.py
@@ -142,7 +155,7 @@ from hmz.sdk import Hmz
 
 hmz = Hmz()
 epic = hmz.epics.resumed("@local/in_rounds")
-print("picks up:", epic.name)
+print("picks up:", epic)
 print("rounds done:", hmz.epics.state(epic)["done"])
 
 run = hmz.run(
@@ -160,8 +173,8 @@ print("returned:", run.run())
 | Call | Returns |
 | --- | --- |
 | `hmz.flows.resumes(name)` | Whether the flow is resumable. |
-| `hmz.epics.resumed(flow)` | The epic `--resume` would pick up, or `None`. |
-| `hmz.epics.picks_up(epic)` | Whether that epic can be picked up. |
+| `hmz.epics.resumed(flow)` | The name of the epic `--resume` would pick up, or `None`, for a flow on offer. |
+| `hmz.epics.standing(epic)` | From one reading: whether that epic can be picked up now (`picks_up`), why not or `""` (`barred`), the epics of its line, oldest first, the last the one to pick up (`line`), and whether its run is going (`liveness`). |
 | `hmz.epics.state(epic)` | The state the epic's flow kept, as a dict. |
 
 See [The Python SDK](/builder/sdk).
@@ -207,8 +220,9 @@ An `async def` test needs pytest-asyncio with `asyncio_mode = "auto"`. See [Test
 
 ## Good to know
 
-- A resumed epic is a new epic with its own name, budget, and sessions. Spend from the earlier epic does not carry over.
+- A resumed epic is a new epic with its own name, budget, and sessions. Under a finite `budget.cost`, what the epics it goes on from spent counts against that cost, so the line is held to it as one run: `ctx.budget.cost` is that cost less what the earlier epics spent, and `ctx.usage` counts this epic alone. A line that has spent its cost is refused before any work; raise `budget.cost` to go on. Duration and output tokens count from zero.
 - State writes are on disk when the line returns. Write after a step completes, not before, so a crash in between does not skip the step.
+- A state write that cannot be written raises `FlowRuntimeError`, and the epic keeps nothing more of its progress: it cannot be resumed from beyond what it kept. Only where even its journal can be neither set aside nor emptied may a resumed epic see the write that raised.
 - Reading a key returns a copy. Mutating a list or dict in place does not update the state; assign it back to the key.
 - Values round-trip through JSON on both first and resumed runs: tuples become lists, and dict keys become strings.
 - Each session write copies the conversation into the epic. In a long loop, write the session only when needed.

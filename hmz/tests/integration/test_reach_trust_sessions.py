@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 def made() -> str:
-    """A secret, as `hmz daemon secrets generate` writes one: 20 random bytes."""
+    """A secret, as `hmz secret create` writes one: 20 random bytes."""
     said = base64.b32encode(os.urandom(20)).decode().lower()
     return "-".join(said[at : at + 4] for at in range(0, len(said), 4))
 
@@ -69,7 +69,7 @@ class Daemon:
             self.refused.append(why)
             pipe.close()
             return
-        self.devices.append(session.device)
+        self.devices.append(self.known[session.identity][0])
         with contextlib.suppress(OSError):
             while said := session.recv(1 << 16):
                 session.sendall(said)

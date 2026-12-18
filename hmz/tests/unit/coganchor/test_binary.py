@@ -59,11 +59,6 @@ def test_the_variable_naming_nothing_chooses_nothing(
             ["--policy={}", "--", "ls"],
             ["internal", "fence", "--policy={}", "--", "ls"],
         ),
-        (
-            "cred",
-            ["--map", "a=b", "--", "ls"],
-            ["internal", "cred", "--map", "a=b", "--", "ls"],
-        ),
     ],
 )
 def test_translates_internal_commands(
@@ -72,7 +67,7 @@ def test_translates_internal_commands(
     assert binary.translated(command, argv) == line
 
 
-@pytest.mark.parametrize("command", ["hook", "anchor"])
+@pytest.mark.parametrize("command", ["hook", "anchor", "cred"])
 def test_refuses_a_command_it_does_not_run(command: str) -> None:
     with pytest.raises(ValueError, match=command):
         binary.translated(command, [])

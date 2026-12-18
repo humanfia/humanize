@@ -1,12 +1,22 @@
 asyncapi: 3.0.0
 info:
   title: Humanize daemon session
-  version: 4.0.0
+  version: 4.9.0
   description: |
     The session transport of an hmz daemon, from the daemon's side. Every hmz interface is a
     client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
     lines (L2), JSON-RPC 2.0 (L3). The method set and its schemas are `openrpc.json`; this
     document states only the transport.
+
+    The daemon itself listens only on Unix sockets in its machine directory (`socket`,
+    `scoped-link`, `ingress`). Every other carrier reaches it through a connector, a process of
+    its own that splices the carrier to one of them: the stdio connector carries its own standard
+    streams, a trusted carrier (`ssh`, `wsl`), to `socket`; the network connector answers the
+    untrusted ones (`tcp`, `p2p`) and splices each of their clients to `ingress`, where the daemon
+    completes the client's TLS-PSK itself. Only `hmz daemon serve` runs the network connector,
+    beside the daemon it keeps (the installed service runs `serve`), and the network connector
+    starts no daemon: a daemon started on demand runs none, so other machines reach this one over
+    `tcp` or `p2p` only while `serve` runs.
 
     Carriers are reliable ordered byte streams, never half-closed: a side that stops reading or
     writing closes both directions, and whatever splices a carrier closes both once either ends.
@@ -62,12 +72,17 @@ servers:
     pathname: /{mdir}/daemon.sock
     protocol: unix
     description: |
-      Route `unix:`: the Unix stream socket of the daemon of this machine, mode 0600, reachable by
-      its user alone; the daemon checks nothing further. `unix:<path>` names another socket. A
+      Route `unix:`: the Unix stream socket of the daemon of this machine, mode 0600. Both ends
+      require the user id the system reports for the other to be their own: the daemon closes a
+      connection whose peer is another user, or one the system names none for, before anything
+      is read from it; a client refuses such a listener, at a `unix:<path>` route alike, at once,
+      with nothing written to it, never taking it for an absent daemon nor starting one because
+      of it. `unix:<path>` names another socket. A
       client reads the daemon as present only where `daemon.json` beside it parses with an integer
       `pid` of an existing process and `protocol`, and the socket accepts within 1 s; a `protocol`
       absent or of another major version makes the client refuse without connecting or starting a
       daemon. Starting a daemon waits at most 10 s; concurrent starts bring up exactly one.
+      Every session on it is trusted, and no line comes before the session's own.
     variables:
       mdir:
         description: The daemon's machine directory.
@@ -76,7 +91,9 @@ servers:
     pathname: /{mdir}/ai-{hex}.sock
     protocol: unix
     description: |
-      The scoped link of one Ai-chan conversation, named to its host alone. Its session is
+      The scoped link of one Ai-chan conversation, named to its host alone. Both ends require a
+      kernel-reported matching peer user id and close on failure before exchanging application
+      bytes. Its session is
       admitted as on a trusted carrier, must say `session.hello` with kind `ai-chan` (else 403
       `This link is Ai-chan's.`; kind `ai-chan` elsewhere is 403 `Only Ai-chan says hello as
       ai-chan.`), and is served only what its reach reaches (`x-hmz-reach` of openrpc.json).
@@ -86,14 +103,44 @@ servers:
         description: The daemon's machine directory.
       hex:
         description: The conversation's slot hex.
+  ingress:
+    host: localhost
+    pathname: /{mdir}/ingress.sock
+    protocol: unix
+    description: |
+      Where the network connector carries each client of an untrusted carrier to the daemon: the
+      Unix stream socket beside `daemon.sock`, mode 0600, reachable by the daemon's user alone,
+      bound and removed with it. Whatever comes over it is untrusted. Its first line is the
+      connector's handshake (channel `ingress`), written as a line is (Lines) and naming the kind
+      of carrier the client came over; the client's TLS-PSK (tlsPsk) follows on the same
+      connection, and the daemon itself completes it, reading nothing else before. The daemon
+      answers nothing to the handshake: it admits the session as one over an untrusted carrier,
+      its device the name of the secret the TLS was completed under, writes the device and the
+      carrier to its log, and reads every later line inside the TLS as the session's own (channel
+      `session`). The carrier is the connector's word: the daemon writes it to its log, and it
+      grants nothing. A first line that is not such a handshake, a TLS-PSK the daemon does not
+      complete, or a secret that `secrets.rotate` or `secrets.revoke` replaced or removed before
+      the session is admitted closes the connection, admitting nothing. So does a connection whose
+      handshake and TLS are not complete 30 seconds after the daemon took it, and one taken while
+      64 others are still in theirs. Of the connections it refused, the daemon writes to its log
+      at most one line a second: how many since the last such line, and why the last one was
+      refused. Neither the handshake nor taking the session on waits on the log: a line about
+      them the log is too slow to take is dropped, and the daemon writes how many were. Nothing
+      that comes over it starts a daemon: where it accepts no connection, the connector closes the
+      client's carrier.
+    variables:
+      mdir:
+        description: The daemon's machine directory.
   ssh:
     host: '{host}'
     protocol: ssh
     description: |
       Route `ssh://[<user>@]<host>[:<port>][?identity=&jump=&option=]`: the stdin/stdout of
-      `hmz daemon connect --stdio` run on that host by `ssh` in batch mode, as
-      `/bin/sh -c 'exec "${SHELL:-/bin/sh}" -lc <q> 3<&0 4>&1 </dev/null >&2'`, `<q>` running
-      `exec hmz daemon connect --stdio <&3 >&4 3<&- 4>&-` with `$HOME/.local/bin` first on `PATH`.
+      the stdio connector, `hmz daemon connect --stdio`, run on that host by `ssh` in batch mode,
+      with the environment of its login shell (`SHELL`, default `/bin/sh`) and `$HOME/.local/bin`
+      first on `PATH`. Remote commands accept sh-family and csh-family account shells. A csh/tcsh
+      login runs its interactive startup sections. Startup files run separately from the
+      carrier's input and output. A login failure fails the carrier.
       Trusted. A stdio carrier starts after the sync line `{"hmz":"stdio/1"}` LF, everything up to
       it being discarded; none in the first 65536 bytes fails the carrier (`No hmz stdio line came
       within the first 65536 bytes.`). `hmz daemon connect --stdio [--route R]` reaches R (default
@@ -117,8 +164,9 @@ servers:
     protocol: tcp
     description: |
       Route `tcp://<host>:<port>`; listener spec `tcp://<addr>:<port>` (port 0 = any free port),
-      open only while the daemon holds at least one secret. Untrusted: TLS-PSK carries the lines.
-      A third party sees the secret's identity, ALPN `hmz`, and the length and timing of traffic.
+      which the network connector listens on, never the daemon itself, while the daemon holds at
+      least one secret. Untrusted: TLS-PSK carries the lines. A third party sees the secret's
+      identity, ALPN `hmz`, and the length and timing of traffic.
     variables:
       host:
         description: Host name or address.
@@ -130,16 +178,17 @@ servers:
     host: p2p
     protocol: webrtc
     description: |
-      Route and listener spec `p2p`. One WebRTC connection (RFC 8831), client offering, with one
-      data channel labelled `hmz`, ordered and reliable, binary messages of at most 16384 bytes
-      carrying the byte stream (a text message closes it). Untrusted: TLS-PSK carries the lines.
-      Each description carries every ICE candidate. A signal is the UTF-8 JSON
+      Route and listener spec `p2p`, which the network connector serves, never the daemon itself,
+      while the daemon holds at least one secret. One WebRTC connection (RFC 8831), client
+      offering, with one data channel labelled `hmz`, ordered and reliable, binary messages of at
+      most 16384 bytes carrying the byte stream (a text message closes it). Untrusted: TLS-PSK
+      carries the lines. Each description carries every ICE candidate. A signal is the UTF-8 JSON
       `{"v": 1, "type": "offer"|"answer", "sdp": <sdp>}`, sealed as 12 random nonce bytes followed
       by its ChaCha20-Poly1305 encryption under the secret's signal key, associated data the room's
       20 bytes (offer) or the offer id (answer); the offer id is the first 16 bytes of SHA-256 of
       the sealed offer. A blob that does not open as expected is dropped. The client puts its offer
       in the room of the current hour on every medium at once and keeps the first answer; the
-      daemon watches the rooms of the previous, current and next hour of each secret and answers
+      connector watches the rooms of the previous, current and next hour of each secret and answers
       each distinct offer once, on the medium it came by. Media: `mqtt` (broker.emqx.io:8883,
       broker.hivemq.com:8883, test.mosquitto.org:8886, broker-cn.emqx.io:8883; topics
       `hmz/<room>` and `hmz/<room>/<id>`, QoS 1, not retained), `mainline` (BEP 44 mutable items of
@@ -153,7 +202,7 @@ servers:
       wss://relay.coinos.io; kind 29333, tag `t` the room, answer also `e` the offer event, signed
       with the key of seed `nostr`). Built-in STUN: stun.l.google.com:19302,
       stun1.l.google.com:19302, stun.cloudflare.com:3478, global.stun.twilio.com:3478, plus the
-      setting `ice_servers`; hmz runs no signalling, STUN or TURN server. The daemon closes a
+      setting `ice_servers`; hmz runs no signalling, STUN or TURN server. The connector closes a
       connection whose channel has not opened 30 s after its answer.
     security:
       - $ref: '#/components/securitySchemes/tlsPsk'
@@ -171,6 +220,16 @@ channels:
         $ref: '#/components/messages/Response'
       notification:
         $ref: '#/components/messages/Notification'
+  ingress:
+    address: null
+    description: |
+      The line the network connector writes first on `ingress`; the client's TLS-PSK follows on
+      the same connection, and inside it the session, as channel `session`.
+    servers:
+      - $ref: '#/servers/ingress'
+    messages:
+      handshake:
+        $ref: '#/components/messages/Handshake'
 
 operations:
   serveCall:
@@ -199,6 +258,13 @@ operations:
     summary: A subscription's notification, in the order things happen.
     messages:
       - $ref: '#/channels/session/messages/notification'
+  receiveHandshake:
+    action: receive
+    channel:
+      $ref: '#/channels/ingress'
+    summary: A connector's handshake, first on `ingress`, never answered.
+    messages:
+      - $ref: '#/channels/ingress/messages/handshake'
 
 components:
   securitySchemes:
@@ -214,13 +280,36 @@ components:
         HKDF(info `hmz psk`, 32); identity = hex of HMAC(`hmz id`)[0:16], sent as 32 ASCII bytes;
         signal key = HKDF(`hmz signal`, 32); seed of a purpose = HKDF(`hmz <purpose>`, 32); room of
         hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. The daemon completes a
-        handshake only under a secret it holds, reads nothing else before, and admits the session
-        with device = the secret's name; a refused client sends no line and reports
+        handshake itself, on the connection the network connector carried the client to `ingress`
+        over, only under a secret it holds; it reads nothing else before, takes no early data and
+        sends no session ticket, so that no session resumes, and admits the session with device =
+        the secret's name. A client this handshake refuses sends no line and reports
         `<name> did not accept this secret.`. Secrets are made, rotated, revoked and listed only by
-        `secrets.*` over a trusted carrier; rotating or revoking closes the sessions admitted under
-        the old secret. A client never puts a secret's text on a command line.
+        `secrets.*` over a trusted carrier, and kept in `secrets.json`
+        (schemas/secrets.schema.json), which the daemon alone writes, and reads afresh for every
+        handshake; rotating or revoking closes the sessions admitted under the old secret, as
+        `secrets.rotate` and `secrets.revoke` state, and with each the carrier a connector spliced
+        it to. A client never puts a secret's text on a command line.
 
   messages:
+    Handshake:
+      name: handshake
+      title: Ingress handshake
+      summary: The first line on `ingress`, before the client's TLS-PSK a connector carries.
+      payload:
+        type: object
+        required: [hmz, carrier]
+        additionalProperties: false
+        properties:
+          hmz:
+            const: ingress/1
+          carrier:
+            type: string
+            maxLength: 32
+            pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+            description: |
+              The kind of carrier the client came over, `tcp` or `p2p` from the network
+              connector: written to the daemon's log, and granting nothing.
     Call:
       name: call
       title: JSON-RPC call
@@ -228,13 +317,14 @@ components:
       description: |
         The first call of a session is `session.hello` (otherwise -32600 `A client says
         session.hello first.`; a second one -32600 `This session has already said hello.`). It
-        takes `protocol` (SemVer; the protocol this document defines is 4.0.0) and
-        `client {name, kind}`. The daemon admits the same major version with a minor version no
-        greater than its own, and refuses every other with 426, `data {protocol}`, the message
-        being `` held for frontends by a newer Humanize; `hmz` of it reads it `` for an older
-        client and `the runs on this machine are held by an older Humanize (pid <pid>); stop it
-        with that version` for a newer one; a refused client calls nothing more on the session and
-        starts no daemon beside the one that refused.
+        takes `protocol` (SemVer; the protocol this document defines is 4.9.0),
+        `client {name, kind}` and, optionally, `newest` (see openrpc.json). The daemon admits
+        the same major version with a minor version no greater than its own, and refuses every
+        other with 426, `data {protocol}`, the message being `` held for frontends by a newer
+        Humanize; `hmz` of it reads it `` for an older client and `the runs on this machine are
+        held by an older Humanize (pid <pid>); stop it with that version` for a newer one; a
+        refused client calls nothing more on the session and starts no daemon beside the one
+        that refused.
       payload:
         type: object
         required: [jsonrpc, id, method]

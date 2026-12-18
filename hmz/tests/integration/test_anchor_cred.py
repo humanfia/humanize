@@ -1,15 +1,15 @@
 """Running an agent with its credentials pointed elsewhere, as far as that goes without ptrace.
 
-`coganchor internal cred` is spawned as `redirect.command` renders it. Answering the paths is a
-ptrace supervisor's, which is a system test's to check; what is checked here is the line,
-the refusal of a machine that cannot supervise, the arguments the command takes, and -- where
-this machine can supervise -- what of a turn's processes outlives it.
+A turn `redirect.command` renders runs as a plain turn of this machine's cog, which answers its
+cred (`coganchor cog --plain --map ...` holds one the same way). Answering the paths is a ptrace
+supervisor's, which is a system test's to check; what is checked here is the line, the refusal
+of a machine that cannot supervise, the arguments the cog takes, and -- where this machine can
+supervise -- that nothing of a turn's processes outlives it.
 """
 
 from __future__ import annotations
 
 import subprocess
-import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,10 +54,7 @@ def test_swaps_are_the_cred_the_turn_is_held_under() -> None:
     }
 
 
-@pytest.mark.skipif(
-    sys.platform == "linux" and redirect.supervises(),
-    reason="this machine can supervise, so the turn would run redirected",
-)
+@pytest.mark.usefixtures("unsupervised")
 def test_a_machine_that_cannot_supervise_refuses_the_turn_rather_than_run_it_unswapped(
     tmp_path: Path,
 ) -> None:
@@ -70,32 +67,29 @@ def test_a_machine_that_cannot_supervise_refuses_the_turn_rather_than_run_it_uns
     said = _run(line)
 
     assert said.returncode != 0
-    assert "hmz internal cred" in said.stderr
+    assert "nothing could supervise it" in said.stderr
     assert not marker.exists()
 
 
 @pytest.mark.parametrize(
     "argv",
     [
-        ["--", "true"],
         ["--map=relative=/abs", "--", "true"],
         ["--map=/abs/only", "--", "true"],
+        ["--redirect=/abs=relative", "--", "true"],
         ["--map=/a=/b"],
     ],
 )
-def test_a_cred_line_that_names_nothing_usable_is_a_usage_error(
+def test_a_plain_cog_line_that_names_nothing_usable_is_a_usage_error(
     argv: list[str],
 ) -> None:
-    said = _run([str(binary.here()), "internal", "cred", *argv])
+    said = _run([str(binary.here()), "cog", "--plain", *argv])
 
     assert said.returncode == 2
-    assert "usage: hmz internal cred" in said.stderr
+    assert "Usage" in said.stderr or "usage" in said.stderr
 
 
-supervised = pytest.mark.skipif(
-    not (sys.platform == "linux" and redirect.supervises()),
-    reason="this machine cannot supervise a turn",
-)
+supervised = pytest.mark.usefixtures("supervised")
 
 
 def _line(tmp_path: Path, script: str) -> list[str]:
@@ -103,6 +97,24 @@ def _line(tmp_path: Path, script: str) -> list[str]:
         [(str(tmp_path / "theirs.json"), str(tmp_path / "mine.json"))],
         ["/bin/sh", "-c", script],
     )
+
+
+@supervised
+def test_spawnable_preserves_the_working_directory_without_importing_from_it(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "hmz.py").touch()
+    ran = subprocess.run(
+        launch.spawnable(_line(tmp_path, "pwd")),
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=PATIENCE,
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert Path(ran.stdout.strip()).samefile(tmp_path)
 
 
 def _running(pid: int) -> bool:
@@ -128,7 +140,7 @@ def _detaching(marker: Path) -> str:
 
 
 @supervised
-def test_a_job_the_turn_left_running_on_its_own_outlives_it_and_still_opens_files(
+def test_a_job_the_turn_left_running_on_its_own_ends_with_it(
     tmp_path: Path,
 ) -> None:
     marker = tmp_path / "done"
@@ -138,8 +150,9 @@ def test_a_job_the_turn_left_running_on_its_own_outlives_it_and_still_opens_file
 
     assert said.returncode == 0, said.stderr
     assert time.monotonic() - began < 2, "the turn waited on the job it left"
+    # A supervised process does not outlive its supervisor: the cog takes it as it ends.
+    time.sleep(3)
     assert not marker.exists()
-    assert _until(lambda: marker.exists() and marker.read_text() == "ok\n")
 
 
 @supervised
@@ -160,12 +173,12 @@ def test_the_program_is_the_turns_own_child_as_it_would_be_unsupervised(
     tmp_path: Path,
 ) -> None:
     parent = tmp_path / "parent"
-    # `coganchor internal cred` itself, as the controller runs it under a turn's cred.
+    # The plain cog itself, as the controller runs it under a turn's cred.
     turn = subprocess.Popen(
         [
             str(binary.here()),
-            "internal",
-            "cred",
+            "cog",
+            "--plain",
             f"--map={tmp_path / 'theirs.json'}={tmp_path / 'mine.json'}",
             "--",
             "/bin/sh",
@@ -181,7 +194,7 @@ def test_the_program_is_the_turns_own_child_as_it_would_be_unsupervised(
 
 
 @supervised
-def test_a_turn_that_is_killed_takes_its_program_but_not_what_left_it(
+def test_a_turn_that_is_killed_takes_its_program_and_what_left_it(
     tmp_path: Path,
 ) -> None:
     marker, pidfile = tmp_path / "done", tmp_path / "pid"
@@ -199,4 +212,5 @@ def test_a_turn_that_is_killed_takes_its_program_but_not_what_left_it(
 
     pid = int(pidfile.read_text())
     assert _until(lambda: not _running(pid))
-    assert _until(lambda: marker.exists() and marker.read_text() == "ok\n")
+    time.sleep(3)
+    assert not marker.exists()

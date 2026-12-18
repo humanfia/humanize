@@ -80,9 +80,10 @@ def _own(command: Command) -> list[str]:
 def _typed(line: str) -> list[list[str]]:
     """Each `hmz` line an example runs: a pipeline is cut where the shell takes over.
 
-    An example may feed `hmz` from another program, `hmz` into one, or one `hmz` into
-    another's line with `$(...)`; what is held to the command's parser is every part of it
-    that begins with `hmz`, with `1` standing where a substitution would write its answer.
+    An example may feed `hmz` from another program, `hmz` into one, run `hmz` on another
+    machine with `ssh HOST`, or one `hmz` into another's line with `$(...)`; what is held to
+    the command's parser is every part of it that begins with `hmz`, or with `ssh HOST hmz`,
+    with `1` standing where a substitution would write its answer.
     """
     lines = [line]
     while (found := _SUBSTITUTED.search(lines[0])) is not None:
@@ -98,11 +99,15 @@ def _typed(line: str) -> list[list[str]]:
                 parts.append([])
             else:
                 parts[-1].append(word)
-    return [part for part in parts if part[:1] == ["hmz"]]
+    return [
+        part[2:] if part[:1] == ["ssh"] else part
+        for part in parts
+        if part[:1] == ["hmz"] or (part[:1] == ["ssh"] and part[2:3] == ["hmz"])
+    ]
 
 
 def test_there_are_commands_to_ask_this_of() -> None:
-    assert "daemons list" in LEAVES
+    assert "remote list" in LEAVES
     assert "help" in LEAVES
 
 
@@ -140,7 +145,7 @@ def test_an_example_is_a_line_its_own_parser_takes(name: str) -> None:
             named, found, rest = tree.named(words[1:])
             own += named == path
             if found.passes is not None:
-                continue  # a command that reads its own line, as `hmz exec` does
+                continue  # a command that reads its own line, as `hmz run` does
             try:
                 tree.parser(named, found).parse_args(rest)
             except SystemExit:
@@ -172,11 +177,13 @@ def test_a_command_to_see_is_a_command_there_is(name: str) -> None:
 def test_a_daemon_method_is_one_the_daemon_serves(name: str) -> None:
     _, command = EVERY[name]
     kept = json.loads((ROOT / "prot/daemon/openrpc.json").read_text(encoding="utf-8"))
-    methods = {one["name"] for one in kept["methods"]}
+    methods = {one["name"]: one["x-hmz-writes"] for one in kept["methods"]}
 
-    assert set(command.methods) <= methods
+    assert set(command.methods) <= set(methods)
     if command.local:
-        assert not command.methods, "a command that asks no daemon calls no method"
+        assert not any(methods[one] for one in command.methods), (
+            "a command that asks no daemon to do anything calls no method that writes"
+        )
 
 
 @pytest.mark.parametrize("name", LEAVES)
@@ -255,14 +262,14 @@ def _completed(script: str, *line: str) -> list[str]:
 def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     script = completions.script("bash")
 
-    assert _completed(script, "hmz", "daemons") == ["daemons"]
-    assert _completed(script, "hmz", "daemons", "") == ["list", "add", "remove", "show"]
-    assert _completed(script, "hmz", "runtimes", "set", "--s") == ["--set"]
-    # The value of an option is not a command: what follows it is still under `set`.
-    assert _completed(script, "hmz", "runtimes", "set", "--set", "a=1", "--r") == [
-        "--replace"
-    ]
-    assert _completed(script, "hmz", "help", "daemons", "re") == ["remove"]
+    assert _completed(script, "hmz", "remote") == ["remote"]
+    assert _completed(script, "hmz", "remote", "") == ["list", "add", "rm", "show"]
+    assert _completed(script, "hmz", "runtime", "discover", "--s") == ["--source"]
+    # The value of an option is not a command: what follows it is still under `import`.
+    assert _completed(
+        script, "hmz", "runtime", "import", "ssh", "--source", "cfg", "--u"
+    ) == ["--update"]
+    assert _completed(script, "hmz", "help", "remote", "r") == ["rm"]
     assert _completed(script, "hmz", "help", "completions", "") == [
         "bash",
         "zsh",

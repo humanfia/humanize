@@ -44,6 +44,7 @@ fn build(config: &Value, platform: &str) -> Router {
         local_paths: strings(&config["local_paths"]),
         local_programs: strings(&config["local_programs"]),
         redirects: pairs(&config["redirects"]),
+        maps: Vec::new(),
     });
     router.learn_platform(platform);
     router

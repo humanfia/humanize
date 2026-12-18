@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,11 +14,20 @@ from hmz.rpc import RpcError
 
 @dataclass(frozen=True)
 class _Runtime:
-    backend: str
+    driver: str
     name: str
+    config: dict[str, Any] = field(default_factory=dict[str, Any])
+    workdir: str = ""
+    fallback: tuple[str, ...] = ()
 
     def held(self) -> dict[str, Any]:
-        return {"backend": self.backend, "name": self.name}
+        return {
+            "driver": self.driver,
+            "name": self.name,
+            "config": self.config,
+            "workdir": self.workdir,
+            "fallback": list(self.fallback),
+        }
 
 
 @dataclass(frozen=True)
@@ -27,46 +36,69 @@ class _Host:
     host: str
 
 
+@dataclass(frozen=True)
+class _Described:
+    id: str
+    env_mixins: tuple[str, ...] = ("cpu",)
+    schema: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class _Found:
+    name: str
+    config: dict[str, Any]
+    saved: bool
+
+
 class _Runtimes:
+    """Runtimes whose drivers take only `port`, a number, in a config."""
+
     def __init__(self, *, readable: bool = True) -> None:
         self.held: dict[tuple[str, str], _Runtime] = {}
         self.readable = readable
+        self.config: str | None = None
 
-    def new(self, backend: str, name: str, **fields: Any) -> _Runtime:
-        if fields:
-            raise ValueError(f"{backend} has no field {', '.join(fields)}")
-        return _Runtime(backend, name)
+    def new(
+        self,
+        driver: str,
+        name: str,
+        config: dict[str, Any],
+        *,
+        workdir: str = "",
+        fallback: list[str] | tuple[str, ...] = (),
+    ) -> _Runtime:
+        if unknown := sorted(set(config) - {"port"}):
+            raise ValueError(f"{driver} has no field {', '.join(unknown)}")
+        return _Runtime(driver, name, dict(config), workdir, tuple(fallback))
 
     def add(self, one: _Runtime) -> None:
-        if (one.backend, one.name) in self.held:
-            raise ValueError(f"There is a {one.backend} runtime called {one.name}.")
-        self.held[one.backend, one.name] = one
+        if (one.driver, one.name) in self.held:
+            raise ValueError(f"There is a {one.driver} runtime called {one.name}.")
+        self.held[one.driver, one.name] = one
 
     def write(self, one: _Runtime) -> None:
-        self.held[one.backend, one.name] = one
+        self.held[one.driver, one.name] = one
 
-    def find(self, backend: str, name: str) -> _Runtime | None:
-        return self.held.get((backend, name))
+    def find(self, driver: str, name: str) -> _Runtime | None:
+        return self.held.get((driver, name))
 
-    def remove(self, backend: str, name: str) -> None:
-        del self.held[backend, name]
+    def remove(self, driver: str, name: str) -> None:
+        del self.held[driver, name]
 
-    def all(self, backend: str = "") -> list[_Runtime]:
-        return [one for one in self.held.values() if backend in {"", one.backend}]
+    def all(self, driver: str = "") -> list[_Runtime]:
+        return [one for one in self.held.values() if driver in {"", one.driver}]
+
+    def drivers(self) -> list[_Described]:
+        return [_Described("docker", ("cpu", "gpu"), {"type": "object"})]
 
     def check(self, one: _Runtime) -> _Host:
         return _Host(one.name, "reached")
 
-    def hosts(self) -> list[_Host]:
+    def discover(self, driver: str, source: str | None = None) -> list[_Found]:
         if not self.readable:
             raise OSError("no such file")
-        return [_Host("gpu", "gpu.lab"), _Host("cpu", "cpu.lab")]
-
-    def import_ssh(self, names: list[str], *, update: bool) -> None:
-        for name in names:
-            if name not in {"gpu", "cpu"}:
-                raise ValueError(f"There is no Host {name}.")
-            self.held["ssh", name] = _Runtime("ssh", name)
+        self.config = source
+        return [_Found("gpu", {"alias": "gpu"}, saved=("ssh", "gpu") in self.held)]
 
 
 def _hmz(**kw: Any) -> Any:
@@ -83,21 +115,45 @@ def _refused(code: int, call: Any, *args: Any, **kw: Any) -> str:
 def test_a_runtime_is_written_checked_and_removed() -> None:
     hmz = _hmz()
 
-    said = runtimes.write(hmz, "ssh", "gpu", {})
-    assert said["runtimes"] == [{"backend": "ssh", "name": "gpu"}]
-    assert "slurm" in said["blanks"]
-    _refused(400, runtimes.write, hmz, "ssh", "gpu", {})
-    assert runtimes.write(hmz, "ssh", "gpu", {}, replace=True)["runtimes"]
+    said = runtimes.write(
+        hmz, "ssh", "gpu", {"port": 22}, workdir="/srv", fallback=["docker:box"]
+    )
+    assert said["runtimes"] == [
+        {
+            "driver": "ssh",
+            "name": "gpu",
+            "config": {"port": 22},
+            "workdir": "/srv",
+            "fallback": ["docker:box"],
+        }
+    ]
+    assert "blanks" not in said
+    _refused(409, runtimes.write, hmz, "ssh", "gpu", {})
+    assert runtimes.write(hmz, "ssh", "gpu", None, replace=True)["runtimes"]
+    assert hmz.runtimes.held["ssh", "gpu"].config == {}
     assert runtimes.check(hmz, "ssh", "gpu") == {"alias": "gpu", "host": "reached"}
     assert runtimes.remove(hmz, "ssh", "gpu")["runtimes"] == []
     _refused(404, runtimes.check, hmz, "ssh", "gpu")
     _refused(404, runtimes.remove, hmz, "ssh", "gpu")
 
 
+def test_a_runtime_given_whole_is_checked_and_written_nowhere() -> None:
+    hmz = _hmz()
+
+    assert runtimes.check(hmz, "ssh", "new", {}) == {"alias": "new", "host": "reached"}
+    assert runtimes.check(hmz, "ssh", "new", {"port": 1}, workdir="/x") == {
+        "alias": "new",
+        "host": "reached",
+    }
+    assert hmz.runtimes.held == {}
+    _refused(400, runtimes.check, hmz, "ssh", "new", {"nope": 1})
+
+
 def test_the_daemons_own_machine_is_always_listed_and_never_a_runtime() -> None:
     hmz = _hmz()
 
     said = runtimes.listed(hmz)
+    assert set(said) == {"local", "runtimes"}
     assert said["runtimes"] == []
     assert set(said["local"]) == {"host", "system", "machine", "cpus", "memory"}
     assert said["local"]["host"]
@@ -107,22 +163,64 @@ def test_the_daemons_own_machine_is_always_listed_and_never_a_runtime() -> None:
     _refused(404, runtimes.remove, hmz, "local", said["local"]["host"])
 
 
-def test_what_writing_a_runtime_is_refused() -> None:
-    assert _refused(400, runtimes.write, _hmz(), "ssh", "gpu", {"name": "x"}) == (
-        "Say name beside fields, not among them."
+@pytest.mark.parametrize(
+    ("config", "workdir", "fallback", "says"),
+    [
+        ([], "", [], "Say config as an object."),
+        ({}, 1, [], "Say workdir as text."),
+        ({}, "", "docker:box", "Say fallback as a list of <driver>:<name>."),
+        ({}, "", [1], "Say fallback as a list of <driver>:<name>."),
+        ({"nope": 1}, "", [], "ssh has no field nope"),
+    ],
+)
+def test_what_writing_a_runtime_is_refused(
+    config: Any, workdir: Any, fallback: Any, says: str
+) -> None:
+    assert (
+        _refused(
+            400,
+            runtimes.write,
+            _hmz(),
+            "ssh",
+            "gpu",
+            config,
+            workdir=workdir,
+            fallback=fallback,
+        )
+        == says
     )
-    _refused(400, runtimes.write, _hmz(), "ssh", "gpu", {"nope": 1})
 
 
-def test_hosts_are_brought_in_by_name_and_said_saved() -> None:
+def test_every_driver_is_described_with_its_schema() -> None:
+    said = runtimes.drivers(_hmz())
+
+    assert said == {
+        "env_drivers": [
+            {"id": "docker", "env_mixins": ["cpu", "gpu"], "schema": {"type": "object"}}
+        ]
+    }
+
+
+def test_what_a_driver_finds_is_said_and_whether_it_is_saved() -> None:
     hmz = _hmz()
 
-    runtimes.imports(hmz, ["gpu"])
+    assert runtimes.discover(hmz, "ssh", "/etc/ssh/other") == {
+        "found": [{"name": "gpu", "config": {"alias": "gpu"}, "saved": False}]
+    }
+    assert hmz.runtimes.config == "/etc/ssh/other"
+    runtimes.write(hmz, "ssh", "gpu", {})
+    assert runtimes.discover(hmz, "ssh")["found"][0]["saved"] is True
+    assert "could not look" in _refused(
+        503, runtimes.discover, _hmz(readable=False), "ssh"
+    )
 
-    assert [(one["alias"], one["saved"]) for one in runtimes.hosts(hmz)["hosts"]] == [
-        ("gpu", True),
-        ("cpu", False),
-    ]
-    _refused(400, runtimes.imports, hmz, [])
-    _refused(400, runtimes.imports, hmz, ["nowhere"])
-    assert "could not be read" in _refused(503, runtimes.hosts, _hmz(readable=False))
+
+def test_every_method_is_served() -> None:
+    assert set(runtimes.METHODS) == {
+        "runtimes.list",
+        "runtimes.drivers",
+        "runtimes.set",
+        "runtimes.remove",
+        "runtimes.check",
+        "runtimes.discover",
+    }

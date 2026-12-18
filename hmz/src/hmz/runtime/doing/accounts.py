@@ -15,18 +15,14 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.coganchor.backends import Model, Way
-    from hmz.coganchor.providers import Provider
+    from hmz.coganchor.harnessed import Accounting
+    from hmz.model.accounts import Model, Provider, Way
 
 __all__ = ["Accounts"]
 
 
 class Accounts:
     """Every account there is, how a backend is signed into, and what one of them runs."""
-
-    #: The heading the ways in through the local LiteLLM gateway are listed under, wherever
-    #: they are listed.
-    GATEWAY = "LiteLLM"
 
     def all(self, cli: str = "") -> list[Provider]:
         """Every account somebody made, or one backend's.
@@ -41,36 +37,22 @@ class Accounts:
 
         return providers.providers(cli)
 
-    def ways(self, cli: str) -> tuple[Way, ...]:
-        """How one backend can be signed into, in the order it offers them."""
+    def accounting(self, cli: str) -> Accounting:
+        """How accounts of one backend are made, as its harness driver says."""
         from hmz.coganchor import providers
 
-        return providers.ways(cli)
+        return providers.accounting(cli)
 
-    def wants(self, cli: str) -> str:
-        """What this Python wants before a backend has its ways in through a local gateway.
-
-        A backend that can be spoken to through the LiteLLM gateway is offered every way
-        litellm has in only while the `[litellm]` extra is installed whole. Without it those
-        ways are not offered, and this is the line that adds them -- so that somebody is told
-        they are there rather than never finding out.
+    def ways(self, cli: str, said: Accounting | None = None) -> tuple[Way, ...]:
+        """How one backend can be signed into, in the order it offers them.
 
         Args:
           cli: The backend, by any name it answers to.
-
-        Returns:
-          The line that installs the extra, or "" for a backend that already has those ways
-          in or never would.
+          said: What :meth:`accounting` says of it, where that was asked already.
         """
-        from hmz.coganchor import backends
-        from hmz.coganchor.gateway import gatewayable
+        from hmz.coganchor import providers
 
-        from .installed import adding
-
-        profile = backends.named(cli)
-        if profile is None or not backends.routed(profile) or gatewayable():
-            return ""
-        return adding("litellm")
+        return providers.ways(cli, said)
 
     def way(self, cli: str, name: str) -> Way | None:
         """The way in one backend offers under a name, or None for one it does not."""
@@ -181,29 +163,6 @@ class Accounts:
 
         return login.make(cli, name, way, answers)
 
-    def sign_in(
-        self, provider: Provider, way: Way, answers: Mapping[str, str] | None = None
-    ) -> int:
-        """Runs a backend's own way in, under this account's paths.
-
-        Args:
-          provider: The account, which must already have been made.
-          way: The way in, whose own command is what runs.
-          answers: What was answered, for a command that takes one on its standard input.
-
-        Returns:
-          What the backend's own command exited with, which is zero for a sign-in that worked.
-        """
-        from hmz.coganchor.providers import login
-
-        return login.sign_in(provider, way, answers)
-
-    def asks(self, way: Way, given: Mapping[str, str]) -> list[str]:
-        """What a way in still has to be told before it can be used."""
-        from hmz.coganchor.providers import login
-
-        return login.asked(way, given)
-
     def serves(self, one: Provider) -> tuple[str, ...]:
         """The other backends this account's credentials could run, in the order they are listed."""
         from hmz.coganchor import providers
@@ -248,12 +207,6 @@ class Accounts:
 
         return providers.remove(cli, name)
 
-    def env(self, said: str) -> dict[str, str]:
-        """Reads `NAME=VALUE` lines into what a turn under an account is run with."""
-        from hmz.coganchor import providers
-
-        return providers.env_of(said)
-
     def environ(self, provider: Provider | None) -> dict[str, str]:
         """What a turn under this account is run with, and nothing for no account at all."""
         from hmz.coganchor import providers
@@ -285,7 +238,7 @@ class Accounts:
         """Whether what one backend said it runs as one account is too old to go on offering.
 
         True for one never asked, and for one asked longer ago than
-        :data:`hmz.coganchor.models.STALE`: what to ask again, unprompted, where asking is
+        :data:`hmz.model.accounts.STALE`: what to ask again, unprompted, where asking is
         cheap to wait for.
         """
         from hmz.coganchor import models

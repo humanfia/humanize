@@ -13,11 +13,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from hmz.coganchor import launch
-from hmz.coganchor.agents import ClaudeCodeAgent, ClaudeCodeAgentConfig
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.backends import named
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.tailing import EVERY, Tail, road
+from hmz.harnessdrivers.builtin.claude.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.runtime.epic import Epic, logs, sessions, where
 from tests.homes import setting
 from tests.integration.doubles_anchor import fakes

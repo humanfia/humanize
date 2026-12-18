@@ -125,6 +125,5 @@
    "where": "one short sentence with a full stop beside the field that picks a flow",
    "text": "Pick a flow first."
   }
- ],
- "model": "gcp/google/gemini-4-argon"
+ ]
 }

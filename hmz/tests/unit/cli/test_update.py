@@ -5,6 +5,7 @@ The releases, the daemon, the installed metadata and every installer run are sta
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import shutil
 import subprocess
@@ -17,10 +18,9 @@ import pytest
 
 import hmz.cli.output
 import hmz.cli.update
-import hmz.coganchor
+import hmz.sdk.client
 import hmz.where
 from hmz.cli import main
-from hmz.coganchor import releases
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,6 +34,16 @@ _REQUIRES = [
     "websockets>=15 ; extra == 'kimi'",
     "litellm>=1 ; extra == 'litellm'",
 ]
+
+
+def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
+    """The installed metadata saying this is hmz `number`, and anything else as it is."""
+    real = importlib.metadata.version
+
+    def version(name: str) -> str:
+        return number if name == "hmz" else real(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
 
 
 def _extras(_: str) -> list[str]:
@@ -76,15 +86,26 @@ class _World:
         self.exits = 0
         self.daemon: dict[str, Any] = {}
         self.listening = True
+        self.newer: str | OSError = "0.3.0"
+        self.asked: list[tuple[str, bool]] = []
         monkeypatch.setattr(sys, "prefix", str(prefix))
-        monkeypatch.setattr(hmz.coganchor, "__version__", "0.2.0", raising=False)
-        monkeypatch.setattr(releases, "fetch", lambda: "0.3.0")
+        _released(monkeypatch, "0.2.0")
+        monkeypatch.setattr(hmz.sdk.client.Client, "local", self.local)
         monkeypatch.setattr(hmz.where, "at", lambda: prefix / "daemon")
         monkeypatch.setattr(hmz.where, "held", self._held)
         monkeypatch.setattr(hmz.where, "connects", self._connects)
         monkeypatch.setattr(hmz.cli.update, "distribution", self._distribution)
         monkeypatch.setattr(subprocess, "run", self._run)
         monkeypatch.setattr(shutil, "which", _on_path)
+
+    def local(self, *, kind: str, newest: bool = False) -> Any:
+        """This machine's daemon, saying hello with the newest release it learned."""
+        self.asked.append((kind, newest))
+        if isinstance(self.newer, OSError):
+            raise self.newer
+        client = mock.MagicMock(newer=self.newer)
+        client.__enter__.return_value = client
+        return client
 
     def _held(self, _: object) -> dict[str, Any]:
         return self.daemon
@@ -104,7 +125,7 @@ class _World:
         raise PackageNotFoundError(name)
 
     def _run(self, line: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        if line[0] == sys.executable and line[1] == "-c":
+        if line[0] == sys.executable and line[1] == "-Pc":
             return subprocess.CompletedProcess(line, 0, f"{self.after}\n", "")
         self.ran.append(line)
         return subprocess.CompletedProcess(line, self.exits)
@@ -138,7 +159,7 @@ def test_an_environment_is_upgraded_with_the_extras_it_has(
     monkeypatch.setattr(importlib.util, "find_spec", _pip)
     assert main(["update"]) == 0
     assert world.ran == [
-        [sys.executable, "-m", "pip", "install", "--upgrade", "hmz[kimi]"]
+        [sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz[kimi]"]
     ]
 
 
@@ -170,7 +191,7 @@ def test_the_newest_release_is_left_alone(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     (tmp_path / "uv-receipt.toml").touch()
-    monkeypatch.setattr(hmz.coganchor, "__version__", "0.3.0", raising=False)
+    _released(monkeypatch, "0.3.0")
     assert main(["update"]) == 0
     assert world.ran == []
     assert capsys.readouterr().out == "hmz 0.3.0 is the newest release\n"
@@ -237,17 +258,36 @@ def test_an_installer_not_on_path_is_said(
     assert "uv installed hmz but is not on PATH" in capsys.readouterr().err
 
 
-def test_pypi_unreachable_is_said(
-    world: _World,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_the_newest_release_is_the_one_the_daemon_says(
+    world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (tmp_path / "uv-receipt.toml").touch()
-    monkeypatch.setattr(releases, "fetch", lambda: None)
+    assert main(["update"]) == 0
+    # Learned first where the daemon never did, which no other client waits on.
+    assert world.asked == [("cli", True)]
+    assert "Updated hmz to 0.3.0" in capsys.readouterr().out
+
+
+def test_a_daemon_that_knows_of_nothing_newer_changes_nothing(
+    world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "uv-receipt.toml").touch()
+    world.newer = ""
+    assert main(["update"]) == 0
+    assert world.ran == []
+    assert capsys.readouterr().out == "hmz 0.2.0 is the newest release\n"
+
+
+def test_a_daemon_unreachable_is_said(
+    world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "uv-receipt.toml").touch()
+    world.newer = ConnectionRefusedError("no daemon")
     assert main(["update"]) == 1
     assert world.ran == []
-    assert "PyPI could not be asked" in capsys.readouterr().err
+    assert capsys.readouterr().err == (
+        "hmz update: the daemon could not be asked for the newest release: no daemon\n"
+    )
 
 
 def test_an_installer_failing_is_said(
@@ -297,7 +337,7 @@ def test_help_takes_nothing_else(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.startswith("usage: hmz update")
 
 
-def test_a_spinner_says_pypi_is_being_asked_until_it_answers(
+def test_a_spinner_says_the_daemon_is_being_asked_until_it_answers(
     world: _World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "uv-receipt.toml").touch()
@@ -308,8 +348,15 @@ def test_a_spinner_says_pypi_is_being_asked_until_it_answers(
 
     seen: list[list[str]] = []
     monkeypatch.setattr(hmz.cli.output.Out, "spins", spins)
-    monkeypatch.setattr(releases, "fetch", lambda: seen.append(shown[:]) or "0.2.0")
+    asks = world.local
+    world.newer = ""
+
+    def local(*, kind: str, newest: bool = False) -> Any:
+        seen.append(shown[:])
+        return asks(kind=kind, newest=newest)
+
+    monkeypatch.setattr(hmz.sdk.client.Client, "local", local)
 
     assert main(["update"]) == 0
-    assert seen == [["asking PyPI for the newest release"]]
+    assert seen == [["asking the daemon for the newest release"]]
     assert shown[-1] == ""

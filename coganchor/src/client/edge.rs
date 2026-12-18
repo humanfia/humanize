@@ -27,7 +27,8 @@ pub trait Carrier: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Carrier for T {}
 
-/// The authority every request on an edge names: the carrier, not a host, says where it goes.
+/// The authority a request on an edge names where it is of no scope: the carrier, not a host,
+/// says where it goes. A request of a scope names the scope instead ([`Edge::scoped`]).
 pub(crate) const ORIGIN: &str = "http://node";
 
 /// The sending half of the edge's HTTP/2 connection, as the service tonic's clients call.
@@ -109,6 +110,23 @@ impl Edge {
     /// The connection, for the S3 client sharing it.
     pub fn h2(&self) -> &H2 {
         &self.h2
+    }
+
+    /// The scheme and authority every request of this edge names.
+    pub fn origin(&self) -> &http::Uri {
+        &self.origin
+    }
+
+    /// The same connection, every request on it naming `scope` as its authority: what one
+    /// turn of many sharing the edge calls over, served from that scope's exports alone.
+    pub fn scoped(&self, scope: &str) -> Edge {
+        let origin = format!("http://{scope}")
+            .parse()
+            .unwrap_or_else(|_| http::Uri::from_static(ORIGIN));
+        Edge {
+            h2: self.h2.clone(),
+            origin,
+        }
     }
 
     pub fn node(&self) -> NodeClient<H2> {

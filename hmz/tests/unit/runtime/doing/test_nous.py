@@ -1,4 +1,4 @@
-"""Every nous, as one object: each question handed to the file."""
+"""Every nous, as one object: each question handed to the file, or to a nous's shapes."""
 
 from __future__ import annotations
 
@@ -7,10 +7,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import nous
+from hmz.model import nous as model
 from hmz.runtime import NousBook
 
 if TYPE_CHECKING:
     from tests.unit.runtime.doubles_u12 import Stands
+
+
+#: What the book hands to the shapes of a nous rather than to the file.
+_MODEL = frozenset({"named", "spec", "graph_of", "shown"})
 
 
 @pytest.mark.parametrize(
@@ -47,7 +52,7 @@ def test_each_question_is_answered_by_the_file(
     forwarded: tuple[Any, ...],
     stand: Stands,
 ) -> None:
-    asked = stand(nous, name)
+    asked = stand(model if name in _MODEL else nous, name)
 
     said = getattr(NousBook(), method)(*args)
 
@@ -57,19 +62,19 @@ def test_each_question_is_answered_by_the_file(
 
 def test_write_puts_a_whole_nous(stand: Stands) -> None:
     put = stand(nous, "put")
-    stand(nous, "graph_of")
+    stand(model, "graph_of")
 
     NousBook().write("smart", tries=2, graph=["a/b"])
 
     (made,), _ = put.calls[0]
-    assert (made.name, made.tries, made.policy) == ("smart", 2, nous.DEFAULT)
+    assert (made.name, made.tries, made.policy) == ("smart", 2, model.DEFAULT)
 
 
 def test_the_waits_are_the_files_own(monkeypatch: pytest.MonkeyPatch) -> None:
     policies = (object(), object())
-    monkeypatch.setattr(nous, "DEFAULT", "u12-default")
-    monkeypatch.setattr(nous, "POLICIES", policies)
+    monkeypatch.setattr(model, "DEFAULT", "u12-default")
+    monkeypatch.setattr(model, "POLICIES", policies)
 
     assert NousBook().default == "u12-default"
     assert NousBook().policies() is policies
-    assert NousBook().faults()[-1] == nous.ANY
+    assert NousBook().faults()[-1] == model.ANY

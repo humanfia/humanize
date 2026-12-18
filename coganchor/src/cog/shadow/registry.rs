@@ -12,77 +12,28 @@ use std::io::{self, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::ledger::python_json;
-use super::{from_path, normpath};
+use super::{Root, from_path, normpath};
 use crate::proto::json::{self, to_os};
 
 /// Where mirrors are recorded when nothing says otherwise: Humanize's own state, under
 /// `$XDG_STATE_HOME` where that is an absolute path and here where it is not.
 pub const REGISTRY_DIR: &str = "~/.local/state/hmz/shadows";
 
-/// Where releases up to 0.3.0 recorded them, under the cache: moved to the registry the first time
-/// it is asked for (see [`settle`]).
-pub const FORMERLY: &str = "~/.cache/humanize/shadows";
-
 /// The words a mirror that cannot be kept is refused with
 /// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
-/// The registry directory: `$XDG_STATE_HOME/hmz/shadows`, else [`REGISTRY_DIR`], `~`
-/// expanded; a registry kept at [`FORMERLY`] is moved there.
+/// The registry directory: `$XDG_STATE_HOME/hmz/shadows`, else [`REGISTRY_DIR`], `~` expanded.
 pub(super) fn registry_dir() -> PathBuf {
-    // A relative value is ignored, as the XDG specification has it.
-    let at = match std::env::var_os("XDG_STATE_HOME").filter(|said| Path::new(said).is_absolute()) {
+    match std::env::var_os("XDG_STATE_HOME").filter(|said| Path::new(said).is_absolute()) {
         Some(state) => Path::new(&state).join("hmz/shadows"),
         None => expand_user(REGISTRY_DIR.as_ref()),
-    };
-    settle(&expand_user(FORMERLY.as_ref()), &at);
-    at
-}
-
-/// Moves a registry kept at `was` to `now`, once a process, where `now` is not there: one that
-/// is holds what this release has recorded since, and the two are never merged. A rename, and
-/// across devices a copy made beside `now` and renamed to it once it is whole, so that `now` is
-/// never seen half there; then the original removed. Never fails: a registry anything else
-/// refuses to move is left where it is, and a new one begun.
-pub(super) fn settle(was: &Path, now: &Path) {
-    static SETTLED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
-    {
-        let mut settled = SETTLED
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let pair = (was.to_path_buf(), now.to_path_buf());
-        if settled.contains(&pair) {
-            return;
-        }
-        settled.push(pair);
     }
-    if fs::symlink_metadata(now).is_ok() || fs::symlink_metadata(was).is_err() {
-        return;
-    }
-    if let Some(parent) = now.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    // Atomic, and refused where another process has meanwhile made `now` and put something in it.
-    match fs::rename(was, now) {
-        Err(why) if why.raw_os_error() == Some(libc::EXDEV) => {}
-        _ => return,
-    }
-    let name = now.file_name().unwrap_or_default().to_string_lossy();
-    let staged = now.with_file_name(format!(".{name}.{}", std::process::id()));
-    if crate::cog::homes::copytree(was, &staged)
-        .and_then(|()| fs::rename(&staged, now))
-        .is_err()
-    {
-        let _ = fs::remove_dir_all(&staged);
-        return;
-    }
-    let _ = fs::remove_dir_all(was);
 }
 
 /// The record of the mirror at `mirror` in `registry` (`_registry_entry`). The digest is of
@@ -98,7 +49,7 @@ pub(super) fn prepare_in(
     root: &Path,
     force: bool,
     target: &str,
-) -> io::Result<()> {
+) -> io::Result<Root> {
     let record = registry_entry(registry, root);
     let shown = root.display();
     let previous = recorded_target(&record);
@@ -123,29 +74,17 @@ pub(super) fn prepare_in(
         };
         io::Error::new(kind, format!("{UNMIRRORED} {shown}: {}", strerror(why)))
     };
-    match fs::metadata(root) {
-        Err(_) => fs::create_dir_all(root).map_err(|why| unkept(&why))?,
-        Ok(info) if !info.is_dir() => {
-            return Err(io::Error::new(
-                io::ErrorKind::NotADirectory,
-                format!("{UNMIRRORED} {shown}: shadow root is not a directory"),
-            ));
-        }
-        Ok(_) => {
-            if !force && previous.is_none() {
-                let mut listing = fs::read_dir(root).map_err(|why| unkept(&why))?;
-                if listing.next().is_some() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        format!(
-                            "{shown} already contains files and is not a Humanize mirror. \
-                             Humanize replaces this directory with the target's contents and \
-                             would delete them. Use an empty directory, or pass --force."
-                        ),
-                    ));
-                }
-            }
-        }
+    // Use the same root descriptor for validation and mirror operations.
+    let held = Root::open(root).map_err(|why| unkept(&why))?;
+    if !force && previous.is_none() && !held.is_empty().map_err(|why| unkept(&why))? {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "{shown} already contains files and is not a Humanize mirror. \
+                 Humanize replaces this directory with the target's contents and \
+                 would delete them. Use an empty directory, or pass --force."
+            ),
+        ));
     }
     if let Some(parent) = record.parent() {
         fs::create_dir_all(parent).map_err(|why| unkept(&why))?;
@@ -158,7 +97,8 @@ pub(super) fn prepare_in(
     );
     // Whole or not at all: a turn starting in this mirror reads it while another is writing
     // it, and half a record is none -- a mirror refused as somebody else's directory.
-    write_atomically(&record, said.as_bytes()).map_err(|why| unkept(&why))
+    write_atomically(&record, said.as_bytes()).map_err(|why| unkept(&why))?;
+    Ok(held)
 }
 
 /// The target the mirror was last used against, or `None` for one never recorded or whose

@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 
 from hmz.daemon.hosts import Hosted, Hosts, Subscription, swept
-from hmz.rpc import Closed, RpcError
+from hmz.rpc import Closed, RpcError, Unsent
 
 
 class _Session:
@@ -114,17 +114,21 @@ def test_a_hosts_message_goes_to_the_subscription_it_names() -> None:
 
 
 @pytest.mark.parametrize(
-    ("failure", "said"),
+    ("failure", "code", "data"),
     [
-        (Closed("gone"), "this host has closed"),
+        # Carried, and its link went before the answer: lost, and maybe done.
+        (Closed("gone"), 409, {"lost": True}),
+        # Closed before it was sent: refused, never carried out.
+        (Unsent("gone"), 409, None),
         (
             RpcError(-32603, "Something went wrong here: this host has closed"),
-            "this host has closed",
+            409,
+            None,
         ),
     ],
 )
-def test_a_host_that_cannot_attach_is_refused_409(
-    failure: Exception, said: str
+def test_a_host_that_cannot_attach_is_refused_409_or_its_answer_lost(
+    failure: Exception, code: int, data: dict[str, Any] | None
 ) -> None:
     hosted = _hosted(mock.Mock(call=mock.Mock(side_effect=failure)))
     sub, _ = _subscribed(hosted)
@@ -132,7 +136,8 @@ def test_a_host_that_cannot_attach_is_refused_409(
     with pytest.raises(RpcError) as refused:
         hosted.attach(sub, replay=True, since=None)
 
-    assert (refused.value.code, refused.value.message) == (409, said)
+    said = refused.value
+    assert (said.code, said.message, said.data) == (code, "this host has closed", data)
 
 
 def test_an_env_call_is_asked_down_the_link_as_it_was_said() -> None:
@@ -237,7 +242,7 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     def made_for_none(at: str | Path) -> bool:
         return Path(at).parent.name == "nofolder"
 
-    monkeypatch.setattr(where, "folderless", made_for_none)
+    monkeypatch.setattr(where, "owned_folderless", made_for_none)
     mine, made = tmp_path / "mine", tmp_path / "nofolder" / "tmp1"
     mine.mkdir()
     made.mkdir(parents=True)
@@ -259,3 +264,84 @@ def test_a_folderless_workspace_is_removed_once_nothing_is_left_of_it(
     assert not made.exists()
     # And one gone already is nothing to remove.
     swept(str(made), set())
+
+
+def _hello(**said: Any) -> dict[str, Any]:
+    return {
+        "workspace": "/w",
+        "slot": "",
+        "pid": 7,
+        "started": "t",
+        "protocol": "4.0.0",
+        **said,
+    }
+
+
+def test_a_runner_nobody_waits_for_is_held_as_it_says_hello(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    changed = mock.Mock()
+    hosts = Hosts(changed)
+    peer = mock.Mock(closed=False)
+
+    hosted = hosts.hello(peer, _hello())
+
+    assert hosts.get("/w", "") is hosted
+    assert hosted.peer is peer
+    assert hosted.listed == {"pid": 7, "workspace": "/w", "started": "t", "slot": ""}
+    assert hosted.keys["kind"] == "host"
+    assert hosted.record == where.hosted(tmp_path, "/w", "")
+    assert hosts.ever
+    changed.assert_called()
+
+
+def test_a_runner_that_found_the_record_held_is_started_again_once_it_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+    from hmz.daemon import hosts as hosting
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    record = where.hosted(tmp_path, "/w", "")
+    hosts = Hosts(mock.Mock())
+    came = mock.sentinel.host
+    holding = [False]
+    started: list[bool] = []
+
+    def detaches(*_: object) -> bool:
+        started.append(True)
+        if len(started) == 1:
+            # Another holds the record as this one comes up, and lets it go straight after.
+            return False
+        holding[0] = True
+        hosts._waiting[record].set_result(came)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        return True
+
+    monkeypatch.setattr(hosting, "_detaches", detaches)
+
+    def running(_record: Path) -> bool:
+        return holding[0]
+
+    monkeypatch.setattr(where, "running", running)
+
+    assert hosts._starts("/w", "") is came  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert len(started) == 2
+
+
+def test_a_second_runner_of_one_slot_is_refused_409(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hmz import where
+
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    hosts = Hosts(mock.Mock())
+    first = hosts.hello(mock.Mock(closed=False), _hello())
+
+    with pytest.raises(RpcError) as refused:
+        hosts.hello(mock.Mock(closed=False), _hello(pid=8))
+
+    assert refused.value.code == 409
+    assert hosts.get("/w", "") is first

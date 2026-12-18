@@ -207,7 +207,7 @@ def chosen() -> Path | None:
     Returns:
       Its path, or None where the setting is unset, empty or names nothing.
     """
-    from hmz.coganchor import settings
+    from hmz import settings
 
     said = settings.text(VARIABLE)
     if not said:
@@ -251,7 +251,7 @@ def translated(command: str, argv: list[str]) -> list[str]:
     """The `coganchor` line that runs one of its internal commands.
 
     Args:
-      command: `fence` or `cred`.
+      command: `fence`.
       argv: What follows the command's name.
 
     Returns:
@@ -260,6 +260,6 @@ def translated(command: str, argv: list[str]) -> list[str]:
     Raises:
       ValueError: For a command `coganchor` does not carry out.
     """
-    if command in ("fence", "cred"):
+    if command == "fence":
         return ["internal", command, *argv]
     raise ValueError(f"coganchor does not run `internal {command}`")

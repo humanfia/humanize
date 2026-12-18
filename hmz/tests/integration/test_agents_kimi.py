@@ -1,11 +1,10 @@
 """Kimi Code, driven through `KimiCodeCLIAgent` against a stand-in `kimi web` on PATH.
 
 The stand-in is the daemon a Kimi agent drives: it prints the line saying where it listens,
-then serves the session REST routes on the loopback -- sessions, profiles, prompts, the status
-a turn is polled on, the history it is read back from, and the questions a turn stops on. It
+then serves the session REST routes on the loopback -- sessions, profiles, prompts, the session
+a turn is polled on, the turns it is read back from, and the interactions a turn stops on. It
 serves no `/ws`, so the driver reads every turn by polling, as it does against a daemon whose
-notifications it cannot reach. Started pointed at an endpoint by `KIMI_MODEL_*`, it asks that
-for the answer -- a local LiteLLM gateway, run for real, in front of an `Endpoint`.
+notifications it cannot reach.
 """
 
 from __future__ import annotations
@@ -18,30 +17,22 @@ import psutil
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import providers
-from hmz.coganchor.agents import (
-    Failed,
+from hmz.coganchor.agents import Failed, Question, ReflectiveTool
+from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
-    Question,
-    ReflectiveTool,
 )
-from hmz.coganchor.gateway import gatewayable
-from hmz.coganchor.providers import Provider
-from tests.homes import rehome
 from tests.integration.doubles_agents import (
     CHATTING,
     MCP,
-    Endpoint,
     Standins,
     kinds,
-    serving,
     standins,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
+
 
 CONFIG = KimiCodeCLIAgentConfig(model="kimi-code/stand-in", effort="high")
 
@@ -56,9 +47,34 @@ ASKED = {}
 
 
 def question(session):
-    return {"question_id": "q-" + session, "questions": [{
-        "id": "which", "header": "Which", "question": "Which way?",
-        "options": [{"id": "o-l", "label": "left"}, {"id": "o-r", "label": "right"}]}]}
+    return {"interaction_id": "q-" + session, "agent_id": "main", "kind": "question",
+            "request": {"questions": [{
+                "id": "which", "header": "Which", "question": "Which way?",
+                "options": [{"id": "o-l", "label": "left"}, {"id": "o-r", "label": "right"}]}]}}
+
+
+def turns(session):
+    said = PROMPTS.get(session, [])
+    out = []
+    for n, text in enumerate(said):
+        last = n == len(said) - 1
+        items = [{"type": "user_message", "item_id": "u-%d" % n, "status": "ended",
+                  "text": text}]
+        if not (last and session in ASKED):
+            items += [
+                {"type": "reasoning", "item_id": "r-%d" % n, "status": "ended",
+                 "text": "thinking about " + text},
+                {"type": "tool_call", "item_id": "c-%d" % n, "status": "ended",
+                 "name": "Shell"},
+                {"type": "assistant_message", "item_id": "a-%d" % n, "status": "ended",
+                 "text": text}]
+        out.append({"turn_id": "t-%d" % n, "ordinal": n, "kind": "agent",
+                    "status": "running" if last and session in ASKED else "ended",
+                    "outcome": "completed",
+                    "usage": {"input_other": 30, "output": 10, "input_cache_read": 0,
+                              "input_cache_creation": 0},
+                    "items": items})
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -97,44 +113,39 @@ class Handler(BaseHTTPRequestHandler):
                 said = chatted(os.environ["KIMI_MODEL_BASE_URL"],
                                os.environ["KIMI_MODEL_API_KEY"],
                                os.environ["KIMI_MODEL_NAME"], said)
-            PROMPTS[session] = said
+            PROMPTS.setdefault(session, []).append(said)
             if said == "ask":
                 ASKED[session] = question(session)
-            self.reply({"prompt_id": "p-1", "user_message_id": "u-1", "status": "running"})
-        elif "/questions/" in path:
+            n = len(PROMPTS[session]) - 1
+            self.reply({"prompt_id": "p-%d" % n, "user_message_id": "u-%d" % n,
+                        "status": "running"})
+        elif "/interactions/" in path:
             note(json.dumps({"session": session, "answered": sent["answers"]}))
             ASKED.pop(session, None)
-            PROMPTS[session] = "answered " + json.dumps(sent["answers"], sort_keys=True)
-            self.reply({"resolved": True})
+            PROMPTS[session][-1] = "answered " + json.dumps(sent["answers"], sort_keys=True)
+            self.reply({"outcome": "answered"})
         else:
             self.reply({})
 
     def do_GET(self):
         path, _, query = self.path.removeprefix("/api/v1").partition("?")
         parts = path.split("/")
+        if path == "/meta":
+            self.reply({"kimi_agent_protocol_version": "1.0.0", "server_version": "2.9.1"})
+            return
         if path == "/ws" or len(parts) < 3:
             self.send_error(404, "Not Found")
             return
         session = parts[2]
-        said = PROMPTS.get(session, "")
-        if path.endswith("/status"):
-            self.reply({"busy": session in ASKED})
-        elif path.endswith("/questions"):
+        if path.endswith("/interactions"):
             self.reply({"items": [ASKED[session]] if session in ASKED else []})
-        elif path.endswith("/approvals"):
-            self.reply({"items": []})
-        elif path.endswith("/messages"):
-            if session in ASKED or not said:
-                self.reply({"items": []})
-                return
-            self.reply({"items": [{"id": "m-1", "role": "assistant", "content": [
-                {"type": "thinking", "thinking": "thinking about " + said},
-                {"type": "tool_use", "tool_name": "Shell"},
-                {"type": "text", "text": said}]}]})
+        elif path.endswith("/turns"):
+            size = int(dict(one.split("=") for one in query.split("&"))["page_size"])
+            held = turns(session)
+            self.reply({"turns": held[-size:], "has_more": len(held) > size})
         else:
-            self.reply({"id": session, "usage": {"input_tokens": 30, "output_tokens": 10,
-                                                 "cache_read_tokens": 0,
-                                                 "cache_creation_tokens": 0}})
+            self.reply({"id": session, "activity": "turn" if session in ASKED else "idle",
+                        "pending_interaction": "question" if session in ASKED else "none"})
 
     def log_message(self, *ignored):
         pass
@@ -277,65 +288,3 @@ def test_a_prompt_the_daemon_refuses_is_a_failed_turn_leaving_nothing_open(
     with pytest.raises(RuntimeError):
         _ = session.id
     assert agent.opened == []
-
-
-@pytest.fixture
-def endpoint() -> Iterator[Endpoint]:
-    yield from serving()
-
-
-def _unswapped(self: Provider) -> tuple[tuple[str, str], ...]:
-    """No credential path answered by another, which the supervisor's own tests cover."""
-    return ()
-
-
-@pytest.mark.skipif(not gatewayable(), reason="the [litellm] extra is not installed")
-@pytest.mark.timeout(240)
-def test_the_daemon_under_an_account_a_gateway_holds_is_pointed_at_it(
-    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    held = standins(
-        tmp_path,
-        monkeypatch,
-        "KIMI_MODEL_BASE_URL",
-        "KIMI_MODEL_API_KEY",
-        "KIMI_MODEL_NAME",
-        "KIMI_MODEL_PROVIDER_TYPE",
-        "LITELLM_GATEWAY_KEY",
-    )
-    held.install("kimi", CHATTING + MCP + KIMI)
-    rehome(monkeypatch, tmp_path / "hmz")
-    monkeypatch.setenv("LITELLM_GATEWAY_KEY", "lying-about")
-    monkeypatch.setenv("KIMI_MODEL_NAME", "lying-about")
-    monkeypatch.setattr(Provider, "swaps", _unswapped)
-    providers.add(
-        "kimi",
-        "gw",
-        way="litellm-openai-gateway",
-        env={
-            "LITELLM_GATEWAY_URL": endpoint.url,
-            "LITELLM_GATEWAY_KEY": "upstream-secret",
-            "LITELLM_GATEWAY_API": "openai",
-        },
-    )
-    agent = KimiCodeCLIAgent(
-        KimiCodeCLIAgentConfig(model="stand-in", effort="", provider="gw")
-    )
-    try:
-        said = agent.new()("hello")
-        through = agent.gateway
-        assert through is not None
-    finally:
-        agent.stop()
-
-    assert said == "hello"
-    assert [one["model"] for one in endpoint.asked] == ["stand-in"]
-    assert held.calls("kimi")[0].env == {
-        "HMZ_TEST_INHERITED": "from-the-flow",
-        "KIMI_MODEL_BASE_URL": through.url,
-        "KIMI_MODEL_API_KEY": through.key,
-        "KIMI_MODEL_NAME": "stand-in",
-        "KIMI_MODEL_PROVIDER_TYPE": "openai",
-        "LITELLM_GATEWAY_KEY": None,
-    }
-    assert not through.running

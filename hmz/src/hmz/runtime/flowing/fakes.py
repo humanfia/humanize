@@ -8,7 +8,7 @@ granted what it declared -- with the drivers underneath swapped for these::
     async def test_fix_stops_when_the_tests_pass():
         coder = FakeAgentDriver(reply=["patched", "patched again"])
         repo = FakeEnvDriver({"README.md": b"hi"}, run={("make", "test"): (0, "ok", "")})
-        result = await run_fake("fix", "make it green", agents={"coder": coder},
+        result = await run_fake("@local/fix", "make it green", agents={"coder": coder},
                                 envs={"repo": repo}, params={"rounds": 3})
         assert coder.prompts == ["make it green", ...]
 
@@ -57,6 +57,7 @@ import inspect
 import itertools
 import json
 import math
+import posixpath
 import threading
 import time
 from collections import deque
@@ -72,10 +73,13 @@ from hmz.flows import (
     Budget,
     CostExceeded,
     DurationExceeded,
-    EnvBackendKind,
     EnvCommandTimeout,
+    EnvDriverKind,
     EnvError,
     EnvFileNotFound,
+    EnvPermissionDenied,
+    ForkAgentMixin,
+    ForkInPlaceAgentMixin,
     HarnessKind,
     HookKind,
     OutputSchemaError,
@@ -178,26 +182,41 @@ _AGAIN = 100
 #: do: Humanize's own directory.
 _UNTOUCHED = (".hmz",)
 
-#: The harnesses whose CLI has no fork of its own, as coganchor's profiles say.
-_UNFORKED = frozenset(
-    {HarnessKind.CURSOR_AGENT, HarnessKind.MCODE, HarnessKind.AGY, HarnessKind.DSH}
-)
 
-#: The harnesses whose CLI forks into another workdir than the one it is in, as
-#: coganchor's sessions say; every other that forks does so only where it is.
-_FORKS_ELSEWHERE = frozenset(
-    {HarnessKind.CLAUDE, HarnessKind.CODEX, HarnessKind.KIMI, HarnessKind.LITELLM}
-)
+def _unforked(harness: str) -> bool:
+    """Whether a harness's CLI has no fork of its own, as its driver's mixins say.
 
-#: The harnesses whose CLI keeps a conversation as rows of a database rather than as files
-#: of its own, as coganchor's profiles say: nothing of one can be copied out to carry on.
-_IN_A_DATABASE = frozenset({HarnessKind.OPENCODE, HarnessKind.MIMO})
+    One no driver answers is taken to fork, being nothing anybody said otherwise of.
+    """
+    served = HARNESS_CAPABILITIES.get(cast("HarnessKind", harness))
+    return served is not None and ForkInPlaceAgentMixin not in served
+
+
+def _forks_elsewhere(harness: str) -> bool:
+    """Whether a harness's CLI forks into another workdir than the one it is in.
+
+    As its driver's mixins say, `ForkAgentMixin`; every other that forks does so only where
+    it is.
+    """
+    served = HARNESS_CAPABILITIES.get(cast("HarnessKind", harness))
+    return served is not None and ForkAgentMixin in served
+
+
+def _in_a_database(harness: str) -> bool:
+    """Whether a harness's CLI keeps a conversation as rows of a database, not files of its own.
+
+    As its driver's adoption says: nothing of one can be copied out to carry on.
+    """
+    from hmz.coganchor import harnessed
+
+    packaged = harnessed.capable(str(harness), harnessed.CanAdopt)
+    return packaged is not None and packaged.adoption().stored is not None
 
 
 def _here(placement: Placement) -> bool:
     """Whether a turn at `placement` works on this machine, as a fake environment says."""
-    return (placement.backend, placement.provider, placement.machine) == (
-        EnvBackendKind.LOCAL,
+    return (placement.driver, placement.provider, placement.machine) == (
+        EnvDriverKind.LOCAL,
         "",
         None,
     )
@@ -503,7 +522,7 @@ class FakeSession:
             raise UnsupportedOperation(
                 f"{harness} keeps a conversation on another machine, not here"
             )
-        if harness in _IN_A_DATABASE:
+        if _in_a_database(harness):
             raise UnsupportedOperation(
                 f"{harness} keeps its conversations in a database, not as files"
             )
@@ -529,8 +548,8 @@ class FakeSession:
                 # Cut from the kept conversation there instead, as a real one is.
                 self.prompts = self.driver.recalled(self.carried_on, placement)
             # Nothing to carry: started afresh wherever it is to work, as a real one is.
-            moved = (was.backend, was.provider, was.machine, was.workdir) != (
-                placement.backend,
+            moved = (was.driver, was.provider, was.machine, was.workdir) != (
+                placement.driver,
                 placement.provider,
                 placement.machine,
                 placement.workdir,
@@ -797,7 +816,7 @@ class FakeAgentDriver:
         self.cost = cost
         self.output_tokens = output_tokens
         self.seconds = seconds
-        self.forks = self.harness not in _UNFORKED if forks is None else forks
+        self.forks = not _unforked(self.harness) if forks is None else forks
         self.names_late = names_late
         self.sessions: list[FakeSession] = []
         self.live = 0
@@ -877,9 +896,7 @@ class FakeAgentDriver:
                 f"the session cannot be forked: {harness}: no conversation "
                 f"{carry_on.id} under {carry_on.at}"
             ) from None
-        if harness not in _FORKS_ELSEWHERE and said["workdir"] != str(
-            placement.workdir
-        ):
+        if not _forks_elsewhere(harness) and said["workdir"] != str(placement.workdir):
             raise SessionError(
                 f"the session cannot be forked: {harness} carries on conversation "
                 f"{carry_on.id} only in the workdir it was had in, {said['workdir']}"
@@ -895,8 +912,8 @@ class FakeAgentDriver:
         Raises:
           UnsupportedOperation: If the harness cannot carry it there.
         """
-        if (was.backend, was.provider, was.machine) != (
-            placement.backend,
+        if (was.driver, was.provider, was.machine) != (
+            placement.driver,
             placement.provider,
             placement.machine,
         ):
@@ -905,7 +922,7 @@ class FakeAgentDriver:
             )
         if was.workdir == placement.workdir:
             return False
-        if self.harness not in _FORKS_ELSEWHERE or not self.forks:
+        if not _forks_elsewhere(self.harness) or not self.forks:
             raise UnsupportedOperation(
                 f"{self.harness} cannot {doing} a session into another workdir"
             )
@@ -974,6 +991,19 @@ def _moved[T](
 #: The control character that ends what is typed at a :class:`FakePty`, as at a shell.
 _EOT = b"\x04"
 
+#: Where a path under `~` is on a fake machine, for every environment on it.
+_HOME = PurePosixPath("/home")
+
+
+def _placed(path: PurePosixPath) -> PurePosixPath:
+    """Where a path is on a fake machine: under `_HOME` where under `~`, written plainly.
+
+    No links are there, so a path's `..` taken as written is where it leads.
+    """
+    if path.parts[:1] == ("~",):
+        path = _HOME.joinpath(*path.parts[1:])
+    return PurePosixPath(posixpath.normpath(path))
+
 
 class FakePty:
     """A terminal a :class:`FakeEnvDriver` opened: it echoes back whatever is typed at it.
@@ -1041,7 +1071,8 @@ class FakeEnvDriver:
       files: What is in the workdir to start with, by path relative to it; text is written
         as UTF-8.
       workdir: Where it is on the fake machine.
-      backend: What kind of machine it says it is.
+      driver: What kind of machine it says it is: any env driver's id, whether or not
+        one of it is found.
       provider: Which one.
       capabilities: The mixins it serves; every one by default.
       cpu_count: The CPUs it reports.
@@ -1056,6 +1087,9 @@ class FakeEnvDriver:
       repo: Whether the workdir is a git repository, as `git rev-parse` answers.
       variables: The fake machine's own environment variables, as `env -0` answers them.
 
+    A path under `~` is under `/home` on the fake machine, for every environment on it; a
+    relative one a flow reads or writes stays inside the workspace, as on a real machine.
+
     Closing one lets go of the holds on the temporary copies taken through it, leaving the
     copies where they are, as a real driver does: a copy's own as the run that derived it
     closes it, and every copy's on the machine as the fake they were made from is closed.
@@ -1069,7 +1103,7 @@ class FakeEnvDriver:
         files: Mapping[str, bytes | str] | None = None,
         *,
         workdir: str | PurePosixPath = "/work",
-        backend: EnvBackendKind | str = EnvBackendKind.LOCAL,
+        driver: EnvDriverKind | str = EnvDriverKind.LOCAL,
         provider: str = "",
         capabilities: Iterable[type] | None = None,
         cpu_count: int = 8,
@@ -1082,9 +1116,15 @@ class FakeEnvDriver:
         variables: Mapping[str, str] | None = None,
         _disk: _Disk | None = None,
         _clone: tuple[PurePosixPath, str] | None = None,
+        _workspace: PurePosixPath | None = None,
     ) -> None:
-        self.workdir = PurePosixPath(workdir)
-        self.backend = EnvBackendKind(backend)
+        # Written plainly, as a real driver's workdir is: one place, one name.
+        self.workdir = PurePosixPath(posixpath.normpath(workdir))
+        #: Where the workdir is on the fake machine.
+        self._here = _placed(self.workdir)
+        #: What a relative path stays inside: the workdir, or a subdirectory's parent's.
+        self._workspace = self._here if _workspace is None else _workspace
+        self.driver = EnvDriverKind(driver)
         self.provider = provider
         self.capabilities = (
             ENV_CAPABILITIES if capabilities is None else frozenset(capabilities)
@@ -1113,7 +1153,7 @@ class FakeEnvDriver:
             self._disk.variables = dict(variables or {})
 
     def __repr__(self) -> str:
-        return f"<fake env {self.backend}@{self.provider}{self.workdir}>"
+        return f"<fake env {self.driver}@{self.provider}{self.workdir}>"
 
     # ------------------------------------------------------------------ what a test reads
 
@@ -1150,10 +1190,24 @@ class FakeEnvDriver:
     # ----------------------------------------------------------------------- the driver
 
     def placement(self) -> Placement:
-        return Placement(self.backend, self.provider, self.workdir)
+        return Placement(self.driver, self.provider, self.workdir)
 
     def _at(self, path: str | PurePosixPath) -> PurePosixPath:
-        return self.workdir / path
+        named = PurePosixPath(path)
+        return _placed(named if named.parts[:1] == ("~",) else self._here / named)
+
+    def _inside(self, path: str, doing: str) -> PurePosixPath:
+        """Where a file a flow names is, as a real driver finds it.
+
+        A relative path that leads out of the workspace is refused.
+        """
+        at, named = self._at(path), PurePosixPath(path)
+        mine = named.is_absolute() or named.parts[:1] == ("~",)
+        if not mine and not at.is_relative_to(self._workspace):
+            raise EnvPermissionDenied(
+                f"could not {doing} {path}: it leads out of {self._workspace}"
+            )
+        return at
 
     def _there(
         self,
@@ -1161,17 +1215,16 @@ class FakeEnvDriver:
         *,
         copy: bool,
         clone: tuple[PurePosixPath, str] | None = None,
+        workspace: PurePosixPath | None = None,
     ) -> FakeEnvDriver:
         if copy:
             files = self._disk.files
             for path, data in list(files.items()):
-                if path.is_relative_to(self.workdir) and not path.is_relative_to(
-                    workdir
-                ):
-                    files[workdir / path.relative_to(self.workdir)] = data
+                if path.is_relative_to(self._here) and not path.is_relative_to(workdir):
+                    files[workdir / path.relative_to(self._here)] = data
         return FakeEnvDriver(
             workdir=workdir,
-            backend=self.backend,
+            driver=self.driver,
             provider=self.provider,
             capabilities=self.capabilities,
             cpu_count=self.cpu_count,
@@ -1183,6 +1236,7 @@ class FakeEnvDriver:
             repo=self.repo,
             _disk=self._disk,
             _clone=clone,
+            _workspace=workspace,
         )
 
     def _gone(self, workdir: PurePosixPath) -> None:
@@ -1191,10 +1245,10 @@ class FakeEnvDriver:
             del files[path]
 
     async def derive_subdir(self, subdir: PurePosixPath | str) -> FakeEnvDriver:
-        under = PurePosixPath(subdir)
-        if under.is_absolute() or ".." in under.parts:
+        under = PurePosixPath(posixpath.normpath(subdir))
+        if under.is_absolute() or under.parts[:1] == ("..",):
             raise ValueError(f"{subdir} is not under {self.workdir}")
-        return self._there(self.workdir / under, copy=False)
+        return self._there(self.workdir / under, copy=False, workspace=self._workspace)
 
     async def exec(
         self,
@@ -1254,7 +1308,7 @@ class FakeEnvDriver:
                 out.append(data.decode(errors="replace"))
             return 0, "".join(out), ""
         if name == "ls":
-            under = self._at(argv[1]) if len(argv) > 1 else self.workdir
+            under = self._at(argv[1]) if len(argv) > 1 else self._here
             names = sorted(
                 {
                     path.relative_to(under).parts[0]
@@ -1272,13 +1326,14 @@ class FakeEnvDriver:
         return 127, "", f"fake: {name}: command not found\n"
 
     async def read(self, path: str) -> bytes:
+        at = self._inside(path, "read")
         try:
-            return self._disk.files[self._at(path)]
+            return self._disk.files[at]
         except KeyError:
-            raise EnvFileNotFound(f"{self._at(path)}: no such file") from None
+            raise EnvFileNotFound(f"{at}: no such file") from None
 
     async def write(self, path: str, data: bytes) -> None:
-        at = self._at(path)
+        at = self._inside(path, "write")
         self._disk.files[at] = bytes(data)
         self._disk.stamps[at] = time.time()
 
@@ -1289,7 +1344,7 @@ class FakeEnvDriver:
         if data is not None:
             return EnvEntry(at.name, "file", len(data), disk.stamps.get(at, 0.0))
         if (
-            at == self.workdir
+            at == self._here
             or at in disk.dirs
             or any(one.is_relative_to(at) for one in (*disk.files, *disk.dirs))
         ):
@@ -1341,7 +1396,7 @@ class FakeEnvDriver:
 
     async def remove(self, path: str) -> None:
         at = self._at(path)
-        if self.workdir.is_relative_to(at):
+        if self._here.is_relative_to(at):
             raise EnvError(f"will not remove {at}: the workdir {self.workdir} is in it")
         self._there_now(at)
         disk = self._disk
@@ -1378,9 +1433,9 @@ class FakeEnvDriver:
 
     def _relative(self) -> dict[PurePosixPath, bytes]:
         return {
-            path.relative_to(self.workdir): data
+            path.relative_to(self._here): data
             for path, data in self._disk.files.items()
-            if path.is_relative_to(self.workdir) and path != self.workdir
+            if path.is_relative_to(self._here) and path != self._here
         }
 
     async def snapshot(self, name: str | None) -> str:
@@ -1405,10 +1460,10 @@ class FakeEnvDriver:
             raise RewindError(f"no ref called {ref!r}")
         for path in self._relative():
             if path.parts[0] not in _UNTOUCHED:
-                del disk.files[self.workdir / path]
+                del disk.files[self._here / path]
         for path, data in (disk.committed if kept is None else kept).items():
             if path.parts[0] not in _UNTOUCHED:
-                disk.files[self.workdir / path] = data
+                disk.files[self._here / path] = data
 
     async def snapshots(self) -> list[str]:
         if not self.repo:
@@ -1471,6 +1526,9 @@ class FakeEnvDriver:
     def scratches(self) -> list[str]:
         """The ids of the scratch directories made here and not yet removed."""
         return sorted(self._scratch)
+
+    async def released(self) -> None:
+        """Holds nothing open for one environment alone: nothing to let go of."""
 
     async def close(self) -> None:
         self.closed += 1

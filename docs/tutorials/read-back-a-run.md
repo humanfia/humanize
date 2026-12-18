@@ -63,9 +63,9 @@ To see one folder's spending, right-click the folder's heading in the sidebar an
 
 ## 5. Export the epic
 
-Click the **Export** download icon in the epic bar.
+Open the **⋯** menu beside the epic's title and choose **Export**.
 
-![The bar of an epic with the pointer on the Export icon](/shots/tutorials-read-back-a-run-export.svg)
+![The menu beside an epic's title with the pointer on Export](/shots/tutorials-read-back-a-run-export.svg)
 
 Humanize creates a file named after the epic ending in `.hmzepic`. Humanize Desktop saves and reveals it in your Downloads folder; a browser downloads it directly.
 
@@ -101,7 +101,7 @@ A backup target is a git repository where Humanize pushes epics and chats using 
 
 ![Reel: a target named epics is added with a repository URL, set to back up on epic end, and made the default](/shots/tutorials-read-back-a-run-target.svg)
 
-Open your existing epic and click the **Upload** up arrow in its bar. A notice shows which targets receive the upload.
+Open your existing epic, open the **⋯** menu beside its title and choose **Upload**. A notice shows which targets receive the upload.
 
 ![The epic after Upload was clicked: a notice reads Uploading to epics](/shots/tutorials-read-back-a-run-upload.svg)
 

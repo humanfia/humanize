@@ -143,7 +143,7 @@ COMMANDS = (
         "delete conversations.",
         commands=(
             Command(
-                "new",
+                "start",
                 "start a conversation with Ai-chan",
                 says="Starts a conversation whose first message is TASK and prints its "
                 "number. Without `--scope`, the scope is the epic where `--epic` is "
@@ -190,19 +190,19 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        'hmz ai new "Which epics failed today?" --wait',
+                        'hmz ai start "Which epics failed today?" --wait',
                         "starts a conversation scoped to this daemon and prints "
                         "Ai-chan's answer",
                     ),
                     Example(
-                        'hmz ai new "Summarise this epic" '
+                        'hmz ai start "Summarise this epic" '
                         "--epic 20261117T100000.000Z-ab12cd "
                         "--nous claude/claude-sonnet-4-5",
                         "starts a conversation scoped to one epic of this folder, with "
                         "the nous named",
                     ),
                     Example(
-                        'id=$(hmz ai new "Tidy the worktrees" -w ~/project '
+                        'id=$(hmz ai start "Tidy the worktrees" -w ~/project '
                         "--preset danger-full-access --json | jq .id)",
                         "starts a conversation that may change the workspace ~/project "
                         "and keeps its number in a shell variable",
@@ -310,7 +310,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("aichan.list",),
-                see=("ai new", "ai say", "ai rename", "ai forget"),
+                see=("ai start", "ai say", "ai rename", "ai rm"),
                 run=_list,
             ),
             Command(
@@ -330,16 +330,16 @@ COMMANDS = (
                 run=_rename,
             ),
             Command(
-                "forget",
+                "rm",
                 "delete a conversation with Ai-chan for good",
                 says="Deletes the conversation and closes its host; it cannot be brought "
                 "back. Asks first on standard error unless `--yes` is given; where nobody "
                 "is at a terminal, or with `--json`, `--yes` is needed.",
                 args=(_ID, YES),
                 examples=(
-                    Example("hmz ai forget 3", "asks, then deletes conversation 3"),
+                    Example("hmz ai rm 3", "asks, then deletes conversation 3"),
                     Example(
-                        "hmz ai forget 3 --yes", "deletes conversation 3 without asking"
+                        "hmz ai rm 3 --yes", "deletes conversation 3 without asking"
                     ),
                 ),
                 prints="Prints that the conversation was deleted.",

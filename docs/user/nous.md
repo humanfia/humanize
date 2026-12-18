@@ -90,7 +90,7 @@ A balance node picks among several nous. Click **Add member** for each nous and 
 | **Least busy** | Fewest active turns right now. |
 | **Fastest** | Fastest recent turn responses. |
 | **Least used** | Fewest tokens spent in the last minute. |
-| **Cheapest** | Lowest model cost per token. |
+| **Cheapest** | Lowest model cost per input and output token, by the price list the epic read when it started. A model the list does not price for both comes last. |
 
 **Then** is a second graph that runs when the nous exhausts its tries. Without **Then**, the nous fails with its last fault.
 
@@ -117,7 +117,9 @@ The graph form shows `Start`, one row per node, and `Add node`. Each node has `N
 
 ![From a nous to its form, its graph and a balance node, in the terminal](/shots/user-nous-terminal-graph.svg)
 
-Select **Save** on the Nous page to apply your changes. The page lists and saves the nous of the daemon that `/settings` manages, which is this machine's unless you choose another.
+Each form checks what it holds with that daemon before it closes, and shows the reason when the daemon would refuse it. Where the page holds changes you have not saved, which nous name which is checked against the page, and the daemon checks it again when you save.
+
+Select **Save** on the Nous page to apply your changes. The page lists and saves the nous of the daemon that `/settings` manages, which is this machine's unless you choose another. `Choose` lists the models that daemon's machine runs.
 
 ## From the command line
 
@@ -125,7 +127,7 @@ Pass a concrete or virtual nous wherever a command accepts an agent:
 
 ```sh
 hmz chat start -a careful "Add a discount code to checkout"
-hmz exec -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f rlar -a actor=careful,reviewer=claude/claude-haiku-4-5 -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 The CLI logs each wait and each fallback to another nous.
@@ -141,7 +143,8 @@ hmz nous set claude/claude-opus-4-1 --tries 3 --timeout 600
 hmz nous set careful --graph claude/claude-opus-4-1 --graph codex/gpt-6-sol
 hmz nous set claude/claude-haiku-4-5 --then careful
 hmz nous rename careful slow
-hmz nous clear slow
+hmz nous set claude/claude-haiku-4-5 --no-then
+hmz nous rm slow
 ```
 
 `set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](/reference/cli#hmz-nous).
@@ -175,6 +178,7 @@ A failure that matches no fault is retried as the nous says and follows the `* (
 - For each conversation, a balance node remembers the last member that answered and tries it first on the next turn.
 - Saving fails if a graph contains a cycle of nodes or virtual nous, or a node that no edge reaches from the start.
 - Settings saved for a concrete nous without an effort, such as `claude/claude-opus-4-1`, apply to every effort of it that has none of its own.
+- An epic keeps the nous it started with: a nous you save while it runs applies to the next epic, and to a resumed one. A chat picks up a saved nous at its next turn.
 - A concrete nous with `0` tries and no **Then** is not saved: it says nothing.
 - A balance node tries members that were `throttled` or `spent` in the last minute only after the others.
 - **Batch apply** on the Nous page copies your configured nous to other daemons without deleting any already there. See [Settings](/user/settings).

@@ -3,13 +3,14 @@
 `flows.*`, `paths.*` and `notices.*` registered on an `hmz.rpc.Dispatcher` the way the daemon
 discovers them, each family's `METHODS`, and called from a `Peer` at the other end of a
 `socket.socketpair()`: the flows and backends of a workspace, `flows.check` refusing what
-`hmz exec` refuses in the same words, a directory listed, and notices followed, dropped and
-taken up again from the last one heard.
+`hmz run` refuses in the same words, `-a` and `-e` read in the workspace named, a directory
+listed, and notices followed, dropped and taken up again from the last one heard.
 """
 
 from __future__ import annotations
 
 import contextlib
+import shlex
 import socket
 import threading
 import time
@@ -17,11 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import hmz.daemon
+import hmz.reach.local
 from hmz.cli import main
 from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
 from hmz.rpc import PROTOCOL, Call, Code, Dispatcher, Peer, RpcError, admit, hello
-from tests.integration.doubles_core import AGENT, MODEL, install, started
+from hmz.runtime import envdriving
+from tests.integration.doubles_core import AGENT, MODEL, declare, install, started
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -103,14 +105,14 @@ def client(project: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Client]:
     made.close()
 
 
-def _exec_refuses(project: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> str:
-    """What `hmz exec` prints after `hmz exec: error: ` for a line, run in the workspace."""
+def _run_refuses(project: Path, capsys: pytest.CaptureFixture[str], *argv: str) -> str:
+    """What `hmz run` prints after `hmz run: error: ` for a line, run in the workspace."""
     with contextlib.chdir(project), pytest.raises(SystemExit) as stopped:
-        main(["exec", *argv])
+        main(["run", *argv])
     assert stopped.value.code == 2
     said = capsys.readouterr().err.strip()
-    assert said.startswith("hmz exec: error: ")
-    return said.removeprefix("hmz exec: error: ")
+    assert said.startswith("hmz run: error: ")
+    return said.removeprefix("hmz run: error: ")
 
 
 def test_a_workspace_lists_its_flows_and_the_backends_installed(
@@ -128,8 +130,10 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     assert "worker" in [one["name"] for one in goal["agents"]]
 
     backends = client.call("flows.backends")
-    assert set(backends) == {"clis", "installable", "envs"}
+    assert set(backends) == {"clis", "installable", "adding", "envs", "swarms"}
     assert "claude" in backends["clis"]
+    assert isinstance(backends["clis"]["claude"]["ready"], bool)
+    assert backends["adding"]["claude"]
 
     missing = client.refused("flows.get", workspace=str(project), name="./elsewhere")
     assert missing.code == Code.NOT_FOUND
@@ -138,6 +142,124 @@ def test_a_workspace_lists_its_flows_and_the_backends_installed(
     relative = client.refused("flows.list", workspace="project")
     assert relative.code == Code.REFUSED
     assert relative.message == "Say the workspace as a whole path, not project."
+
+
+#: A flow of the workspace's own whose one environment asks for a machine with a GPU.
+_SIZED = """
+from hmz.flows import (
+    Agent, AgentCollection, Env, EnvCollection, FlowContext, FlowParams, GPUEnvMixin,
+    ShellEnvMixin, flow,
+)
+
+
+class Agents(AgentCollection):
+    coder: Agent
+
+
+class Box(Env, ShellEnvMixin, GPUEnvMixin):
+    gpu_count = 2
+    gpu_memory = 24 << 30
+
+
+class Envs(EnvCollection):
+    box: Box
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def sized(
+    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
+) -> None:
+    pass
+"""
+
+
+def test_a_missing_install_is_explained_before_the_workspace_copy(
+    client: Client, project: Path, tmp_path: Path
+) -> None:
+    catalog = tmp_path / "catalog"
+    local = project / ".hmz" / "flows"
+    for root in (catalog / "flows", local):
+        (root / "sized").mkdir(parents=True)
+        declare(root / "sized", _SIZED)
+    (catalog / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Team"\nflows = "flows"\n'
+    )
+    (local / "team").mkdir()
+    (local / "team" / "hmz.toml").write_text(
+        f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{catalog}"\n'
+    )
+    for method, params in (
+        ("flows.get", {"name": "sized"}),
+        ("flows.params", {"flow": "sized"}),
+        ("flows.setup", {"flow": "sized", "idem": "setup"}),
+    ):
+        refused = client.refused(method, workspace=str(project), **params)
+        assert refused.code == Code.NOT_FOUND
+        assert refused.message.index("flowverse team") < refused.message.index(
+            "@local/sized"
+        )
+
+
+def test_parsing_options_loads_no_flow_and_only_an_explicit_name_selects_a_project_flow(
+    client: Client, project: Path
+) -> None:
+    local = project / ".hmz" / "flows" / "sized"
+    local.mkdir(parents=True)
+    marker = project / "loaded"
+    (local / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).touch()\n" + _SIZED
+    )
+    declare(local, _SIZED)
+    workspace = str(project)
+    read = client.call("flows.parse", workspace=workspace, agents=[f"coder={AGENT}"])
+    assert read["agents"][0]["role"] == "coder"
+    assert (
+        client.refused("flows.parse", workspace=workspace, flow="@local/sized").code
+        == Code.INVALID_PARAMS
+    )
+    for method, field, code in (
+        ("flows.get", "name", Code.NOT_FOUND),
+        ("flows.params", "flow", Code.NOT_FOUND),
+        ("flows.check", "flow", Code.REFUSED),
+    ):
+        refused = client.refused(method, workspace=workspace, **{field: "sized"})
+        assert refused.code == code
+        assert "@local/sized" in refused.message
+    assert not marker.exists()
+    client.call("flows.get", workspace=workspace, name="@local/sized")
+    assert marker.exists()
+
+
+def test_an_environment_role_says_what_it_grants_and_the_memory_of_each_gpu(
+    client: Client, project: Path
+) -> None:
+    flows_dir = project / ".hmz" / "flows"
+    (flows_dir / "sized").mkdir(parents=True, exist_ok=True)
+    (flows_dir / "sized" / "__init__.py").write_text(_SIZED)
+    declare(flows_dir / "sized", _SIZED)
+
+    declared = client.call("flows.get", workspace=str(project), name="@local/sized")
+
+    (box,) = declared["envs"]
+    assert box["name"] == "box"
+    assert box["gpu"] == 2
+    assert box["gpu_memory"] == 24 << 30
+    # What it may do there; what it asks of the machine is said apart, above.
+    assert box["capabilities"] == ["ShellEnvMixin"]
+
+
+def test_backends_say_which_cli_is_fallen_back_on_in_the_workspace_named(
+    client: Client, project: Path
+) -> None:
+    here = client.call("flows.backends", workspace=str(project))
+    # An installed CLI on the path is one somebody chose to run agents on, wherever it runs.
+    assert here["clis"]["claude"]["ready"] is True
+    assert client.call("flows.backends")["clis"]["claude"]["ready"] is True
+    # Every CLI hmz drives says what adds it, whichever workspace is named.
+    assert here["adding"] == client.call("flows.backends")["adding"]
+
+    relative = client.refused("flows.backends", workspace="project")
+    assert relative.code == Code.REFUSED
 
 
 def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
@@ -150,7 +272,7 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
 
     # Naming no workspace reads what is on offer whatever the project: none of its own.
     bare = client.call("flows.list")
-    assert set(bare) == {"flows", "flow", "running"}
+    assert set(bare) == {"flows", "flow", "skipped", "running"}
     assert {"goal", "ralph_loop"} <= {one["name"] for one in bare["flows"]}
     assert "local" not in {one["whose"] for one in bare["flows"]}
     assert client.call("flows.get", name="goal")["name"] == "goal"
@@ -169,7 +291,7 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
         assert missing.message == f"There is no directory {gone}."
 
 
-def test_a_line_checks_as_hmz_exec_would_without_starting_anything(
+def test_a_line_checks_as_hmz_run_would_without_starting_anything(
     client: Client, project: Path, tmp_path: Path
 ) -> None:
     checked = client.call(
@@ -196,12 +318,14 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
     # The daemon is run in one directory and holds every workspace of its machine,
     # so `./done` is the workspace's and not the daemon's.
     (project / "done").mkdir()
-    (project / "done" / "__init__.py").write_text(
+    done = (
         "from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow\n\n\n"
         "@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)\n"
         "async def done(task, *, agents, envs, params, ctx):\n"
         '    return "did " + task\n'
     )
+    (project / "done" / "__init__.py").write_text(done)
+    declare(project / "done", done)
 
     checked = client.call(
         "flows.check", workspace=str(project), flow="./done", budget={"duration": 3600}
@@ -263,7 +387,7 @@ def test_a_relative_path_names_a_flow_of_the_workspace_the_call_names(
         ),
     ],
 )
-def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
+def test_a_line_is_refused_in_the_words_hmz_run_refuses_it(
     client: Client,
     project: Path,
     tmp_path: Path,
@@ -274,8 +398,40 @@ def test_a_line_is_refused_in_the_words_hmz_exec_refuses_it(
     refused = client.refused("flows.check", workspace=str(project), **said)
 
     assert refused.code == Code.REFUSED
-    assert refused.message == _exec_refuses(project, capsys, *argv)
+    assert refused.message == _run_refuses(project, capsys, *argv)
     assert not started(tmp_path)
+
+
+def test_specs_use_the_named_workspace_for_install_hints_and_require_an_active_driver(
+    client: Client, project: Path
+) -> None:
+    toy = project / ".hmz" / "envdrivers" / "toy"
+    toy.mkdir(parents=True)
+    (toy / "hmz.toml").write_text(
+        'format = "0"\ntype = "env-driver"\nid = "toy"\nname = "Toy"\n'
+        'dependencies = []\n\n[driver]\nobject = "toy_driver:Toy"\n'
+        'env-mixins = ["image"]\npool = "compute"\nhere-default = true\n'
+    )
+    (toy / "toy_driver.py").write_text("class Toy:\n    pass\n")
+    line = {"agents": [f"worker={AGENT}"], "envs": ["box=toy/srv"]}
+
+    path = str(toy.resolve())
+    refused = client.refused("flows.parse", workspace=str(project), **line)
+    assert refused.code == Code.REFUSED
+    assert f"hmz driver env install {shlex.quote(path)}" in refused.message
+    home = client.refused("flows.parse", **line)
+    assert home.code == Code.REFUSED
+    assert path not in home.message
+
+    envdriving.install(path)
+    read = client.call("flows.parse", workspace=str(project), **line)
+
+    assert [one["role"] for one in read["agents"]] == ["worker"]
+    assert read["envs"] == [
+        {"role": "box", "driver": "toy", "provider": "", "workdir": "/srv"}
+    ]
+    for workspace in ("", "project"):
+        assert client.refused("flows.parse", workspace=workspace).code == Code.REFUSED
 
 
 def test_a_directory_is_listed_and_a_typed_path_completed(
@@ -313,7 +469,13 @@ def test_a_workspace_is_written_down_and_forgotten(
     assert gone.code == Code.NOT_FOUND
 
     verses = client.call("flowverses.list")
-    assert set(verses) == {"verses", "installed", "updates"}
+    assert set(verses) == {"verses", "installed", "updates", "skipped"}
+    official = verses["verses"][0]
+    assert (official["name"], official["source"], official["origin"]) == (
+        "official",
+        "git",
+        "builtin",
+    )
     unknown = client.refused("flowverses.get", name="nowhere")
     assert unknown.code == Code.NOT_FOUND
     assert unknown.message == "There is no flowverse nowhere."
@@ -342,7 +504,7 @@ def test_notices_are_followed_dropped_and_taken_up_after_the_last_heard(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host = Host(project)
-    monkeypatch.setattr(hmz.daemon, "daemons", lambda: [host])
+    monkeypatch.setattr(hmz.reach.local, "daemons", lambda: [host])
     notices.watched().look()
     first = Client()
     try:

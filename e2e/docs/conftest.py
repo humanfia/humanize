@@ -10,8 +10,8 @@ A scene asks for `world`, and has:
 
 - a person `alex` on a machine `studio`, whose home holds a project `shop` -- a small git
   repository, which is the working directory and what the interfaces open on -- and Humanize's
-  own directories where a person's are (`~/.config/humanize`, `~/.local/share/humanize`,
-  `~/.local/state/humanize`, `~/.cache/humanize`), all under a temporary directory with no
+  own directories where a person's are (`~/.config/hmz`, `~/.local/share/hmz`,
+  `~/.local/state/hmz`, `~/.cache/hmz`), all under a temporary directory with no
   name of this machine's in it;
 - this machine's daemon, held in the test's process (the `daemon` fixture);
 - a stand-in `claude` as the only coding agent, serving `claude-haiku-4-5` and
@@ -38,6 +38,7 @@ Everything a picture shows is made up here: add only made-up names to it.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import dataclasses
 import json
@@ -56,12 +57,12 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-import hmz
+import hmz.places
 from e2e.docs import shots
 from e2e.web.doubles_browser import Wire, opened
-from hmz.runtime import telemetry
-from tests.homes import hide_agents, own
-from tests.integration.conftest import FLOWS
+from hmz import telemetry
+from tests.homes import QUIET, hide_agents, own
+from tests.integration.conftest import FLOWS, let_go_of_drivers
 from tests.integration.doubles_core import AGENT, CLAUDE, MODEL
 from tests.integration.doubles_web import PATIENCE, Browser, served
 
@@ -82,12 +83,112 @@ if TYPE_CHECKING:
     from hmz.web.site import Site
     from tests.integration.doubles_web import Session
 
-__all__ = ["AGENT", "HOST", "MODEL", "PROJECT", "USER", "World"]
+__all__ = [
+    "AGENT",
+    "HOST",
+    "MODEL",
+    "PROJECT",
+    "USER",
+    "World",
+    "flow_files",
+    "manifest",
+    "official",
+    "write_flow",
+]
 
 #: Who the pictures are of: the person, their machine and their project.
 USER = "alex"
 HOST = "studio"
 PROJECT = "shop"
+
+
+def manifest(
+    flow: str,
+    source: str = "",
+    *,
+    name: str = "",
+    description: str = "",
+    about: Mapping[str, str] | None = None,
+    **entries: str,
+) -> str:
+    """The `hmz.toml` of a flow of one module, `__init__.py`, as the pages write one.
+
+    Args:
+      flow: Its id, which is its directory's name on every page.
+      source: The module, whose every top-level function decorated with `@flow` and not
+        `hidden` is an entry point keyed by its own name.
+      name: What it is shown as, its id where a page gives none.
+      description: The line about it, where a page gives one.
+      about: The line about each entry point, by key, where a page gives one.
+      entries: The entry points instead, `key="function"`, where a page names them otherwise.
+    """
+    declared = entries or {one: one for one in _flows_in(source)}
+    assert declared, f"{flow} declares no entry point"
+    lines = [
+        'format = "0"',
+        'type = "flow"',
+        f'id = "{flow}"',
+        f'name = "{name or flow}"',
+    ]
+    if description:
+        lines.append(f'description = "{description}"')
+    for key, function in declared.items():
+        lines += ["", f"[entries.{key}]", f'function = "__init__:{function}"']
+        if (about or {}).get(key):
+            lines.append(f'description = "{(about or {})[key]}"')
+    return "\n".join(lines) + "\n"
+
+
+def _flows_in(source: str) -> list[str]:
+    """The top-level functions of a module decorated with `@flow`, but the `hidden` ones."""
+    found: list[str] = []
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        for decorator in node.decorator_list:
+            call = decorator if isinstance(decorator, ast.Call) else None
+            named = call.func if call is not None else decorator
+            said = (
+                named.id
+                if isinstance(named, ast.Name)
+                else named.attr
+                if isinstance(named, ast.Attribute)
+                else ""
+            )
+            if said != "flow":
+                continue
+            hidden = call is not None and any(
+                one.arg == "hidden"
+                and isinstance(one.value, ast.Constant)
+                and one.value.value is True
+                for one in call.keywords
+            )
+            if not hidden:
+                found.append(node.name)
+    return found
+
+
+def flow_files(at: str, source: str, **said: Any) -> dict[str, str]:
+    """A flow's two files, by their paths in the project: `<at>/__init__.py`, `<at>/hmz.toml`.
+
+    For `World.changed` and `World.committed`. The rest as :func:`manifest` takes it.
+    """
+    return {
+        f"{at}/__init__.py": source,
+        f"{at}/hmz.toml": manifest(at.rstrip("/").rpartition("/")[2], source, **said),
+    }
+
+
+def write_flow(at: Path, source: str, **said: Any) -> None:
+    """Writes a flow of one module where it is kept: `__init__.py` and its `hmz.toml`.
+
+    The directory is made if it is not there; its name is the flow's id. The rest as
+    :func:`manifest` takes it.
+    """
+    at.mkdir(parents=True, exist_ok=True)
+    (at / "__init__.py").write_text(source)
+    (at / "hmz.toml").write_text(manifest(at.name, source, **said))
+
 
 #: What the machine is said to have: its CPUs, and its memory in bytes.
 _CPUS = 8
@@ -135,7 +236,7 @@ _SHOP = {
 _SIGN_OFF = '''
 """Sign-off -- an agent does the task, and a person approves what it did.
 
-    hmz exec -f @local/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
+    hmz run -f @local/sign_off -a coder=claude/claude-opus-4-1 -p budget.cost=5 "the task"
 """
 
 import enum
@@ -282,8 +383,11 @@ def _stand_in() -> str:
     patched("    answered = answer(text)\n", "    answered = scripted(text)\n")
     patched(
         '    if "Write" not in flags.get("--disallowedTools", "").split(","):\n'
-        '        with pathlib.Path("landed.txt").open("a") as landed:\n'
-        '            landed.write(said + "\\n")\n'
+        "        # Renamed into place whole: a test may read it as soon as it is there.\n"
+        '        landed = pathlib.Path("landed.txt")\n'
+        '        kept = landed.read_text() if landed.exists() else ""\n'
+        '        pathlib.Path("landed.txt.part").write_text(kept + said + "\\n")\n'
+        '        pathlib.Path("landed.txt.part").replace(landed)\n'
         '    return "did: " + said\n',
         f"    return {_DONE!r}\n",
     )
@@ -355,10 +459,31 @@ def _no_real_agents(
 def _humanize_home(
     _humanize_home: None, _stage: _Stage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The root's, moved to where the person's own would be: under `~`."""
+    """The root's, moved to where the person's own would be: under `~`.
+
+    Its settings start as the root's do (`QUIET`): no crash reports, so the terminal
+    interface asks no first-start question, and nothing fetched.
+    """
     for name, value in own(_stage.home).items():
         monkeypatch.setenv(name, value)
+    settings = Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(QUIET)
     telemetry.again()
+
+
+@pytest.fixture(autouse=True)
+def _drivers_end_with_their_test(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[None]:
+    """Lets go of every env driver this process made during a scene.
+
+    A driver made is kept as long as the process, and the daemon is held in this one: one
+    made under one scene's home, `PATH` and stand-in `ssh` would answer the next scene with
+    what it held of them -- an ssh config read from a home that is gone.
+    """
+    yield
+    let_go_of_drivers(tmp_path_factory.getbasetemp())
 
 
 @pytest.fixture(autouse=True)
@@ -378,8 +503,8 @@ def _loops_installed(_humanize_home: None) -> None:
     Humanize ships no flow, and nothing is fetched here: the loops are the ones the
     integration tests run, written in the shape of the ones the official index lists.
     """
+    from hmz.model.verses import OFFICIAL
     from hmz.runtime.flowing.index import kept
-    from hmz.runtime.flowing.verses import OFFICIAL
 
     shutil.copytree(
         FLOWS,
@@ -387,6 +512,67 @@ def _loops_installed(_humanize_home: None) -> None:
         ignore=shutil.ignore_patterns("__pycache__"),
         dirs_exist_ok=True,
     )
+
+
+#: The flows the official flowverse lists where `official` stages it: the stand-in loops.
+OFFICIAL_FLOWS = (
+    "continue_loop",
+    "flame_chase",
+    "goal",
+    "ralph_loop",
+    "rlar",
+    "stateful_ralph",
+)
+
+
+def official(
+    world: World,
+    tmp_path: Path,
+    *,
+    installed: Sequence[str] = OFFICIAL_FLOWS,
+    tags: Sequence[str] = ("v1.0.0",),
+) -> None:
+    """Stages the official flowverse as a reader has it: fetched, and the flows named installed.
+
+    The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`. There, each
+    stand-in loop is the directory of its id in a repository of its own,
+    `humanfia/<id, dashed>-flow`, its one commit carrying every tag of `tags`; and
+    `humanfia/flowverse` is a flowverse listing each by a ref to a flow. What the world had already
+    put where the official flows are installed is taken away first.
+    """
+    from hmz.model.verses import OFFICIAL
+    from hmz.runtime.flowing.index import kept
+
+    shutil.rmtree(kept(OFFICIAL), ignore_errors=True)
+    github = tmp_path / "no-github" / "humanfia"
+    listing = github / "flowverse"
+    (listing / "flows").mkdir(parents=True)
+    (listing / "hmz.toml").write_text(
+        'format = "0"\ntype = "flowverse"\nname = "Official"\n'
+        'url = "git+https://github.com/humanfia/flowverse"\nflows = "flows"\n'
+    )
+    for name in OFFICIAL_FLOWS:
+        repo = github / f"{name.replace('_', '-')}-flow"
+        shutil.copytree(
+            FLOWS / name, repo / name, ignore=shutil.ignore_patterns("__pycache__")
+        )
+        _git(repo, "init", "-q", "-b", "main")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", name)
+        for tag in tags:
+            _git(repo, "tag", tag)
+        ref = listing / "flows" / name
+        ref.mkdir()
+        (ref / "hmz.toml").write_text(
+            'format = "0"\ntype = "ref"\n[ref]\nof = "flow"\n'
+            f'url = "git+https://github.com/humanfia/{repo.name}#{name}"\n'
+        )
+    _git(listing, "init", "-q", "-b", "main")
+    _git(listing, "add", "-A")
+    _git(listing, "commit", "-q", "-m", "The official flows")
+    world.call("flowverses.fetch", name=OFFICIAL)
+    for name in installed:
+        world.call("flowverses.install", flow=name, version="")
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -445,13 +631,13 @@ class World:
 
     @property
     def data(self) -> Path:
-        """Where Humanize keeps the person's epics and chats: `~/.local/share/humanize`."""
-        return hmz.data()
+        """Where Humanize keeps the person's epics and chats: `~/.local/share/hmz`."""
+        return hmz.places.data()
 
     @property
     def state(self) -> Path:
-        """Where it keeps what environments derive: `~/.local/state/humanize`."""
-        return hmz.state()
+        """Where it keeps what environments derive: `~/.local/state/hmz`."""
+        return hmz.places.state()
 
     # -- the interfaces -----------------------------------------------------------------
 
@@ -506,8 +692,9 @@ class World:
             init=shots.GATE,
             routed=wire.routes if wire else None,
         ) as page:
-            # Its sidebar has read what the project holds: no picture is of it loading.
-            page.get_by_text(PROJECT, exact=True).first.wait_for()
+            # Its sidebar has read what the project holds: no picture is of it loading. On a
+            # phone the sidebar is a drawer put away, so what it holds is there, not shown.
+            page.get_by_text(PROJECT, exact=True).first.wait_for(state="attached")
             # Nor of its composer still asking which models there are, where it is told.
             with contextlib.suppress(Exception):
                 page.get_by_text("Asking…", exact=True).first.wait_for(
@@ -554,12 +741,29 @@ class World:
         """Calls one method of the daemon, as the page would, and answers its result.
 
         Whatever a settings page writes is a call: `world.call(
-        "runtimes.set", backend="ssh", name="gpu", fields={"host": "gpu.example"})`,
+        "runtimes.set", driver="ssh", name="gpu", config={"host": "gpu.example"})`,
         `world.call("nous.set", name="claude/claude-opus-4-1", then=[AGENT])`,
         `world.call("settings.set", workspace=str(world.workspace), chat=AGENT)`.
         """
         with self.session() as session:
             return session.call(method, **params)
+
+    def imports(self, *names: str) -> Any:
+        """Saves each host of the ssh config named as `runtimes.discover` finds it.
+
+        What **Import** does on a settings page: answers what `runtimes.list` does after.
+        """
+        found = self.call("runtimes.discover", driver="ssh")["found"]
+        for one in found:
+            if one["name"] in names:
+                self.call(
+                    "runtimes.set",
+                    driver="ssh",
+                    name=one["name"],
+                    config=one["config"],
+                    replace=one["saved"],
+                )
+        return self.call("runtimes.list")
 
     # -- what the agent says ------------------------------------------------------------
 
@@ -867,7 +1071,7 @@ def world(
         at.write_text(content)
     flow = _stage.workspace / ".hmz" / "flows" / "sign_off"
     flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_SIGN_OFF)
+    write_flow(flow, _SIGN_OFF)
     _git(_stage.workspace, "init", "-q", "-b", "main")
     _git(_stage.workspace, "add", "-A")
     _git(_stage.workspace, "commit", "-q", "-m", "Start the shop")

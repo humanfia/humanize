@@ -24,14 +24,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz import config, where
-from hmz.daemon import link
-from hmz.reach import SocketPipe
+from hmz import where
+from hmz.places import config
+from hmz.reach import SocketPipe, link
 from hmz.reach.daemons import Daemons, Remotes, Unreached
 from hmz.trust import psk
 from hmz.trust.secrets import Secret
 from tests.homes import places
 
+from .doubles_daemon import serve_tcp
 from .doubles_ssh import Host, faked, written
 
 if TYPE_CHECKING:
@@ -50,9 +51,11 @@ _OTHER = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
 
 @pytest.fixture
-def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
+def host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[Host]:
     """The other machine, written down as `box`, with this version of `hmz`."""
-    found = faked(tmp_path, monkeypatch)
+    found = faked(tmp_path, monkeypatch, shell=getattr(request, "param", None))
     written(
         {
             "name": "box",
@@ -145,6 +148,7 @@ def test_a_daemon_that_cannot_be_started_there_says_why(host: Host) -> None:
         remotes.close()
 
 
+@pytest.mark.parametrize("host", [None, "tcsh"], ids=["sh", "tcsh"], indirect=True)
 def test_another_version_there_is_replaced_with_this_one(host: Host) -> None:
     host.installs("1.0.0")
     remotes = Remotes(version="1.2.3")
@@ -483,20 +487,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         text=True,
         check=True,
     ).stdout.strip()
-    serving = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "hmz",
-            "daemon",
-            "serve",
-            "--listen",
-            "tcp://127.0.0.1:0",
-        ],
-        env=there,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
+    serving = serve_tcp(there, tmp_path)
     try:
         assert serving.stdout is not None
         said = serving.stdout.readline()

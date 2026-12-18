@@ -13,7 +13,6 @@ use std::fmt;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
 
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat};
@@ -93,6 +92,9 @@ pub const DARWIN_SYSTEM: &[&str] = &[
 /// The link `xcode-select` keeps to the developer directory it chose (`_XCODE_SELECT`).
 const XCODE_SELECT: &str = "/private/var/db/xcode_select_link";
 
+/// Programs can name their threads through procfs. Bubblewrap mounts its own here.
+pub(super) const PROC: &str = "/proc";
+
 /// What any program needs to write to run at all (`LINUX_DEVICES`).
 pub const LINUX_DEVICES: &[&str] = &[
     "/dev/null",
@@ -104,7 +106,7 @@ pub const LINUX_DEVICES: &[&str] = &[
     "/dev/pts",
     "/dev/ptmx",
     "/dev/shm",
-    "/proc",
+    PROC,
 ];
 
 /// The same on a Mac (`DARWIN_DEVICES`).
@@ -135,7 +137,7 @@ pub const DEVICES: &[&str] = DARWIN_DEVICES;
 pub const DEVICES: &[&str] = LINUX_DEVICES;
 
 /// How many links one path may lead through, as Linux counts them (`MAXSYMLINKS`).
-const LINKS: usize = 40;
+pub(crate) const LINKS: usize = 40;
 
 /// Why a path a fence writes is granted nothing rather than refused (`_UNREACHED`).
 pub(crate) const UNREACHED: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];
@@ -143,9 +145,9 @@ pub(crate) const UNREACHED: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCE
 /// Whether this machine opens a descriptor to grant (`O_PATH`, Linux).
 const HAS_O_PATH: bool = cfg!(target_os = "linux");
 
-/// How a directory on the way to a path a fence writes is opened: to search it, never to
-/// read it (`_SEARCH`).
-fn search() -> OFlag {
+/// How a directory on the way to a path a fence writes, or to one of a mirror, is opened: to
+/// search it, never to read it (`_SEARCH`).
+pub(crate) fn search() -> OFlag {
     #[cfg(target_os = "linux")]
     let how = OFlag::O_PATH;
     #[cfg(target_os = "macos")]
@@ -245,6 +247,16 @@ pub struct Fence {
     pub tmp: String,
     pub drawn: Vec<(String, String)>,
     pub listen: Vec<u16>,
+    /// Writes from the rules, distinguished from implicit grants like shared temp.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub requested: Vec<String>,
+    /// Additional private paths of the caller on this machine (e.g. an SDK daemon).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub private: Vec<String>,
+    /// Where a supervisor stages copies of the program's credentials, on this machine alone:
+    /// a directory of the agent's own that no other agent's fence reaches; "" for its scratch.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub stage: String,
 }
 
 impl Default for Fence {
@@ -260,6 +272,9 @@ impl Default for Fence {
             tmp: String::new(),
             drawn: Vec::new(),
             listen: Vec::new(),
+            requested: Vec::new(),
+            private: Vec::new(),
+            stage: String::new(),
         }
     }
 }
@@ -280,7 +295,18 @@ impl Fence {
             return Err("a fence is a JSON object".into());
         };
         let names = [
-            "read", "write", "keep", "deny", "online", "hosts", "tmp", "drawn", "listen",
+            "read",
+            "write",
+            "keep",
+            "deny",
+            "online",
+            "hosts",
+            "tmp",
+            "drawn",
+            "listen",
+            "requested",
+            "private",
+            "stage",
         ];
         let mut unknown: Vec<&str> = held
             .keys()
@@ -332,6 +358,13 @@ impl Fence {
             Some(Value::String(tmp)) => tmp.clone(),
             Some(_) => return Err("a fence's tmp is a path".into()),
         };
+        let stage = match held.get("stage") {
+            None => String::new(),
+            Some(Value::String(stage)) if stage.is_empty() || stage.starts_with('/') => {
+                stage.clone()
+            }
+            Some(_) => return Err("a fence's stage is an absolute path, or empty".into()),
+        };
         Fence {
             read,
             write,
@@ -342,6 +375,9 @@ impl Fence {
             tmp,
             drawn,
             listen,
+            requested: strings("requested")?,
+            private: strings("private")?,
+            stage,
         }
         .settled()
     }
@@ -356,6 +392,8 @@ impl Fence {
     /// ports each once, and each rule's path anchored and its access one of [`LEVELS`].
     pub fn settled(mut self) -> Result<Fence, String> {
         self.write = normal(&self.write);
+        self.requested = normal(&self.requested);
+        self.private = normal(&self.private);
         self.read = normal(&self.read)
             .into_iter()
             .filter(|one| !self.write.contains(one))
@@ -414,8 +452,15 @@ impl Fence {
             absolute(home)
         };
         let held = compiled(&drawn, &dots, &homed)?;
-        let mut writing: Vec<String> = Vec::new();
-        if deepest(&held, &dots[0]) == WRITE {
+        // Even where the workdir inherits its write, keep it independent
+        // of any containing grant Landlock has to withdraw.
+        let mut writing: Vec<String> = dots
+            .iter()
+            .filter(|dot| deepest(&held, dot) == WRITE)
+            .cloned()
+            .collect();
+        let requested = writing.clone();
+        if writing.contains(&dots[0]) {
             writing.extend(temporary());
         }
         // The home written as the home, and not as a workdir it happens to be inside.
@@ -436,6 +481,7 @@ impl Fence {
         let fence = Fence {
             online,
             hosts: hosts.to_vec(),
+            requested,
             drawn,
             ..Fence::default()
         }
@@ -443,7 +489,12 @@ impl Fence {
         .granting(&[], &writing, &[], &[]);
         let mut reading: Vec<String> = SYSTEM.iter().map(|one| (*one).to_owned()).collect();
         reading.extend(developer());
-        reading.extend(ours());
+        // A target needs this executable for nested fences and callbacks.
+        // Granting its parent would grant the protected cache itself.
+        if let Ok(exe) = crate::transport::ship::my_path() {
+            let real = std::fs::canonicalize(&exe).unwrap_or(exe);
+            reading.push(real.to_string_lossy().into_owned());
+        }
         reading.extend(read.iter().cloned());
         let mut writing: Vec<String> = DEVICES.iter().map(|one| (*one).to_owned()).collect();
         writing.extend(accelerators());
@@ -454,7 +505,8 @@ impl Fence {
     /// This fence with each path compiled rules land on held at their access (`Fence._at`).
     ///
     /// Shallowest first, so that each is set against what those above it already gave: a level
-    /// wider than that is granted, one narrower is carved out, and one the same needs nothing.
+    /// wider than that is granted and one narrower carved out. Retain explicit writes
+    /// even under another write: Landlock may have to withdraw that ancestor.
     fn at(&self, held: &[(String, String)]) -> Fence {
         let mut order: Vec<&(String, String)> = held.iter().collect();
         order.sort_by_key(|(path, _)| depth(path));
@@ -463,12 +515,11 @@ impl Fence {
             let want = rank(access).unwrap_or(0);
             let now = rank(fence.level(path)).unwrap_or(0);
             let one = std::slice::from_ref(path);
-            if want > now {
-                fence = if LEVELS[want] == WRITE {
-                    fence.granting(&[], one, &[], &[])
-                } else {
-                    fence.granting(one, &[], &[], &[])
-                };
+            if LEVELS[want] == WRITE {
+                fence.requested.push(path.clone());
+                fence = fence.granting(&[], one, &[], &[]);
+            } else if want > now {
+                fence = fence.granting(one, &[], &[], &[]);
             } else if fence.write.contains(path) {
                 // Written at that very path, which a carve-out there could not take back.
             } else if want < now && LEVELS[want] == READ {
@@ -914,8 +965,9 @@ fn holding(
     }
 }
 
+/// The device and inode of what `seen` describes.
 #[allow(clippy::unnecessary_cast)] // the types differ by platform
-fn identity(seen: &FileStat) -> (u64, u64) {
+pub(crate) fn identity(seen: &FileStat) -> (u64, u64) {
     (seen.st_dev as u64, seen.st_ino as u64)
 }
 
@@ -970,7 +1022,7 @@ pub fn absolute(path: &str) -> String {
     if path.starts_with('/') {
         return normpath(path);
     }
-    let here = std::env::current_dir()
+    let here = crate::fence::seat::current_dir()
         .map(|dir| dir.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "/".into());
     normpath(&joined_to(&here, path))
@@ -1082,26 +1134,6 @@ fn developer() -> Vec<String> {
     }
 }
 
-/// Where this program is, read inside every fence (`_ours`): coganchor runs inside the
-/// fences it draws, as `internal cred` around a CLI or as a fence nested in one. Python
-/// granted its interpreter and the `hmz` package; this program is one file, and the directory
-/// it was installed in.
-fn ours() -> Vec<String> {
-    let Ok(exe) = std::env::current_exe() else {
-        return Vec::new();
-    };
-    let real = std::fs::canonicalize(&exe).unwrap_or(exe);
-    // Never `/` or the home themselves, as `_tree` grants a program's: a binary put there
-    // would otherwise open the whole of either.
-    let home = crate::fence::wrap::home();
-    match real.parent() {
-        Some(dir) if dir != Path::new("/") && dir != Path::new(&home) => {
-            vec![dir.to_string_lossy().into_owned()]
-        }
-        _ => vec![real.to_string_lossy().into_owned()],
-    }
-}
-
 /// A JSON object's member as Python's truthiness reads it.
 pub(crate) fn truthy(said: &Map<String, Value>, name: &str) -> bool {
     match said.get(name) {
@@ -1117,6 +1149,7 @@ pub(crate) fn truthy(said: &Map<String, Value>, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     const HOME: &str = "/home/someone";
     const WORK: &str = "/home/someone/work";
@@ -1200,6 +1233,12 @@ mod tests {
             Fence::loads(r#"{"tmp":1}"#).unwrap_err(),
             "a fence's tmp is a path"
         );
+        for stage in ["1", r#""relative/staged""#] {
+            assert_eq!(
+                Fence::loads(&format!(r#"{{"stage":{stage}}}"#)).unwrap_err(),
+                "a fence's stage is an absolute path, or empty"
+            );
+        }
         assert_eq!(Fence::loads("[]").unwrap_err(), "a fence is a JSON object");
         for drawn in [r#""/""#, r#"[["/"]]"#, r#"[["/", 1]]"#, r#"["/"]"#] {
             assert_eq!(

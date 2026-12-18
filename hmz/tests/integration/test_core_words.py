@@ -30,12 +30,13 @@ ROOT = Path(__file__).resolve().parents[3]
 #: declarations, and the shell of the terminal interface with its views.
 SAID_THROUGH_T = (
     "hmz/src/hmz/cli/tree.py",
+    "hmz/src/hmz/cli/spellings.py",
     "hmz/src/hmz/cli/commands",
     "hmz/src/hmz/tui/shell.py",
     "hmz/src/hmz/tui/views",
     "hmz/src/hmz/tui/settings.py",
     "hmz/src/hmz/tui/usage.py",
-    "hmz/src/hmz/tui/flows.py",
+    "hmz/src/hmz/tui/flows",
     "hmz/src/hmz/tui/stored.py",
     "hmz/src/hmz/tui/dropdown.py",
     "hmz/src/hmz/tui/selecting.py",
@@ -44,15 +45,16 @@ SAID_THROUGH_T = (
     "hmz/src/hmz/tui/asking.py",
     "hmz/src/hmz/tui/epic.py",
     "hmz/src/hmz/tui/app.py",
-    "hmz/src/hmz/tui/pick.py",
-    "hmz/src/hmz/tui/envs.py",
-    "hmz/src/hmz/tui/monitoring.py",
-    "hmz/src/hmz/tui/exomyth.py",
+    "hmz/src/hmz/tui/interface",
+    "hmz/src/hmz/tui/pick",
+    "hmz/src/hmz/tui/envs",
+    "hmz/src/hmz/tui/monitoring",
+    "hmz/src/hmz/tui/exomyth",
 )
 
 #: What is held to more than that: no literal text reaches the screen of these but through
 #: `t`. A file is added here once every text of it is said so.
-WRITTEN_NOWHERE = ("hmz/src/hmz/tui/pick.py",)
+WRITTEN_NOWHERE = ("hmz/src/hmz/tui/pick",)
 
 #: The literals that are data and no text: a command's name, the prefix a failure is told
 #: with, the start of a name made of an id.
@@ -155,10 +157,15 @@ def test_every_text_a_command_or_a_view_declares_is_one_of_the_words() -> None:
     )
 
 
+def _files(under: str) -> list[Path]:
+    """The Python files a path of the tree names: itself, or every one under a directory."""
+    at = ROOT / under
+    return sorted(at.rglob("*.py")) if at.is_dir() else [at]
+
+
 def _through_t() -> Iterator[tuple[str, int, str]]:
     for under in SAID_THROUGH_T:
-        at = ROOT / under
-        for source in sorted(at.rglob("*.py")) if at.is_dir() else [at]:
+        for source in _files(under):
             for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
                 if (
                     isinstance(node, ast.Call)
@@ -244,11 +251,10 @@ def _shown(tree: ast.AST) -> Iterator[tuple[int, str]]:
 def test_no_text_is_written_where_it_is_shown() -> None:
     written = sorted(
         {
-            f"{under}:{line}: {said!r}"
+            f"{source.relative_to(ROOT)}:{line}: {said!r}"
             for under in WRITTEN_NOWHERE
-            for line, text in _shown(
-                ast.parse((ROOT / under).read_text(encoding="utf-8"))
-            )
+            for source in _files(under)
+            for line, text in _shown(ast.parse(source.read_text(encoding="utf-8")))
             if _WORD.search(said := _MARKUP.sub("", text).strip()) and said not in PLAIN
         }
     )
@@ -267,3 +273,63 @@ def test_every_text_of_the_page_is_said_in_each_of_its_languages(language: str) 
         assert words.t("{n} sessions", n=2) != "2 sessions"
     finally:
         words.speak("en")
+
+
+#: The part of the terminal interface every text of which is said in each language: the
+#: runtimes and env drivers of `/settings`, drawn from each driver's schema.
+_SAID_IN_EVERY_LANGUAGE = (
+    "hmz/src/hmz/tui/pick/runtimes.py",
+    "hmz/src/hmz/tui/pick/placing.py",
+    "hmz/src/hmz/tui/pick/envdrivers.py",
+    "hmz/src/hmz/tui/pick/machines.py",
+)
+
+#: The languages besides English, as an area's text carries each beside it.
+_OTHERS = frozenset(words.LANGUAGES) - {"en"}
+
+
+def _areas() -> dict[str, dict[str, str]]:
+    import json
+
+    return {
+        entry["text"]: entry
+        for held in sorted((ROOT / "hmz/src/hmz/words/argon").glob("*.json"))
+        for entry in json.loads(held.read_text(encoding="utf-8"))["entries"]
+    }
+
+
+def test_an_areas_text_said_in_another_language_is_said_in_each() -> None:
+    half = sorted(
+        repr(text)
+        for text, entry in _areas().items()
+        if _OTHERS & set(entry) and not set(entry) >= _OTHERS
+    )
+
+    assert not half, "\n".join(half)
+
+
+def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
+    import json
+
+    page = {
+        lang: json.loads(
+            (ROOT / "web/static/i18n" / f"{lang}.json").read_text(encoding="utf-8")
+        )
+        for lang in _OTHERS
+    }
+    areas = _areas()
+    english = sorted(
+        f"{lang}: {text!r}"
+        for under in _SAID_IN_EVERY_LANGUAGE
+        for node in ast.walk(ast.parse((ROOT / under).read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "t"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(text := node.args[0].value, str)
+        for lang in _OTHERS
+        if text not in page[lang] and lang not in areas.get(text, {})
+    )
+
+    assert not english, "\n".join(english)

@@ -2,7 +2,7 @@
 
 One epic of `stateful_ralph`, which can be picked up, ended by its budget, and then carried
 on three ways: with **Resume** on its page in the app, from `/epics` and with `/resume` in
-the terminal interface, and with `hmz exec --resume` on a command line -- and the refusal a
+the terminal interface, and with `hmz run --resume` on a command line -- and the refusal a
 flow that cannot be picked up gets. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_resuming.py`.
 """
@@ -17,7 +17,7 @@ from playwright.sync_api import expect
 from e2e.docs import shots
 from e2e.docs.conftest import AGENT, MODEL
 from e2e.web.doubles_browser import go
-from hmz.tui.pick import Does, Epics
+from hmz.tui.pick.epics import Does, Epics
 from tests.integration.doubles_tui import on, shows
 
 if TYPE_CHECKING:
@@ -109,7 +109,9 @@ def test_an_ended_epic_is_resumed_in_the_app(world: World) -> None:
         # Stopped before its record is drawn: a running epic's panel counts its seconds.
         world.stop(new)
         _open(page, new)
-        page.get_by_role("tab", name="Epic").click()
+        details = page.locator("[data-hmz=pane-details]")
+        if details.get_attribute("aria-pressed") != "true":
+            details.click()
         origin = page.get_by_role("link", name=name)
         origin.scroll_into_view_if_needed()
         expect(origin).to_be_visible()
@@ -192,7 +194,7 @@ def test_an_epic_is_resumed_from_the_command_line(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             _FLOW,
             "-a",
@@ -211,7 +213,7 @@ def test_a_flow_that_cannot_be_resumed_is_refused(world: World) -> None:
     shots.cli(
         [
             "hmz",
-            "exec",
+            "run",
             "-f",
             _PLAIN,
             "-a",

@@ -87,6 +87,7 @@ fn every_profile_is_named_once_with_state_under_the_home() {
             "claude",
             "codex",
             "cursor-agent",
+            "devin",
             "dsh",
             "grok",
             "kimi",
@@ -276,6 +277,23 @@ fn an_env_shebang_naming_a_path_keeps_that_path() {
         &resolve(&argv(&["pi"])).unwrap(),
         &root.path("opt/node")
     ));
+}
+
+#[test]
+fn mimos_launcher_keeps_the_native_binary_its_install_vendored() {
+    let root = Root::new();
+    let package = root.path("lib/node_modules/@mimo-ai/cli");
+    let launcher = program(&package.join("mimo.js"), "#!/usr/bin/env node\n");
+    let native = program(&package.join("vendor/mimo"), "#!/bin/sh\n");
+    let shims = root.path("bin");
+    fs::create_dir(&shims).unwrap();
+    symlink(&launcher, shims.join("mimo")).unwrap();
+    set_path(std::slice::from_ref(&shims));
+
+    let found = resolve(&argv(&["mimo"])).unwrap();
+
+    assert!(has(&found, &launcher));
+    assert!(has(&found, &native));
 }
 
 #[test]

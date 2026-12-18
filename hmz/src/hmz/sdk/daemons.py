@@ -6,7 +6,7 @@ the other way in -- :class:`hmz.runtime.doing.core.Hmz` runs a flow here, in the
 asked, and this starts a host somewhere a terminal closing cannot end it and reaches whichever
 are already running.
 
-:mod:`hmz.daemon` is where all of it is done; this is the one object it is asked through, so
+:mod:`hmz.reach.local` is where all of it is done; this is the one object it is asked through, so
 that a tool holds one thing per way in rather than a module of functions apiece.
 """
 
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import os
 
-    from hmz.daemon import Daemon
+    from hmz.reach.local import Daemon
 
 __all__ = ["Daemons"]
 
@@ -35,21 +35,21 @@ class Daemons:
           It, or None where nothing is being held there -- which is what a daemon whose
           process has gone reads as, a socket file outliving the process that bound it.
         """
-        from hmz import daemon
+        from hmz.reach import local
 
-        return daemon.running(workspace)
+        return local.running(workspace)
 
     def all(self) -> list[Daemon]:
         """Every run being held on this machine, oldest first."""
-        from hmz import daemon
+        from hmz.reach import local
 
-        return daemon.daemons()
+        return local.daemons()
 
     def host(self, workspace: str | os.PathLike[str] | None = None) -> Daemon:
         """The daemon hosting a workspace's runs for frontends, started where none is.
 
         What a tool reaches to be one of a run's frontends: its `link()` is a
-        :class:`hmz.daemon.Link`, the same one an interface holds.
+        :class:`hmz.reach.link.Link`, the same one an interface holds.
 
         Args:
           workspace: The project directory, or None for wherever this is being run.
@@ -60,6 +60,6 @@ class Daemons:
         Raises:
           OSError: If a daemon of an older Humanize holds it, or no host could be started.
         """
-        from hmz import daemon
+        from hmz.reach import local
 
-        return daemon.host(workspace)
+        return local.host(workspace)

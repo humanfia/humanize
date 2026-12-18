@@ -27,13 +27,12 @@ Efforts are listed from hardest to easiest.
 | `codex` | `ultra`, `max`, `xhigh`, `high`, `medium`, `low` |
 | `cursor-agent` | `max`, `xhigh`, `extra-high`, `high`, `medium`, `low`, `minimal`, `none` |
 | `pi`, `omp` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `off` |
-| `qwen` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
+| `qwen`, `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
-| `opencode`, `mimo` | `xhigh`, `high`, `medium`, `low`, `minimal` |
+| `opencode`, `mimo` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none`; each model only the variants its catalogue entry lists |
 | `grok` | `xhigh`, `high`, `medium`, `low` |
 | `kimi` | `max`, `high`, `medium`, `low`, and each with `swarm` in front |
 | `dsh` | `max`, `high`, `low`, `off` |
-| `agy` | `high`, `medium`, `low` |
 | `litellm` | `high`, `medium`, `low`, `minimal`, `none` |
 | a CLI you added over ACP | `as configured`: any word is accepted, none is sent |
 
@@ -73,23 +72,23 @@ The new effort takes effect on the next turn and persists for the rest of the ch
 
 ## From the command line
 
-Add the effort after the last colon of the agent spec in `hmz exec` and `hmz chat`:
+Add the effort after the last colon of the agent spec in `hmz run` and `hmz chat`:
 
 ```sh
-hmz exec -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
+hmz run -f goal -a worker=claude/claude-haiku-4-5:low -p budget.output_tokens=20000 "Add a discount code to checkout"
 hmz chat start -a claude/claude-haiku-4-5:low "Add a discount code to checkout"
 ```
 
-![hmz exec run with an agent at :low, and the answer it printed](/shots/user-efforts-exec.svg)
+![hmz run with an agent at :low, and the answer it printed](/shots/user-efforts-exec.svg)
 
 If you pass an effort the harness does not support, the command exits immediately with status `2`, spends nothing, and lists the valid efforts:
 
-![hmz exec refusing :turbo and listing the efforts claude takes](/shots/user-efforts-refused.svg)
+![hmz run refusing :turbo and listing the efforts claude takes](/shots/user-efforts-refused.svg)
 
 Set a separate effort for each role by specifying each role's agent:
 
 ```sh
-hmz exec -f rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
+hmz run -f rlar -p budget.cost=10 -a actor=claude/claude-haiku-4-5:low -a reviewer=claude/claude-opus-4-1:high "Add a discount code to checkout"
 ```
 
 ## Run a turn in swarm mode
@@ -109,12 +108,12 @@ The model list marks capable models with `swarms`:
 On the command line, prefix the effort with `swarm`:
 
 ```sh
-hmz exec -f goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
+hmz run -f goal -a worker=kimi/kimi-code/k3:swarmmax -p budget.cost=5 "Add a discount code to checkout"
 ```
 
 Harnesses without swarm mode reject the value like any other unknown effort:
 
-![hmz exec refusing :swarmmax on claude](/shots/user-efforts-noswarm.svg)
+![hmz run refusing :swarmmax on claude](/shots/user-efforts-noswarm.svg)
 
 The app chip has no swarm toggle. Configure swarm mode in the terminal or on the command line; the app displays it with `swarm` at the end, such as **Max swarm**.
 
@@ -123,6 +122,6 @@ The app chip has no swarm toggle. Configure swarm mode in the terminal or on the
 - The same effort word does not mean the same strength across harnesses. `high` on one harness is not equal to `high` on another.
 - Picking a model in the terminal keeps the effort already set if the model takes it. Otherwise it jumps to the model's hardest effort (such as `ultracode` on Claude Code); lower it before saving if you want less. In the app, the effort falls back to **Default** instead, and the chip remembers the effort you last picked for each harness in this browser.
 - A flow can read an agent's effort, but cannot change it.
-- On `cursor-agent`, the effort is part of the model ID, so an effort is available only if your account lists that model at that effort.
-- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low`, runs at that effort only. Under a [gateway or LiteLLM account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
+- On Cursor's own `cursor-agent`, the effort is part of the model ID, so an effort is available only if your account lists that model at that effort. On a `cursor-agent` that Grok Build installed (its installer from 2.0.9 on, or `cursor-agent update --channel grok`), the effort is passed as `--effort` instead: every model is offered `max`, `xhigh`, `high`, `medium` and `low`, and a model that lacks the one you picked fails the turn before it starts, naming the efforts it has. `extra-high` is sent as `xhigh`.
+- On `agy`, a model whose name ends in an effort, such as `gemini-3.7-flash-low` or `gemini-4-neon-xhigh`, runs at that effort only. A model whose name ends in no effort offers the efforts its listed variants end in, or `high`, `medium` and `low` when none are listed. Under a [gateway account](/user/gateways), `agy` takes no effort for any model, so the **Effort** level is hidden and the model runs at its default.
 - See [Coding agents](/user/agents) for the full agent grammar, [Nous: models, retries and fallback](/user/nous) for model retries and fallback, and [Cost and usage](/user/usage) for what harder efforts cost.

@@ -99,9 +99,7 @@ The app then runs that `hmz`, looks for no other, and installs nothing. On Windo
 
 ### Files of release 0.3
 
-Release 0.3 of the app had the identifier `ai.humanfia.humanize`. When a later app starts, before it reads any of its files, it renames each folder named `ai.humanfia.humanize` that release left to `ai.humanfia.hmz` in the same place: under `~/Library/Application Support`, `~/Library/Logs`, `~/Library/WebKit` and `~/Library/Caches` on macOS, and under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` on Windows. Your window placement and the page's stored preferences carry over.
-
-A folder is moved only where nothing is at the new name yet: the two are never merged. A folder that cannot be moved stays where it is, the app says so on its standard error, and it starts afresh beside it.
+Release 0.3 of the app used the identifier `ai.humanfia.humanize`. Desktop startup uses the current app's directories. On macOS, run `hmz migrate` from a terminal to review copying the earlier Application Support directory, including window placement and `config.json`. Earlier web-view data, caches and logs stay where they are. On Windows, earlier data under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` stays in place.
 
 On Windows, an update also gives the Start menu and desktop shortcuts it keeps the new identifier, which notifications are shown under.
 
@@ -226,7 +224,7 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host of an `ssh` route has no `hmz daemon connect`, and the app would use it as it is |
 | `The latest release of hmz is too old to be reached: it has no daemon command.` | A development build installed the latest release on the host, found it has no `hmz daemon connect`, and removed it again |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
-| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz daemon secrets generate` |
+| `<name> did not accept this secret.` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
 | `TLS with <name> failed: <why>` | The TLS handshake failed for another reason |
 | `The daemon closed it.` | The daemon ended the connection without saying why. Otherwise the reason is the last line its process wrote to standard error |
 

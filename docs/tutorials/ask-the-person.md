@@ -86,6 +86,18 @@ async def sign_off(
         said = await coder.run(review.notes, session=working)
 ```
 
+Then describe it in `.hmz/flows/sign_off/hmz.toml`, beside it. Use the `id` with the project prefix to run it as `@local/sign_off`.
+
+```toml
+format = "0"
+type = "flow"
+id = "sign_off"
+name = "Sign off"
+
+[entries.sign_off]
+function = "__init__:sign_off"
+```
+
 Three parts define the question:
 
 - `reviewer: Outworlder` declares your role. Humanize binds it automatically; you never pass it with `-a`.
@@ -116,10 +128,10 @@ The agent receives your note, updates the code, and the flow asks again. Click *
 
 ## 3. Answer in the terminal
 
-Run `hmz` in your project. On the first run, set a budget: type `/flow sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](/tutorials/first-task-terminal)). Start the flow:
+Run `hmz` in your project. On the first run, set a budget: type `/flow @local/sign_off`, open `budget`, set `duration` to `10m`, and save (see [Finish your first task in the terminal](/tutorials/first-task-terminal)). Start the flow:
 
 ```text
-/flow sign_off Add a discount code to checkout
+/flow @local/sign_off Add a discount code to checkout
 ```
 
 The question and its context appear in the transcript, ending with `Form of 2 fields · Enter opens it`.
@@ -210,7 +222,7 @@ def test_changes_then_approve() -> None:
     coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
     result = asyncio.run(
         fakes.run_fake(
-            "sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
+            "@local/sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
         )
     )
     assert result == "approved"
@@ -228,15 +240,15 @@ pytest -q tests/test_sign_off.py
 
 ## 6. Run it with nobody there
 
-When you run `hmz exec`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](/user/questions)).
+When you run `hmz run`, nobody is present to answer. `run` returns immediately using the schema's defaults. Because `Review.verdict` has no default, the flow fails with `OutworlderAway`. The same applies in a live epic while you are marked away with `/afk` (see [Answer a flow's questions](/user/questions)).
 
 Run the flow unattended:
 
 ```sh
-hmz exec -f sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
+hmz run -f @local/sign_off -a coder=claude/claude-haiku-4-5 -p budget.duration=10m "Add a discount code"
 ```
 
-![hmz exec runs the agent, then ends with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
+![hmz run running the agent, then ending with OutworlderAway: nobody is there to answer a Review](/shots/tutorials-ask-the-person-exec-away.svg)
 
 Check `reviewer.away` before asking. In `__init__.py`, add two lines above `while True:`:
 

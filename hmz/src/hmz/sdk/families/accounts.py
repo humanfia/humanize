@@ -8,14 +8,14 @@ copied by a program that is never handed a credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from . import Family
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
-__all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Way"]
+__all__ = ["Account", "Accounts", "Ask", "Backend", "Listing", "Login", "Way"]
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,8 @@ class Account:
     """When the harness was last asked what it runs, as an ISO 8601 time; `""` if never."""
     serves: tuple[str, ...]
     """The other harnesses it could be copied to."""
+    usable: bool
+    """Whether a turn of its harness runs under it, as the harness's driver says."""
 
 
 @dataclass(frozen=True)
@@ -60,8 +62,6 @@ class Way:
 
     name: str
     about: str
-    group: str
-    """The gateway it goes through, or `""`."""
     terminal: bool
     """Whether it runs the harness's own sign-in, which only a terminal can make."""
     asks: tuple[Ask, ...]
@@ -73,8 +73,10 @@ class Backend:
 
     cli: str
     ways: tuple[Way, ...]
-    wants: str
-    """The line that installs what its gateway ways need, or `""` where nothing is missing."""
+    local: str
+    """What the account nobody made is, where it is not a sign-in outside Humanize; `""`."""
+    unaccounted: str
+    """What is said where it has no account a turn runs under; `""` where none is needed."""
 
     def way(self, name: str) -> Way | None:
         """Its way of that name, or None."""
@@ -85,8 +87,6 @@ class Backend:
 class Listing:
     """Every account a daemon holds, and how each of its harnesses can be signed in to."""
 
-    gateway: str
-    """What the gateway is called."""
     accounts: tuple[Account, ...]
     backends: tuple[Backend, ...]
     said: dict[str, Any]
@@ -103,9 +103,29 @@ class Listing:
         return next((one for one in self.backends if one.cli == cli), None)
 
 
+@dataclass(frozen=True)
+class Login:
+    """The command a way of signing in runs, for a terminal on the daemon's machine to run."""
+
+    argv: tuple[str, ...]
+    """What to spawn, as given."""
+    env: dict[str, str]
+    """What to run it with on top of the environment it inherits -- values included."""
+    cwd: str
+    """Where to run it."""
+
+
+def _accounting(backend: Mapping[str, Any], key: str) -> str:
+    """One thing a harness's `accounting` says, or `""` where it says nothing."""
+    said: object = backend.get("accounting")
+    told: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", said) if isinstance(said, dict) else {}
+    )
+    return str(told.get(key) or "")
+
+
 def _listing(said: Mapping[str, Any]) -> Listing:
     return Listing(
-        gateway=str(said.get("gateway", "")),
         accounts=tuple(
             Account(
                 cli=str(one["cli"]),
@@ -116,6 +136,7 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                 models=tuple(one.get("models") or ()),
                 asked=str(one.get("asked") or ""),
                 serves=tuple(one.get("serves") or ()),
+                usable=one.get("usable") is not False,
             )
             for one in said.get("accounts") or ()
         ),
@@ -126,7 +147,6 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     Way(
                         name=str(way["name"]),
                         about=str(way.get("about") or ""),
-                        group=str(way.get("group") or ""),
                         terminal=bool(way.get("terminal")),
                         asks=tuple(
                             Ask(
@@ -140,7 +160,8 @@ def _listing(said: Mapping[str, Any]) -> Listing:
                     )
                     for way in one.get("ways") or ()
                 ),
-                wants=str(one.get("wants") or ""),
+                local=_accounting(one, "local"),
+                unaccounted=_accounting(one, "unaccounted"),
             )
             for one in said.get("backends") or ()
         ),
@@ -154,10 +175,12 @@ class Accounts(Family):
     METHODS: ClassVar = (
         "accounts.list",
         "accounts.create",
+        "accounts.login",
         "accounts.correct",
         "accounts.remove",
         "accounts.models",
         "accounts.copy",
+        "accounts.preview",
     )
 
     def list(self) -> Listing:
@@ -198,6 +221,49 @@ class Accounts(Family):
                 answers=dict(answers or {}),
                 idem=idem,
             )
+        )
+
+    def login(
+        self,
+        cli: str,
+        name: str,
+        way: str,
+        answers: Mapping[str, str] | None = None,
+        *,
+        idem: str | None = None,
+    ) -> Login:
+        """Makes an account by a way that runs the harness's own sign-in, and says what runs.
+
+        The daemon has no terminal of its own: what it answers is the command to run on one,
+        on its machine, after which `models` asks what the account runs.
+
+        Args:
+          cli: The harness it is for.
+          name: What it is called, made where there is none of that name yet.
+          way: The way it is made by, one whose `terminal` is true.
+          answers: What each variable the way asks is, by the variable's name.
+          idem: The key this is done once under.
+
+        Raises:
+          hmz.sdk.Refused: 400 for an unknown way, one that is not terminal, a variable left
+            unanswered or an invalid name; 409 for a name taken by an account made another
+            way.
+        """
+        said = self._call(
+            "accounts.login",
+            cli=cli,
+            name=name,
+            way=way,
+            answers=dict(answers or {}),
+            idem=idem,
+        )
+        return Login(
+            argv=tuple(str(one) for one in said.get("argv") or ()),
+            env={
+                str(key): str(value)
+                for key, value in cast("dict[str, Any]", said.get("env") or {}).items()
+            },
+            cwd=str(said.get("cwd") or ""),
         )
 
     def correct(
@@ -283,3 +349,24 @@ class Accounts(Family):
         return _listing(
             self._call("accounts.copy", cli=cli, name=name, into=into, idem=idem)
         )
+
+    def preview(self, cli: str, way: str, names: Sequence[str] = ()) -> tuple[str, ...]:
+        """Which other harnesses an account not made yet could be copied to.
+
+        What its `serves` would say once it is made. Only the names of the variables it would
+        set are read: nothing is made or written down.
+
+        Args:
+          cli: The harness it would be for.
+          way: The way of signing in it would be made by.
+          names: The variables it would set, for the way of variables of your own (`env`); any
+            other way sets those it asks for and keeps, and those it sets.
+
+        Returns:
+          Those harnesses, in the order they are listed.
+
+        Raises:
+          hmz.sdk.Refused: 400 for a harness nothing drives or a way it does not offer.
+        """
+        said = self._call("accounts.preview", cli=cli, way=way, names=list(names))
+        return tuple(said.get("serves") or ())

@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends, statepaths
-from hmz.coganchor.statepaths import PROFILES, profile_for, resolve
+from hmz.coganchor import statepaths
+from hmz.coganchor.statepaths import profile_for, resolve
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,23 +31,10 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return held
 
 
-def test_every_profile_is_named_once_and_after_a_backend() -> None:
-    names = [one.name for one in PROFILES]
-    assert len(names) == len(set(names))
-    assert set(names) == {one.name for one in backends.PROFILES}
-
-
-@pytest.mark.parametrize("profile", PROFILES, ids=lambda one: one.name)
-def test_every_state_path_is_under_the_home(profile: statepaths.AgentProfile) -> None:
-    assert profile.state_paths
-    assert all(one.startswith("~/") for one in profile.state_paths)
-
-
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
         ("claude", "claude"),
-        ("/usr/local/bin/codex", "codex"),
         ("cursor-agent", "cursor-agent"),
         ("dsh-jsonrpc-agent-darwin-arm64", "dsh"),
         ("/opt/x/dsh-jsonrpc-agent-linux", "dsh"),
@@ -220,22 +207,3 @@ def test_a_program_outside_a_package_keeps_no_neighbours(
     neighbour = _program(root / "bin" / "other")
     monkeypatch.setenv("PATH", str(root / "bin"))
     assert str(neighbour) not in resolve(["pi"]).local_programs
-
-
-def test_codex_keeps_its_native_runtime_here(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    package = root / "codex"
-    _program(package / "bin" / "codex", "#!/usr/bin/env node\n")
-    vendor = package / "vendor" / "x86_64-unknown-linux-musl" / "bin"
-    native = _program(vendor / "codex")
-    host = _program(vendor / "codex-code-mode-host")
-    node = _program(root / "tools" / "node")
-    monkeypatch.setenv(
-        "PATH", os.pathsep.join([str(package / "bin"), str(root / "tools")])
-    )
-
-    found = resolve(["codex"])
-
-    assert {str(native), str(host), str(node)} <= set(found.local_programs)
-    assert found.local_programs == sorted(set(found.local_programs))
