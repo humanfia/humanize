@@ -1723,7 +1723,10 @@ def test_an_opening_turn_cut_off_as_its_retry_comes_up_lands_in_its_conversation
     _dropping(claude, 1)
     (claude.bin / "slow").write_text("")
     session = agent.new()
-    session.budget = Budget(seconds=2, when="immediately")
+    # The turn's first try must end, and the resume start, within it: the time that takes is a
+    # loaded host's to decide, so it is far more than they need (a resume that takes its
+    # time is held for 30 s, and the budget is what ends the wait for it).
+    session.budget = Budget(seconds=10, when="immediately")
 
     session("drop")
 

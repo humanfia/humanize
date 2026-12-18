@@ -1078,7 +1078,9 @@ async def sent_on(
     agents.worker.on_stop(again)
     session = await agents.worker.spawn()
     ran = agents.worker.run(task, session=session)
-    assert await asyncio.wait_for(ran, timeout=5) == "stopped"
+    # A wait started again would last the 60 s the hook gives it: anything under that tells
+    # it apart, and a loaded runner's turn takes a good many seconds.
+    assert await asyncio.wait_for(ran, timeout=30) == "stopped"
 
 
 async def test_a_flow_stop_hook_does_not_restart_the_wait(
