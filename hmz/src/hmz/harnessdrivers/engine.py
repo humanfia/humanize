@@ -78,9 +78,6 @@ from hmz.coganchor.agents.base import (
     StreamSessionBase,
     identifying,
 )
-from hmz.coganchor.agents.base import (
-    _programs as programs,  # pyright: ignore[reportPrivateUsage]
-)
 from hmz.coganchor.agents.config import (
     CUTOFFS,
     OUTCOMES,
@@ -138,6 +135,7 @@ from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.coganchor.statepaths import programs
 from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
 from hmz.runtime.tracing.session import (

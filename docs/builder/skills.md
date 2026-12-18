@@ -255,7 +255,7 @@ Fakes record the permission without enforcing it. See [Test a flow](/builder/tes
 - Agents run with approvals bypassed and never ask before acting. Permissions and [hooks](/builder/hooks) are the only limits. Add `PermissionRequestHookAgentMixin` to a role to let your flow decide each tool request.
 - hmz never runs a session wider than its permission. If neither the coding agent nor the machine it runs on can enforce the permission, the turn raises `HarnessSandboxed`.
 - A role with workdir write access can also write `/tmp`, `/var/tmp` and `$TMPDIR`. `deny("/tmp")` does not remove this access, though `deny("/tmp/x")` blocks `/tmp/x`.
-- Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules.
+- Coding agents always keep access to their own state, sign-in and temporary files, regardless of rules. Their own program stays read-only, even inside their state, unless a rule grants it.
 - `cursor-agent` and `mcode` cannot fill a role with `network=False` because their web search runs on vendor servers: opening the session raises `HarnessSandboxed`. So does a custom CLI that declares no `hosts` (see [Gateways, LiteLLM and custom CLIs](/user/gateways)).
 - `litellm`, `devin` and custom CLIs get none of the flow's skills: roles filled by them run without them. `dsh` gets them, except when its harness is on another machine (see [Where the harness runs](/builder/turns#where-the-harness-runs)).
 - `skills/` is read from the flow's directory, the one holding its `hmz.toml`.

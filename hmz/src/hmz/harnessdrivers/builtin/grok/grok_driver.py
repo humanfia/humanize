@@ -12,6 +12,7 @@ work is on another, and a flow's own tools are refused it under a fence that wri
 from __future__ import annotations
 
 import json
+import os
 import urllib.parse
 from typing import TYPE_CHECKING
 
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 
     from hmz.harnessdrivers.engine import Fence, Session
 
-__all__ = ["PROFILE", "GrokDriver"]
+__all__ = ["PROFILE", "GrokDriver", "installed"]
 
 #: What Grok Build calls its reasoning levels, hardest first, which is what it says when it
 #: is given one it has not got: `unknown effort level; use one of: xhigh, high, medium, low`.
@@ -378,9 +379,38 @@ class GrokDriver:
         )
 
     def mirroring(self) -> Mirroring:
-        """Its home, which stays on this machine when its work is on another."""
-        return Mirroring(state_paths=("~/.grok",))
+        """Its home, which stays on this machine when its work is on another.
+
+        And what of it is the CLI itself rather than its state (:func:`installed`).
+        """
+        return Mirroring(state_paths=("~/.grok",), programs=installed)
 
     def flowing(self) -> Flowing:
         """A flow's own tools refused a turn under a fence that writes nothing."""
         return Flowing(unoffered=_unoffered)
+
+
+#: What of Grok Build's home is Grok Build itself: the native binary its npm launcher re-runs,
+#: and the builds its own installer downloads and links its commands to.
+_INSTALLED = ("bin", "downloads")
+
+
+def installed(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Where Grok Build keeps itself under its home, whichever program was started.
+
+    Named whether or not it is there yet: its npm launcher fills `bin` on its first run.
+
+    Args:
+      program: The program started: its npm launcher, or a link into its home.
+      shebang: The command its `#!` line names.
+
+    Returns:
+      Both directories, under `~/.grok` and under the home `GROK_HOME` names instead.
+    """
+    del program, shebang
+    homes = (os.path.expanduser(f"~/{PROFILE.home_dir}"), str(PROFILE.directory()))  # noqa: PTH111
+    return [
+        os.path.join(home, one)  # noqa: PTH118
+        for home in dict.fromkeys(homes)
+        for one in _INSTALLED
+    ]

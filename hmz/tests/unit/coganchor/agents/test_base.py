@@ -887,9 +887,9 @@ def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_r
 ) -> None:
     def forecast(
         fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool]:
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
-        return fence, {}, True
+        return fence, {}, True, {}
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
@@ -907,6 +907,61 @@ def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_r
     assert "bubblewrap" in notice
 
 
+def test_a_write_landlock_withdraws_is_said_from_the_fence_before_its_stores_are_carved_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As the controller protects a fence: the requested write holding a store is withdrawn,
+    # and said to be, only where it is still written in the fence it is asked about.
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+        del supervised, sandbox
+        if "/w" not in fence.write:
+            return fence, {}, False, {}
+        held = replace(
+            fence,
+            write=tuple(one for one in fence.write if one != "/w"),
+            read=(*fence.read, "/w"),
+        )
+        return held, {"/w": "/w/store"}, False, {}
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/w",), requested=("/w",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+
+    agent.new()("one")
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "/w (to protect /w/store)" in notice
+
+
+def test_a_cli_state_landlock_closes_to_keep_its_program_is_said_once_a_session_with_its_remedy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+        del supervised, sandbox
+        return fence, {}, False, {"/h/.codex": "/h/.codex/packages"}
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/nowhere",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+    session = agent.new()
+
+    session("one")
+    session("two")
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "/h/.codex" in notice
+    assert "resume" in notice
+    assert "bubblewrap" in notice
+
+
 def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_at_its_turns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -914,10 +969,10 @@ def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_
 
     def forecast(
         fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool]:
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
         asked.append(fence)
-        return fence, {}, True
+        return fence, {}, True, {}
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)

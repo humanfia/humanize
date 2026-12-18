@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import statepaths
+from hmz.coganchor.fence import NONE, WRITE, Fence
 from hmz.coganchor.statepaths import profile_for, resolve
 
 if TYPE_CHECKING:
@@ -207,3 +208,81 @@ def test_a_program_outside_a_package_keeps_no_neighbours(
     neighbour = _program(root / "bin" / "other")
     monkeypatch.setenv("PATH", str(root / "bin"))
     assert str(neighbour) not in resolve(["pi"]).local_programs
+
+
+def test_a_clis_programs_never_hand_over_the_home_it_is_reached_through(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A home that is a link, as hosts that keep homes elsewhere have it, and a CLI loose in it:
+    # reading either the link or where it leads would read the whole home.
+    real = root / "elsewhere"
+    program = _program(real / "cli")
+    home = root / "linked"
+    home.symlink_to(real)
+    loose = _program(root / "loose")
+    prefixed = _program(root / "tools" / "bin" / "prefixed")
+    (root / "tools" / "lib").mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, (home, root, prefixed.parent))))
+
+    read = statepaths.programs("cli", Fence())
+
+    assert str(program) in read
+    assert str(home) not in read
+    assert str(real) not in read
+    # Nor a directory above it, as the one a program kept loose there sits in; an install
+    # prefix beneath that directory is read as ever.
+    read = statepaths.programs("loose", Fence())
+    assert str(loose) in read
+    assert str(root) not in read
+    assert str(root / "tools") in statepaths.programs("prefixed", Fence())
+
+
+def test_what_the_agent_puts_where_its_fence_writes_is_never_read_for_its_cli(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex installed with npm, and, in its state, the store its standalone installer would keep
+    # releases in: put there by an agent, as a link to what its fence keeps it from.
+    program = _program(root / "npm" / "bin" / "codex")
+    monkeypatch.setenv("PATH", str(program.parent))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    state = root / "home" / ".codex"
+    secret = root / "home" / "secret"
+    (secret / "bin").mkdir(parents=True)
+    state.mkdir()
+    (state / "packages").symlink_to(secret)
+    fence = Fence(write=(str(state),))
+
+    read = statepaths.programs("codex", fence)
+
+    assert str(program) in read
+    assert not [one for one in read if one.startswith((str(state), str(secret)))]
+    # Kept instead, so that no fenced turn changes it again.
+    assert str(state / "packages") in statepaths.made("codex")
+
+
+def test_a_link_on_the_way_to_a_clis_program_in_its_state_is_kept_by_its_name(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A CLI whose installer keeps every version in the CLI's state, with a link to the one that
+    # runs, which its command on `PATH` leads through and which no driver names.
+    state = root / "home" / ".opencode"
+    program = _program(state / "versions" / "1.0.0" / "bin" / "opencode")
+    (state / "current").symlink_to(state / "versions" / "1.0.0")
+    command = root / "bin" / "opencode"
+    command.parent.mkdir()
+    command.symlink_to(state / "current" / "bin" / "opencode")
+    monkeypatch.setenv("PATH", str(command.parent))
+    fence = Fence.of(
+        rules=[("/", NONE), (".", WRITE)],
+        online=True,
+        workdir=root / "work",
+        home=root / "home",
+    )
+
+    kept = statepaths.held(statepaths.made("opencode"), [state], fence, here=True)
+
+    assert str(state / "current") in kept
+    assert str(program) in kept
+    assert str(program.parent) in kept
+    assert str(state) not in kept

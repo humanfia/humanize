@@ -70,9 +70,9 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def forecast(
         policy: fence.Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[fence.Fence, dict[str, str], bool]:
+    ) -> tuple[fence.Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
-        return policy, {}, False
+        return policy, {}, False, {}
 
     monkeypatch.setattr(fence, "forecast", forecast)
 

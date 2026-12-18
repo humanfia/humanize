@@ -1781,7 +1781,7 @@ class SessionBase(ABC):
 
         session = self._standing_for or self
         if not session._checked_fence and self._agent.config.fence is not None:
-            withdrawn, unseated = self._agent._withheld()
+            withdrawn, unseated, apart = self._agent._withheld()
             if withdrawn:
                 paths = ", ".join(
                     f"{root} (to protect {store})" for root, store in withdrawn.items()
@@ -1796,6 +1796,19 @@ class SessionBase(ABC):
                     "cannot open one: the machine cannot give it pseudo-terminals of its own. "
                     "Allow unprivileged user namespaces there, or use bubblewrap, installed "
                     "where your user can neither write nor own it."
+                )
+            if apart:
+                closed = ", ".join(
+                    f"{root} (to keep {kept})" for root, kept in apart.items()
+                )
+                session._narrates(
+                    f"Landlock closes these directories to new entries during each turn to "
+                    f"keep what is in them read-only: {closed}. A CLI that saves its sessions "
+                    "or databases there may lose them and be unable to resume, as Codex "
+                    "installed by its standalone installer records no thread. Where "
+                    "bubblewrap can hold the fence, auto uses it and keeps them open; Codex "
+                    "installed from npm keeps its program out of ~/.codex once the standalone "
+                    "install is gone: ~/.codex/packages and the codex command it left on PATH."
                 )
             session._checked_fence = True
         again_ = nous.rule(at or self._agent.spec)

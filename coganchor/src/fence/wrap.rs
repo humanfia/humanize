@@ -290,7 +290,10 @@ fn terminals(fence: &Fence) -> Terminals {
 ///
 /// What is granted is what is there as this is asked: an entry made later in a directory that
 /// was taken apart is in nothing granted, and so out of reach -- the fence failing closed. So
-/// is the directory itself, which can be neither listed nor added to, only gone through. Nor
+/// is the directory itself, which can be neither listed nor added to, only gone through --
+/// but for one that keeps nothing beneath it out of reach, only to reading: that one is read,
+/// as everything beneath it already is, and can be listed, and an entry made in it later
+/// read, though still nothing added to it. Nor
 /// is a symbolic link among the entries granted, a rule on a link being a rule on wherever it
 /// leads. For the same reason a path is granted to read only where it leads to itself: the
 /// protection names where every other one led as it was judged, and a link changed since leads
@@ -370,6 +373,19 @@ fn taken_apart(fence: &Fence) -> std::io::Result<Expansion> {
             .map_err(unlisted)?
             .collect::<Result<_, _>>()
             .map_err(unlisted)?;
+        // The directory itself at the lowest level carved out beneath it, where that is still
+        // reading: nothing beneath it is out of reach, so a listing gives no name away. Where
+        // it leads, which is what was just listed: a grant read is kept only where it leads to
+        // itself ([`expanded`]).
+        let lowest = ranked
+            .iter()
+            .filter(|(one, _)| narrower.contains(&one.as_str()))
+            .map(|(_, below)| *below)
+            .min()
+            .unwrap_or(0);
+        if lowest > 0 {
+            granted(crate::fence::seatbelt::realpath(directory), lowest);
+        }
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
             let path = format!(
@@ -1097,6 +1113,44 @@ mod tests {
             ]
         );
         assert_eq!(read, vec![format!("{w}/ro/notes")]);
+    }
+
+    #[test]
+    fn expanded_lets_a_directory_that_keeps_nothing_out_of_reach_be_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let w = tree(
+            &root.join("home"),
+            &["state.json", "a/kept/program", "a/b", "c/hidden/key", "c/d"],
+        );
+        let fence = Fence {
+            write: vec![w.clone()],
+            keep: vec![format!("{w}/a/kept")],
+            ..Fence::default()
+        };
+        let (read, write) = expanded(&fence).unwrap();
+        // Read, so listed: the grant taken apart around what it only keeps to reading, and
+        // each directory on the way to that.
+        assert_eq!(
+            sorted(read),
+            vec![w.clone(), format!("{w}/a"), format!("{w}/a/kept")]
+        );
+        assert_eq!(
+            sorted(write),
+            vec![
+                format!("{w}/a/b"),
+                format!("{w}/c"),
+                format!("{w}/state.json")
+            ]
+        );
+        // But not where something beneath is kept out of reach.
+        let hiding = Fence {
+            deny: vec![format!("{w}/c/hidden")],
+            ..fence.clone()
+        };
+        let (read, _) = expanded(&hiding).unwrap();
+        assert!(!read.contains(&w));
+        assert!(read.contains(&format!("{w}/a")));
     }
 
     #[test]

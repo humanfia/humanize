@@ -4,6 +4,9 @@ An agent's own runtime and state directory live on this machine and must keep
 working here: rerouting ``~/.codex`` to the target would lose the session, and
 rerouting one of the agent's runtime executables would make it impossible to
 start or use its tools.  Everything else the agent touches belongs to the target.
+
+The same split is what a fence draws: the agent writes its own state and only reads its own
+programs (:func:`programs`, :func:`held`).
 """
 
 from __future__ import annotations
@@ -14,9 +17,24 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from hmz.coganchor.fence import Fence
     from hmz.coganchor.harnessed import Mirroring
 
-__all__ = ["AgentProfile", "ResolvedAgent", "profile_for", "resolve"]
+__all__ = [
+    "AgentProfile",
+    "ResolvedAgent",
+    "held",
+    "made",
+    "profile_for",
+    "programs",
+    "resolve",
+    "runtime",
+]
+
+#: How many links :func:`_led` follows on one path before it stops, as the kernel does.
+_LINKS = 40
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,8 +131,8 @@ def resolve(command: list[str]) -> ResolvedAgent:
     if not command:
         raise ValueError("no agent command given")
     name = command[0]
-    found = shutil.which(name) if os.path.sep not in name else name
-    if not found or not os.path.exists(found):
+    found = _found(name)
+    if found is None:
         raise FileNotFoundError(f"{name}: not found on PATH")
     located = os.path.abspath(found)
     program = os.path.realpath(located)
@@ -146,9 +164,7 @@ def resolve(command: list[str]) -> ResolvedAgent:
     if shebang:
         local_programs.append(shebang[0])
         local_programs.extend(_interpreter(shebang))
-    packaged = _mirrored(os.path.basename(name))
-    if packaged is not None and (programs := packaged[1].programs) is not None:
-        local_programs.extend(programs(program, shebang))
+    local_programs.extend(runtime(name, program, shebang))
     local_programs.extend(_beside(program))
 
     return ResolvedAgent(
@@ -158,6 +174,276 @@ def resolve(command: list[str]) -> ResolvedAgent:
         local_paths=sorted({path for path in local_paths if path}),
         local_programs=sorted({path for path in local_programs if path}),
     )
+
+
+def runtime(name: str, program: str = "", shebang: tuple[str, ...] = ()) -> list[str]:
+    """What a CLI's harness driver says its runtime is made of besides the program started.
+
+    :attr:`Mirroring.programs <hmz.coganchor.harnessed.Mirroring.programs>`, asked about the
+    program as :func:`resolve` found it -- or about none, for a CLI not installed here, which
+    is then answered with what a driver can say without one: where a CLI keeps the versions
+    it installs is not read off the one running.
+
+    Args:
+      name: The CLI's command, by its name or a path.
+      program: The program it runs, its links followed, or "" for none found.
+      shebang: The command that program's first line names.
+
+    Returns:
+      The paths, each absolute, or nothing where its driver says nothing.
+
+    Raises:
+      Exception: What the driver's hook raises, which stops a fence being drawn without the
+        program it would have kept.
+    """
+    packaged = _mirrored(os.path.basename(name))
+    if packaged is None or (asked := packaged[1].programs) is None:
+        return []
+    return [one for one in asked(program, shebang) if os.path.isabs(one)]
+
+
+def programs(name: str, fence: Fence | None = None) -> list[str]:
+    """What a fence has to let a CLI read for it to run: its programs and where they live.
+
+    The programs :func:`resolve` finds the CLI is made of -- the command, the file its links
+    lead to, the interpreter its first line names, what its driver names of its runtime
+    besides -- each with where its links lead and the tree it was installed as a part of
+    (:func:`_trees`), and the CLI's state that the fence does not write. No read is granted
+    for, or resolved from, a path at or beneath what `fence` writes, its scratch included: it
+    reads that already, and the agent may have put anything there. So none of the stores the
+    driver names in the CLI's state, which are kept instead (:func:`made`); nor the links on
+    the way to any of these, which a grant would read whole where they lead (:func:`held`
+    keeps them).
+
+    Args:
+      name: The CLI's command, as its driver runs it.
+      fence: The fence the reads are granted in; None for the CLI's own state alone, which
+        every fence of it writes.
+
+    Returns:
+      The paths; nothing for a command not found where this looks, which then fails to start
+      as it would have unfenced, rather than failing here.
+    """
+    resolved = _resolved(name)
+    if resolved is None:
+        return []
+    written = resolved.local_paths if fence is None else (*fence.write, fence.tmp)
+    roots = {os.path.normpath(one) for one in written if one}
+    roots |= {os.path.realpath(one) for one in roots}
+
+    def reached(path: str) -> bool:
+        path = os.path.normpath(path)
+        return any(
+            path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+            for root in roots
+        )
+
+    state = set(resolved.local_paths)
+    found = [
+        one for one in resolved.local_programs if one in state and not reached(one)
+    ]
+    trees = _trees(
+        one for one in resolved.local_programs if one not in state and not reached(one)
+    )
+    found.extend(one for one in trees if not reached(one))
+    return found
+
+
+def made(name: str) -> list[str]:
+    """What a CLI is made of, to keep to reading where its own grants would let it be written.
+
+    Its programs, as :func:`programs` finds them, each with where its links lead and its tree,
+    wherever they lie; and every store its driver names, a store the CLI fills on its first run
+    among them, which is not there yet. :func:`held` chooses from these, and from the links on
+    the way to them.
+
+    Args:
+      name: The CLI's command, as its driver runs it.
+
+    Returns:
+      The paths; for a command not found where this looks, the stores its driver names that
+      are here.
+    """
+    resolved = _resolved(name)
+    if resolved is None:
+        return [one for one in runtime(name) if os.path.lexists(one)]
+    stores = runtime(name, resolved.program, _shebang(resolved.program))
+    state = set(resolved.local_paths)
+    return [
+        *_trees(one for one in resolved.local_programs if one not in state),
+        *(one for one in stores if not os.path.lexists(one)),
+    ]
+
+
+def _resolved(name: str) -> ResolvedAgent | None:
+    """The CLI a driver's command names, as :func:`resolve` finds it; None where it is not here.
+
+    Args:
+      name: The command, as its driver runs it.
+
+    Returns:
+      What :func:`resolve` says of it, or None for a command not found where this looks.
+    """
+    from hmz.coganchor.backends import elsewhere
+
+    command = elsewhere(name) or name
+    return resolve([command]) if _found(command) is not None else None
+
+
+def _trees(paths: Iterable[str]) -> list[str]:
+    """Each of `paths` that is here, where its links lead, and the tree it was installed in.
+
+    The tree of a file is the npm package it is in, the install prefix a `bin` directory with
+    a `lib` beside it is part of -- with each of the two, for a prefix that is itself a CLI's
+    state, which no fence keeps whole -- or the directory it sits in, which is where a CLI that
+    re-executes a native binary of its own keeps it. A directory is that tree itself. Never the
+    home, as it is named or where it leads, nor a directory above it, `/` among them: a program
+    kept loose in one would otherwise hand the whole of it over.
+
+    Args:
+      paths: The paths.
+
+    Returns:
+      Those paths, and what they stand for.
+    """
+    from pathlib import Path
+
+    homes = (Path.home(), Path.home().resolve())
+
+    def holding_home(directory: Path) -> bool:
+        return any(home.is_relative_to(directory) for home in homes)
+
+    found: list[str] = []
+    for program in paths:
+        if not os.path.lexists(program):
+            continue
+        found.append(program)
+        real = Path(program).resolve()
+        if not real.exists():
+            continue
+        found.append(str(real))
+        if real.is_dir():
+            continue
+        parts = real.parts
+        if "node_modules" in parts:
+            # The package: `node_modules/NAME`, or `node_modules/@SCOPE/NAME`.
+            at = len(parts) - parts[::-1].index("node_modules")
+            width = 2 if at < len(parts) and parts[at].startswith("@") else 1
+            found.append(str(Path(*parts[: at + width])))
+            continue
+        directory = real.parent
+        if directory.name == "bin" and (directory.parent / "lib").is_dir():
+            # An install prefix, `bin` beside the `lib` its programs load from, which is where
+            # node keeps the packages a CLI installed with npm is made of.
+            directory = directory.parent
+            if not holding_home(directory):
+                found.extend((str(directory / "bin"), str(directory / "lib")))
+        if not holding_home(directory):
+            found.append(str(directory))
+    return found
+
+
+def _found(name: str) -> str | None:
+    """Where a command is run from: itself where it names a path, else where `PATH` has it.
+
+    Args:
+      name: The command.
+
+    Returns:
+      That path, or None where it is not there.
+    """
+    found = shutil.which(name) if os.path.sep not in name else name
+    return found if found and os.path.exists(found) else None
+
+
+def _led(path: str) -> list[str]:
+    """Every name on the way to a path, the path included, that is a symbolic link.
+
+    Each as it is named where the walk reaches it: beneath the directory the names before it
+    lead to, links followed, a link's own target walked name by name in turn -- as
+    `abroad::led` walks it in `coganchor`. So a launcher on `PATH` that leads through the
+    link an installer moves to the version that runs names that link too.
+
+    Args:
+      path: The absolute path.
+
+    Returns:
+      The links, in the order the walk meets them.
+    """
+    todo = [one for one in path.split(os.sep) if one not in ("", ".")]
+    at = os.sep
+    found: list[str] = []
+    while todo and len(found) <= _LINKS:
+        name = todo.pop(0)
+        if name == "..":
+            at = os.path.dirname(at)
+            continue
+        here = os.path.join(at, name)
+        try:
+            led = os.readlink(here)
+        except OSError:
+            at = here
+            continue
+        found.append(here)
+        if led.startswith(os.sep):
+            at = os.sep
+        todo[:0] = [one for one in led.split(os.sep) if one not in ("", ".")]
+    return found
+
+
+def held(
+    paths: Iterable[str],
+    own: Iterable[str | os.PathLike[str]],
+    fence: Fence,
+    *,
+    here: bool,
+) -> list[str]:
+    """What of a CLI's programs its own grants would let be written: to keep to reading.
+
+    Each of `paths` (:func:`made`), and each link on the way to one (:func:`_led`), beneath a
+    path the fence writes for the CLI whatever its rules -- its state, its home, its sign-in --
+    and holding none of them, so that its state stays written: as it is named, and where its
+    links lead. Never one at or beneath a write the rules asked for: a workdir the CLI is
+    installed in is the person's to grant, as is every write of a fence drawn path by path.
+
+    Where the fence is put up on this machine, a path that is not there only where it lies
+    directly in one of those grants: a store the CLI fills on its first run, which its driver
+    names (:func:`made`) and which is made before the CLI starts, since bubblewrap holds
+    only what is there. For a CLI another machine runs, each is kept as it is named, whether or
+    not it is here.
+
+    Args:
+      paths: The program's paths.
+      own: What the fence writes for the CLI whatever its rules.
+      fence: The fence the rules drew, which says what they asked to write.
+      here: Whether the fence is put up on this machine.
+
+    Returns:
+      The paths to keep to reading.
+    """
+
+    def spelled(named: Iterable[str | os.PathLike[str]]) -> set[str]:
+        normal = {os.path.normpath(str(one)) for one in named}
+        return normal | {os.path.realpath(one) for one in normal}
+
+    def beneath(path: str, root: str) -> bool:
+        return path.startswith(root.rstrip(os.sep) + os.sep)
+
+    roots = spelled(own)
+    asked = spelled(fence.requested if fence.drawn else fence.write)
+
+    def kept(path: str) -> bool:
+        if (
+            not any(beneath(path, root) for root in roots)
+            or any(root == path or beneath(root, path) for root in roots)
+            or any(path == one or beneath(path, one) for one in asked)
+        ):
+            return False
+        return not here or os.path.lexists(path) or os.path.dirname(path) in roots
+
+    paths = list(paths)
+    led = [link for one in paths for link in _led(one)]
+    return sorted(path for path in spelled([*paths, *led]) if kept(path))
 
 
 def _expand(path: str) -> str:

@@ -59,6 +59,7 @@ filesystem:
     - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the same
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
+    - "{harness:runtime}"  # used by hmz's built-in claude, codex, cursor-agent, devin, grok, kimi and omp drivers: whether each store of the CLI's own program its driver names is there (claude ~/.local/share/claude/versions, codex ~/.codex/packages, cursor-agent ~/.local/share/cursor-agent/versions, devin its data directory's cli/_versions and cli/current, grok ~/.grok/bin and downloads, kimi ~/.kimi-code/bin, omp ~/.omp/natives), each under the home its variable moves it to as well; never read past that
   write:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
@@ -139,6 +140,7 @@ env:
     - WEBSOCKETS_SERVER
     - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: the same
     - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
+    - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where omp unpacks the native addons it loads, which a fence keeps to reading
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same
     - XDG_DATA_HOME  # used by hmz's built-in opencode, mimo and devin drivers: the same
     - XDG_CONFIG_HOME  # used by hmz's built-in devin driver: where its user configuration and skills live
@@ -209,6 +211,7 @@ env:
     - DEEPSEEK_BASE_URL  # used by hmz's built-in dsh driver: a way's endpoint
     - DSH_GATEWAY_API  # used by hmz's built-in dsh driver: a way through a gateway
     - PKG_NATIVE_CACHE_PATH  # used by hmz's built-in dsh driver: where its SDK unpacks the runtime it bundles
+    - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where a fenced turn unpacks omp's native addons, a directory of its agent's own
     - LITELLM_LOCAL_MODEL_COST_MAP  # used by hmz's built-in litellm driver: litellm's own price table, never fetched
 
 subprocess:

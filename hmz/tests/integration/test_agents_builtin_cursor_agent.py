@@ -703,6 +703,24 @@ def test_the_driver_keeps_its_state_here_and_reads_no_traces() -> None:
     assert not isinstance(driver, CanReadTraces | CanAdopt | CanTally)
 
 
+def test_a_cursor_agent_that_is_grok_builds_names_its_first_run_stores_before_they_are_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("GROK_HOME", raising=False)
+    grok = tmp_path / ".grok"
+    backed = grok / "downloads" / "agent-host-1"
+    backed.parent.mkdir(parents=True)
+    backed.write_text("")
+    elsewhere = tmp_path / "opt" / "cursor-agent"
+    programs = CursorAgentDriver().mirroring().programs
+    assert programs is not None
+
+    assert str(grok / "bin") in programs(str(backed), ())
+    assert str(grok / "bin") not in programs(str(elsewhere), ())
+    assert str(grok / "downloads") in programs(str(elsewhere), ())
+
+
 def test_ask_cursor_offers_the_rungs_its_list_spells() -> None:
     said = (
         "Available models\n"

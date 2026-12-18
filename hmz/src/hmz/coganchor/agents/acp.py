@@ -64,7 +64,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import popen
 
-from .base import AgentBase, SessionBase, _programs
+from .base import AgentBase, SessionBase
 from .config import AgentConfig, Unfenced
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
@@ -1021,14 +1021,16 @@ class AcpSession(SessionBase):
         rest = self._agent.natively(fence)
         if rest.open:
             return argv
+        from hmz.coganchor import statepaths
         from hmz.coganchor.fence import inside
 
         setting = [
             f"{one}={value}" for one, value in named.items() if one and "=" not in one
         ]
+        read = statepaths.programs(argv[0], rest)
         return inside(
             ["env", *setting, *argv],
-            rest.granting(read=_programs(argv[0])),
+            rest.granting(read=read),
             sandbox=self._agent.config.fence_backend,
         )
 
@@ -1397,23 +1399,20 @@ class AcpAgent(AgentBase):
         """Opens a new conversation, in the directory it is given or in this one."""
         return AcpSession(self, cwd)
 
-    def fenced(self) -> Fence | None:
-        """The fence, with the state this CLI was declared to keep let be written.
+    def _unclaimed(self) -> tuple[str, tuple[str, ...]] | None:
+        """Its command's program, and the state it was declared to keep.
 
-        Nothing else knows where an added CLI keeps its state -- the protocol does not say,
-        and it has no home Humanize can find -- so it is what whoever added it wrote down,
-        and nothing where they wrote nothing: a CLI that then cannot write its state fails on
-        its own terms, which is narrower than guessing a directory for it.
+        What whoever added it wrote down: nothing where they wrote nothing, which a CLI that
+        then cannot write its state fails on its own terms, narrower than a guessed directory.
         """
-        fence = super().fenced()
-        if fence is None:
-            return None
         from hmz.coganchor import backends
 
+        try:
+            command = self.command
+        except ValueError:
+            command = ()
         _, state = backends.declared(self.backend)
-        return fence.granting(
-            write=[os.path.expanduser(one) for one in state]  # noqa: PTH111
-        )
+        return (command[0] if command else self.backend), state
 
     def _fences(self, config: AgentConfig) -> None:
         """Refuses a fence as the base class does, and one that would cut this CLI's model.

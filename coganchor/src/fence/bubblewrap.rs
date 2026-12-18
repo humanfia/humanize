@@ -98,6 +98,10 @@ const FRESH: [&str; 3] = ["--tmpfs", "--proc", OWN_DEV[0]];
 #[cfg(any(target_os = "linux", test))]
 const OVER_NODES: (u32, u32) = (0, 5);
 
+/// How many fences [`fits`] keeps that they fit before it starts again.
+#[cfg(target_os = "linux")]
+const FITTED_KEPT: usize = 64;
+
 /// Where `bwrap` is looked for after the `PATH`: the system's own places.
 pub const PLACES: [&str; 3] = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
 
@@ -1060,9 +1064,33 @@ fn with_relay(fence: &Fence) -> io::Result<(Fence, PathBuf)> {
 
 /// Can this installation put up these mounts? A plain availability probe
 /// can succeed even where mounting a device over a read-only root fails.
-/// Run only bubblewrap's own version command, never the user's program.
+/// Run only bubblewrap's own version command, never the user's program, and
+/// until it fits: one agent's fence is drawn again on every turn and tool
+/// call. That the last few fences fit is kept; one that did not is asked
+/// again.
 #[cfg(target_os = "linux")]
 pub(super) fn fits(fence: &Fence) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static FITTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let asked = serde_json::to_string(fence).unwrap_or_default();
+    let fitted = FITTED.get_or_init(Mutex::default);
+    if fitted.lock().is_ok_and(|held| held.contains(&asked)) {
+        return true;
+    }
+    let fits = probed(fence);
+    if fits && let Ok(mut held) = fitted.lock() {
+        if held.len() >= FITTED_KEPT {
+            held.clear();
+        }
+        held.insert(asked);
+    }
+    fits
+}
+
+/// [`fits`], asked of bubblewrap itself.
+#[cfg(target_os = "linux")]
+fn probed(fence: &Fence) -> bool {
     use std::process::Stdio;
     let Ok(bwrap) = program() else { return false };
     let Ok((walled, _)) = with_relay(fence) else {
