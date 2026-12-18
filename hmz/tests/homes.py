@@ -95,20 +95,41 @@ THEIR_CACHE = Path(THEIRS["HOME"]) / ".cache"
 
 #: Where the suite keeps its directories apart from every temporary directory, where it does:
 #: the directory `HMZ_TEST_HOMES` names, else `THEIR_CACHE` on a CI runner, else none.
-APART_IN = Path(HOMES).resolve() if HOMES else (THEIR_CACHE if ON_CI else None)
+APART_IN = (
+    Path(HOMES).resolve() if HOMES else (THEIR_CACHE.resolve() if ON_CI else None)
+)
+
+
+def _temporary_choice() -> tuple[str, Path]:
+    """The temporary directory `tempfile` would use, and what names it.
+
+    The same candidates in the same order (`TMPDIR`, `TEMP`, `TMP`, `/tmp`, `/var/tmp`,
+    `/usr/tmp`, the working directory) and the same need of one -- a directory that can be
+    made entries in -- but not its way of trying one, `tempfile.gettempdir`, which writes a
+    file into it: one in the real home would be written to before the suite had looked at
+    where it is. Resolved, links and `..` followed, so that the place looked at is the place
+    used.
+
+    Returns:
+      The variable, or the place, that named it, and the directory.
+    """
+    named = [(name, os.environ.get(name)) for name in ("TMPDIR", "TEMP", "TMP")]
+    named += [(path, path) for path in ("/tmp", "/var/tmp", "/usr/tmp")]
+    named.append(("the working directory", str(Path.cwd())))
+    for name, value in named:
+        if not value:
+            continue
+        # As `tempfile` reads it: the name made absolute and normalised, then looked at.
+        where = os.path.abspath(value)  # noqa: PTH100 -- `..` read lexically, as `tempfile`
+        with contextlib.suppress(OSError):
+            if Path(where).is_dir() and os.access(where, os.W_OK | os.X_OK):
+                return name, Path(where).resolve()
+    return "/tmp", Path("/tmp").resolve()
 
 
 def _tmpdir() -> Path:
-    """The temporary directory the environment names (`TMPDIR`, `TEMP`, `TMP`), else `/tmp`.
-
-    Not `tempfile.gettempdir`, which writes a file into each candidate to try it: one in the
-    real home would be written to before the suite had looked at where it is. Resolved, links
-    and `..` followed, so that the place looked at is the place used.
-    """
-    for name in ("TMPDIR", "TEMP", "TMP"):
-        if value := os.environ.get(name):
-            return Path(value).resolve()
-    return Path("/tmp").resolve()
+    """The temporary directory (:func:`_temporary_choice`)."""
+    return _temporary_choice()[1]
 
 
 #: The temporary directories a fence writes, as this run began: `/tmp`, `/var/tmp` and `TMPDIR`.
@@ -117,6 +138,34 @@ _TEMPORARIES = (Path("/tmp"), Path("/var/tmp"), _tmpdir())
 #: The home of whoever runs the suite, with every link and `..` followed: what no directory of
 #: the suite's may be within, but on a CI runner (`ON_CI`).
 _REAL_HOME = Path(THEIRS["HOME"]).resolve()
+
+
+def guards_the_home() -> bool:
+    """Whether the real home is one the suite keeps out of.
+
+    Not `/`, which a container with no passwd entry has, nor a place within the system's
+    temporary directories (`/tmp`, `/var/tmp`), which every run writes to; but where the
+    temporary directory chosen is the home, or has it within, it is the home's own, and a
+    directory a variable names that has the home within is nobody's but theirs: guarded.
+    """
+    if len(_REAL_HOME.parts) <= 1:
+        return False
+    if _in_real_home(_tmpdir()):
+        return True
+    return not any(
+        one.resolve() != _REAL_HOME and _REAL_HOME.is_relative_to(one.resolve())
+        for one in _TEMPORARIES[:2]
+    )
+
+
+def _holds_the_real_home(place: Path) -> bool:
+    """Whether `place` is the real home or a directory that has it within, as it is on disk."""
+    resolved = place.resolve()
+    for one in (_REAL_HOME, *_REAL_HOME.parents):
+        with contextlib.suppress(OSError):
+            if resolved.samefile(one):
+                return True
+    return False
 
 
 def _in_real_home(place: Path) -> bool:
@@ -238,14 +287,22 @@ def _keeps_out_of_the_real_home(config: pytest.Config) -> None:
     Raises:
       pytest.UsageError: Naming the variable or option that put the run there.
     """
-    if ON_CI:
+    if (base := config.option.basetemp) and _holds_the_real_home(Path(base)):
+        # Anywhere, whatever else is not guarded: pytest empties a base before it uses it.
+        raise pytest.UsageError(
+            f"--basetemp={base} is your home, {_REAL_HOME}, or has it within: pytest would "
+            "empty it"
+        )
+    if ON_CI or len(_REAL_HOME.parts) <= 1:
         return
-    named = [
-        ("TMPDIR (or TEMP, or TMP)", _tmpdir()),
-        ("--basetemp", config.option.basetemp),
-    ]
+    # What a run is told of, whatever else the home is exempt from: a base or a place for the
+    # homes within it is the home's own to lose.
+    named = [("--basetemp", config.option.basetemp)]
     if HOMES:
         named.append(("HMZ_TEST_HOMES", HOMES))
+    if guards_the_home():
+        what, tmpdir = _temporary_choice()
+        named.append((what, tmpdir))
     for what, place in named:
         if place and _in_real_home(Path(place)):
             raise pytest.UsageError(
@@ -268,9 +325,19 @@ def pytest_configure(config: pytest.Config) -> None:
     if config.option.basetemp:
         # As it was looked at: resolved, so that what is swept and made is what was checked. A
         # link itself is no base: pytest would empty what it leads to.
-        if Path(config.option.basetemp).is_symlink():
-            raise pytest.UsageError(f"--basetemp={config.option.basetemp} is a link")
-        config.option.basetemp = str(Path(config.option.basetemp).resolve())
+        given = Path(config.option.basetemp).absolute()
+        # Nor one that is a link read the other way: a `..` after a link names, lexically,
+        # the link itself or what it is beside, and followed on disk, what it leads to.
+        named = Path(os.path.normpath(given))
+        if (
+            given.is_symlink()
+            or named.is_symlink()
+            or named.resolve() != given.resolve()
+        ):
+            raise pytest.UsageError(
+                f"--basetemp={config.option.basetemp} goes through a link"
+            )
+        config.option.basetemp = str(given.resolve())
         _swept([Path(config.option.basetemp).parent])
         return
     _swept(_places())
@@ -518,9 +585,13 @@ def _temporary(
         worker = hasattr(pytestconfig, "workerinput")
         beside = base.parent.parent if worker else base.parent
         prefix = f"hmzs{os.getpid()}x{_here()}-"
-    if not ON_CI and _in_real_home(beside):
-        # What a worker was told of, as the controller was (`_keeps_out_of_the_real_home`).
-        pytest.exit(f"{beside} is in your home, which the suite never writes into", 4)
+    if not ON_CI and guards_the_home() and _in_real_home(beside):
+        # What a worker was told of, as the controller was (`_keeps_out_of_the_real_home`): not
+        # an exit, which leaves the controller to crash without a word of why.
+        pytest.fail(
+            f"{beside} is in your home, which the suite never writes into",
+            pytrace=False,
+        )
     held = Path(tempfile.mkdtemp(prefix=prefix, dir=beside))
     (held / "run").mkdir()
     try:

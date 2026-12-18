@@ -50,7 +50,7 @@ def test_a_tests_home_and_temporary_directory_are_undone_to_the_suites(
 def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.homes import APART_IN, ON_CI, THEIRS
+    from tests.homes import APART_IN, ON_CI, THEIRS, guards_the_home
 
     mine = Path.home()
 
@@ -64,8 +64,10 @@ def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     assert (nobody.name, nobody.parent) == ("nobody", hmz.places.data().parents[2])
     legacy = Path("~/.hmz").expanduser().resolve()
     theirs = Path(THEIRS["HOME"]).resolve()
-    assert not legacy.is_relative_to(theirs) or (
-        ON_CI and APART_IN is not None and legacy.is_relative_to(APART_IN)
+    assert (
+        not guards_the_home()
+        or not legacy.is_relative_to(theirs)
+        or (ON_CI and APART_IN is not None and legacy.is_relative_to(APART_IN))
     )
     searched = os.environ["PATH"].split(os.pathsep)
     assert set(searched) <= {
