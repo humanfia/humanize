@@ -1,16 +1,20 @@
-// The page as the desktop app carries it: no server behind it, Tauri's asset protocol answering a
+// The page as the macOS app carries it: no server behind it, Tauri's asset protocol answering a
 // path that is none of the page's files with its index.html, 200, and Local reached through the
-// app's pipes. Set up before any module of the page is loaded, which reads then where it is shown.
+// app's pipes. Set up before api.js is loaded, which reads then whether it is in the app; what was
+// fetched before then, such as i18n.js's catalogs, is not counted.
 
 import './files.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
 import { daemon, fakeTauri } from './helpers.mjs'
 import { page } from './page.mjs'
 
 page()
+// The macOS app's web view, whatever machine runs the test: on Windows the page reaches Local
+// over `wsl`.
+Object.defineProperty(navigator, 'platform', { value: 'MacIntel' })
 
 /** The page's files, as tauri.conf.json's `frontendDist` builds them into the app. */
 const CARRIED = new URL('../static/', import.meta.url)
@@ -35,8 +39,11 @@ const app = fakeTauri(daemon({ methods: { 'workspaces.list': () => ({ workspaces
 globalThis.__TAURI_INTERNALS__ = app.internals
 const api = await import('../static/api.js')
 const { firstWorkspace } = await import('../static/places.js')
+// Local is let go of however the test ends, so that a failure is told and the runner exits.
+after(() => api.forget('local'))
 
-test('the page the app carries starts and offers a folder, asking the app for nothing but its files', async () => {
+// Ten seconds: what never settles fails here, rather than holding the runner.
+test('what the page waits on to start, and the folder a new chat opens on, ask the app for nothing but its files', { timeout: 10_000 }, async () => {
   // What app.js waits on before it draws the sidebar or any view.
   assert.equal(await api.started(), '')
   // The folder a new chat opens on, as Local lists it through the app's pipes.
@@ -46,5 +53,4 @@ test('the page the app carries starts and offers a folder, asking the app for no
     ['pipe_open', { route: 'unix:', secret: '' }],
   )
   assert.deepEqual(unknown, [])
-  ;(await api.client('local')).close()
 })
