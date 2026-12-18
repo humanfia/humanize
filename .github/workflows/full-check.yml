@@ -1,9 +1,10 @@
 # Everything suite.yml holds, on every system, whatever the change touched: every night on `main`,
 # by hand on any branch (`gh workflow run full-check.yml --ref <it>`), and on a push to a
 # `release/**` branch. What only the full matrix catches is fixed forward on `main`. A release
-# tagged on its `release/X.Y` branch needs the run a push to that branch started on the tagged
-# commit (publish.yml's gate). A newer run on the same branch replaces an older one. Its runs on
-# `main` write the caches pull requests read.
+# tagged on `main`, an alpha or a first beta, needs a run there on the tagged commit; one tagged
+# on its `release/X.Y` branch, the run a push to that branch started on the tagged commit
+# (publish.yml's gate). A newer run on the same branch replaces an older one. Its runs on `main`
+# write the caches pull requests read.
 # docs/maintainer/ci.md has the rest.
 
 name: full-check
