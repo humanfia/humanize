@@ -3,9 +3,10 @@
 //!
 //! What crosses to the target is not a fence but what it was drawn from (`abroad.told`): its
 //! rules, whether the network is cut, and for a CLI that runs there itself the hosts
-//! its model is at and the state it keeps under its home. This end draws the same fence again
-//! around its own workdirs, its own home and its own minimum ([`drawn`]), and runs the
-//! command under `coganchor internal fence` ([`fenced`]).
+//! its model is at, the state it keeps under its home and what of its program is kept beside
+//! that state. This end draws the same fence again around its own workdirs, its own home and
+//! its own minimum ([`drawn`]), and runs the command under `coganchor internal fence`
+//! ([`fenced`]).
 
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
@@ -14,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::anchor::ExportTable;
-use crate::fence::policy::{normpath, rules, truthy};
+use crate::fence::policy::{normpath, rules, truthy, under};
 use crate::fence::{Fence, wrap};
 use crate::proto::RemoteError;
 
@@ -53,12 +54,7 @@ pub fn fenced(
     let workdirs = workdirs(exports);
     let mut line: Vec<OsString> = vec![run.clone()];
     line.extend(argv.iter().skip(1).cloned());
-    let read = if truthy(said, "programs") {
-        let path = std::env::var("PATH").ok();
-        installed(&named(&line).to_string_lossy(), path.as_deref())
-    } else {
-        Vec::new()
-    };
+    let read = found(said, &line, std::env::var("PATH").ok().as_deref());
     let mut held = drawn(said, &workdirs, &home, &read, &[])
         .map_err(|why| RemoteError::new(libc::EIO, why))?;
     // An open fence holds nothing, so it needs nothing to put it up.
@@ -134,9 +130,11 @@ fn strings(said: &Map<String, Value>, name: &str) -> Result<Vec<String>, String>
 /// `workdirs` are the directories this machine exports, the first of them the workdir;
 /// `home` is the home of the user commands run as, which is no home where it is `/` or not a
 /// directory, and `~` is then the first workdir. The workdirs after the first are each drawn as
-/// the workdir is ([`Fence::beside`]). Refuses rules that are not a fence's, a scratch that is not an absolute path of
-/// its own, a path to write that is neither under `~/` nor absolute (or that has `..` in it),
-/// and a port that is not one.
+/// the workdir is ([`Fence::beside`]). What of the CLI's program its state would let be
+/// written -- `read`, the programs found for it, the links on the way to them, and the paths
+/// `keep` names -- is held to reading ([`held`]). Refuses rules that are not a fence's, a
+/// scratch that is not an absolute path of its own, a path to write or keep that is neither
+/// under `~/` nor absolute (or that has `..` in it), and a port that is not one.
 pub fn drawn(
     said: &Map<String, Value>,
     workdirs: &[String],
@@ -168,7 +166,8 @@ pub fn drawn(
         return Err("a fence's tmp is an absolute path".into());
     }
     let kept = strings(said, "write")?;
-    if kept.iter().any(|one| {
+    let program = strings(said, "keep")?;
+    if kept.iter().chain(&program).any(|one| {
         !(one.starts_with(HOME) || one.starts_with('/')) || one.split('/').any(|part| part == "..")
     }) {
         return Err(format!(
@@ -176,6 +175,17 @@ pub fn drawn(
         ));
     }
     let homed = !home.is_empty() && normpath(home) != "/" && Path::new(home).is_dir();
+    // Where a path said under `~/` is here, or nowhere for no home.
+    let here = |said: &[String]| -> Vec<String> {
+        said.iter()
+            .filter_map(|one| match one.strip_prefix(HOME) {
+                Some(rest) => {
+                    homed.then(|| Path::new(home).join(rest).to_string_lossy().into_owned())
+                }
+                None => Some(one.clone()),
+            })
+            .collect()
+    };
     let listen: Vec<u16> = match said.get("listen") {
         None => Vec::new(),
         Some(Value::Array(ports)) => ports
@@ -189,15 +199,12 @@ pub fn drawn(
             .ok_or("a fence's listen is a list of ports")?,
         Some(_) => return Err("a fence's listen is a list of ports".into()),
     };
+    let own = here(&kept);
     let mut writing = write.to_vec();
-    writing.extend(kept.iter().filter(|one| one.starts_with('/')).cloned());
-    if homed {
-        writing.extend(
-            kept.iter()
-                .filter_map(|one| one.strip_prefix(HOME))
-                .map(|rest| Path::new(home).join(rest).to_string_lossy().into_owned()),
-        );
-    }
+    writing.extend(own.iter().cloned());
+    let mut keeping = here(&program);
+    keeping.extend(read.iter().cloned());
+    keeping.extend(read.iter().flat_map(|one| led(one)));
     let home = if homed { home } else { first.as_str() };
     let mut fence = Fence::of(&drawn, online, first, home, "", &hosts, read, &writing)?.granting(
         &[],
@@ -208,6 +215,11 @@ pub fn drawn(
     for one in rest {
         fence = fence.beside(one, home);
     }
+    let program = held(&keeping, &own, &fence.requested);
+    if !program.is_empty() {
+        fence.keep.extend(program);
+        fence = fence.settled()?;
+    }
     Ok(if tmp.is_empty() {
         fence
     } else {
@@ -216,6 +228,36 @@ pub fn drawn(
             ..fence
         }
     })
+}
+
+/// The paths of a CLI's program its own state would let be written, to hold to reading
+/// (`statepaths.held` in `hmz/src/hmz/coganchor/statepaths.py`): each beneath a path of that
+/// state and holding none of it, and beneath no write the rules asked for, and each that is
+/// here: what is said of the program that this machine has not got is passed over, and
+/// nothing is made for it.
+fn held(programs: &[String], own: &[String], asked: &[String]) -> Vec<String> {
+    let spelled = |paths: &[String]| -> Vec<String> {
+        let mut all: Vec<String> = paths.iter().map(|one| normpath(one)).collect();
+        all.extend(
+            paths
+                .iter()
+                .map(|one| resolve(Path::new(one)).to_string_lossy().into_owned()),
+        );
+        all.sort();
+        all.dedup();
+        all
+    };
+    let beneath = |path: &str, root: &str| under(path, root) && path != root;
+    let (roots, asked) = (spelled(own), spelled(asked));
+    spelled(programs)
+        .into_iter()
+        .filter(|path| {
+            roots.iter().any(|root| beneath(path, root))
+                && !roots.iter().any(|root| under(root, path))
+                && !asked.iter().any(|one| under(path, one))
+                && std::fs::symlink_metadata(path).is_ok()
+        })
+        .collect()
 }
 
 /// Makes the directories a fence lets be written under the home, where they are not yet
@@ -254,6 +296,75 @@ fn scratch(fence: &Fence) -> bool {
         Ok(seen) => seen.is_dir() && seen.uid() == nix::unistd::geteuid().as_raw(),
         Err(_) => false,
     }
+}
+
+/// What a command's fence lets it read, and keeps to reading where the CLI's state holds it
+/// (`programs`): the programs the command runs and the trees they were installed in; and, for
+/// a command run on what a CLI may change, the program the target found that CLI to be
+/// (`cli`) and its tree, which [`drawn`] keeps with the links on the way to each. Programs
+/// named by name are looked up on `path`.
+fn found(said: &Map<String, Value>, line: &[OsString], path: Option<&str>) -> Vec<String> {
+    if !truthy(said, "programs") {
+        return Vec::new();
+    }
+    let mut read = installed(&named(line).to_string_lossy(), path);
+    if let Some(Value::String(cli)) = said.get("cli") {
+        read.extend(installed(cli, path));
+    }
+    read
+}
+
+/// How many links [`led`] follows on one path before it stops, as the kernel does.
+const FOLLOWED: usize = 40;
+
+/// Every name on the way to a path, the path included, that is a symbolic link, each where it
+/// is: beneath the directory the names before it lead to, links followed, a link's target
+/// walked name by name in turn, so that a link it leads through is on the way too -- such as
+/// the link an installer moves to the version that runs, which a launcher on `PATH` leads
+/// through.
+fn led(path: &str) -> Vec<String> {
+    // The names still to walk, the next one last.
+    fn names(path: &str) -> impl Iterator<Item = String> + '_ {
+        path.split('/')
+            .filter(|one| !one.is_empty() && *one != ".")
+            .rev()
+            .map(str::to_owned)
+    }
+    let mut todo: Vec<String> = names(path).collect();
+    let mut at = String::new();
+    let mut found: Vec<String> = Vec::new();
+    let mut followed = 0;
+    while let Some(name) = todo.pop() {
+        if name == ".." {
+            at.truncate(at.rfind('/').unwrap_or(0));
+            continue;
+        }
+        let next = format!("{at}/{name}");
+        match std::fs::symlink_metadata(&next) {
+            Ok(held) if held.file_type().is_symlink() => {}
+            Ok(_) => {
+                at = next;
+                continue;
+            }
+            // It leads nowhere from here.
+            Err(_) => break,
+        }
+        followed += 1;
+        if followed > FOLLOWED {
+            break;
+        }
+        let led = std::fs::read_link(&next);
+        if !found.contains(&next) {
+            found.push(next);
+        }
+        let Ok(led) = led else { break };
+        let led = led.to_string_lossy();
+        if led.starts_with('/') {
+            at.clear();
+        }
+        todo.extend(names(&led));
+    }
+    found
 }
 
 /// The program a command line runs, past the `env` a native CLI is started behind
@@ -373,11 +484,20 @@ fn tree(real: &Path) -> Vec<String> {
         directory = directory.parent().expect("a parent").to_path_buf();
     }
     let mut held = vec![real.to_string_lossy().into_owned()];
-    let home = PathBuf::from(wrap::home());
-    if directory != Path::new("/") && directory != home {
+    if !holds_home(&directory, &wrap::home()) {
         held.push(directory.to_string_lossy().into_owned());
     }
     held
+}
+
+/// Whether a directory holds the home, as `home` names it or where it leads: the home itself or
+/// a directory above it, `/` among them, which a program kept loose there would otherwise hand
+/// over whole as its install tree.
+fn holds_home(directory: &Path, home: &str) -> bool {
+    let home = Path::new(home);
+    directory == Path::new("/")
+        || home.starts_with(directory)
+        || resolve(home).starts_with(directory)
 }
 
 #[cfg(test)]
@@ -422,6 +542,117 @@ mod tests {
                 (".".to_owned(), "write".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn what_of_a_clis_program_its_state_holds_is_kept_to_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        // Every version in the CLI's state, the one that runs named by a link its command on
+        // `PATH` leads through.
+        let program = format!("{home}/.cli/versions/1/cli");
+        let command = format!("{home}/.local/bin/cli");
+        for one in [".cli/versions/1", ".local/bin", ".work"] {
+            std::fs::create_dir_all(format!("{home}/{one}")).unwrap();
+        }
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        let link = |to: String, at: String| std::os::unix::fs::symlink(to, at).unwrap();
+        link(
+            format!("{home}/.cli/versions/1"),
+            format!("{home}/.cli/current"),
+        );
+        link(format!("{home}/.cli/current/cli"), command.clone());
+        let work = format!("{home}/.work");
+        // What `programs` finds for it: the command, its program, and the tree it is in.
+        let found = installed(&command, None);
+        let fence = drawn(
+            &said(json!({
+                "rules": [["/", "read"], [".", "write"]],
+                "write": ["~/.cli"],
+                "keep": ["~/.cli/versions", "~/.cli/store"],
+            })),
+            std::slice::from_ref(&work),
+            &home,
+            &found,
+            &[],
+        )
+        .unwrap();
+        // The program found for it, what was said of it, and the link on the way to it by its
+        // name, wherever its state would write them; and its state as it was.
+        assert!(fence.allows(&program, false));
+        assert!(!fence.allows(&program, true));
+        assert!(!fence.allows(&format!("{home}/.cli/versions/2/cli"), true));
+        assert!(fence.keep.iter().any(|one| one.ends_with("/.cli/current")));
+        assert!(fence.allows(&format!("{home}/.cli/state.json"), true));
+        assert!(fence.allows(&format!("{work}/a"), true));
+        // What was said of it that is not here is passed over, and made by nothing.
+        assert!(!fence.keep.iter().any(|one| one.ends_with("/store")));
+        ready(&fence, &home);
+        assert!(!Path::new(&format!("{home}/.cli/store")).exists());
+        // Nor is anything kept beneath a write the rules ask for, nor where the fence writes
+        // everything.
+        for rules in [
+            json!([["/", "read"], ["~", "write"]]),
+            json!([["/", "write"]]),
+        ] {
+            let wide = drawn(
+                &said(json!({"rules": rules, "write": ["~/.cli"], "keep": ["~/.cli/versions"]})),
+                std::slice::from_ref(&work),
+                &home,
+                &found,
+                &[],
+            )
+            .unwrap();
+            assert!(wide.keep.is_empty());
+            assert!(wide.allows(&program, true));
+        }
+    }
+
+    #[test]
+    fn a_command_run_on_what_a_cli_may_change_reads_and_keeps_that_clis_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(dir.path()).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        let program = format!("{home}/.cli/versions/1/cli");
+        std::fs::create_dir_all(format!("{home}/.cli/versions/1")).unwrap();
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(
+            format!("{home}/.cli/versions/1"),
+            format!("{home}/.cli/current"),
+        )
+        .unwrap();
+        let cli = format!("{home}/.cli/current/cli");
+        let helper = [OsString::from("/bin/sh"), OsString::from("-c")];
+        let told = |more: Value| {
+            let mut told = said(json!({"programs": true}));
+            told.extend(said(more));
+            told
+        };
+        // Only what the helper runs, where nothing names the CLI.
+        let alone = found(&told(json!({})), &helper, None);
+        assert!(!alone.iter().any(|one| one.starts_with(&home)));
+        // And the program the target found for the CLI, its tree among it.
+        let read = found(&told(json!({"cli": cli})), &helper, None);
+        assert!(read.contains(&cli));
+        assert!(read.contains(&program));
+        assert!(read.contains(&format!("{home}/.cli/versions/1")));
+        // Which the fence keeps where the CLI's state holds it, with the link on the way.
+        let work = format!("{home}/.work");
+        std::fs::create_dir_all(&work).unwrap();
+        let fence = drawn(
+            &told(
+                json!({"rules": [["/", "read"], [".", "write"]], "write": ["~/.cli"], "cli": cli}),
+            ),
+            std::slice::from_ref(&work),
+            &home,
+            &read,
+            &[],
+        )
+        .unwrap();
+        assert!(!fence.allows(&program, true));
+        assert!(fence.keep.iter().any(|one| one.ends_with("/.cli/current")));
+        assert!(fence.allows(&format!("{home}/.cli/state.json"), true));
     }
 
     #[test]
@@ -507,6 +738,21 @@ mod tests {
             .collect();
         assert_eq!(named(&line), "claude");
         assert_eq!(named(&["git".into()]), "git");
+    }
+
+    #[test]
+    fn no_install_tree_holds_the_home_however_it_is_reached() {
+        let root = std::fs::canonicalize(tempfile::tempdir().unwrap().keep()).unwrap();
+        let real = root.join("elsewhere");
+        std::fs::create_dir_all(real.join("tools")).unwrap();
+        let linked = root.join("linked");
+        std::os::unix::fs::symlink(&real, &linked).unwrap();
+        let home = linked.to_string_lossy();
+        assert!(holds_home(&linked, &home));
+        assert!(holds_home(&real, &home));
+        assert!(holds_home(&root, &home));
+        assert!(holds_home(Path::new("/"), &home));
+        assert!(!holds_home(&real.join("tools"), &home));
     }
 
     #[test]
