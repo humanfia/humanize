@@ -1,5 +1,5 @@
-# Tells the maintainers that `main` is red. Whenever a `check.yml` run on `main` ends, whichever it
-# was, .github/scripts/alert.sh looks at the newest `check.yml` run on `main`, nightly or by hand,
+# Tells the maintainers that `main` is red. Whenever a `full-check.yml` run on `main` ends, whichever it
+# was, .github/scripts/alert.sh looks at the newest `full-check.yml` run on `main`, nightly or by hand,
 # at its newest attempt, and does nothing while that one is still running or waiting its turn. Once
 # it has ended in failure, cancellation (such as by a job's time limit), timeout or startup failure,
 # it opens an issue, or comments on the one that is open, once for that attempt; a pass closes the
@@ -20,7 +20,7 @@ name: alert
 
 on:
   workflow_run:
-    workflows: [check]
+    workflows: [full-check]
     types: [completed]
     branches: [main]
 
@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read # the script
-      actions: write # the runs of check.yml, and the rerun of a run's failed jobs
+      actions: write # the runs of full-check.yml, and the rerun of a run's failed jobs
       checks: read # the annotations that say no runner took a job
       issues: write # the issue that says main is red
     steps:

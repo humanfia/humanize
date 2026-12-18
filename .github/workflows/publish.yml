@@ -2,9 +2,9 @@
 # releases the commit it names as that version. `main` says 0.0.0; each job writes the tag's
 # version where it builds. It first waits for the gate: the tag is annotated, its message exactly
 # its name, signed by an administrator of the repository with a signature GitHub verifies, and the
-# tagged commit holds the release's notes, `.github/release-notes/X.Y.Z.md`; and `check.yml`, the
-# full matrix, has passed on the tagged commit, pushed to its `release/X.Y` branch (a tag on any
-# other commit is refused), which the release keeps as its baseline. Then it runs every check
+# tagged commit holds the release's notes, `.github/release-notes/X.Y.Z.md`; and `full-check.yml`,
+# the full matrix, has passed on the tagged commit, pushed to its `release/X.Y` branch (a tag on
+# any other commit is refused), which the release keeps as its baseline. Then it runs every check
 # suite.yml holds on that commit, builds the package,
 # carrying coganchor built for each platform, and the desktop app -- the macOS disk
 # image, the Windows installer, and the signed updates the installed apps fetch through the
@@ -24,15 +24,15 @@ on:
 
 permissions: {}
 
-# One full run at a time with check.yml, up to 100 waiting their turn, and none cancelled half-way
-# through an upload.
+# One release at a time, up to 100 waiting their turn, and none cancelled half-way through an
+# upload.
 concurrency:
-  group: full-matrix
+  group: publish
   queue: max
 
 jobs:
   # The tag must be one an administrator made, annotated, its message exactly its name, signed,
-  # and the tagged commit must hold the release's notes. check.yml, the full matrix, must have
+  # and the tagged commit must hold the release's notes. full-check.yml, the full matrix, must have
   # passed on the commit the release rests on, its baseline. A tag `vX.Y.*` on a commit of its
   # line's branch `release/X.Y` rests on that commit: the newest run a push to the branch started on
   # it decides, whatever `main` is. Any other tag is refused. Whatever is missing, running,
@@ -44,7 +44,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read # the runs of check.yml
+      actions: read # the runs of full-check.yml
     outputs:
       branch: ${{ steps.gate.outputs.branch }}
       baseline: ${{ steps.gate.outputs.baseline }}
@@ -57,7 +57,7 @@ jobs:
             .github/release-notes
           persist-credentials: false
 
-      - name: An administrator's tag, and check.yml passed for it
+      - name: An administrator's tag, and full-check.yml passed for it
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +141,7 @@ jobs:
           grep -qx "version = \"$version\"" coganchor/Cargo.toml
           if [[ "$RUNNER_OS" == Linux ]]; then
             cargo zigbuild --locked --release -p coganchor --target "$TARGET"
-            file "target/$TARGET/release/coganchor" | grep -Eq 'static(ally|-pie) linked'
+            grep -Eq 'static(ally|-pie) linked' < <(file "target/$TARGET/release/coganchor")
           else
             cargo build --locked --release -p coganchor --target "$TARGET"
           fi
@@ -219,7 +219,7 @@ jobs:
           done
 
       - name: The wheel carries the daemon's OpenRPC document
-        run: unzip -Z1 dist/*.whl | grep -qx "hmz/rpc/openrpc.json"
+        run: grep -qx "hmz/rpc/openrpc.json" < <(unzip -Z1 dist/*.whl)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -237,7 +237,7 @@ jobs:
       url: https://pypi.org/p/hmz
     permissions:
       contents: read # the gate's script, and the release's notes it checks
-      actions: read # the runs of check.yml
+      actions: read # the runs of full-check.yml
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -456,7 +456,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # to create the release with the files
-      actions: read # the runs of check.yml
+      actions: read # the runs of full-check.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

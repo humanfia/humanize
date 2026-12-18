@@ -1,0 +1,33 @@
+# Everything suite.yml holds, on every system, whatever the change touched: every night on `main`,
+# by hand on any branch (`gh workflow run full-check.yml --ref <it>`), and on a push to a
+# `release/**` branch. What only the full matrix catches is fixed forward on `main`. A release
+# tagged on its `release/X.Y` branch needs the run a push to that branch started on the tagged
+# commit (publish.yml's gate). A newer run on the same branch replaces an older one. Its runs on
+# `main` write the caches pull requests read.
+# docs/maintainer/ci.md has the rest.
+
+name: full-check
+
+on:
+  schedule:
+    # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
+    - cron: "17 10 * * *"
+  push:
+    branches: ["release/**"]
+  workflow_dispatch:
+
+permissions: {}
+
+# A newer run on the same branch replaces an older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    uses: ./.github/workflows/suite.yml
+    with:
+      full: true
+    permissions:
+      contents: read
+      pull-requests: read # asked by the job that reads a change, which a full run skips
