@@ -11,11 +11,14 @@ tallies nothing as a run goes.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
 from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE as _GROK
+from hmz.harnessdrivers.builtin.grok.grok_driver import installed as _grok_installed
 from hmz.model.accounts import Asked, Way
 
-from .agent import CursorAgent, CursorAgentConfig
+from .agent import CursorAgent, CursorAgentConfig, grok_backed
 from .listing import catalogue
 
 #: Where Grok Build keeps itself, which is where a `cursor-agent` it installed keeps its
@@ -170,6 +173,28 @@ PROFILE = Profile(
 _STATE = ("~/.cursor", "~/.local/share/cursor-agent", _GROK_HOME)
 
 
+def _installed(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Every version of the CLI it keeps, not only the one running, and Grok Build's own.
+
+    Args:
+      program: The program started, which is one of those versions or Grok Build's; or "" for
+        a cursor-agent not installed here.
+      shebang: The command its `#!` line names.
+
+    Returns:
+      The directory of its versions where it is, and where Grok Build keeps itself: where it
+      is, or for a `cursor-agent` that is Grok Build's, whether or not it is there yet, as
+      Grok Build's own driver says it; asked with no program, both wherever they might be.
+    """
+    versions = Path.home() / ".local" / "share" / "cursor-agent" / "versions"
+    grok = _grok_installed(program, shebang)
+    backed = grok_backed(program)
+    return [
+        *([str(versions)] if not program or versions.is_dir() else []),
+        *(one for one in grok if not program or backed or Path(one).is_dir()),
+    ]
+
+
 class CursorAgentDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
@@ -182,5 +207,8 @@ class CursorAgentDriver:
         return Listing(read=catalogue)
 
     def mirroring(self) -> Mirroring:
-        """Its state directories, which stay here when its work is elsewhere."""
-        return Mirroring(state_paths=_STATE)
+        """Its state directories, which stay here when its work is elsewhere.
+
+        And the versions of the CLI itself among them (:func:`_installed`).
+        """
+        return Mirroring(state_paths=_STATE, programs=_installed)

@@ -11,6 +11,7 @@ is on another, and how a flow's session starts it for the hooks hung on it. Its 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers import Adoption, Flowing, Listing, Mirroring, Tallying
@@ -22,7 +23,6 @@ from .claude_records import serving, tier_of
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from hmz.harnessdrivers import Profile
     from hmz.harnessdrivers.engine import AgentConfig, Session
@@ -217,16 +217,44 @@ class ClaudeDriver:
         )
 
     def mirroring(self) -> Mirroring:
-        """Its home, `.claude.json` beside it, the versions it installs and its Node cache."""
+        """Its home, `.claude.json` beside it, the versions it installs and its Node cache.
+
+        The versions are its runtime besides, every one of them: the one running is the file
+        its launcher links to, and the next is where it updates itself to.
+        """
         return Mirroring(
             state_paths=(
                 "~/.claude",
                 "~/.claude.json",
                 "~/.local/share/claude",
                 "~/.cache/claude-cli-nodejs",
-            )
+            ),
+            programs=_versions,
         )
 
     def flowing(self) -> Flowing:
         """Started so that it asks while a PERMISSION_REQUEST hook is hung."""
         return Flowing(configure=_configured)
+
+
+def _versions(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Where its installers keep it: every version, and the local install in its home.
+
+    The native installer keeps each version as one file, `versions/<semver>`; the local
+    installer, a package and the script that starts it, in `local` under its home.
+
+    Args:
+      program: The program started, or "" for a Claude Code not installed here.
+      shebang: The command its `#!` line names, which says nothing here.
+
+    Returns:
+      The directories, where those installers made them, or, asked with no program, where they
+      would: the local install under `~/.claude` and under the home `CLAUDE_CONFIG_DIR` names.
+    """
+    del shebang
+    homes = (Path.home() / PROFILE.home_dir, PROFILE.directory())
+    stores = [
+        Path.home() / ".local" / "share" / "claude" / "versions",
+        *(home / "local" for home in dict.fromkeys(homes)),
+    ]
+    return [str(one) for one in stores if not program or one.is_dir()]

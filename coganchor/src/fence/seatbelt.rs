@@ -219,6 +219,15 @@ pub fn profile(
         text.push('\n');
         text.push_str(&line);
     }
+    if sockets.links {
+        // What is kept to reading is linked nowhere.
+        for (index, path) in held(&fence.keep, true).into_iter().enumerate() {
+            text.push_str(&format!(
+                "\n(deny file-link (subpath (param \"K{index}\")))"
+            ));
+            params.push((format!("K{index}"), path));
+        }
+    }
     (text, params)
 }
 

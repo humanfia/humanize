@@ -1012,6 +1012,16 @@ fn a_fenced_turn_is_told_its_rules_and_may_write_its_own_directory() {
     // to nothing.
     let mut helping = cli.request["fence"].clone();
     helping.as_object_mut().unwrap().remove("listen");
+    // With the program the target found the CLI to be, which it keeps to reading for them too.
+    let program = cli
+        .argv()
+        .into_iter()
+        .find(|one| one.ends_with("codex"))
+        .unwrap();
+    helping
+        .as_object_mut()
+        .unwrap()
+        .insert("cli".into(), Value::from(program));
     let held = [SCRIPT, READ_BACK, PACK, BACK];
     let short: Vec<&Asked> = asked.iter().filter(|one| one.argv()[0] != "env").collect();
     for one in held {
@@ -1025,6 +1035,26 @@ fn a_fenced_turn_is_told_its_rules_and_may_write_its_own_directory() {
         };
         assert_eq!(one.request["fence"], fence, "{}", one.script());
     }
+}
+
+#[test]
+fn a_fenced_turn_is_told_what_of_its_program_it_keeps_to_reading_under_its_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut config, _) = projecting(dir.path(), "key\n");
+    config.fence = Some(Fence {
+        keep: vec!["/home/me/.codex/packages".into(), "/opt/elsewhere".into()],
+        ..fence(false, &["/home/me/.codex"])
+    });
+    let mut fake = reads_back("", 0);
+    fake.info = meta(json!({"version": 1, "fence": {"fs": true, "net": true}, "exe": EXE}));
+    turned(&fake, &config, &["codex"], Meta::new(), b"")
+        .said
+        .unwrap();
+    let asked = fake.asked();
+    let cli = asked.iter().find(|one| one.argv()[0] == "env").unwrap();
+    // Said as `write` is, under whatever home the target has: what is not under this one is
+    // the target's own to find.
+    assert_eq!(cli.request["fence"]["keep"], json!(["~/.codex/packages"]));
 }
 
 #[test]

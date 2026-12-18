@@ -224,10 +224,17 @@ class Mirroring:
 
     Attributes:
       state_paths: Its own state: `~/...` paths always served from this machine, its
-        `AgentProfile.state_paths`.
+        `AgentProfile.state_paths`, which a fenced turn of it writes.
       programs: The programs of its own runtime beside the one started, as
         `programs(program, shebang)` -- the program's resolved path and the command its `#!`
-        line names -- as Codex's driver lists its Node and native CLI; None for none.
+        line names -- as Codex's driver lists its Node and native CLI; None for none. A
+        directory among them is the tree itself, a store of every version its installer
+        keeps. A fenced turn never writes any of them, nor the one started, nor the tree each
+        was installed in, nor a link on the way to it, wherever they are among its state.
+        What it names that is not there is left out, but for a store the CLI fills on its
+        first run, directly in its state, which a fenced turn here makes empty before it
+        starts. Asked with an empty program, for a CLI not installed here, it names every
+        store the CLI may keep, whether or not it is here; only absolute paths count.
       launched: Prefixes of the names of other programs that are this CLI: an SDK starting a
         bundled executable rather than the CLI, as `dsh-jsonrpc-agent-` is DeepSeek's.
     """

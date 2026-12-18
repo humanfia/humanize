@@ -853,7 +853,7 @@ class Fence:
         program inside it. A locally supervised mirror always uses Landlock.
         Only the rules cross to a target, which resolves its own stores.
         """
-        held, withdrawn, _ = forecast(self, supervised=supervised)
+        held, withdrawn, *_ = forecast(self, supervised=supervised)
         return held, withdrawn
 
     def reading(self) -> Fence:
@@ -864,8 +864,9 @@ class Fence:
         what a side conversation about an agent is held to, whatever that agent may write.
         The devices of :data:`DEVICES` and the GPUs' nodes stay written, as :meth:`of` writes
         them whatever the rules say, and the carve-outs, the network, the hosts, the ports and
-        the scratch directory stay as they are. What the CLI itself writes -- its state, its
-        account -- coganchor grants where it spawns it, as it does for every fence.
+        the scratch directory stay as they are; nothing is asked to be written. What the CLI
+        itself writes -- its state, its account -- coganchor grants where it spawns it, as it
+        does for every fence, and never its own program.
 
         Returns:
           The twin, for which :attr:`writes` is False.
@@ -875,6 +876,7 @@ class Fence:
             self,
             read=(*self.read, *(one for one in self.write if one not in minimum)),
             write=tuple(one for one in self.write if one in minimum),
+            requested=(),
             drawn=tuple(
                 (path, READ if access == WRITE else access)
                 for path, access in self.drawn
@@ -1434,25 +1436,28 @@ def _asked(
 
 def forecast(
     fence: Fence, *, supervised: bool = False, sandbox: str = ""
-) -> tuple[Fence, dict[str, str], bool]:
-    """:meth:`Fence.protection`, with whether Landlock withholds the fence's pseudo-terminals.
+) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+    """:meth:`Fence.protection`, with what else Landlock costs the fence where it holds it.
 
-    That is a fence that writes `/dev/pts` and that Landlock, holding it, can give no
-    pseudo-terminals of its own, as the controller says (`fence.able`'s `terminals`). A fence
-    put up inside a Landlock fence keeps that fence's, none where it has none, and is never
-    said to be withheld them. The fence is put up with `sandbox`, or "" for the backend this
+    Whether it withholds the fence's pseudo-terminals: a fence that writes `/dev/pts` and that
+    Landlock, holding it, can give no pseudo-terminals of its own, as the controller says
+    (`fence.able`'s `terminals`). A fence put up inside a Landlock fence keeps that fence's,
+    none where it has none, and is never said to be withheld them. And the writes it takes
+    apart to keep a program to reading beneath them, which then take no new entries
+    (`fence.able`'s `apart`). The fence is put up with `sandbox`, or "" for the backend this
     machine's settings choose (:func:`chosen`); a locally supervised mirror always with
     Landlock.
 
     Returns:
-      The effective grants, the writes lost to them with the store behind each, and
-      whether Landlock withholds the fence's pseudo-terminals.
+      The effective grants, the writes lost to them with the store behind each, whether
+      Landlock withholds the fence's pseudo-terminals, and the writes it takes apart with
+      the first path kept beneath each.
 
     Raises:
       OSError: If the fence cannot be held here, or the controller returned no fence.
     """
     if fence.open:
-        return fence, {}, False
+        return fence, {}, False, {}
     answer = _asked(
         policy=fence,
         sandbox=LANDLOCK if supervised else sandbox or chosen(),
@@ -1466,6 +1471,7 @@ def forecast(
         Fence.loads(json.dumps(answer["policy"])),
         answer.get("readonly", {}),
         answer.get("terminals") is False,
+        answer.get("apart", {}),
     )
 
 

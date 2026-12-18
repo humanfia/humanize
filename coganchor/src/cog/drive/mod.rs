@@ -238,6 +238,9 @@ struct Left {
     /// What the CLI's virtual home linked to the user's own, as [`SCRIPT`] said it: a target a
     /// line, its bytes as they were said, which [`BACK`] is told on its standard input.
     linked: Vec<u8>,
+    /// What the target found the CLI's command to be ([`installed`]), whose program what runs
+    /// there on what the CLI may change keeps to reading as the CLI's fence does ([`helping`]).
+    program: String,
 }
 
 /// The turn, against a connection, then everything it left taken away whatever became of it
@@ -263,7 +266,7 @@ fn driven(
     // Inside the channel rather than beside it: what this takes off the target is taken off
     // through it. And a refreshed sign-in is read back before the copy it is in is taken away.
     // Each held to the CLI's fence: what it reads and writes is what the CLI could change.
-    let helping = helping(left.fence.as_ref());
+    let helping = helping(left.fence.as_ref(), &left.program);
     let fence = helping.as_ref();
     brought_back(remote, &left.lent, &config.workspace, fence);
     brought_home(
@@ -332,6 +335,7 @@ fn turn(
         config,
         whence,
     )?;
+    left.program.clone_from(&program);
     let mut said = BTreeMap::from([
         ("HUMANIZE".to_owned(), env!("CARGO_PKG_VERSION").to_owned()),
         ("HUMANIZE_TARGET".to_owned(), whence.to_owned()),
@@ -383,7 +387,7 @@ fn turn(
             &left.session,
             workspace,
             &left.projected,
-            helping(left.fence.as_ref()).as_ref(),
+            helping(left.fence.as_ref(), &left.program).as_ref(),
             &mut left.linked,
         )?);
     }
@@ -465,11 +469,16 @@ fn turn(
 /// The fence what is run on the target on what the CLI may change is held to: the CLI's own,
 /// as far as it is drawn, but for the ports the CLI may listen on, which none of them does and
 /// which, held there by another program, would keep it from starting; and never with its
-/// relay's directory, which only the CLI is given ([`turn`]).
-fn helping(fence: Option<&Meta>) -> Option<Meta> {
+/// relay's directory, which only the CLI is given ([`turn`]). With the program the target found
+/// the CLI to be (`cli`), which the target keeps to reading for it as for the CLI, and the
+/// links on the way to it.
+fn helping(fence: Option<&Meta>, cli: &str) -> Option<Meta> {
     fence.map(|told| {
         let mut held = told.clone();
         held.remove("listen");
+        if !cli.is_empty() {
+            held.insert("cli".into(), Value::from(cli));
+        }
         held
     })
 }
@@ -710,26 +719,33 @@ fn fenced(remote: &dyn Remote, fence: Option<&Fence>, home: &str) -> anyhow::Res
 }
 
 /// What the target is told of a fence for a CLI that runs there (`abroad.told`, native): the
-/// rules, each `[path, access]` in the order they are said, `online`, the model's `hosts`, the state the CLI writes under this machine's home
-/// as `~/...`, `programs`, and the ports it may `listen` on where it names any.
+/// rules, each `[path, access]` in the order they are said, `online`, the model's `hosts`, the
+/// state the CLI writes under this machine's home as `~/...`, `programs`, what of its program
+/// is kept to reading under that home as `~/...` where anything is, and the ports it may
+/// `listen` on where it names any.
 fn told(fence: &Fence, home: &str) -> anyhow::Result<Meta> {
     if fence.drawn.is_empty() {
         anyhow::bail!("a fence drawn path by path cannot be drawn again on another machine");
     }
     let root = normpath(home);
     let under = format!("{}/", root.trim_end_matches('/'));
-    let write: Vec<String> = fence
-        .write
-        .iter()
-        .filter(|one| one.starts_with(&under))
-        .map(|one| format!("{TILDE}{}", local::relpath(one, &root)))
-        .collect();
+    let tilded = |paths: &[String]| -> Vec<String> {
+        paths
+            .iter()
+            .filter(|one| one.starts_with(&under))
+            .map(|one| format!("{TILDE}{}", local::relpath(one, &root)))
+            .collect()
+    };
     let mut said = Meta::new();
     said.insert("rules".into(), serde_json::json!(fence.drawn));
     said.insert("online".into(), Value::from(fence.online));
     said.insert("hosts".into(), Value::from(fence.hosts.clone()));
-    said.insert("write".into(), Value::from(write));
+    said.insert("write".into(), Value::from(tilded(&fence.write)));
     said.insert("programs".into(), Value::Bool(true));
+    let keep = tilded(&fence.keep);
+    if !keep.is_empty() {
+        said.insert("keep".into(), Value::from(keep));
+    }
     if !fence.listen.is_empty() {
         said.insert("listen".into(), Value::from(fence.listen.clone()));
     }
