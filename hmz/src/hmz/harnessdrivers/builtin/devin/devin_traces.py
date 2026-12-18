@@ -28,6 +28,8 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    opened,
+    reached,
     summarize,
     title_of,
     truncate,
@@ -48,7 +50,8 @@ def _store_roots(home: pathlib.Path) -> list[tuple[pathlib.Path, pathlib.Path]]:
     roots: list[tuple[pathlib.Path, pathlib.Path]] = [(home / _DATABASE, home / _FILES)]
     override = os.environ.get("DEVIN_SESSIONS_DIR", "").strip()
     if override and _is_live_home(home):
-        custom = pathlib.Path(override).expanduser()
+        # As its links lead, as `home` is given: what is under it is read through none.
+        custom = pathlib.Path(override).expanduser().resolve()
         extra = (custom / "sessions.db", custom / "sessions")
         if extra[0] != roots[0][0]:
             roots.append(extra)
@@ -97,7 +100,7 @@ def _collect_sqlite(
     sessions: tuple[str, ...] | None,
     window: tuple[float, float],
 ) -> list[Session]:
-    if not path.is_file():
+    if not reached(path):
         return []
     try:
         connection = open_readonly(path)
@@ -240,15 +243,13 @@ def _file_records(
     dict[str, tuple[float | None, dict[str, Any]]],
     list[tuple[str, int]],
 ]:
-    if not log_path.is_file():
+    said = _read_text(log_path)
+    if said is None:
         return [], {}, []
     nodes: list[tuple[int, int | None, float, dict[str, Any]]] = []
     tool_outputs: dict[str, tuple[float | None, dict[str, Any]]] = {}
     subagents: dict[str, int] = {}
-    try:
-        lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return [], {}, []
+    lines = said.splitlines()
     for line in lines:
         entry = mapping(_json(line))
         kind = entry.get("kind")
@@ -523,8 +524,10 @@ def _thinking_text(raw: object) -> str:
 
 
 def _read_text(path: pathlib.Path) -> str | None:
+    """A file of the store as text, reached through no link, or None where it is none."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        with os.fdopen(opened(path), encoding="utf-8", errors="replace") as said:
+            return said.read()
     except OSError:
         return None
 

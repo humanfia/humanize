@@ -267,10 +267,12 @@ def _gathered(
         if reader is None:
             continue
         # The CLI's own home, and every place Humanize kept a session of it: a directory
-        # laid out as that home is, so the one reader reads both.
+        # laid out as that home is, so the one reader reads both. Each given as its own links
+        # lead -- a home a dotfiles manager links elsewhere is read there -- and read below
+        # through none, which is how its reader reads it: an agent's fence may write there.
         for home in (each.directory(), *(one / each.name for one in places)):
             if home.is_dir():
-                collected += reader(home, root, names, window)
+                collected += reader(home.resolve(), root, names, window)
 
     named = {ident: name for name, opened in (agents or {}).items() for ident in opened}
     # A session kept by Humanize as a copy of one its CLI still has -- a harness session

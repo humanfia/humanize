@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hmz.harnessdrivers.builtin.kimi import kimi_traces as kimi
 from tests.unit.runtime.tracing.logs import ALL, jsonl
+
+if TYPE_CHECKING:
+    import pytest
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"
@@ -20,6 +24,16 @@ def rec(at: float, kind: str, /, **fields: Any) -> dict[str, Any]:
 
 def loop(at: float, kind: str, /, **event: Any) -> dict[str, Any]:
     return rec(at, "context.append_loop_event", event={"type": kind, **event})
+
+
+@dataclass
+class Told:
+    """A CLI's profile, as far as where its home is."""
+
+    home: Path
+
+    def directory(self) -> Path:
+        return self.home
 
 
 def state(home: Path, agents: dict[str, Any], **extra: Any) -> Path:
@@ -106,6 +120,41 @@ def test_reads_the_agents_of_a_session(tmp_path: Path) -> None:
         "coder · sub",
         f"kimi:{IDENT}:main",
     )
+
+
+def test_a_wire_is_read_only_from_under_the_home(tmp_path: Path) -> None:
+    """Where a session's state names a wire elsewhere, or a link stands for one, none is read.
+
+    The state is a file an agent's fence may write, as is everything beside it.
+    """
+    home = tmp_path / "home"
+    elsewhere = jsonl(tmp_path / "elsewhere" / "wire.jsonl", [rec(1, "turn.prompt")])
+    folder = state(home, {"main": {"homedir": str(elsewhere.parent)}, "sub": {}})
+    (folder / "agents" / "sub").mkdir(parents=True)
+    (folder / "agents" / "sub" / "wire.jsonl").symlink_to(elsewhere)
+
+    assert kimi.collect(home, None, None, ALL) == []
+
+
+def test_a_wire_saved_under_the_live_home_s_linked_spelling_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The live home as the CLI was told it is `home` through a link: its root reads as `home`."""
+    home = tmp_path / "real"
+    linked = tmp_path / "linked"
+    home.mkdir()
+    linked.symlink_to(home)
+
+    def told(_name: str) -> Told:
+        return Told(linked)
+
+    monkeypatch.setattr(kimi, "named", told)
+    state(home, {"main": {"homedir": str(linked / "agent" / "main")}})
+    jsonl(home / "agent" / "main" / "wire.jsonl", [rec(1, "turn.prompt", input="x")])
+
+    [session] = kimi.collect(home, None, None, ALL)
+    assert session.args["log"] == str(home / "agent" / "main" / "wire.jsonl")
+    assert session.actions
 
 
 def test_think_without_a_step_opens_one(tmp_path: Path) -> None:

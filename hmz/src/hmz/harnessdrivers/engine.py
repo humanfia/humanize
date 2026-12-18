@@ -20,7 +20,8 @@ tools served to a CLI
 a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
 session readers a trace is built
 of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
-with no schema to read it against).
+with no schema to read it against), which read a CLI's home through no link
+(:func:`records`, :func:`opened`, and :func:`reached` for what is opened by name).
 
 What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
 a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
@@ -136,7 +137,7 @@ from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
-from hmz.coganchor.beneath import copied, unlinked
+from hmz.coganchor.beneath import copied, opened, reached, unlinked
 from hmz.coganchor.fence import Fence, inside, natives
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
@@ -248,11 +249,13 @@ __all__ = [
     "named",
     "natives",
     "open_everywhere",
+    "opened",
     "popen",
     "prices",
     "program",
     "programs",
     "providers",
+    "reached",
     "records",
     "run",
     "rungs",
