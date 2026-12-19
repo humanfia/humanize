@@ -1,9 +1,35 @@
-# The root of the repository, as a uv workspace: the `hmz` package is hmz/, with its own
-# pyproject.toml, and this file holds what every check of the repository shares -- the tools the
-# development environment has, and how each of them reads the tree. Not a package itself: `uv
-# sync` here installs the members, and `uv.lock` beside this file is the one lock of them all.
+# The root of the repository, as a uv workspace: the 11 Python packages live flat under
+# `packages/`, each with its own pyproject.toml, and this file holds what every check of the
+# repository shares -- the tools the development environment has, and how each of them reads the
+# tree. Not a package itself: `uv sync` here installs the members, and `uv.lock` beside this file
+# is the one lock of them all.
 [tool.uv.workspace]
-members = ["hmz"]
+members = [
+    "packages/hmz",
+    "packages/hmz-core",
+    "packages/hmz-coganchor",
+    "packages/hmz-daemon",
+    "packages/hmz-connector-stdio",
+    "packages/hmz-connector-tcp",
+    "packages/hmz-connector-p2p",
+    "packages/hmz-cli",
+    "packages/hmz-tui",
+    "packages/hmz-sdk-python",
+    "packages/hmz-web",
+]
+
+[tool.uv.sources]
+hmz = { workspace = true }
+hmz-core = { workspace = true }
+hmz-coganchor = { workspace = true }
+hmz-daemon = { workspace = true }
+hmz-connector-stdio = { workspace = true }
+hmz-connector-tcp = { workspace = true }
+hmz-connector-p2p = { workspace = true }
+hmz-cli = { workspace = true }
+hmz-tui = { workspace = true }
+hmz-sdk = { workspace = true }
+hmz-web = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -41,14 +67,12 @@ dev = [
 [tool.pytest.ini_options]
 # `e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
 # name a file under it to run one. AGENTS.md says when.
-testpaths = ["hmz/tests/unit", "hmz/tests/integration"]
+testpaths = ["tests/unit", "tests/integration"]
 # The interface is an async application, and its tests drive it as one.
 asyncio_mode = "auto"
-# Tests are imported by path, so two directories may hold files of the same name. hmz/ goes on
-# the path for `tests.<...>` helper imports, and the root for `e2e.<...>`; a test module is
-# named from whichever of the two it is under, so `tests.homes` that the root conftest loads
-# is the one a helper imports.
-pythonpath = [".", "hmz"]
+# Tests are imported by path, so two directories may hold files of the same name. The root
+# goes on the path for `tests.<...>` and `e2e.<...>` helper imports.
+pythonpath = ["."]
 consider_namespace_packages = true
 addopts = [
     "--strict-markers",
@@ -67,8 +91,21 @@ timeout = 300
 line-length = 88
 # The package's `requires-python`, which this file, holding no project, cannot say for it.
 target-version = "py313"
-# First-party, as each is imported: `e2e` from the root, `tests` from hmz/, `hmz` from hmz/src/.
-src = [".", "hmz", "hmz/src"]
+# First-party, as each is imported: `e2e` and `tests` from the root, `hmz` from each package's src/.
+src = [
+    ".",
+    "packages/hmz/src",
+    "packages/hmz-core/src",
+    "packages/hmz-coganchor/src",
+    "packages/hmz-daemon/src",
+    "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-p2p/src",
+    "packages/hmz-cli/src",
+    "packages/hmz-tui/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+]
 # The Python in Markdown is left as written: a page lays its blocks out for the reader, and a
 # spec's signatures are the spec. Only `ruff format` with no paths would reach them.
 # And the sample project the end-to-end tests set agents to work on, which is not this one's code.
@@ -119,62 +156,66 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# PEP 420 namespace package directories (`hmz/` and `hmz/harnessdrivers/` in coganchor) have no `__init__.py`.
+"packages/*/src/hmz/*.py" = ["INP001"]
+"packages/hmz-coganchor/src/hmz/harnessdrivers/profile.py" = ["INP001"]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
 # Humanize's own env drivers are packages of their own, each loaded from its directory by the
 # backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
-"hmz/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
+"packages/hmz-daemon/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
 # The wire's domain type is the string path: a path is what a traced process named and what
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
-"hmz/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
-"hmz/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
+"packages/hmz-coganchor/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object, declared in one file or, for an agent and its sessions, in one
 # package, and the underscore keeps the halves out of the package's public surface
 # rather than out of each other's.
-"hmz/src/hmz/coganchor/remote.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/base.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/session.py" = ["SLF001"]
-"hmz/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
-"hmz/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
-"hmz/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
-"hmz/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
+"packages/hmz-coganchor/src/hmz/coganchor/remote.py" = ["SLF001"]
+"packages/hmz-coganchor/src/hmz/coganchor/agents/base.py" = ["SLF001"]
+"packages/hmz-coganchor/src/hmz/coganchor/agents/session.py" = ["SLF001"]
+"packages/hmz-coganchor/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
+"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
+"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
+"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
-"hmz/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
-"hmz/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
+"packages/hmz-coganchor/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
+"packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
 # And a flow call and the views it hands a flow: the engine's half and the half a flow sees,
 # each reaching into the other's slots, which the underscore keeps from flows.
-"hmz/src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
+"packages/hmz-daemon/src/hmz/runtime/flowing/{engine,viewing}.py" = ["SLF001"]
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.
-"hmz/src/hmz/tui/keyboard.py" = ["SLF001"]
+"packages/hmz-tui/src/hmz/tui/keyboard.py" = ["SLF001"]
 # Looking for a flow is allowed to find nothing. `os.path` answers False for a
 # directory it cannot read, and for a `~` with no home behind it, where `Path` raises;
 # both modules say so where they reach for one -- `find` in one, `_own` in the other.
-"hmz/src/hmz/runtime/flowing/finding.py" = ["PTH"]
-"hmz/src/hmz/runtime/flowing/verses.py" = ["PTH"]
+"packages/hmz-daemon/src/hmz/runtime/flowing/finding.py" = ["PTH"]
+"packages/hmz-daemon/src/hmz/runtime/flowing/verses.py" = ["PTH"]
 # The exceptions a flow catches are named for what happened -- `FlowNotFound`,
 # `BudgetExceeded`, `TempCloneBusy` -- as the flow API's spec names them, rather than each
 # given an `Error` suffix that would say only that they are exceptions.
-"hmz/src/hmz/flows/errors.py" = ["N818"]
+"packages/hmz-core/src/hmz/flows/errors.py" = ["N818"]
 # The docstring every unit adding a family of daemon methods writes, word for word, as one line.
-"hmz/src/hmz/daemon/api/__init__.py" = ["E501"]
+"packages/hmz-daemon/src/hmz/daemon/api/__init__.py" = ["E501"]
 # What a command line writes, it prints.
-"hmz/src/hmz/cli/**" = ["T201"]
-# And so does the daemon process `hmz daemon serve` hands its line to, and the network connector
-# it runs beside it, which writes to the same standard output.
-"hmz/src/hmz/daemon/serving.py" = ["T201"]
-"hmz/src/hmz/connector/__init__.py" = ["T201"]
+"packages/hmz-cli/src/hmz/cli/**" = ["T201"]
+# And so does the daemon process `hmz ctl run` hands its line to, and the standalone connectors.
+"packages/hmz-daemon/src/hmz/daemon/serving.py" = ["T201"]
+"packages/hmz-connector-stdio/src/hmz/connector_stdio/__init__.py" = ["T201"]
+"packages/hmz-connector-tcp/src/hmz/connector_tcp/__init__.py" = ["T201"]
+"packages/hmz-connector-p2p/src/hmz/connector_p2p/__init__.py" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
 # state that is read like a dict and has no `.get`.
-"hmz/tests/integration/flows/**" = ["T201", "ARG001", "SIM401"]
-"{hmz/tests,e2e}/**" = [
+"tests/integration/flows/**" = ["T201", "ARG001", "SIM401"]
+"{tests,e2e}/**" = [
     "S101",    # an assert is what a test is
     "INP001",  # tests are imported by path (`--import-mode=importlib`), not as packages
     "PLR2004", # the literal a test compares against is the expectation
@@ -192,8 +233,26 @@ max-line-length = 100
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.isort]
+known-first-party = ["hmz", "tests", "e2e"]
+
 [tool.pyright]
-include = ["conftest.py", "hmz/src", "hmz/tests", "e2e"]
+include = [
+    "conftest.py",
+    "packages/hmz/src",
+    "packages/hmz-core/src",
+    "packages/hmz-coganchor/src",
+    "packages/hmz-daemon/src",
+    "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-p2p/src",
+    "packages/hmz-cli/src",
+    "packages/hmz-tui/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+    "tests",
+    "e2e",
+]
 # The project the end-to-end tests set agents to work on, not this one's code.
 exclude = ["e2e/sample"]
 typeCheckingMode = "strict"
@@ -201,8 +260,20 @@ pythonVersion = "3.13"
 # As CI checks it, on any machine: the fences and the sandbox call what only Linux's `os`
 # and `socket` have, catching the `AttributeError` elsewhere, which a check on a Mac refuses.
 pythonPlatform = "Linux"
-# Where the package is read from as this repository's own source, not as an installed library.
-extraPaths = ["hmz/src"]
+# Where the packages are read from as this repository's own source, not as an installed library.
+extraPaths = [
+    "packages/hmz/src",
+    "packages/hmz-core/src",
+    "packages/hmz-coganchor/src",
+    "packages/hmz-daemon/src",
+    "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-p2p/src",
+    "packages/hmz-cli/src",
+    "packages/hmz-tui/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+]
 venvPath = "."
 venv = ".venv"
 # The only checker here is pyright, so a suppression names a pyright rule.
@@ -210,18 +281,42 @@ venv = ".venv"
 enableTypeIgnoreComments = false
 reportUnnecessaryTypeIgnoreComment = "error"
 
-# A test uses what it tests the way any caller does: its public names alone. hmz/ goes back
-# on the path because a test names its helpers from the top, `tests.homes`; and the root
-# for the end-to-end tests, which name theirs as `e2e.real`.
+# A test uses what it tests the way any caller does: its public names alone.
 [[tool.pyright.executionEnvironments]]
-root = "hmz/tests"
-extraPaths = ["hmz", "hmz/src"]
+root = "tests"
+extraPaths = [
+    ".",
+    "packages/hmz/src",
+    "packages/hmz-core/src",
+    "packages/hmz-coganchor/src",
+    "packages/hmz-daemon/src",
+    "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-p2p/src",
+    "packages/hmz-cli/src",
+    "packages/hmz-tui/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+]
 reportPrivateUsage = "error"
 # An autouse fixture is used by being declared, and nothing names it anywhere.
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "e2e"
-extraPaths = [".", "hmz", "hmz/src"]
+extraPaths = [
+    ".",
+    "packages/hmz/src",
+    "packages/hmz-core/src",
+    "packages/hmz-coganchor/src",
+    "packages/hmz-daemon/src",
+    "packages/hmz-connector-stdio/src",
+    "packages/hmz-connector-tcp/src",
+    "packages/hmz-connector-p2p/src",
+    "packages/hmz-cli/src",
+    "packages/hmz-tui/src",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

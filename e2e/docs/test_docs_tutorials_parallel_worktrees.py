@@ -408,7 +408,11 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     async with world.tui(size=(100, 34)) as (app, pilot):
         await shows(pilot, MODEL)
         # Set up as its `/flow @local/best_of` page would leave it: an agent for `coder`, a budget.
-        app.settings.remember(
+        from pathlib import Path
+
+        from hmz.runtime.settings import Settings
+
+        Settings(Path.cwd()).remember(
             "@local/best_of",
             {"coder": Runs(AGENT)},
             {},

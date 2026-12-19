@@ -1,0 +1,224 @@
+"""``hmz doctor`` -- diagnose local installation, sockets, connectors, and controller health."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import importlib.util
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+from .tree import DONE, REFUSED, UNREACHED
+from .version import installed_packages
+
+__all__ = ["doctor"]
+
+
+def _check_packages() -> dict[str, Any]:
+    pkgs = installed_packages()
+    optional = {
+        "daemon": importlib.util.find_spec("hmz.daemon.serving") is not None,
+        "tui": importlib.util.find_spec("hmz.tui") is not None,
+        "web": importlib.util.find_spec("hmz.web") is not None,
+        "connector-stdio": importlib.util.find_spec("hmz.connector_stdio") is not None,
+        "connector-tcp": importlib.util.find_spec("hmz.connector_tcp") is not None,
+        "connector-p2p": importlib.util.find_spec("hmz.connector_p2p") is not None,
+    }
+    present = [name for name, ok in optional.items() if ok]
+    return {
+        "name": "packages",
+        "status": "ok",
+        "detail": f"installed: {', '.join(present) or 'core only'}",
+        "packages": pkgs,
+        "components": optional,
+    }
+
+
+def _check_connectors() -> dict[str, Any]:
+    eps = sorted(
+        ep.name for ep in importlib.metadata.entry_points(group="hmz.connectors")
+    )
+    return {
+        "name": "connectors",
+        "status": "ok" if eps else "warn",
+        "detail": (
+            f"registered: {', '.join(eps)}" if eps else "no connectors registered"
+        ),
+        "connectors": eps,
+    }
+
+
+def _check_sockets() -> dict[str, Any]:
+    from hmz import places, where
+
+    runtime_dir = places.machine()
+    daemon_sock = where.at()
+    ingress_sock = runtime_dir / "ingress.sock"
+    coganchor_sock = runtime_dir / "coganchor.sock"
+    sockets = {
+        "daemon.sock": {"path": str(daemon_sock), "exists": daemon_sock.exists()},
+        "ingress.sock": {"path": str(ingress_sock), "exists": ingress_sock.exists()},
+        "coganchor.sock": {
+            "path": str(coganchor_sock),
+            "exists": coganchor_sock.exists(),
+        },
+    }
+    present = [name for name, info in sockets.items() if info["exists"]]
+    return {
+        "name": "sockets",
+        "status": "ok" if present else "warn",
+        "detail": (
+            f"present: {', '.join(present)}"
+            if present
+            else f"no sockets found in {runtime_dir}"
+        ),
+        "sockets": sockets,
+    }
+
+
+def _check_coganchor() -> dict[str, Any]:
+    binary = shutil.which("coganchor")
+    if binary:
+        return {
+            "name": "coganchor",
+            "status": "ok",
+            "detail": f"found at {binary}",
+            "path": binary,
+        }
+    return {
+        "name": "coganchor",
+        "status": "warn",
+        "detail": "coganchor binary not found on PATH",
+    }
+
+
+def _check_service() -> dict[str, Any]:
+    if sys.platform == "darwin":
+        at = Path.home() / "Library" / "LaunchAgents" / "ai.humanfia.hmz.daemon.plist"
+    elif sys.platform.startswith("linux"):
+        from hmz.where import configured, unit_path
+
+        at = unit_path(configured())
+    else:
+        return {
+            "name": "service",
+            "status": "warn",
+            "detail": f"login service not supported on {sys.platform}",
+        }
+    installed = at.exists()
+    return {
+        "name": "service",
+        "status": "ok" if installed else "warn",
+        "detail": f"installed at {at}" if installed else "not installed",
+        "path": str(at),
+        "installed": installed,
+    }
+
+
+def _check_controller(target: str) -> tuple[dict[str, Any], bool]:
+    """Checks reachability of the local or named controller.
+
+    Returns:
+      A tuple of (check dict, reachable bool).
+    """
+    from hmz.sdk.client import Client
+
+    label = target or "local"
+    try:
+        client = (
+            Client.local(kind="cli")
+            if label == "local"
+            else Client.named(label, kind="cli")
+        )
+        with client:
+            return (
+                {
+                    "name": "controller",
+                    "status": "ok",
+                    "detail": f"reachable ({label})",
+                    "target": label,
+                },
+                True,
+            )
+    except LookupError:
+        return (
+            {
+                "name": "controller",
+                "status": "fail",
+                "detail": f"unknown target {label}",
+                "target": label,
+            },
+            False,
+        )
+    except OSError as why:
+        return (
+            {
+                "name": "controller",
+                "status": "fail",
+                "detail": f"unreachable ({label}): {why}",
+                "target": label,
+            },
+            False,
+        )
+
+
+def doctor(argv: list[str]) -> int:
+    """Runs ``hmz doctor``."""
+    parser = argparse.ArgumentParser(
+        prog="hmz doctor",
+        allow_abbrev=False,
+        description="Inspect installed hmz packages, sockets, connectors, and controller health.",
+    )
+    parser.add_argument(
+        "-t",
+        "--target",
+        default="",
+        metavar="NAME",
+        help="controller target to inspect (`local` by default)",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
+    parser.add_argument(
+        "--no-color", action="store_true", help="print without terminal colours"
+    )
+    parser.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="suppress non-essential diagnostic messages",
+    )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="write additional diagnostic messages",
+    )
+    args = parser.parse_args(argv)
+
+    checks: list[dict[str, Any]] = [
+        _check_packages(),
+        _check_connectors(),
+        _check_sockets(),
+        _check_coganchor(),
+        _check_service(),
+    ]
+    ctl_check, reachable = _check_controller(args.target)
+    checks.append(ctl_check)
+
+    failed = [c for c in checks if c["status"] == "fail"]
+    ok = not failed
+
+    if args.json:
+        print(json.dumps({"ok": ok, "checks": checks}, ensure_ascii=False))
+    else:
+        for check in checks:
+            tag = check["status"].upper()
+            print(f"[{tag:4s}] {check['name']}: {check['detail']}")
+
+    if args.target and not reachable:
+        return UNREACHED
+    return DONE if ok else REFUSED

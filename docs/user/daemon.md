@@ -49,45 +49,43 @@ Type `/settings daemons` to see the daemon list. This machine's daemon is the `L
 
 ## From the command line
 
-Use `hmz daemon` to manage the daemon process directly.
+Use `hmz ctl`, `hmz serve`, `hmz service`, and `hmz connector` to manage the local Unix-socket controller and standalone transport connectors directly.
 
-![The output of hmz daemon --help: serve, connect, install, uninstall](/shots/user-daemon-help.svg)
-
-This page covers `serve`, `install`, and `uninstall`. To make the secrets other machines reach this daemon with, `hmz secret`, and to reach other machines' daemons with `hmz remote` and `--daemon`, see [Connect to other machines](daemons.md). You do not run `connect` yourself: Humanize Desktop and SSH routes run `hmz daemon connect --stdio` to reach the daemon, and so can [a client you write](../tutorials/custom-client.md).
+The controller (`hmz ctl`) listens only on local Unix-domain sockets (`daemon.sock`, `ai-*.sock`, and `0600` `ingress.sock`) and never opens a public network port. Remote transports run as independent connector processes (`hmz connector stdio`, `hmz connector tcp`, `hmz connector p2p`) that terminate TLS 1.3 PSK themselves against read-only `secrets.json` and forward connections to `ingress.sock` with a local identity-downgrade preamble. To make the secrets other machines reach this machine with (`hmz secret`), and to target remote machines with `hmz remote` and `-t` / `--target`, see [Connect to other machines](daemons.md). Humanize Desktop and SSH/WSL routes run `hmz connector stdio` automatically, and so can [a client you write](../tutorials/custom-client.md).
 
 ### Run it in the foreground
 
 ```sh
-hmz daemon serve
+hmz serve
 ```
 
-Run `hmz daemon serve` to keep the daemon in your terminal until you press <kbd>ctrl+c</kbd>. It never exits when idle. Pressing <kbd>ctrl+c</kbd> leaves the hosts running. If you use the Linux login service instead, let runs finish before stopping it.
+Run `hmz serve` to supervise `hmz ctl` together with any configured connectors in your terminal until you press <kbd>ctrl+c</kbd>. It never exits when idle. Pressing <kbd>ctrl+c</kbd> leaves the hosts running. If you use the Linux login service instead, let runs finish before stopping it.
 
-Pass `--listen` as many times as you need to open listeners for other machines. Each listener prints one line when it opens. A TCP or p2p listener opens only once the daemon holds a secret; until then, `serve` says how to make one:
+Pass `--listen` as many times as you need to open TCP or P2P connectors for other machines (requires `hmz[connector-tcp]` or `hmz[connector-p2p]`). Each connector prints one line when it opens. A TCP or P2P listener opens only once this machine holds a secret; until then, `serve` says how to make one:
 
-![hmz daemon serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
+![hmz serve with a TCP listener and no secret yet: it says to make one with hmz secret create <name>](/shots/user-daemon-serve.svg)
 
 See [Connect to other machines](daemons.md) for how listeners work, and the [daemon reference](../reference/daemon.md) for listener specs.
 
-If a daemon is already running, `serve` refuses and exits with status 1.
+If a controller is already running, `hmz ctl run` refuses and exits with status 1.
 
-![hmz daemon serve while another daemon runs prints: hmz: a daemon is already running, with its pid](/shots/user-daemon-already.svg)
+![hmz ctl run while another daemon runs prints: hmz: a daemon is already running, with its pid](/shots/user-daemon-already.svg)
 
 ### Run it at login
 
 ```sh
-hmz daemon install
+hmz service install
 ```
 
-Run `hmz daemon install` to write and start a user service. The service runs `hmz daemon serve` at login and restarts it if it exits. Use this on a machine that other machines need to reach before anyone opens Humanize on it.
+Run `hmz service install` to write and start a user service. The service runs `hmz serve` at login and restarts it if it exits. Use this on a machine that other machines need to reach before anyone opens Humanize on it. Check its state with `hmz service status`.
 
 On Linux, wait for runs to finish before restarting or uninstalling the service. Both actions stop its hosts. On macOS, the hosts run in separate process groups and reconnect when launchd restarts the daemon.
 
 ```sh
-hmz daemon uninstall
+hmz service uninstall
 ```
 
-Run `hmz daemon uninstall` to stop the service and remove its file.
+Run `hmz service uninstall` to stop the service and remove its file.
 
 | System | Service | File |
 | --- | --- | --- |

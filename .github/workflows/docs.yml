@@ -14,7 +14,7 @@ on:
       - pnpm-workspace.yaml
       - pnpm-lock.yaml
       # The package's metadata, which the site reads during the build.
-      - hmz/pyproject.toml
+      - packages/hmz/pyproject.toml
   workflow_dispatch:
 
 permissions: {}

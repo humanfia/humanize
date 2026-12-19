@@ -134,7 +134,11 @@ async def _sent_back(pilot: Pilot[None], app: Humanize) -> None:
     """Hands the flow the task and waits for its second round: the actor working again."""
     await shows(pilot, MODEL)
     # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
-    app.settings.remember(
+    from pathlib import Path
+
+    from hmz.runtime.settings import Settings
+
+    Settings(Path.cwd()).remember(
         home.FLOW,
         {"actor": Runs(_NOUS), "reviewer": Runs(_NOUS)},
         {},

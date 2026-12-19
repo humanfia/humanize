@@ -25,7 +25,7 @@
 #                                        release, so what it held is checked again. Writes `version`, `branch` and
 #                                        `sha`, and `pep440` (the version as PyPI writes it), to $GITHUB_OUTPUT.
 #   release-line.sh branch VERSION       the branch VERSION goes on, as GitHub's branches stand now.
-#   release-line.sh pypi VERSION         the files PyPI holds of VERSION, as `sha256  name` lines, sorted.
+#   release-line.sh pypi VERSION [PKG]   the files PyPI holds of PKG (default: hmz) at VERSION, as `sha256  name` lines, sorted.
 #   release-line.sh pr BASE HEAD TITLE   a pull request into release/X.Y: its title, and every commit in
 #                                        BASE..HEAD, each also picked with `git cherry-pick -x` from a commit on
 #                                        main (origin/main) that is itself of those types: the last
@@ -97,14 +97,14 @@ exists() {
   echo "$said"
 }
 
-# Sets `held`, the files PyPI holds of the version $1 as `sha256  name` lines, sorted; `listed`, whether PyPI has a
-# release of it at all, files or none; and `pep440`, the version as PyPI writes it.
+# Sets `held`, the files PyPI holds of package $2 (default `hmz`) at version $1 as `sha256  name` lines, sorted;
+# `listed`, whether PyPI has a release of it at all, files or none; and `pep440`, the version as PyPI writes it.
 pypi() {
-  local answer status body
+  local answer status body pkg="${2:-hmz}"
   parse "$1"
   pep440="${1/-alpha./a}" && pep440="${pep440/-beta./b}" && pep440="${pep440/-rc./rc}"
   status=none
-  if answer="$(curl -s -w '\n%{http_code}' "https://pypi.org/pypi/hmz/$pep440/json")"; then
+  if answer="$(curl -s -w '\n%{http_code}' "https://pypi.org/pypi/$pkg/$pep440/json")"; then
     status="${answer##*$'\n'}" body="${answer%$'\n'*}"
   fi
   held="" listed=false
@@ -113,7 +113,7 @@ pypi() {
     > /dev/null; then
     held="$(jq -r '.urls[] | "\(.digests.sha256)  \(.filename)"' <<< "$body" | sort)" listed=true
   elif [[ "$status" != 404 ]]; then
-    echo "::error::PyPI did not say which files of hmz $pep440 it holds (HTTP $status, or not its JSON)."
+    echo "::error::PyPI did not say which files of $pkg $pep440 it holds (HTTP $status, or not its JSON)."
     exit 1
   fi
 }
@@ -189,8 +189,8 @@ case "${1:-}" in
     exit 0
     ;;
   pypi)
-    [[ $# == 2 ]] || { echo "usage: release-line.sh pypi VERSION" >&2; exit 2; }
-    pypi "$2"
+    [[ $# == 2 || $# == 3 ]] || { echo "usage: release-line.sh pypi VERSION [PACKAGE]" >&2; exit 2; }
+    pypi "$2" "${3:-hmz}"
     [[ -z "$held" ]] || echo "$held"
     exit 0
     ;;

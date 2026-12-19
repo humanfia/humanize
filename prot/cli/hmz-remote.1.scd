@@ -2,7 +2,7 @@ hmz-remote(1)
 
 # NAME
 
-hmz-remote - list, add and remove the daemons of other machines
+hmz-remote - list, add, inspect, ping and remove remote controller targets
 
 # SYNOPSIS
 
@@ -14,62 +14,81 @@ hmz-remote - list, add and remove the daemons of other machines
 
 *hmz remote show* _NAME_ [*--connect*]
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+*hmz remote ping* _NAME_
+
+Every form also takes global options *--json*, *--no-color*, *-q*/*--quiet* and
+*-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on the registry: the daemons of
-other machines, the remotes, kept in the settings file of this machine and read
-and written in the calling process. *--daemon* changes nothing any of them
-does: *list*, *add*, *rm* and *show* reach no daemon, and *show --connect*
-reaches the one _NAME_ names. This machine's daemon is named *local*, with the
-one route *unix:* and no secret, and is never written to the registry.
+A group of declared commands (see *hmz*(1)) on the remote target registry kept
+in this machine's _CONFIG_/settings.toml. *list*, *add*, *rm* and *show*
+(without *--connect*) read or write the local registry without contacting any
+controller. This machine's own controller is always named *local* with route
+*unix:* and no secret, and is never written to the registry.
 
 *list*
-	This machine's daemon, then each daemon of the registry in order.
+	Lists *local*, followed by each remote target in registry order.
 
 *add*
-	Keep the daemon with its routes in the order given and, where any route is
-	untrusted, its secret. The secret is read from the terminal without echo, or
-	else as the first line of standard input; it is never taken from the
-	arguments nor written to any stream. Refused: a name already kept without
-	*--replace* (*409*); no route, a malformed name or route, *local*, an
-	untrusted route with no secret, or a text that is not a secret (*400*); a
-	registry that cannot be written (*500*). With *--replace* and an empty
-	secret, the secret already kept is kept.
+	Registers target _NAME_ with its routes in priority order and, when any
+	route is untrusted (*tcp* or *p2p*), its secret. The secret is prompted
+	without echo on a terminal or read as the first line of standard input; it
+	is never accepted as a CLI argument or echoed to any stream. Refused for a
+	duplicate name without *--replace* (*409*), malformed name/route or *local*
+	(*400*), missing/invalid secret for an untrusted route (*400*), or
+	unwritable registry (*500*). With *--replace* and an empty secret, the
+	previously stored secret is preserved.
 
 *rm*
-	Forget the daemon. Refused for a name not kept (*404*) and for *local*
-	(*400*).
+	Removes _NAME_ from the registry. Refused for an unknown name (*404*) or
+	*local* (*400*).
 
 *show*
-	The daemon kept under _NAME_, *local* among them; a name not kept is refused
-	(*404*).
+	Shows the target record for _NAME_ (including *local*); with *--connect*,
+	also dials the target and reports its reachability and version.
 
-The *--daemon* _NAME_ of every other declared command that takes it names,
-absent, empty or *local*, this machine's daemon, and otherwise the daemon the registry keeps
-under _NAME_, reached over its routes with its secret; a name not kept is
-refused (*404*).
+*ping*
+	Dials target _NAME_ (including *local*), verifies controller handshake, and
+	reports reachability, active route, controller version, and round-trip
+	latency in milliseconds. Exits 3 if the target cannot be reached or times
+	out.
+
+The global *-t*/*--target* _NAME_ option of every other command selects *local*
+when omitted, empty, or *local*, and otherwise resolves _NAME_ from this
+registry (refused with *404* if unknown).
 
 # OPTIONS
 
 *--replace*
-	*add*: write over the daemon already kept under _NAME_.
+	*add*: overwrite an existing target under _NAME_.
 
 *--connect*
-	*show*: reach the daemon, and report it *up* with the version of hmz it
-	runs.
+	*show*: also dial the target and report status and version.
 
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* refused; *2* usage error; *3* *show --connect* only: the daemon
-cannot be reached; *130* interrupted.
+*0*
+	Done, or *ping* succeeded.
+
+*1*
+	Refused.
+
+*2*
+	Usage error.
+
+*3*
+	*ping* or *show --connect*: target controller cannot be reached or timed
+	out.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 
@@ -78,17 +97,15 @@ None.
 # FILES
 
 _CONFIG_/settings.toml
-	The registry, its key *daemons*: read by *list*, *add*, *rm*, *show* of a
-	_NAME_ other than *local*, and the *--daemon* _NAME_ of every other declared
-	command that takes it, where _NAME_ is neither empty nor *local*; written by
-	*add* and *rm*.
+	The target registry (key *daemons*): read by *list*, *add*, *rm*, *show*,
+	*ping*, and *-t*/*--target*; written by *add* and *rm*.
 
 # EXAMPLES
 
-Keep the daemon of *box*, typing its secret at the prompt, then ask it for its
-epics:
+Register *box*, test connectivity, and list its runs:
 
 ```
 hmz remote add box tcp://box:7443
-hmz epic list --daemon box
+hmz remote ping box
+hmz run list -t box
 ```

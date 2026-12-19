@@ -3,20 +3,23 @@ info:
   title: Humanize daemon session
   version: 4.14.0
   description: |
-    The session transport of an hmz daemon, from the daemon's side. Every hmz interface is a
-    client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
-    lines (L2), JSON-RPC 2.0 (L3). The method set and its schemas are `openrpc.json`; this
-    document states only the transport.
+    The session transport of an hmz daemon (`hmz ctl`), from the daemon's side. Every hmz interface
+    is a client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
+    lines (L2), JSON-RPC 2.0 (L3). The method set and its schemas are `openrpc.json`; this document
+    states only the transport.
 
-    The daemon itself listens only on Unix sockets in its machine directory (`socket`,
-    `scoped-link`, `ingress`). Every other carrier reaches it through a connector, a process of
-    its own that splices the carrier to one of them: the stdio connector carries its own standard
-    streams, a trusted carrier (`ssh`, `wsl`), to `socket`; the network connector answers the
-    untrusted ones (`tcp`, `p2p`) and splices each of their clients to `ingress`, where the daemon
-    completes the client's TLS-PSK itself. Only `hmz daemon serve` runs the network connector,
-    beside the daemon it keeps (the installed service runs `serve`), and the network connector
-    starts no daemon: a daemon started on demand runs none, so other machines reach this one over
-    `tcp` or `p2p` only while `serve` runs.
+    The daemon itself listens exclusively on local mode-0600 Unix sockets in its machine directory
+    (`socket`, `scoped-link`, `ingress`). Every other carrier reaches it through an independent
+    connector process: `connector-stdio` (`hmz connector stdio`) carries its own standard streams,
+    a trusted carrier (`ssh`, `wsl`, or local stdio), to `socket`; untrusted network connectors
+    (`connector-tcp`, `connector-p2p`) terminate L0+L1 (TCP or WebRTC, plus TLS 1.3 External PSK)
+    themselves and authenticate each remote peer against `secrets.json`, then connect to `ingress`
+    (`ingress.sock`) and send the first-line JSON downgrade preamble
+    `{"trusted": false, "device": "<secret_name>"}` before splicing NDJSON bytes into `hmz ctl`.
+    `hmz serve` (and the installed service) orchestrates `hmz ctl` alongside the configured network
+    connectors; `hmz ctl` itself spawns no network connector, and a daemon started on demand runs
+    none, so other machines reach this one over `tcp` or `p2p` only while the corresponding
+    connector runs.
 
     Carriers are reliable ordered byte streams, never half-closed: a side that stops reading or
     writing closes both directions, and whatever splices a carrier closes both once either ends.
@@ -32,8 +35,9 @@ info:
     and an ssh destination starting with `-` or holding white space or NUL
     `<route> cannot be reached from here.`. `unix:`, `ssh://` and `wsl` are trusted: lines go
     directly over them and the session's device is `local`. `tcp://` and `p2p` are untrusted:
-    lines go only inside TLS-PSK, and a client holding no secret for the daemon refuses the route
-    (`<route> needs the secret of the daemon it reaches.`).
+    lines go only inside TLS-PSK terminated by `connector-tcp` (`prot/connector-tcp/asyncapi.yaml`)
+    or `connector-p2p` (`prot/connector-p2p/asyncapi.yaml`), and a client holding no secret for the
+    daemon refuses the route (`<route> needs the secret of the daemon it reaches.`).
 
     A client that reconnects attaches again to each subscription with `since`.
 
@@ -108,104 +112,35 @@ servers:
     pathname: /{mdir}/ingress.sock
     protocol: unix
     description: |
-      Where the network connector carries each client of an untrusted carrier to the daemon: the
-      Unix stream socket beside `daemon.sock`, mode 0600, reachable by the daemon's user alone,
-      bound and removed with it. Whatever comes over it is untrusted. Its first line is the
-      connector's handshake (channel `ingress`), written as a line is (Lines) and naming the kind
-      of carrier the client came over; the client's TLS-PSK (tlsPsk) follows on the same
-      connection, and the daemon itself completes it, reading nothing else before. The daemon
-      answers nothing to the handshake: it admits the session as one over an untrusted carrier,
-      its device the name of the secret the TLS was completed under, writes the device and the
-      carrier to its log, and reads every later line inside the TLS as the session's own (channel
-      `session`). The carrier is the connector's word: the daemon writes it to its log, and it
-      grants nothing. A first line that is not such a handshake, a TLS-PSK the daemon does not
-      complete, or a secret that `secrets.rotate` or `secrets.revoke` replaced or removed before
-      the session is admitted closes the connection, admitting nothing. So does a connection whose
-      handshake and TLS are not complete 30 seconds after the daemon took it, and one taken while
-      64 others are still in theirs. Of the connections it refused, the daemon writes to its log
-      at most one line a second: how many since the last such line, and why the last one was
-      refused. Neither the handshake nor taking the session on waits on the log: a line about
-      them the log is too slow to take is dropped, and the daemon writes how many were. Nothing
-      that comes over it starts a daemon: where it accepts no connection, the connector closes the
+      Where untrusted local connectors (`connector-tcp`, `connector-p2p`) forward authenticated
+      remote clients to `hmz ctl`: the Unix stream socket beside `daemon.sock`, mode 0600,
+      reachable by the daemon's user alone, bound and removed with it. Both ends require a
+      kernel-reported matching peer user id: the daemon closes a connection whose peer is another
+      user, or one the system names none for, before anything is read from it.
+
+      Each connector terminates L0+L1 (TCP or WebRTC, plus TLS 1.3 External PSK) itself and
+      authenticates the remote peer against `secrets.json`, then connects to `ingress.sock` and
+      writes the first-line JSON downgrade preamble `{"trusted": false, "device": "<secret_name>"}`
+      (channel `ingress`), formatted as a line (Lines), before splicing NDJSON session bytes into
+      `hmz ctl`. Whatever comes over `ingress.sock` is untrusted. The daemon answers nothing to the
+      preamble: it verifies that `<secret_name>` is a currently valid secret in `secrets.json`,
+      admits the session as untrusted with `device` equal to `<secret_name>`, logs the admission,
+      and reads every subsequent NDJSON line directly as the session's own (channel `session`).
+
+      `secrets.rotate` or `secrets.revoke` immediately closes every downgraded session admitted
+      under that `device`, which closes the spliced connector carrier. A first line that is not a
+      valid downgrade preamble, names `local` or a secret absent from `secrets.json` (or rotated
+      or revoked before admission), does not arrive within 30 seconds of accept, or arrives while
+      64 other ingress connections are still awaiting admission closes the connection, admitting
+      nothing. Of the connections it refused, the daemon writes to its log at most one line a
+      second: how many since the last such line, and why the last one was refused. Neither the
+      preamble nor taking the session on waits on the log: a line about them the log is too slow
+      to take is dropped, and the daemon writes how many were. Nothing that comes over
+      `ingress.sock` starts a daemon: where it accepts no connection, the connector closes the
       client's carrier.
     variables:
       mdir:
         description: The daemon's machine directory.
-  ssh:
-    host: '{host}'
-    protocol: ssh
-    description: |
-      Route `ssh://[<user>@]<host>[:<port>][?identity=&jump=&option=]`: the stdin/stdout of
-      the stdio connector, `hmz daemon connect --stdio`, run on that host by `ssh` in batch mode,
-      with the environment of its login shell (`SHELL`, default `/bin/sh`) and `$HOME/.local/bin`
-      first on `PATH`. Remote commands accept sh-family and csh-family account shells. A csh/tcsh
-      login runs its interactive startup sections. Startup files run separately from the
-      carrier's input and output. A login failure fails the carrier.
-      Trusted. A stdio carrier starts after the sync line `{"hmz":"stdio/1"}` LF, everything up to
-      it being discarded; none in the first 65536 bytes fails the carrier (`No hmz stdio line came
-      within the first 65536 bytes.`). `hmz daemon connect --stdio [--route R]` reaches R (default
-      the local socket, starting the daemon): for an untrusted R it first reads one line
-      `{"secret": <text>}` from stdin and writes the sync line once TLS-PSK is up.
-    variables:
-      host:
-        description: The host, or an ssh configuration alias.
-  wsl:
-    host: '{distro}'
-    protocol: wsl
-    description: |
-      Route `wsl[:<distro>]`: the stdin/stdout of `wsl.exe [-d <distro>] --exec` running the same
-      command as over ssh, in that distribution (default the default one). Trusted; sync line as
-      over ssh.
-    variables:
-      distro:
-        description: The WSL distribution.
-  tcp:
-    host: '{host}:{port}'
-    protocol: tcp
-    description: |
-      Route `tcp://<host>:<port>`; listener spec `tcp://<addr>:<port>` (port 0 = any free port),
-      which the network connector listens on, never the daemon itself, while the daemon holds at
-      least one secret. Untrusted: TLS-PSK carries the lines. A third party sees the secret's
-      identity, ALPN `hmz`, and the length and timing of traffic.
-    variables:
-      host:
-        description: Host name or address.
-      port:
-        description: Port, 1-65535.
-    security:
-      - $ref: '#/components/securitySchemes/tlsPsk'
-  p2p:
-    host: p2p
-    protocol: webrtc
-    description: |
-      Route and listener spec `p2p`, which the network connector serves, never the daemon itself,
-      while the daemon holds at least one secret. One WebRTC connection (RFC 8831), client
-      offering, with one data channel labelled `hmz`, ordered and reliable, binary messages of at
-      most 16384 bytes carrying the byte stream (a text message closes it). Untrusted: TLS-PSK
-      carries the lines. Each description carries every ICE candidate. A signal is the UTF-8 JSON
-      `{"v": 1, "type": "offer"|"answer", "sdp": <sdp>}`, sealed as 12 random nonce bytes followed
-      by its ChaCha20-Poly1305 encryption under the secret's signal key, associated data the room's
-      20 bytes (offer) or the offer id (answer); the offer id is the first 16 bytes of SHA-256 of
-      the sealed offer. A blob that does not open as expected is dropped. The client puts its offer
-      in the room of the current hour on every medium at once and keeps the first answer; the
-      connector watches the rooms of the previous, current and next hour of each secret and answers
-      each distinct offer once, on the medium it came by. Media: `mqtt` (broker.emqx.io:8883,
-      broker.hivemq.com:8883, test.mosquitto.org:8886, broker-cn.emqx.io:8883; topics
-      `hmz/<room>` and `hmz/<room>/<id>`, QoS 1, not retained), `mainline` (BEP 44 mutable items of
-      the key of seed `dht`, salted with room or offer id, seq the Unix ms), `ipfs`
-      (https://delegated-ipfs.dev/routing/v1, IPNS records of seed `ipns <room>` / `ipns <id>`,
-      1 h validity, value `/ipfs/<CIDv1 raw identity of the blob>`), `webtorrent`
-      (wss://tracker.openwebtorrent.com, wss://tracker.webtorrent.dev,
-      wss://tracker.novage.com.ua, wss://tracker.peerweb.site; info_hash the room), `nostr`
-      (wss://relay.damus.io, wss://nos.lol, wss://relay.primal.net, wss://nostr.mom,
-      wss://relay.snort.social, wss://offchain.pub, wss://relay.nostr.net, wss://relay.nos.social,
-      wss://relay.coinos.io; kind 29333, tag `t` the room, answer also `e` the offer event, signed
-      with the key of seed `nostr`). Built-in STUN: stun.l.google.com:19302,
-      stun1.l.google.com:19302, stun.cloudflare.com:3478, global.stun.twilio.com:3478, plus the
-      setting `ice_servers`; hmz runs no signalling, STUN or TURN server. The connector closes a
-      connection whose channel has not opened 30 s after its answer.
-    security:
-      - $ref: '#/components/securitySchemes/tlsPsk'
 
 channels:
   session:
@@ -223,8 +158,10 @@ channels:
   ingress:
     address: null
     description: |
-      The line the network connector writes first on `ingress`; the client's TLS-PSK follows on
-      the same connection, and inside it the session, as channel `session`.
+      The first-line JSON downgrade preamble an untrusted local connector (`connector-tcp`,
+      `connector-p2p`) writes on `ingress.sock` after terminating L0+L1 (WebRTC + TLS 1.3 External
+      PSK) and authenticating the peer against `secrets.json`; NDJSON lines of channel `session`
+      follow directly on the same connection.
     servers:
       - $ref: '#/servers/ingress'
     messages:
@@ -262,54 +199,34 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/ingress'
-    summary: A connector's handshake, first on `ingress`, never answered.
+    summary: A connector's identity-downgrade preamble, first on `ingress`, never answered.
     messages:
       - $ref: '#/channels/ingress/messages/handshake'
 
 components:
-  securitySchemes:
-    tlsPsk:
-      type: symmetricEncryption
-      description: |
-        TLS 1.3 only, external PSK (RFC 8446 4.2.11, hash SHA-256), key exchange `psk_dhe_ke`
-        only, cipher suites TLS_AES_128_GCM_SHA256 and TLS_CHACHA20_POLY1305_SHA256 only, no
-        certificate on either side, ALPN `hmz` only; the client is the TLS client. A named secret
-        is a name (`^[a-z0-9][a-z0-9-]{0,31}$`, not `local`) and 20 random bytes; its text is
-        their lowercase base32, 8 groups of 4 joined by `-` (read ignoring spaces, `-` and case).
-        From secret s, with HKDF-SHA256 (IKM s, no salt) and HMAC-SHA256 keyed s: PSK =
-        HKDF(info `hmz psk`, 32); identity = hex of HMAC(`hmz id`)[0:16], sent as 32 ASCII bytes;
-        signal key = HKDF(`hmz signal`, 32); seed of a purpose = HKDF(`hmz <purpose>`, 32); room of
-        hour h (Unix seconds / 3600, floored) = HMAC(`hmz room <h>`)[0:20]. The daemon completes a
-        handshake itself, on the connection the network connector carried the client to `ingress`
-        over, only under a secret it holds; it reads nothing else before, takes no early data and
-        sends no session ticket, so that no session resumes, and admits the session with device =
-        the secret's name. A client this handshake refuses sends no line and reports
-        `<name> did not accept this secret.`. Secrets are made, rotated, revoked and listed only by
-        `secrets.*` over a trusted carrier, and kept in `secrets.json`
-        (schemas/secrets.schema.json), which the daemon alone writes, and reads afresh for every
-        handshake; rotating or revoking closes the sessions admitted under the old secret, as
-        `secrets.rotate` and `secrets.revoke` state, and with each the carrier a connector spliced
-        it to. A client never puts a secret's text on a command line.
-
   messages:
     Handshake:
       name: handshake
-      title: Ingress handshake
-      summary: The first line on `ingress`, before the client's TLS-PSK a connector carries.
+      title: Ingress downgrade preamble
+      summary: First line on `ingress.sock` after connector-side TLS-PSK termination, before NDJSON session lines.
       payload:
         type: object
-        required: [hmz, carrier]
+        required: [trusted, device]
         additionalProperties: false
         properties:
-          hmz:
-            const: ingress/1
-          carrier:
+          trusted:
+            const: false
+            description: Always `false`; `ingress.sock` admits untrusted sessions only.
+          device:
             type: string
+            minLength: 1
             maxLength: 32
             pattern: '^[a-z0-9][a-z0-9-]{0,31}$'
+            not:
+              const: local
             description: |
-              The kind of carrier the client came over, `tcp` or `p2p` from the network
-              connector: written to the daemon's log, and granting nothing.
+              The name of the secret in `secrets.json` under which the connector authenticated
+              the remote peer (never `local`).
     Call:
       name: call
       title: JSON-RPC call

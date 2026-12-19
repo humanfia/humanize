@@ -1,0 +1,32 @@
+[project]
+name = "hmz-connector-p2p"
+version = "0.0.0"
+description = "Standalone WebRTC + TLS 1.3 PSK P2P transport connector for Humanize."
+readme = { text = "Standalone WebRTC + TLS 1.3 PSK P2P transport connector for Humanize.", content-type = "text/markdown" }
+authors = [
+    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
+]
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "hmz-core",
+    "aiortc>=1.16",
+    "cbor2>=6.3.0",
+    "fastbencode>=0.3.12",
+    "httpx>=0.28.1",
+    "nostr-sdk>=0.45.2",
+    "paho-mqtt>=2.1",
+    "websockets>=17.4,<18",
+]
+
+[project.entry-points."hmz.connectors"]
+p2p = "hmz.connector_p2p:main"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hmz"
+namespace = true

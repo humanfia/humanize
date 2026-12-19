@@ -8,11 +8,11 @@ For implementation:
 
 For tests:
 
-- MUST put a Python test in exactly one of `hmz/tests/unit/`, `hmz/tests/integration/`, `e2e/`.
-- The Rust crate's own tests live in `coganchor/`, in-file `#[cfg(test)]` modules and `coganchor/tests/`, and run with `cargo test -p coganchor`; the three directories above are for Python tests.
-- The web page's JavaScript tests live in `web/tests/` and run with `node --test 'web/tests/*.test.mjs'`.
-- `hmz/tests/unit/<package>/`, one directory per `hmz/src/hmz` top-level package (`hmz/tests/unit/hmz/` for the modules at the top of `hmz/src/hmz/`): MUST test only that package's public names (no `_private` names or modules), MUST mock other `hmz` packages, MUST NOT start a subprocess or open a socket.
-- `hmz/tests/integration/test_<topic>_*.py`, flat: packages wired together against fakes this repo writes; CI runs each topic alone (`core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`).
+- MUST put a Python test in exactly one of `tests/unit/`, `tests/integration/`, `e2e/`.
+- The Rust crate's own tests live in `packages/hmz-coganchor/`, in-file `#[cfg(test)]` modules and `packages/hmz-coganchor/tests/`, and run with `cargo test -p coganchor`; the three directories above are for Python tests.
+- The web page's JavaScript tests live in `packages/hmz-web-ui/tests/` and run with `node --test 'packages/hmz-web-ui/tests/*.test.mjs'`.
+- `tests/unit/<package>/`, one directory per `hmz` top-level package (`tests/unit/hmz/` for the modules at the top of `packages/hmz-core/src/hmz/`): MUST test only that package's public names (no `_private` names or modules), MUST mock other `hmz` packages, MUST NOT start a subprocess or open a socket.
+- `tests/integration/test_<topic>_*.py`, flat: packages wired together against fakes this repo writes; CI runs each topic alone (`core`, `agents`, `tui`, `daemon`, `anchor`, `web`, `reach`).
 - `uv run pytest` runs unit and integration, which is what CI runs.
 - `e2e/` is OPTIONAL: real agents on real tasks, 5–30 minutes and real tokens per test, and in `e2e/web/` the web page driven in real browsers (Playwright), never in CI. Unit and integration tests MUST NOT drive a browser. Do NOT run it on every change; run only the file that covers an end-to-end path you changed, e.g. `uv run pytest e2e/test_flows_ralph.py`.
 

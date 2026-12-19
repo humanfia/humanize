@@ -2,7 +2,7 @@ hmz-workspace(1)
 
 # NAME
 
-hmz-workspace - list, add and forget workspaces, and browse the daemon's folders
+hmz-workspace - list, add and forget workspaces, and browse the controller's folders
 
 # SYNOPSIS
 
@@ -16,26 +16,28 @@ hmz-workspace - list, add and forget workspaces, and browse the daemon's folders
 
 *hmz workspace complete* _TYPED_
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on the daemon's workspaces. A _PATH_
-or _TYPED_ beginning */* or *~* is sent as written; any other is read against
-the current directory. With *--env*, the _PATH_ of *browse* is sent as written.
+A group of declared commands (see *hmz*(1)) on the controller's workspaces. A
+_PATH_ or _TYPED_ beginning */* or *~* is sent as written; any other is resolved
+against the current directory. With *--env*, the _PATH_ of *browse* is sent as
+written.
 
 *list*
-	Every workspace, in the daemon's order.
+	Every workspace, in the controller's order.
 
 *add*, *forget*
-	Have the daemon keep, or forget, the workspace.
+	Have the controller keep, or forget, the workspace.
 
 *browse*
-	The directories of _PATH_ (*~* by default) on the daemon's machine, or on
-	the machine of *--env*.
+	The directories of _PATH_ (*~* by default) on the controller's machine, or
+	on the machine of *--env*.
 
 *complete*
-	Every completion of _TYPED_ on the daemon's machine.
+	Every completion of _TYPED_ on the controller's machine.
 
 # OPTIONS
 
@@ -49,16 +51,28 @@ the current directory. With *--env*, the _PATH_ of *browse* is sent as written.
 	*browse*: the env whose machine is browsed, _DRIVER_[*@*_PROVIDER_] as
 	*-e* of *hmz-run*(1) writes it.
 
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* the daemon refused; *2* usage error; *3* the daemon cannot be
-reached; *130* interrupted.
+*0*
+	Done.
+
+*1*
+	The controller refused.
+
+*2*
+	Usage error.
+
+*3*
+	The target controller cannot be reached.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanfia.ai/hmz/cli/targets.schema.json",
+  "title": "hmz --json document for -t/--target given more than once",
+  "description": "One entry per target controller, in the order -t/--target named them.",
+  "type": "object",
+  "required": ["targets"],
+  "additionalProperties": false,
+  "properties": {
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["target", "ok"],
+        "properties": {
+          "target": { "type": "string", "description": "The controller target, as -t/--target named it." },
+          "ok": { "type": "boolean" },
+          "error": { "$ref": "error.schema.json#/properties/error" }
+        },
+        "if": { "properties": { "ok": { "const": false } } },
+        "then": { "required": ["error"] },
+        "else": { "not": { "required": ["error"] } }
+      }
+    }
+  }
+}
