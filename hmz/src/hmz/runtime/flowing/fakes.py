@@ -128,6 +128,7 @@ if TYPE_CHECKING:
         EnvDriver,
         HookTable,
         OutworlderDriver,
+        SessionHandle,
         Skill,
         TurnRequest,
         UsageSink,
@@ -830,6 +831,19 @@ class FakeAgentDriver:
     def prompts(self) -> list[str]:
         """Every prompt any of its sessions was given, in the order they were opened."""
         return [prompt for session in self.sessions for prompt in session.prompts]
+
+    def check_effort(
+        self,
+        request: TurnRequest,
+        session: SessionHandle | None,
+        *,
+        permission: Permission | None = None,
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
+        forking: bool = False,
+    ) -> None:
+        """A scripted model takes every rung of its harness."""
+        del request, session, permission, tools, clis, forking
 
     async def open(
         self,

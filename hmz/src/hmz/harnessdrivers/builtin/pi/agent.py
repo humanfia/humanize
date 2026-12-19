@@ -778,6 +778,9 @@ class PiSession(StreamSessionBase):
         self._wanted = True
         return [*_CALLED, _COMPACT, *self._commands]
 
+    def _native_control(self, prompt: str) -> bool:
+        return self._called(prompt) is not None
+
     def _called(self, text: str) -> dict[str, Any] | None:
         """The command of pi's own a native line is served by, or None for a prompt.
 

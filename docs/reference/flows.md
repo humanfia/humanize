@@ -205,6 +205,7 @@ class Agent(Protocol):
         harness_runtime: Env | Machine | None = None,
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> str | BaseModel
     def derive(
         self,
@@ -239,11 +240,13 @@ Properties and methods:
 | `role` | Role key in the flow's `AgentCollection`. |
 | `provider` | Account the turns run under, or `""` for the local CLI login. |
 | `spawn` | Opens a new session. The CLI process starts on the first turn. |
-| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](../builder/turns.md#where-the-harness-runs). `budget` caps this turn within the flow's budget. |
+| `run` | Runs one turn in `session` and returns the agent's text response, or an `output_schema` instance if given. `env` sets where this turn alone works (`None` uses the default environment, see `current_env`). `harness_runtime` sets where the agent's CLI runs when that environment is on another machine: an `Env` on that machine runs the CLI installed there, a `Machine` runs Humanize's own harness on it, and `None` runs the installed CLI where it is installed and the turn can be held there, else Humanize's own on this machine. A session's first turn decides it; a `litellm` agent takes only `None`. See [Where the harness runs](../builder/turns.md#where-the-harness-runs). `budget` caps this turn within the flow's budget. [`effort`](../builder/turns.md#switch-effort-for-one-turn) asks for a rung for this turn, including continuations and steers, when the agent has no explicit rung. Pass `None` or `""` to inherit the conversation setting and `"auto"` for the harness default. |
 | `derive` | Returns a copy of the agent narrowed to a stricter permission or a subset of skills. Raises `CapabilityNotGranted` if either widens the grant. |
 | `on_session_start`, `on_user_prompt_submit`, `on_pre_tool_use`, `on_notification`, `on_stop`, `on_session_end` | Registers a hook for all sessions of this agent, replacing any previous hook for that event. Pass `None` to remove it. See [Hooks](#hooks). |
 
-`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment or run where `harness_runtime` asks, or `HarnessError` if the turn fails.
+`run` raises `CapabilityNotGranted` if you use `/goal` or `/loop` without its mixin, `BudgetExceeded` when a budget runs out, `SessionError` if the session belongs to another agent or has ended, `TypeError` if `effort` is neither `None` nor a `str`, `ValueError` if `effort` is not on the harness's ladder, `UnsupportedOperation` if the harness cannot move the conversation to the turn's environment, run where `harness_runtime` asks, or take a named `effort` (generic `acp` and `Outworlder`, where `"auto"` is a no-op), or `HarnessError` if the turn fails.
+
+Humanize validates `effort` before placement, session opening or hooks. If no reachable model can serve it, `run` raises `HarnessMissing`. Rejection leaves the session and pending forks unchanged.
 
 ### Session
 
@@ -620,6 +623,7 @@ class Outworlder(Agent, Protocol):
         env: Env | None = None,
         output_schema: type[BaseModel] = ...,
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Block] = (),
     ) -> str | BaseModel
     async def show(self, context: Sequence[Block], *, session: Session) -> None

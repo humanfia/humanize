@@ -191,6 +191,39 @@ def test_a_model_whose_name_carries_its_rung_is_given_no_effort(agy: Standins) -
     assert agy.calls()[0].flag("--effort") is None
 
 
+@pytest.mark.parametrize("gateway", ["gateway-only", "proxy-low"])
+def test_a_gateway_model_with_no_rungs_skips_to_an_eligible_fallback(
+    agy: Standins, monkeypatch: pytest.MonkeyPatch, gateway: str
+) -> None:
+    from hmz.coganchor import models, nous
+    from hmz.model.accounts import Model
+
+    def _offered(_backend: str, _provider: str | None = None) -> tuple[Model, ...]:
+        return (
+            Model(name=gateway, efforts=()),
+            Model(name="gemini-stand-in", efforts=("low", "high")),
+            Model(name="gemini-stand-in-low", efforts=("low",)),
+        )
+
+    monkeypatch.setattr(models, "offered", _offered)
+    nous.then(f"agy/{gateway}", ["agy/gemini-stand-in"])
+    session = AntigravityCLIAgent(
+        AntigravityCLIAgentConfig(model=gateway, effort="")
+    ).new()
+    list(session.stream("hello", effort="high"))
+    assert len(agy.calls()) == 1
+    assert agy.calls()[0].flag("--model") == "gemini-stand-in"
+    assert agy.calls()[0].flag("--effort") == "high"
+
+    # A fixed-rung model retains its baked-in rung when a different effort is requested.
+    fixed = AntigravityCLIAgent(
+        AntigravityCLIAgentConfig(model="gemini-stand-in-low", effort="")
+    ).new()
+    list(fixed.stream("keep-fixed", effort="high"))
+    assert agy.calls()[-1].flag("--model") == "gemini-stand-in-low"
+    assert agy.calls()[-1].flag("--effort") is None
+
+
 def test_a_result_that_is_not_success_is_a_failed_turn(agy: Standins) -> None:
     with pytest.raises(Failed, match="it could not finish"):
         AntigravityCLIAgent(CONFIG).new()("unfinished")

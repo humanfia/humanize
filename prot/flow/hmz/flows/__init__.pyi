@@ -583,14 +583,25 @@ class Agent(Protocol):
         env: Env | None = None,
         harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> str:
         """Take one turn in `session` and return the agent's last message.
 
         With `output_schema`, return an instance of it, validated from the final text
         stripped, else each fenced code block, else the span from the first `{` to the
         last `}`. `env=None` is the default environment (see `current_env`); `budget`
-        limits this turn alone, on top of every budget above it. A session takes one
-        turn at a time; sessions of one agent may run concurrently.
+        limits this turn alone, on top of every budget above it. `effort` asks how hard
+        the harness thinks for this turn alone (including any `STOP` continuation or
+        steer within it), leaving `Agent.effort`, later turns, forks and `FlowState`
+        unchanged. An agent configured with an explicit rung (or a pinned nous node or
+        a model ID with a fixed rung) keeps it; roles left unset or set to `"auto"`
+        take the turn's request. `None` or `""` inherits the conversation's setting,
+        `"auto"` asks for the harness's default (a no-op on generic `acp` and
+        `Outworlder`), and any other string must name a rung on the harness's ladder.
+        An unpinned fallback translates the rung to its harness's ladder, and any
+        unpinned node whose model cannot serve that rung is skipped for this turn.
+        Effort is checked before placing the turn, opening a session or firing hooks.
+        A session takes one turn at a time. Sessions of one agent may run concurrently.
 
         `harness_runtime` places the harness: an `Env` runs the harness installed on
         that environment's machine (which must be the turn's); a `Machine` runs hmz's
@@ -612,12 +623,15 @@ class Agent(Protocol):
             BudgetExceeded: The subclass for a limit spent before or during the turn.
             CostUnknown: Under strict cost caps, the turn, or one before it under the
                 same finite cost limit, spent what cannot be counted.
-            TypeError: `env` or `harness_runtime` was not handed out in this epic.
+            TypeError: `env` or `harness_runtime` was not handed out in this epic, or
+                `effort` is neither `None` nor a `str`.
+            ValueError: `effort` is not on the harness's ladder.
             SessionError: `session` is not this agent's (or a derived one's), is busy,
                 closed or interrupted, is a fork whose parent moved on, `env`'s workdir
                 is not a directory, or a `USER_PROMPT_SUBMIT` hook blocked.
             UnsupportedOperation: `env` or `harness_runtime` on an agent whose harness
-                driver says `environment = false`, as `litellm`'s; a
+                driver says `environment = false`, as `litellm`'s; a named `effort`
+                (other than `""` or `"auto"`) on an `Outworlder` or `acp` agent; a
                 `harness_runtime` off the turn's machine; a later turn on another
                 machine, another placement, or another workdir on a harness that cannot
                 fork there; a reflective tool on a harness off this machine; a harness
@@ -645,6 +659,7 @@ class Agent(Protocol):
         harness_runtime: Env | Machine | None = None,
         output_schema: type[T],
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> T: ...
     def on_session_start(
         self, fn: HookFn[SessionStartHookParams, SessionStartHookResult] | None
@@ -1374,6 +1389,7 @@ class Outworlder(Agent, Protocol):
         env: Env | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Block] = (),
     ) -> str | pydantic.BaseModel:
         """Ask `prompt`, with `context` beneath it, as one question, and return the answer.
@@ -1387,6 +1403,9 @@ class Outworlder(Agent, Protocol):
 
         Raises:
             OutworlderAway: Away, and `output_schema` has a field without a default.
+            TypeError: `effort` is neither `None` nor a `str`.
+            UnsupportedOperation: `effort` is a named rung (other than `None`, `""`, or
+                `"auto"`).
             ValueError: An `Image` over 4 MiB, or `context` over 16 MiB as JSON.
         """
 

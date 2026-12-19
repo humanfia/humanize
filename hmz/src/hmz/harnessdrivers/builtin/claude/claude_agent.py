@@ -1153,6 +1153,9 @@ class ClaudeCodeSession(Reading):
             *fixed,
         ]
 
+    def _native_control(self, prompt: str) -> bool:
+        return _CALLING.fullmatch(prompt.strip()) is not None
+
     def _calls(self, prompt: str) -> str | None:
         """Serves a native `/model` or `/effort`, without the model being asked anything.
 

@@ -734,3 +734,20 @@ def test_settings_changed_while_running_are_read_again(admin: Path) -> None:
 
     with pytest.raises(Unserved, match="REQUIRE_REVIEW"):
         _agent(fence=_held(writes=True))
+
+
+def test_fixed_rung_model_keeps_its_process_when_a_turn_asks_for_another_effort(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
+    agent = _agent(model="gemini-3-pro-high", effort="")
+    heard(agent)
+    session = agent.new(tmp_path)
+
+    _turn(session)
+    list(session.stream("second", effort="low"))
+    _turn(session)
+
+    assert len(spawned) == 1
+    assert "--thinking-level" not in spawned[0].args
+    session.close()

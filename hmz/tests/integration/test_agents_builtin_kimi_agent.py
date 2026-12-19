@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 import websockets.sync.client
 
-from hmz.coganchor import controller, fence
+from hmz.coganchor import controller, fence, models, nous
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -34,10 +34,11 @@ from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
     KimiCodeCLIAgentConfig,
     KimiCodeCLISession,
 )
+from hmz.model.accounts import Model
 from tests import standing
 from tests.homes import setting
 from tests.unit.coganchor.agents.doubles_core import Run
-from tests.unit.coganchor.agents.doubles_u4 import fenceable
+from tests.unit.coganchor.agents.doubles_u4 import fenceable, offering
 from tests.unit.coganchor.agents.doubles_u5 import (
     UNREAL_PID,
     Process,
@@ -587,6 +588,41 @@ def test_the_session_profile_carries_how_the_agent_is_configured(
         *initial,
         {"model": "kimi-k2", "swarm_mode": False, **told},
     ]
+
+
+def test_swarm_rungs_and_goals_follow_the_live_catalogue(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(
+            Model("kimi-k2", ("max",), swarms=False),
+            Model("kimi-k3", ("max",), swarms=True),
+        ),
+    )
+    daemon.defaults["kimi-k3"] = "medium"
+    nous.then("kimi/kimi-k2", ["kimi/kimi-k3"])
+    agent = made(effort="")
+    session = agent.new(tmp_path)
+    assert session.pursue("ship", effort="swarmmax") == "done"
+    assert (
+        daemon.posted(f"/sessions/{_SESSION}/profile")[-1]["agent_config"][
+            "goal_objective"
+        ]
+        == "ship"
+    )
+    assert session.spent().output > 0
+    list(session.stream("default", effort="swarmauto"))
+    with pytest.raises(Failed):
+        list(session.stream("not offered", effort="swarmlow"))
+    assert daemon.ran == [("kimi-k3", "max", True), ("kimi-k3", "medium", True)]
+    assert made(effort="swarmmax").effort == "swarmmax"
+    assert made(effort="swarmauto").effort == "swarmauto"
 
 
 def test_auto_restores_the_current_models_thinking_and_leaves_the_swarm(

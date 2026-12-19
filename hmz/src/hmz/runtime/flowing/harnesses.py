@@ -104,6 +104,7 @@ from hmz.flows import (
     GoalCommandAgentMixin,
     HarnessError,
     HarnessKind,
+    HarnessMissing,
     HarnessNotInstalled,
     HarnessSandboxed,
     HarnessUnrecoverable,
@@ -550,6 +551,71 @@ class FlowHarness:
           listener: What to tell, from whichever thread the CLI is read on.
         """
         self._listeners.append(listener)
+
+    def is_goal(self, prompt: str) -> bool:
+        """Whether the driver handles this prompt as a goal."""
+        return prompt.startswith(_GOAL) and GoalCommandAgentMixin in self.capabilities
+
+    def check_effort(
+        self,
+        request: TurnRequest,
+        session: SessionHandle | None,
+        *,
+        permission: Permission | None = None,
+        tools: tuple[ReflectiveTool, ...] = (),
+        clis: tuple[ReflectiveTool, ...] = (),
+        forking: bool = False,
+    ) -> None:
+        """Check the live conversation or the configured nous before opening it."""
+        from hmz.coganchor.agents import Unfenced, Unserved
+
+        is_goal = self.is_goal(request.prompt)
+        try:
+            if isinstance(session, HarnessSession):
+                session.coganchor.check_effort(
+                    request.effort,
+                    goal=is_goal,
+                    native=request.native and not is_goal,
+                    prompt=request.prompt,
+                    forking=forking,
+                )
+            else:
+                config = self._config
+                if permission is not None:
+                    config = settled(
+                        config,
+                        self.harness,
+                        permission,
+                        frozenset(),
+                        tellable=self.tellable,
+                        machine=None,
+                        workdir="",
+                        profile=self._profile,
+                    )
+                try:
+                    probe = self._kind(config, name=self._name)
+                except (Unserved, Unfenced):
+                    return
+                probe.nous_rules = READING.get()
+                probe.strictness = self.strictness
+
+                def _allow(stood_in: AgentBase, _at: str) -> bool:
+                    temp = stood_in.new(None)
+                    try:
+                        kind = type(temp)
+                    finally:
+                        temp.close()
+                    return (not tools or kind.takes_tools) and (
+                        not clis or kind.takes_clis
+                    )
+
+                probe.check_effort(
+                    request.effort,
+                    goal=is_goal,
+                    allow=_allow if tools or clis else None,
+                )
+        except Unserved as refused:
+            raise HarnessMissing(str(refused)) from refused
 
     async def open(
         self,
@@ -2144,6 +2210,7 @@ class HarnessSession:
             self._onward = False
         try:
             body, goal = self._opening(request)
+            self._driver.check_effort(request, self)
             # Asked again before every turn and not only as the session opened: the CLI reads
             # its project's settings as each turn starts it, and a turn before may have written
             # some.
@@ -2171,7 +2238,7 @@ class HarnessSession:
                     body = f"{body}\n\n{submitted.context}"
             again = 0
             while True:
-                said = await self._taken(body, request.output_schema, goal=goal)
+                said = await self._taken(body, request, goal=goal)
                 # Every round after the first goes on with this turn (`stream`'s `onward`).
                 self._onward = True
                 if self._over is not None:
@@ -2220,10 +2287,7 @@ class HarnessSession:
             why = said.unoffered(fence) if said.unoffered and self._tools else None
             if why is not None:
                 raise HarnessUnrecoverable(f"{self._driver.harness}: {why}")
-        goal = (
-            request.prompt.startswith(_GOAL)
-            and GoalCommandAgentMixin in self._driver.capabilities
-        )
+        goal = self._driver.is_goal(request.prompt)
         body = request.prompt.removeprefix(_GOAL) if goal else request.prompt
         self._native = request.native and not goal
         return body, goal
@@ -2270,9 +2334,7 @@ class HarnessSession:
         if turn is not None:
             turn.sink.add(cost=0.0, output_tokens=0, duration=duration)
 
-    async def _taken(
-        self, body: str, schema: type[pydantic.BaseModel] | None, *, goal: bool
-    ) -> str:
+    async def _taken(self, body: str, request: TurnRequest, *, goal: bool) -> str:
         """Takes one coganchor turn or goal on a thread of its own, and answers with its text.
 
         Returns:
@@ -2302,7 +2364,7 @@ class HarnessSession:
             body = "\n\n".join([body, *steered])
         threading.Thread(
             target=self._call,
-            args=(loop, landed, take, returned, settle, body, schema, goal),
+            args=(loop, landed, take, returned, settle, body, request, goal),
             name=f"{self._agent.id}-turn",
             daemon=True,
         ).start()
@@ -2334,7 +2396,7 @@ class HarnessSession:
         returned: threading.Event,
         settle: Callable[[], None] | None,
         body: str,
-        schema: type[pydantic.BaseModel] | None,
+        request: TurnRequest,
         goal: bool,  # noqa: FBT001 -- positional, as a thread's arguments are
     ) -> None:
         """The coganchor call one turn is, on the thread it runs on.
@@ -2343,7 +2405,7 @@ class HarnessSession:
         made once this one is, so a cut meant for this one never reaches it (:meth:`_cutter`).
         """
         try:
-            said = self._called(take, settle, body, schema, goal=goal)
+            said = self._called(take, settle, body, request, goal=goal)
         except BaseException as why:  # noqa: BLE001 -- carried to the loop, not handled
             self._over_with(take, returned)
             _posted(loop, _failed, landed, why)
@@ -2363,7 +2425,7 @@ class HarnessSession:
         take: int,
         settle: Callable[[], None] | None,
         body: str,
-        schema: type[pydantic.BaseModel] | None,
+        request: TurnRequest,
         *,
         goal: bool,
     ) -> str:
@@ -2383,13 +2445,15 @@ class HarnessSession:
             and turn.limits.cost is not None
         )
         if goal:
-            return self._session.pursue(body)
+            return self._session.pursue(body, effort=request.effort)
         said = ""
         # Said only where it is so, so that a session written before chats were is still one.
-        natively = {"native": True} if self._native else {}
+        natively: dict[str, Any] = {"native": True} if self._native else {}
         if self._onward:
             natively["onward"] = True
-        for event in self._session.stream(body, schema=schema, **natively):
+        for event in self._session.stream(
+            body, schema=request.output_schema, effort=request.effort, **natively
+        ):
             if event.kind == "result":
                 said = event.text
         return said.strip()

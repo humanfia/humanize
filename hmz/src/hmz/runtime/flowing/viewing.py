@@ -499,6 +499,23 @@ def _command(prompt: str, word: str) -> bool:
 # --------------------------------------------------------------------------------- agents
 
 
+def _turn_effort(effort: object, harness: HarnessKind, role: str) -> str | None:
+    """Check the request before placing the turn or opening a conversation."""
+    from hmz.coganchor.agents.config import Unserved, checked_effort
+    from hmz.model.accounts import AUTO
+
+    if harness is HarnessKind.ACP and isinstance(effort, str):
+        if effort in ("", AUTO):
+            return None
+        raise UnsupportedOperation(f"{role}: no per-turn reasoning effort")
+    try:
+        return checked_effort(harness, effort)
+    except TypeError as error:
+        raise TypeError(f"{role}: {error}") from error
+    except Unserved as error:
+        raise ValueError(f"{role}: {error}") from error
+
+
 class AgentView:
     """An agent, as one flow is handed it: a driver, and what the role was granted.
 
@@ -818,6 +835,7 @@ class AgentView:
         env: Env | None = None,
         harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> str: ...
 
     @overload
@@ -830,6 +848,7 @@ class AgentView:
         harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> TOutput: ...
 
     async def run(
@@ -841,8 +860,40 @@ class AgentView:
         harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
     ) -> str | pydantic.BaseModel:
         taken = self._own(session)
+        effort = _turn_effort(effort, self.harness, self._role)
+        command = prompt.lstrip()
+        if command.startswith("/"):
+            capabilities = self._grant.capabilities
+            if _command(command, "/goal") and GoalCommandAgentMixin not in capabilities:
+                raise CapabilityNotGranted(
+                    f"{self._role}: /goal needs GoalCommandAgentMixin on the role"
+                )
+            if _command(command, "/loop") and LoopCommandAgentMixin not in capabilities:
+                raise CapabilityNotGranted(
+                    f"{self._role}: /loop needs LoopCommandAgentMixin on the role"
+                )
+        if taken._busy:
+            raise SessionError(f"{self._role}: a turn of this session is under way")
+        if taken._closed:
+            raise SessionError(f"{self._role}: the session is over")
+        node = self._node
+        # A run that could not say what an earlier turn of it spent takes no further turn.
+        node.run.accounted(node.ref)
+        asked, hard = node.limits(budget)
+        request = TurnRequest(prompt, output_schema, asked, effort=effort)
+        source = taken._parent if taken._handle is None and taken._parent else taken
+        with _reading(node.run):
+            self._driver.check_effort(
+                request,
+                None if source._busy else source._handle,
+                permission=self._grant.permission,
+                tools=self._grant.tools,
+                clis=self._grant.clis,
+                forking=taken._handle is None and taken._parent is not None,
+            )
         if nowhere(self._driver.harness):
             if harness_runtime is not None:
                 raise UnsupportedOperation(
@@ -870,25 +921,6 @@ class AgentView:
                     "mcp-mode tools"
                 )
         placement = self._harnessed(taken, self._placement(env), harness_runtime)
-        command = prompt.lstrip()
-        if command.startswith("/"):
-            capabilities = self._grant.capabilities
-            if _command(command, "/goal") and GoalCommandAgentMixin not in capabilities:
-                raise CapabilityNotGranted(
-                    f"{self._role}: /goal needs GoalCommandAgentMixin on the role"
-                )
-            if _command(command, "/loop") and LoopCommandAgentMixin not in capabilities:
-                raise CapabilityNotGranted(
-                    f"{self._role}: /loop needs LoopCommandAgentMixin on the role"
-                )
-        node = self._node
-        # A run that could not say what an earlier turn of it spent takes no further turn.
-        node.run.accounted(node.ref)
-        asked, hard = node.limits(budget)
-        if taken._busy:
-            raise SessionError(f"{self._role}: a turn of this session is under way")
-        if taken._closed:
-            raise SessionError(f"{self._role}: the session is over")
         taken._busy = True
         try:
             handle = await self._placed(taken, placement)
@@ -930,7 +962,7 @@ class AgentView:
             if uncounted is not None:
                 uncounted.check()
             said = await handle.turn(
-                TurnRequest(prompt, output_schema, limits),
+                TurnRequest(prompt, output_schema, limits, effort=effort),
                 _Naming(node, taken, uncounted)
                 if taken._naming
                 else _Sink(node, uncounted),
@@ -2450,6 +2482,7 @@ class OutworlderView:
         env: Env | None = None,
         harness_runtime: Env | Machine | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Any] = (),
     ) -> str: ...
 
@@ -2463,6 +2496,7 @@ class OutworlderView:
         harness_runtime: Env | Machine | None = None,
         output_schema: type[TOutput],
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Any] = (),
     ) -> TOutput: ...
 
@@ -2475,6 +2509,7 @@ class OutworlderView:
         harness_runtime: Env | Machine | None = None,
         output_schema: type[pydantic.BaseModel] | None = None,
         budget: Budget | None = None,
+        effort: str | None = None,
         context: Sequence[Any] = (),
     ) -> str | pydantic.BaseModel:
         if harness_runtime is not None:
@@ -2483,6 +2518,7 @@ class OutworlderView:
                 f"{self._role or 'outworlder'}: whoever is outside the run has no harness "
                 "to run anywhere"
             )
+        _turn_effort(effort, self.harness, self._role or "outworlder")
         if env is not None and type(env) is not EnvView:
             raise TypeError(f"{env!r} is not an environment this run handed out")
         blocks = _checked(context)

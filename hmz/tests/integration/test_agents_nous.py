@@ -12,11 +12,12 @@ from __future__ import annotations
 import dataclasses
 import json
 import threading
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from hmz.coganchor import nous
+from hmz.coganchor import agents, models, nous
 from hmz.coganchor.agents import (
     AgentBase,
     Budget,
@@ -37,9 +38,11 @@ from hmz.flows import (
     AskUserHookParams,
     AskUserHookResult,
     EnvCollection,
+    EnvDriverKind,
     FlowContext,
     FlowParams,
     HarnessKind,
+    Permission,
     flow,
 )
 from hmz.harnessdrivers.builtin.claude.claude_agent import (
@@ -47,13 +50,22 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgentConfig,
 )
 from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+)
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
+    OpencodeSession,
 )
 from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
+from hmz.model.accounts import Model
 from hmz.model.nous import Graph, Node, Nous, chain
+from hmz.model.reflective import ReflectiveTool
 from hmz.runtime.flowing import AgentSpec, open_agent
+from hmz.runtime.flowing.specs import parse_agents
+from hmz.runtime.flowing.spi import HookTable, Placement
 from hmz.runtime.runner import Runner
 from tests.homes import setting
 from tests.integration.doubles_agents import (
@@ -65,6 +77,7 @@ from tests.integration.doubles_agents import (
 )
 from tests.integration.test_agents_claude import CLAUDE as CLAUDE_RUN
 from tests.integration.test_agents_opencode import OPENCODE as OPENCODE_REACHING
+from tests.unit.coganchor.agents.doubles_u4 import offering
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -455,6 +468,295 @@ def test_only_swarm_backends_keep_the_prefix(places: Standins, level: str) -> No
         assert target.effort == expected
 
 
+@pytest.mark.parametrize("configured", ["", "auto"])
+def test_a_turn_effort_follows_an_unpinned_fallback(
+    places: Standins, configured: str
+) -> None:
+    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    session = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=configured)).new()
+    list(session.stream("hard", effort="ultracode"))
+    list(session.stream("default", effort="auto"))
+    session("ordinary")
+
+    assert [call.flag("--variant") for call in places.calls("opencode")] == [
+        "max",
+        None,
+        None,
+    ]
+    assert [call.flag("--session") for call in places.calls("opencode")] == [
+        None,
+        "ses_stand_in",
+        "ses_stand_in",
+    ]
+
+
+def test_configured_agent_effort_wins_over_a_turn_request(places: Standins) -> None:
+    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    session = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort="high")).new()
+    list(session.stream("try-low", effort="low"))
+    list(session.stream("try-auto", effort="auto"))
+
+    assert [call.flag("--variant") for call in places.calls("opencode")] == [
+        "high",
+        "high",
+    ]
+    assert session.effort == "high"
+
+
+def test_reconfigured_agent_effort_and_session_effort_propagate_to_fallbacks(
+    places: Standins,
+) -> None:
+    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    agent = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=""))
+    session = agent.new()
+    session.effort = "low"
+    session("inherited-low")
+    # Reconfiguring or setting agent.effort updates unpinned stand-ins in place,
+    # keeping the moved conversation history intact; an explicit session.effort still
+    # wins on an unpinned fallback just as it does on the primary route.
+    agent.reconfigure(dataclasses.replace(agent.config, effort="high"))
+    list(session.stream("session-wins", effort="max"))
+    session.effort = ""
+    list(session.stream("after-pin", effort="low"))
+    agent.reconfigure(dataclasses.replace(agent.config, effort="auto"))
+    list(session.stream("after-unpin", effort="low"))
+    agent.effort = "high"
+    list(session.stream("after-setter-pin", effort="low"))
+    agent.effort = ""
+    list(session.stream("after-setter-clear", effort="low"))
+    list(agent.new().stream("sibling-after-unpin", effort="low"))
+
+    calls = places.calls("opencode")
+    assert [call.flag("--variant") for call in calls] == [
+        "low",
+        "low",
+        "high",
+        "low",
+        "high",
+        "low",
+        "low",
+    ]
+    assert [call.flag("--session") for call in calls] == [
+        None,
+        "ses_stand_in",
+        "ses_stand_in",
+        "ses_stand_in",
+        "ses_stand_in",
+        "ses_stand_in",
+        None,
+    ]
+
+
+def test_reconfiguring_onto_a_cached_pin_leaves_commands_on_the_owner(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_RUN)
+    agent = ClaudeCodeAgent(CLAUDE)
+    assert agent.stand_in("claude/claude-stand-in:low") is not None
+    session = agent.new()
+    for rung in ("low", "high"):
+        list(session.stream(f"/effort {rung}", native=True))
+        assert agent.effort == rung
+        assert session("hello") == "hello"
+    assert [
+        call.flag("--effort") for call in places.calls("claude") if not call.stdin
+    ] == ["low", "high"]
+
+
+def test_cached_fallback_follows_catalogue_changes_and_keeps_its_session(
+    places: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nous.then("claude/claude-stand-in", ["opencode/backup"])
+    agent = ClaudeCodeAgent(CLAUDE)
+    session = agent.new()
+    for allowed in (False, True, False, True):
+        monkeypatch.setattr(
+            models,
+            "offered",
+            offering(Model("backup", ("high" if allowed else "low",))),
+        )
+        assert (agent.stand_in("opencode/backup") is not None) == allowed
+        if allowed:
+            assert session("hello") == "from opencode: hello"
+        else:
+            with pytest.raises(Failed):
+                session("refused")
+    assert [call.flag("--session") for call in places.calls("opencode")] == [
+        None,
+        "ses_stand_in",
+    ]
+
+
+def test_switching_a_pin_preserves_the_moved_conversation(places: Standins) -> None:
+    nous.put(
+        Nous(
+            "pinned",
+            graph=Graph("a", (Node("a", use="opencode/opencode/stand-in:low"),)),
+        )
+    )
+    agent = OpencodeAgent(dataclasses.replace(OPENCODE, nous="pinned", effort=""))
+    session = agent.new()
+    session("before")
+    agent.reconfigure(dataclasses.replace(agent.config, effort="low"))
+    session("during")
+    agent.effort = "high"
+    session("after")
+    calls = places.calls("opencode")
+    assert [call.flag("--variant") for call in calls] == ["low"] * 3
+    assert [call.flag("--session") for call in calls] == [
+        None,
+        "ses_stand_in",
+        "ses_stand_in",
+    ]
+
+
+def test_entry_and_fallback_nodes_check_the_models_rungs_for_this_turn(
+    places: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(
+            Model(name="minimax/plain", efforts=("low",)),
+            Model(name="low-only", efforts=("low",)),
+            Model(name="backup", efforts=("low", "high")),
+        ),
+    )
+    places.install(
+        "mcode",
+        """
+note(sys.stdin.read())
+out({"type": "exec.started", "sessionId": "mcode-session"})
+out({"type": "item.completed", "item": {"type": "agent_message", "content": "done"}})
+out({"type": "exec.completed", "result": {"status": "succeeded"}})
+""",
+    )
+    # Entry node: low runs on mcode, high skips mcode and runs on the eligible fallback,
+    # whether requested per turn or inherited from session.effort.
+    nous.then("mcode/minimax/plain", ["opencode/backup"])
+    entry = MiniMaxCodeAgent(
+        MiniMaxCodeAgentConfig(model="minimax/plain", effort="")
+    ).new()
+    list(entry.stream("entry-low", effort="low"))
+    list(entry.stream("entry-high", effort="high"))
+    entry.effort = "high"
+    entry("entry-inherited-high")
+
+    # Fallback nodes: model-checked drivers (mcode and opencode) skip ineligible fallbacks.
+    nous.then(
+        "claude/claude-stand-in",
+        ["mcode/minimax/plain", "opencode/low-only", "opencode/backup"],
+    )
+    kept = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=""))
+    fallback = kept.new()
+    list(fallback.stream("fb-low", effort="low"))
+    list(fallback.stream("fb-high", effort="high"))
+
+    assert places.said("mcode") == ["entry-low", "fb-low"]
+    assert places.said("opencode") == ["entry-high", "entry-inherited-high", "fb-high"]
+    assert all(call.flag("--effort") == "low" for call in places.calls("mcode"))
+    assert all(call.flag("--model") == "backup" for call in places.calls("opencode"))
+    assert all(call.flag("--variant") == "high" for call in places.calls("opencode"))
+
+    # A changed inherited rung can disqualify the cached mcode, then let it resume.
+    kept.effort = "high"
+    fallback("unserved")
+    kept.effort = ""
+    list(fallback.stream("resumed", effort="low"))
+    assert places.calls("mcode")[-1].flag("--session") == "mcode-session"
+
+
+@pytest.mark.parametrize(
+    "target", ["opencode/opencode/stand-in", "opencode/opencode/stand-in:low"]
+)
+async def test_virtual_entry_pin_is_local_to_its_node(
+    places: Standins,
+    target: str,
+) -> None:
+    places.install("claude", CLAUDE_CRASHING)
+    graph = Graph(
+        "a",
+        (
+            Node("a", use="claude/claude-stand-in:low", on=(("*", "b"),)),
+            Node("b", use=target),
+        ),
+    )
+    nous.put(Nous("pinned", graph=graph))
+    driver = open_agent(parse_agents(["worker=pinned"])[0])
+    opened = await driver.open(
+        Placement(EnvDriverKind.LOCAL, "", PurePosixPath(places.bin)),
+        permission=Permission(preset="danger-full-access"),
+        skills=(),
+        hooks=HookTable(),
+    )
+    try:
+        list(opened.coganchor.stream("plan", effort="max"))
+    finally:
+        await driver.close()
+    assert [call.flag("--effort") for call in places.calls("claude")] == ["low"]
+    assert [call.flag("--variant") for call in places.calls("opencode")] == [
+        "low" if target.endswith(":low") else "max"
+    ]
+
+
+def test_goal_fallback_skips_non_goal_harnesses(
+    places: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    places.install("claude", CLAUDE_RUN)
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(
+            Model("claude-stand-in", ("low",)),
+            Model("claude-backup", ("low", "max")),
+        ),
+    )
+    graph = Graph(
+        "a",
+        (
+            Node("a", use="claude/claude-stand-in", on=(("missing", "b"),)),
+            Node("b", use="opencode/opencode/stand-in", on=(("missing", "c"),)),
+            Node("c", use="claude/claude-backup"),
+        ),
+    )
+    nous.put(Nous("goal-route", graph=graph))
+    agent = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="", nous="goal-route")
+    )
+    session = agent.new()
+    assert session.pursue("ship", effort="max") == "/goal ship"
+    assert places.calls("opencode") == []
+    assert places.said("claude") == ["/goal ship"]
+    assert {
+        (call.flag("--model"), call.flag("--effort")) for call in places.calls("claude")
+    } == {("claude-backup", "max")}
+
+
+def test_same_model_unpinned_fallback_does_not_inherit_entry_pin(
+    places: Standins,
+) -> None:
+    graph = Graph(
+        "a",
+        (
+            Node("a", use="opencode/opencode/stand-in:low", on=(("*", "b"),)),
+            Node("b", use="opencode/opencode/stand-in"),
+        ),
+    )
+    nous.put(Nous("same", graph=graph))
+    session = OpencodeAgent(
+        dataclasses.replace(OPENCODE, effort="low", nous="same")
+    ).new()
+    for effort in ("high", "auto"):
+        _failing(places, 1)
+        list(session.stream("plan", effort=effort))
+    assert [call.flag("--variant") for call in places.calls("opencode")] == [
+        "low",
+        "high",
+        "low",
+        None,
+    ]
+
+
 def test_a_fault_with_no_edge_fails_the_graph(places: Standins) -> None:
     nous.put(
         Nous(
@@ -757,3 +1059,85 @@ def test_a_turn_taken_from_a_question_the_cli_asks_keeps_the_runs_nous(
     ).run("go")
 
     assert ran == ["opencode/first: Which?", "asked about go"]
+
+
+def test_session_effort_overrides_virtual_nous_entry_pin(places: Standins) -> None:
+    nous.put(
+        Nous(
+            "pinned",
+            graph=Graph("a", (Node("a", use="opencode/opencode/stand-in:low"),)),
+        )
+    )
+    agent = OpencodeAgent(dataclasses.replace(OPENCODE, nous="pinned", effort=""))
+    session = agent.new()
+    session.effort = "high"
+    assert session("one") == "from opencode: one"
+    assert [call.flag("--variant") for call in places.calls("opencode")] == ["high"]
+
+
+def test_pursue_missing_effort_raises_failed_missing_and_stop_hook_leaves_goal(
+    places: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    places.install("claude", CLAUDE_RUN)
+    monkeypatch.setattr(models, "offered", offering(Model("claude-stand-in", ("low",))))
+    agent = ClaudeCodeAgent(ClaudeCodeAgentConfig(model="claude-stand-in", effort=""))
+    session = agent.new()
+    with pytest.raises(Failed) as raised:
+        session.pursue("ship", effort="high")
+    assert raised.value.fault == "missing"
+    assert session.pursue("ship", effort="high", suppress=True) == ""
+
+    seen: list[str] = []
+
+    def stop(occasion: Occasion) -> Verdict:
+        seen.append(occasion.prompt)
+        if len(seen) == 1:
+            return Verdict(refused=True, because="follow-up")
+        return Verdict()
+
+    agent.hooks.on(Moment.STOP, stop)
+    assert session.pursue("ship", effort="low") == "follow-up"
+    assert seen == ["ship", "follow-up"]
+    assert places.said("claude") == ["/goal ship", "follow-up"]
+
+
+def test_check_effort_preflight_does_not_prepare_or_leak_stand_in_sessions(
+    places: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        models,
+        "offered",
+        offering(
+            Model("claude-stand-in", ("low",)),
+            Model("opencode/stand-in", ("low", "high")),
+        ),
+    )
+    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    prepares: list[bool] = []
+    real_driver = agents.driver
+
+    def spy_driver(name: str, *, prepare: bool = True) -> tuple[type, type]:
+        prepares.append(prepare)
+        return real_driver(name, prepare=prepare)
+
+    closed = 0
+    real_close = OpencodeSession.close
+
+    def spy_close(self: OpencodeSession) -> None:
+        nonlocal closed
+        closed += 1
+        real_close(self)
+
+    monkeypatch.setattr(agents, "driver", spy_driver)
+    monkeypatch.setattr(OpencodeSession, "close", spy_close)
+
+    agent = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=""))
+    session = agent.new()
+    session.offers([ReflectiveTool("ping", "Ping.", lambda: "pong")])
+
+    session.check_effort("high")
+
+    assert prepares == [False]
+    assert closed == 1
+    assert places.calls("claude") == []
+    assert places.calls("opencode") == []
