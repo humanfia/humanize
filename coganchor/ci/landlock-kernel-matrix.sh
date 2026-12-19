@@ -25,6 +25,7 @@ case "$version" in
   6.8) digest=c969dea4e8bb6be991bbf7c010ba0e0a5643a3a8d8fb0a2aaa053406f1e965f3 ;;
   6.10) digest=774698422ee54c5f1e704456f37c65c06b51b4e9a8b0866f34580d86fef8e226 ;;
   6.12) digest=b1a2562be56e42afb3f8489d4c2a7ac472ac23098f1ef1c1e40da601f54625eb ;;
+  7.1) digest=691f44797fbe790dc8a321604c927087526ad27b6d649925d60f8eed0a2564a0 ;;
   *) echo "no kernel $version" >&2; exit 2 ;;
 esac
 case "$abi" in
@@ -32,6 +33,7 @@ case "$abi" in
   4) [ "$version" = 6.8 ] || { echo "ABI 4 belongs to 6.8" >&2; exit 2; } ;;
   5) [ "$version" = 6.10 ] || { echo "ABI 5 belongs to 6.10" >&2; exit 2; } ;;
   6) [ "$version" = 6.12 ] || { echo "ABI 6 belongs to 6.12" >&2; exit 2; } ;;
+  9) [ "$version" = 7.1 ] || { echo "ABI 9 belongs to 7.1" >&2; exit 2; } ;;
   *) echo "no ABI $abi" >&2; exit 2 ;;
 esac
 
