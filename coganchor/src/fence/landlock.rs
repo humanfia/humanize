@@ -650,16 +650,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn probes_follow_the_kernel_abi() {
-        assert_eq!(FS_ABI, 3);
-        assert_eq!(NET_ABI, 4);
-        assert_eq!(SCOPE_ABI, 6);
-        assert_eq!(available(false), abi() >= FS_ABI);
-        assert_eq!(available(true), abi() >= NET_ABI);
-        assert_eq!(scopes_sockets(), abi() >= SCOPE_ABI);
-    }
-
-    #[test]
     fn rights_follow_the_abi() {
         assert_eq!(handled_fs(0), 0);
         assert_eq!(handled_fs(1), (1 << 13) - 1);

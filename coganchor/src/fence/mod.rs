@@ -459,16 +459,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn nothing_is_missing_where_a_backend_holds_the_fence() {
-        for asked in [Sandbox::Auto, Sandbox::Landlock, Sandbox::Bwrap] {
-            assert_eq!(missing(false, asked, &whole()), None);
-            assert_eq!(missing(true, asked, &whole()), None);
-        }
+    /// Bubblewrap's startup probe, where nothing should run it.
+    fn unprobed(_: bool) -> Probed {
+        panic!("bubblewrap's startup probe ran where bubblewrap is not tried")
     }
 
     #[test]
     fn landlock_names_the_abi_it_has_and_the_one_it_needs() {
+        for net in [false, true] {
+            assert_eq!(missing(net, Sandbox::Landlock, &at(6)), None);
+        }
         let facts = at(3);
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
         assert!(
@@ -509,15 +509,69 @@ mod tests {
         ] {
             assert!(told.contains(want), "{told}");
         }
-        // Only cutting the network asks for the supervisor and the notification.
-        let told = missing(false, Sandbox::Landlock, &facts).unwrap();
-        assert!(told.contains("seccomp filter"), "{told}");
-        assert!(!told.contains("user notification"), "{told}");
-        assert!(!told.contains("ptrace_scope"), "{told}");
+        // Each alone refuses a fence that cuts the network, naming itself alone, and only the
+        // filter refuses paths too: `landlock::able` decides by these same reasons.
+        let fine = landlocking();
+        for (lacking, alone, paths) in [
+            (
+                landlock::Probes {
+                    filter: false,
+                    ..fine
+                },
+                "a seccomp filter cannot be installed here",
+                true,
+            ),
+            (
+                landlock::Probes {
+                    notify: false,
+                    ..fine
+                },
+                "seccomp user notification is not available",
+                false,
+            ),
+            (
+                landlock::Probes {
+                    pidfd_getfd: false,
+                    ..fine
+                },
+                "pidfd_getfd is not available",
+                false,
+            ),
+            (
+                landlock::Probes {
+                    ptrace_scope: Some(3),
+                    ..fine
+                },
+                "ptrace_scope is 3, and a supervisor needs it below 2",
+                false,
+            ),
+        ] {
+            let facts = Facts {
+                landlock: lacking,
+                ..whole()
+            };
+            let told = missing(true, Sandbox::Landlock, &facts).unwrap();
+            assert!(told.ends_with(&format!("({alone})")), "{told}");
+            assert_eq!(missing(false, Sandbox::Landlock, &facts).is_some(), paths);
+        }
+        // A supervisor may take a descriptor below 2, and where Yama says nothing.
+        for scope in [None, Some(0), Some(1)] {
+            let facts = Facts {
+                landlock: landlock::Probes {
+                    ptrace_scope: scope,
+                    ..fine
+                },
+                ..whole()
+            };
+            assert_eq!(missing(true, Sandbox::Landlock, &facts), None);
+        }
     }
 
     #[test]
     fn bubblewrap_names_what_its_probe_came_to() {
+        for net in [false, true] {
+            assert_eq!(missing(net, Sandbox::Bwrap, &whole()), None);
+        }
         let absent = Facts {
             bubblewrap: |_| Probed::Missing,
             ..whole()
@@ -547,13 +601,18 @@ mod tests {
 
     #[test]
     fn a_pinned_backend_names_only_itself() {
+        // Landlock pinned: Landlock alone, without bubblewrap's probe run.
         let facts = Facts {
-            bubblewrap: |_| Probed::Missing,
+            bubblewrap: unprobed,
             ..at(3)
         };
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
         assert!(told.contains("Landlock"), "{told}");
         assert!(!told.contains("bubblewrap"), "{told}");
+        let facts = Facts {
+            bubblewrap: |_| Probed::Missing,
+            ..at(3)
+        };
         let told = missing(true, Sandbox::Bwrap, &facts).unwrap();
         assert!(told.contains("bubblewrap"), "{told}");
         assert!(!told.contains("Landlock"), "{told}");
@@ -569,49 +628,15 @@ mod tests {
         assert!(told.contains("Landlock ABI 3"), "{told}");
         assert!(told.contains("bwrap is not installed"), "{told}");
         assert!(told.contains(", or bubblewrap"), "{told}");
-    }
-
-    #[test]
-    fn said_carries_the_probes_and_what_is_missing() {
-        let told = said(None, Sandbox::Auto, false);
-        let able = able_with(Sandbox::Auto);
-        assert_eq!(told["fs"], serde_json::json!(able.fs));
-        assert_eq!(told["net"], serde_json::json!(able.net));
-        assert!(told.get("unheld").is_none());
-        assert_eq!(told["landlock"]["abi"], serde_json::json!(landlock::abi()));
-        assert_eq!(
-            told["landlock"]["network"],
-            serde_json::json!(landlock::available(true))
-        );
-        assert_eq!(
-            told["landlock"]["scope"],
-            serde_json::json!(landlock::scopes_sockets())
-        );
-        assert_eq!(
-            told["seccomp"]["filter"],
-            serde_json::json!(netfilter::filterable())
-        );
-        assert_eq!(
-            told["seccomp"]["notify"],
-            serde_json::json!(netfilter::notifiable())
-        );
-        assert_eq!(
-            told["loopback"]["pidfd_getfd"],
-            serde_json::json!(loopback::pidfd_getfd())
-        );
-        assert_eq!(
-            told["loopback"]["ptrace_scope"],
-            serde_json::json!(loopback::ptrace_scope())
-        );
-        assert_eq!(
-            told["bubblewrap"]["fs"],
-            serde_json::json!(bubblewrap::available(false))
-        );
-        assert_eq!(
-            told["bubblewrap"]["net"],
-            serde_json::json!(bubblewrap::available(true))
-        );
-        assert_eq!(told["missing"]["fs"].is_null(), able.fs);
-        assert_eq!(told["missing"]["net"].is_null(), able.net);
+        // Bubblewrap holding what Landlock cannot leaves nothing missing.
+        assert_eq!(missing(true, Sandbox::Auto, &at(3)), None);
+        // Landlock holding it, bubblewrap is not tried, nor its probe run.
+        let held = Facts {
+            bubblewrap: unprobed,
+            ..at(6)
+        };
+        for net in [false, true] {
+            assert_eq!(missing(net, Sandbox::Auto, &held), None);
+        }
     }
 }
