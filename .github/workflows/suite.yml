@@ -518,6 +518,22 @@ jobs:
         if: ${{ runner.os == 'Linux' && contains(format(' {0} ', matrix.suites), ' anchor ') }}
         run: uv run --frozen --all-extras pytest hmz/tests/integration/test_anchor_fence_landlock.py
 
+      # Once as Ubuntu confines bubblewrap: under the AppArmor profile that lets it make namespaces
+      # and confines what it runs, the bubblewrap fence tests must run. Where one would be
+      # skipped, it fails.
+      - name: Bubblewrap fences under Ubuntu's AppArmor profile for bubblewrap
+        if: ${{ runner.os == 'Linux' && contains(format(' {0} ', matrix.suites), ' anchor ') }}
+        env:
+          HMZ_BUBBLEWRAP_REQUIRED: "1"
+        run: |
+          profile=/etc/apparmor.d/bwrap-userns-restrict
+          if [[ ! -f $profile ]]; then
+            sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+          fi
+          sudo apparmor_parser -r "$profile"
+          uv run --frozen --all-extras pytest hmz/tests/integration/test_anchor_fence_bubblewrap.py \
+            --timeout-method=thread
+
       - name: Let an ordinary user make namespaces
         if: ${{ runner.os == 'Linux' && matrix.suites != 'unit' }}
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true

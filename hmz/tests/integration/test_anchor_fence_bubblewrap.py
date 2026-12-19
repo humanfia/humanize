@@ -90,15 +90,15 @@ def _fenced_here(*, net: bool) -> None:
     Bubblewrap is asked itself, run as coganchor's probe runs it, cutting the network too where
     `net`, rather than `internal able`, which answers by putting a fence up around coganchor's
     own relay: a fault there fails these tests rather than skipping them. Where bubblewrap does
-    put one up, coganchor must say it can.
+    put one up, coganchor must say it can. Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as a run that
+    exists to put fences up sets it, a test that would be skipped fails instead.
     """
+    unable = pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
     bwrap = shutil.which("bwrap")
     if sys.platform != "linux" or bwrap is None:
-        pytest.skip("there is no bubblewrap here")
+        unable("there is no bubblewrap here")
     if not _started(bwrap, *_PROBED, *(["--unshare-net"] if net else []), "--", "true"):
-        pytest.skip(
-            f"bubblewrap cannot {'cut the network' if net else 'fence paths'} here"
-        )
+        unable(f"bubblewrap cannot {'cut the network' if net else 'fence paths'} here")
     asked = subprocess.run(
         [str(binary.here()), "internal", "able", "--sandbox=bwrap"],
         capture_output=True,
