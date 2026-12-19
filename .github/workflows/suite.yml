@@ -431,24 +431,37 @@ jobs:
       # The anchor runs only as `coganchor`, which the integration tests find in the Cargo
       # workspace's target/; a unit test starts no program, so a shard of unit packages alone builds none.
       # The build is kept by what it is built from, so a change that leaves the crate alone
-      # compiles nothing.
+      # compiles nothing. On Linux it is linked statically, against musl, as every release is, so
+      # the shards test the kind of coganchor that ships.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor
         if: ${{ matrix.suites != 'unit' }}
         with:
           path: target/debug/coganchor
-          key: coganchor-debug-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
+          key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
         with:
-          # The cache the `coganchor` job keeps, under its key.
-          shared-key: coganchor-native
+          # On Linux the cache the Landlock jobs keep for their musl debug builds; elsewhere the one
+          # the `coganchor` job keeps, under its key.
+          shared-key: ${{ runner.os == 'Linux' && 'coganchor-musl' || 'coganchor-native' }}
           save-if: false
 
-      - name: cargo build -p coganchor
+      - name: cargo build -p coganchor, static on Linux
         if: ${{ matrix.suites != 'unit' && steps.coganchor.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p coganchor
+        run: |
+          if [[ $RUNNER_OS != Linux ]]; then
+            cargo build --locked -p coganchor
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked -p coganchor --target x86_64-unknown-linux-musl
+          mkdir -p target/debug
+          cp target/x86_64-unknown-linux-musl/debug/coganchor target/debug/coganchor
+          file target/debug/coganchor | grep -Eq 'static(ally|-pie) linked'
 
       # The fence's second backend on Linux, for the tests that put a program inside it: bwrap,
       # and the namespaces an ordinary user may make, which Ubuntu's AppArmor holds back.
