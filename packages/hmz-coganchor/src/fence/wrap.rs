@@ -1009,7 +1009,9 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         ..walled.clone()
     };
     let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
-    let line = seatbelt::command(&profiled, port, &sockets, argv);
+    let fds = seat.stdio.unwrap_or([0, 1, 2]);
+    let own_terminals = seatbelt::terminals(&fds);
+    let line = seatbelt::command_with_terminals(&profiled, port, &sockets, &own_terminals, argv);
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let mut command = std::process::Command::new(&line[0]);
     command.args(&line[1..]).env_clear().envs(env);
