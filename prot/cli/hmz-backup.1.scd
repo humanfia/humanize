@@ -6,68 +6,79 @@ hmz-backup - back epics up to git repositories, and download them again
 
 # SYNOPSIS
 
-*hmz backup run* _EPIC_ [*--to* _TARGET_]... [*--no-wait*] [*--timeout* _SECONDS_]
+*hmz backup run* _EPIC_ [*--to* _DEST_]... [*--no-wait*] [*--timeout* _SECONDS_]
 
-*hmz backup list* [*--target* _TARGET_]
+*hmz backup list* [*--from* _DEST_]
 
-*hmz backup pull* _KEY_ *--target* _TARGET_
+*hmz backup pull* _KEY_ *--from* _DEST_
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on backup targets, the git
-repositories of the settings that epics are backed up to. _EPIC_ is an epic's
-name as *hmz epic list* prints it; _TARGET_ a backup target's name; _KEY_
-_MACHINE_/_WORKSPACE_/_EPIC_ as *list --target* prints it, or an epic's or chat's
-name alone.
+A group of declared commands (see *hmz*(1)) on backup destinations, the git
+repositories configured in settings that epics and chats are backed up to.
+_EPIC_ is an epic name as *hmz run list* prints it; _DEST_ is a configured
+backup destination name; _KEY_ is _MACHINE_/_WORKSPACE_/_EPIC_ as
+*list --from* prints it, or an epic/chat name alone.
+
+Note that global *-t*/*--target* selects the controller target (*local* by
+default), whereas *--to* and *--from* select backup destinations.
 
 *run*
-	Has the daemon back _EPIC_ up to the targets *--to* names, else those the
-	epic was started with, else the default targets, and waits until each has
-	taken it or refused, writing a line per target that took it. A target that
-	refused makes the command a refusal. A wait that outlasts *--timeout* ends
-	as a daemon that did not answer in time; the backup carries on, and
-	interrupting it does not stop it either. An unknown target, or an epic with
-	no target, is refused and nothing is backed up.
+	Backs up _EPIC_ to each *--to* destination (or the epic's configured
+	destinations, or default destinations), waiting until each succeeds or
+	refuses unless *--no-wait* is given. A timeout exits 3 while the backup
+	continues on the controller.
 
 *list*
-	Lists the backup targets, or with *--target* the epics and chats that target
-	holds, with their keys.
+	Lists configured backup destinations, or with *--from* lists the epics and
+	chats stored in _DEST_ with their keys.
 
 *pull*
-	Has the daemon download the epic or chat _KEY_ names from the target, and
-	writes its name. A name alone that matches no entry, or entries from more
-	than one machine, is refused and nothing is downloaded.
+	Downloads the epic or chat identified by _KEY_ from _DEST_ onto the target
+	controller and writes its name. Refused if an unqualified name matches zero
+	or multiple entries.
 
 # OPTIONS
 
-*--to* _TARGET_
-	*run*: a target to back up to. Repeatable.
+*--to* _DEST_
+	*run*: backup destination to push to. Repeatable.
+
+*--from* _DEST_
+	*list*: backup destination whose entries to list. *pull*: backup
+	destination to download from (required).
 
 *--no-wait*
-	*run*: queue the backup and end without waiting.
+	*run*: queue the backup and return without waiting.
 
 *--timeout* _SECONDS_
-	*run*: an integer bound on the wait; 600 by default; 0 or less is as
-	*--no-wait*.
+	*run*: maximum seconds to wait (default 600; 0 or less behaves as
+	*--no-wait*).
 
-*--target* _TARGET_
-	*list*: the target whose entries to list. *pull*: the target to download
-	from; required.
-
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* the daemon refused, a target did not take the epic, or the key
-names no entry or more than one; *2* usage error; *3* the daemon cannot be
-reached or did not answer in time, the wait of *run* among them; *130*
-interrupted.
+*0*
+	Done.
+
+*1*
+	Refused, backup destination rejected the epic, or ambiguous/missing key.
+
+*2*
+	Usage error.
+
+*3*
+	Target controller unreachable or wait timed out.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 
@@ -80,14 +91,14 @@ None.
 
 # EXAMPLES
 
-Back an epic up to the target *lab* and wait for it:
+Back an epic up to destination *lab* and wait for completion:
 
 ```
 hmz backup run 20261117T100000.000Z-ab12cd --to lab
 ```
 
-Download an epic of another machine from *lab*:
+Download an epic from *lab*:
 
 ```
-hmz backup pull box/~/project/20261117T100000.000Z-ab12cd --target lab
+hmz backup pull box/~/project/20261117T100000.000Z-ab12cd --from lab
 ```

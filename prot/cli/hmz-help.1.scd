@@ -2,7 +2,7 @@ hmz-help(1)
 
 # NAME
 
-hmz-help - show the help of hmz or of one command
+hmz-help - show the help of hmz or of one command, and generate shell completions
 
 # SYNOPSIS
 
@@ -12,64 +12,84 @@ hmz-help - show the help of hmz or of one command
 
 *hmz help completions* *bash*|*zsh*|*fish*
 
+Every form also takes *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
+
 # DESCRIPTION
 
-A declared command (see *hmz*(1)) that asks no daemon and starts none; it takes
-no *--daemon* and never exits 3.
+A meta command (see *hmz*(1)) that asks no controller and starts none; it takes
+no *-t*/*--target* and never exits 3.
 
-*hmz help* writes the help of *hmz*, as *hmz --help* does: its usage, what it
-is, every command there is with its summary, exactly once, under its group;
-what commands share; and what to run next. The groups, in order, are:
-*Chats and epics* (*chat*, *run*, *epic*, *host*, *backup*); *Environments*
-(*env*); *Questions and notices* (*aside*, *ai*, *notice*); *Setting things up*
-(*flow*, *flowverse*, *workspace*, *settings*, *account*, *nous*, *runtime*,
-*driver*); *Daemons* (*daemon*, *remote*, *secret*, *web*); *This program*
-(*skill*, *help*, *update*, *migrate*); and last *Other commands* for any
-other. A group with no command is left out.
+*hmz help* writes the help of *hmz*, as bare *hmz* and *hmz --help* do: its
+usage, what it is, every command with its summary under its group, the status
+of installed plugins/extras, global options, and exit statuses. The groups, in
+order, are:
+
+- *Meta and launcher*: *help*, *version*, *doctor*, *update*, *serve*, *service*
+- *Interactive frontends*: *tui*, *web*
+- *Control plane and connectors*: *ctl*, *connector*
+- *Domain resources*: *run*, *chat*, *workspace*, *env*, *notice*, *ai*, *flow*,
+  *driver*, *skill*, *backup*, *config*, *runtime*, *account*, *agent*,
+  *secret*, *remote*
+- *Other commands*: any additional command registered via *hmz.commands*
+
+A group with no commands is omitted.
 
 *hmz help* _COMMAND_... writes what *hmz* _COMMAND_... *--help* writes and exits
-with its status; words that name no command are a usage error naming the first,
-and an old spelling names its new one (see *hmz*(1)). A command that reads its
-own line is named by its first word alone; a word after it is a usage error,
-but in the old spelling *daemon secrets*.
+with its status. Words that name no command are a usage error (exit 2) naming
+the first unknown word; no legacy command aliases are accepted.
 
-With *--all*, the help of *hmz*, or of _COMMAND_, then of every command under
-it in order, each after an empty line, a line of hyphens and an empty line.
+With *--all*, writes the help of *hmz*, or of _COMMAND_, followed by every
+command under it in order, separated by a blank line, a line of hyphens, and a
+blank line.
 
-*hmz help completions* _SHELL_ writes a completion script for the shell, built
-from the commands there are when asked. It completes command names, the commands
-of a group, the options of the declared command being written and their closed
-sets of values, and file names after a command that reads its own line; it
-never runs *hmz* while completing. Any other _SHELL_, none, or a
-further word is a usage error.
+*hmz help completions* _SHELL_ writes a completion script for _SHELL_ (*bash*,
+*zsh* or *fish*), built from the currently registered commands. It completes
+command names, subcommands, options and their closed sets of values, and never
+invokes *hmz* during completion. Any other _SHELL_, none, or extra arguments
+are a usage error.
 
-Under *--json*, the document is *prot/cli/schemas/help.schema.json*: the help of
-*hmz* and of every command, or with _COMMAND_ of that command alone, *--all*
-changing nothing; of *completions*, *{"shell":* _SHELL_*, "script":* _SCRIPT_*}*.
+Under *--json*, the document conforms to *prot/cli/schemas/help.schema.json*:
+the help of *hmz* and all commands, or with _COMMAND_ of that command alone
+(*--all* changing nothing); for *completions*,
+*{"shell":* _SHELL_*, "script":* _SCRIPT_*}*.
 
-A help written to a terminal is as wide as it, from 40 to 100 columns, and
-otherwise 80; it may write headings in bold and no other escape, and none with
-*--no-color*.
+Help written to a terminal wraps to the terminal width clamped to 40–100
+columns (otherwise 80); headings may be bold unless *--no-color* or color
+environment rules disable escapes.
 
 # OPTIONS
 
 *--all*
-	Write the help of every command, one after another.
+	Write the help of every command under *hmz* or _COMMAND_.
 
 *--json*
-	Write the help as one JSON document.
+	Write the help or completion script as one JSON document.
 
 *--no-color*
-	Write without escapes.
+	Write without ANSI escapes.
+
+*-q*, *--quiet*, *-v*, *--verbose*
+	As every command takes them (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help of *hmz help* and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* refused; *2* usage error: the line cannot be read, names no
-command, or names no shell; *130* interrupted. *hmz help* _COMMAND_ for a command
-that is not declared exits as *hmz* _COMMAND_ *--help* does.
+*0*
+	Done.
+
+*1*
+	Refused.
+
+*2*
+	Usage error: invalid arguments, unknown command, or unsupported shell.
+
+*4*
+	The requested optional command's plugin is not installed.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 

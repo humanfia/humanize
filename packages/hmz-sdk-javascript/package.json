@@ -1,0 +1,19 @@
+{
+  "name": "@hmz/sdk",
+  "version": "0.0.0",
+  "description": "JavaScript / TypeScript JSON-RPC 2.0 and transport client for Humanize daemons",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./src/index.js"
+    }
+  },
+  "files": [
+    "src/",
+    "index.d.ts"
+  ],
+  "license": "Apache-2.0"
+}

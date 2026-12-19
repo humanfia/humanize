@@ -1,0 +1,46 @@
+# {source:name} is a value known only at run time: {arg:base} the WebSocket origin passed to
+# `bridge({ base })` or the current page origin (`location.host`).
+version: 1
+unit: sdk-js
+
+filesystem:
+  read:
+    - indexeddb://hmz-daemons  # remote daemon entries kept by `registry()` in browser IndexedDB
+  write:
+    - indexeddb://hmz-daemons  # remote daemon entries added, updated, or migrated by `registry()`
+  create:
+    - indexeddb://hmz-daemons
+  delete:
+    - indexeddb://hmz-daemons  # remote daemon entries removed by `registry()`, and legacy `keys` store on schema upgrade
+  tmpdir: false
+
+network:
+  outbound:
+    - ws://{arg:base}/rpc  # `bridge()` WebSocket to local daemon (`unix:`)
+    - wss://{arg:base}/rpc
+    - ws://{arg:base}/dial  # `bridge()` WebSocket to dial remote routes (`ssh`, `wsl`, `tcp`, `p2p`)
+    - wss://{arg:base}/dial
+  listen: []
+
+env:
+  read: []
+  write: []
+
+subprocess:
+  exec: []
+  ipc:
+    - tauri:pipe_open  # `tauri()` desktop IPC commands and events (`pipe_state`, `pipe_data`, `pipe_closed`)
+    - tauri:pipe_send
+    - tauri:pipe_answer
+    - tauri:pipe_close
+    - tauri:plugin:event|listen
+
+system:
+  clock: true  # reconnect backoff timers, route racing stagger (250 ms), open and call timeouts
+  random: true  # `crypto.getRandomValues` for 16-byte base64url `idem` keys
+  hardware: []
+
+observability:
+  stdout: false
+  stderr: false
+  endpoints: []

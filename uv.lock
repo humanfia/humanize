@@ -10,6 +10,16 @@ resolution-markers = [
 [manifest]
 members = [
     "hmz",
+    "hmz-cli",
+    "hmz-coganchor",
+    "hmz-connector-p2p",
+    "hmz-connector-stdio",
+    "hmz-connector-tcp",
+    "hmz-core",
+    "hmz-daemon",
+    "hmz-sdk",
+    "hmz-tui",
+    "hmz-web",
 ]
 
 [manifest.dependency-groups]
@@ -1048,43 +1058,195 @@ wheels = [
 [[package]]
 name = "hmz"
 version = "0.0.0"
-source = { editable = "hmz" }
+source = { editable = "packages/hmz" }
 dependencies = [
-    { name = "cryptography" },
-    { name = "dateparser" },
-    { name = "json5" },
-    { name = "markdown-it-py" },
-    { name = "packaging" },
-    { name = "psutil" },
-    { name = "ptyprocess" },
-    { name = "pydantic" },
-    { name = "pyfiglet" },
-    { name = "pyinstrument" },
-    { name = "pyte" },
-    { name = "pyyaml" },
-    { name = "rich" },
-    { name = "semver" },
-    { name = "sentry-sdk" },
-    { name = "textual", extra = ["syntax"] },
-    { name = "tomlkit" },
-    { name = "typing-extensions" },
-    { name = "websockets" },
+    { name = "hmz-cli" },
+    { name = "hmz-coganchor" },
+    { name = "hmz-daemon" },
 ]
 
 [package.optional-dependencies]
 all = [
+    { name = "hmz-connector-p2p" },
+    { name = "hmz-connector-tcp" },
+    { name = "hmz-daemon", extra = ["dsh", "kimi", "litellm"] },
+    { name = "hmz-sdk" },
+    { name = "hmz-tui" },
+    { name = "hmz-web" },
+]
+connector-p2p = [
+    { name = "hmz-connector-p2p" },
+]
+connector-tcp = [
+    { name = "hmz-connector-tcp" },
+]
+dsh = [
+    { name = "hmz-daemon", extra = ["dsh"] },
+]
+kimi = [
+    { name = "hmz-daemon", extra = ["kimi"] },
+]
+litellm = [
+    { name = "hmz-daemon", extra = ["litellm"] },
+]
+sdk = [
+    { name = "hmz-sdk" },
+]
+tui = [
+    { name = "hmz-tui" },
+]
+web = [
+    { name = "hmz-web" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hmz", extras = ["tui", "web", "sdk", "connector-tcp", "connector-p2p", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
+    { name = "hmz-cli", editable = "packages/hmz-cli" },
+    { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
+    { name = "hmz-connector-p2p", marker = "extra == 'connector-p2p'", editable = "packages/hmz-connector-p2p" },
+    { name = "hmz-connector-tcp", marker = "extra == 'connector-tcp'", editable = "packages/hmz-connector-tcp" },
+    { name = "hmz-daemon", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-daemon" },
+    { name = "hmz-daemon", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-daemon" },
+    { name = "hmz-sdk", marker = "extra == 'sdk'", editable = "packages/hmz-sdk-python" },
+    { name = "hmz-tui", marker = "extra == 'tui'", editable = "packages/hmz-tui" },
+    { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
+]
+provides-extras = ["tui", "web", "sdk", "connector-tcp", "connector-p2p", "dsh", "kimi", "litellm", "all"]
+
+[[package]]
+name = "hmz-cli"
+version = "0.0.0"
+source = { editable = "packages/hmz-cli" }
+dependencies = [
+    { name = "hmz-core" },
+    { name = "hmz-sdk" },
+    { name = "packaging" },
+    { name = "rich" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hmz-core", editable = "packages/hmz-core" },
+    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
+    { name = "packaging", specifier = ">=26.2" },
+    { name = "rich", specifier = ">=15" },
+]
+
+[[package]]
+name = "hmz-coganchor"
+version = "0.0.0"
+source = { editable = "packages/hmz-coganchor" }
+dependencies = [
+    { name = "hmz-core" },
+    { name = "json5" },
+    { name = "markdown-it-py" },
+    { name = "packaging" },
+    { name = "psutil" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hmz-core", editable = "packages/hmz-core" },
+    { name = "json5", specifier = ">=0.12" },
+    { name = "markdown-it-py", specifier = ">=4.2" },
+    { name = "packaging", specifier = ">=26.2" },
+    { name = "psutil", specifier = ">=7.2.2" },
+]
+
+[[package]]
+name = "hmz-connector-p2p"
+version = "0.0.0"
+source = { editable = "packages/hmz-connector-p2p" }
+dependencies = [
     { name = "aiortc" },
-    { name = "boto3" },
     { name = "cbor2" },
-    { name = "deepseek-harness-sdk" },
     { name = "fastbencode" },
+    { name = "hmz-core" },
     { name = "httpx" },
-    { name = "litellm" },
     { name = "nostr-sdk" },
     { name = "paho-mqtt" },
-    { name = "python-dotenv" },
     { name = "websockets" },
 ]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiortc", specifier = ">=1.16" },
+    { name = "cbor2", specifier = ">=6.3.0" },
+    { name = "fastbencode", specifier = ">=0.3.12" },
+    { name = "hmz-core", editable = "packages/hmz-core" },
+    { name = "httpx", specifier = ">=0.28.1" },
+    { name = "nostr-sdk", specifier = ">=0.45.2" },
+    { name = "paho-mqtt", specifier = ">=2.1" },
+    { name = "websockets", specifier = ">=17.4,<18" },
+]
+
+[[package]]
+name = "hmz-connector-stdio"
+version = "0.0.0"
+source = { editable = "packages/hmz-connector-stdio" }
+dependencies = [
+    { name = "hmz-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hmz-core", editable = "packages/hmz-core" }]
+
+[[package]]
+name = "hmz-connector-tcp"
+version = "0.0.0"
+source = { editable = "packages/hmz-connector-tcp" }
+dependencies = [
+    { name = "hmz-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hmz-core", editable = "packages/hmz-core" }]
+
+[[package]]
+name = "hmz-core"
+version = "0.0.0"
+source = { editable = "packages/hmz-core" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "semver" },
+    { name = "sentry-sdk" },
+    { name = "tomlkit" },
+    { name = "typing-extensions" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cryptography", specifier = ">=49" },
+    { name = "pydantic", specifier = ">=2.13.5" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
+    { name = "semver", specifier = ">=3.0.4" },
+    { name = "sentry-sdk", specifier = ">=2.71.0" },
+    { name = "tomlkit", specifier = ">=0.15.1" },
+    { name = "typing-extensions", specifier = ">=4.13" },
+]
+
+[[package]]
+name = "hmz-daemon"
+version = "0.0.0"
+source = { editable = "packages/hmz-daemon" }
+dependencies = [
+    { name = "dateparser" },
+    { name = "hmz-coganchor" },
+    { name = "hmz-connector-stdio" },
+    { name = "hmz-core" },
+    { name = "json5" },
+    { name = "packaging" },
+    { name = "psutil" },
+    { name = "ptyprocess" },
+    { name = "pyinstrument" },
+]
+
+[package.optional-dependencies]
 dsh = [
     { name = "deepseek-harness-sdk" },
     { name = "python-dotenv" },
@@ -1096,50 +1258,72 @@ litellm = [
     { name = "boto3" },
     { name = "litellm" },
 ]
-p2p = [
-    { name = "aiortc" },
-    { name = "cbor2" },
-    { name = "fastbencode" },
-    { name = "httpx" },
-    { name = "nostr-sdk" },
-    { name = "paho-mqtt" },
+
+[package.metadata]
+requires-dist = [
+    { name = "boto3", marker = "extra == 'litellm'", specifier = ">=1.43.1,<2" },
+    { name = "dateparser", specifier = ">=1.4.3" },
+    { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
+    { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
+    { name = "hmz-connector-stdio", editable = "packages/hmz-connector-stdio" },
+    { name = "hmz-core", editable = "packages/hmz-core" },
+    { name = "json5", specifier = ">=0.12" },
+    { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.105" },
+    { name = "packaging", specifier = ">=26.2" },
+    { name = "psutil", specifier = ">=7.2.2" },
+    { name = "ptyprocess", specifier = ">=0.7.0" },
+    { name = "pyinstrument", specifier = ">=5.1.3" },
+    { name = "python-dotenv", marker = "extra == 'dsh'", specifier = ">=1.2.3" },
+    { name = "websockets", marker = "extra == 'kimi'", specifier = ">=17.4,<18" },
+]
+provides-extras = ["dsh", "kimi", "litellm"]
+
+[[package]]
+name = "hmz-sdk"
+version = "0.0.0"
+source = { editable = "packages/hmz-sdk-python" }
+dependencies = [
+    { name = "hmz-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "hmz-core", editable = "packages/hmz-core" }]
+
+[[package]]
+name = "hmz-tui"
+version = "0.0.0"
+source = { editable = "packages/hmz-tui" }
+dependencies = [
+    { name = "hmz-core" },
+    { name = "pyfiglet" },
+    { name = "pyte" },
+    { name = "rich" },
+    { name = "textual", extra = ["syntax"] },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aiortc", marker = "extra == 'p2p'", specifier = ">=1.16" },
-    { name = "boto3", marker = "extra == 'litellm'", specifier = ">=1.43.1,<2" },
-    { name = "cbor2", marker = "extra == 'p2p'", specifier = ">=6.3.0" },
-    { name = "cryptography", specifier = ">=49" },
-    { name = "dateparser", specifier = ">=1.4.3" },
-    { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
-    { name = "fastbencode", marker = "extra == 'p2p'", specifier = ">=0.3.12" },
-    { name = "hmz", extras = ["dsh", "kimi", "litellm", "p2p"], marker = "extra == 'all'" },
-    { name = "httpx", marker = "extra == 'p2p'", specifier = ">=0.28.1" },
-    { name = "json5", specifier = ">=0.12" },
-    { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.105" },
-    { name = "markdown-it-py", specifier = ">=4.2" },
-    { name = "nostr-sdk", marker = "extra == 'p2p'", specifier = ">=0.45.2" },
-    { name = "packaging", specifier = ">=26.2" },
-    { name = "paho-mqtt", marker = "extra == 'p2p'", specifier = ">=2.1" },
-    { name = "psutil", specifier = ">=7.2.2" },
-    { name = "ptyprocess", specifier = ">=0.7.0" },
-    { name = "pydantic", specifier = ">=2.13.5" },
+    { name = "hmz-core", editable = "packages/hmz-core" },
     { name = "pyfiglet", specifier = ">=1.0" },
-    { name = "pyinstrument", specifier = ">=5.1.3" },
     { name = "pyte", specifier = ">=0.8.2" },
-    { name = "python-dotenv", marker = "extra == 'dsh'", specifier = ">=1.2.3" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rich", specifier = ">=15" },
-    { name = "semver", specifier = ">=3.0.4" },
-    { name = "sentry-sdk", specifier = ">=2.71.0" },
     { name = "textual", extras = ["syntax"], specifier = ">=8.2.8" },
-    { name = "tomlkit", specifier = ">=0.15.1" },
-    { name = "typing-extensions", specifier = ">=4.13" },
-    { name = "websockets", specifier = ">=17.4,<18" },
-    { name = "websockets", marker = "extra == 'kimi'", specifier = ">=17.4,<18" },
 ]
-provides-extras = ["dsh", "kimi", "litellm", "p2p", "all"]
+
+[[package]]
+name = "hmz-web"
+version = "0.0.0"
+source = { editable = "packages/hmz-web" }
+dependencies = [
+    { name = "hmz-core" },
+    { name = "websockets" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "hmz-core", editable = "packages/hmz-core" },
+    { name = "websockets", specifier = ">=17.4,<18" },
+]
 
 [[package]]
 name = "hpack"

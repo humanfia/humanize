@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STATIC = ROOT / "web/static"
+STATIC = ROOT / "packages/hmz-web-ui/static"
 LANGUAGES = ("en", "zh-Hans", "zh-Hant")
 
 #: A call that says a text, up to the quote its first argument opens with.

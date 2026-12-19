@@ -1,0 +1,28 @@
+[project]
+name = "hmz-tui"
+version = "0.0.0"
+description = "Terminal user interface for Humanize."
+authors = [
+    { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
+]
+requires-python = ">=3.13"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "hmz-core",
+    "pyfiglet>=1.0",
+    "pyte>=0.8.2",
+    "rich>=15",
+    "textual[syntax]>=8.2.8",
+]
+
+[project.entry-points."hmz.commands"]
+tui = "hmz.cli.tui:tui"
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "hmz"
+namespace = true

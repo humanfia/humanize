@@ -14,7 +14,7 @@ runs:
       id: built
       with:
         path: target/debug/coganchor
-        key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'coganchor/Cargo.toml', 'coganchor/build.rs', 'coganchor/src/**', 'coganchor/proto/**') }}
+        key: coganchor-debug-${{ runner.os == 'Linux' && 'static-' || '' }}${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**') }}
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       if: steps.built.outputs.cache-hit != 'true'

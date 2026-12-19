@@ -1,20 +1,14 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
-"""The SDK: how a program that is not hmz drives hmz.
+"""The SDK: how a program that is not hmz drives hmz over JSON-RPC.
 
 It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
 `NousBook`, `Epics`, backups) and makes, runs and steers epics (`Hmz.run`, `Run`,
-`Hmz.exec`), a flow's tests included (`fakes`). Every epic runs in a daemon, never in
-the calling process: this machine's daemon where every role is given as a spec, and a
-private daemon of the calling program (see `fakes`) where any role is given as a driver
-object. The SDK offers no other way to hold an epic in the calling process. A private
-daemon ships with the daemon of hmz, and is reached the first time a driver object is
-given: where that is not installed, giving one raises `RuntimeError` saying so.
+`Hmz.exec`). Every epic runs in a daemon, never in the calling process; every role is
+given as a spec, and the SDK depends only on `hmz-core`.
 
 Importing `hmz.sdk` imports no other `hmz` module, and an offered name imports only
 what it needs. A name not in `__all__` raises
-`AttributeError("module 'hmz.sdk' has no attribute '<name>'")`. `from hmz.sdk import
-fakes` works and always gives the same module object, whether or not the daemon of hmz
-is installed; `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
+`AttributeError("module 'hmz.sdk' has no attribute '<name>'")`.
 
 The `@type_check_only` classes are returned types: not importable, and only the members
 stated here are part of the API.
@@ -38,7 +32,6 @@ from hmz.flows import (
     Permission,
     Usage,
 )
-from hmz.sdk import fakes as fakes
 
 __all__ = [
     "Accounts",
@@ -53,7 +46,6 @@ __all__ = [
     "Refused",
     "Run",
     "Runtimes",
-    "fakes",
 ]
 
 def __getattr__(name: str) -> object: ...
@@ -152,8 +144,8 @@ class Hmz:
         self,
         flow: str | os.PathLike[str] | Flow | ModuleType,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -161,21 +153,16 @@ class Hmz:
         resume: bool | str | os.PathLike[str] = False,
         backup: Iterable[str] | None = None,
     ) -> Runner:
-        """Have the daemon that is to hold the epic these arguments make check it.
+        """Have this machine's daemon, started if none runs, check the epic these arguments make.
 
-        Where every role is given as a spec, this machine's daemon, started if none runs:
-        it starts no agent, reaches no other machine and never imports the flow here.
-        Where any role is given as a driver object, a private daemon of this program's
-        (see `fakes`), which checks it in this process and is torn down once it has;
-        `Run.start` starts another with the same objects. A `git+` flow is checked by
-        neither here: it is fetched and checked as `Run.start` starts the epic; this
-        machine's daemon is asked which daemon it is all the same, for the start's name
-        (`Run.attempt`). Returns the arguments and, but for a `git+` flow, the check's
-        answer. Parameters are as for `run`.
+        It starts no agent, reaches no other machine and never imports the flow here. A `git+`
+        flow is not checked here: it is fetched and checked as `Run.start` starts the epic;
+        this machine's daemon is asked which daemon it is all the same, for the start's name
+        (`Run.attempt`). Returns the arguments and, but for a `git+` flow, the check's answer.
+        Parameters are as for `run`.
 
         Raises:
             Refused: As for `run`.
-            RuntimeError: As for `run`.
             OSError: This machine's daemon cannot be reached or started.
         """
 
@@ -184,8 +171,8 @@ class Hmz:
         flow: str | os.PathLike[str] | Flow | ModuleType,
         task: str,
         *,
-        agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-        envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+        agents: Mapping[str, str] | Iterable[AgentSpec] = (),
+        envs: Mapping[str, str] | Iterable[EnvSpec] = (),
         params: Mapping[str, Any] | FlowParams | None = None,
         budget: Budget | Mapping[str, Any] | None = None,
         profile_flow: bool = False,
@@ -202,10 +189,8 @@ class Hmz:
         directory above the module's file holding an `hmz.toml`, and `<key>` the entry
         point it declares the `Flow` as (by the function's name where the `Flow` was not
         loaded as one). The object is never sent and nothing is imported here. `agents`
-        and `envs` map role names to specs as `-a` and `-e` take them, or to driver
-        objects, or are
-        iterables of specs; a spec `fake:<key>` names nothing on this machine's daemon.
-        `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
+        and `envs` map role names to specs as `-a` and `-e` take them, or are iterables of
+        specs. `params` is a mapping (text values read as `-p` reads them), a `FlowParams`
         instance, or `None` for the defaults. `budget` is a `Budget` or a mapping
         validated as one, and is required. `resume` is `False`, `True` (the newest epic
         of the flow here that is the newest of its line, passing over one running and one
@@ -240,8 +225,6 @@ class Hmz:
                 `<epic> cannot be resumed: what its line spent cannot be counted, ...` and
                 `<epic> cannot be resumed: its line has spent <money> of cost=<cost>
                 already; raise budget.cost to go on`.
-            RuntimeError: Where a role is given a driver object and the daemon of hmz,
-                which ships the private daemon, is not installed.
         """
 
     def exec(self, argv: list[str]) -> Any:
@@ -1233,12 +1216,6 @@ class Settings:
 class Runner: ...
 
 @type_check_only
-class AgentDriver: ...
-
-@type_check_only
-class EnvDriver: ...
-
-@type_check_only
 class OutworlderDriver(Protocol):
     """What answers a `Run`'s `Outworlder` roles; it claims every one of them.
 
@@ -1247,8 +1224,7 @@ class OutworlderDriver(Protocol):
     schema is asked again with `errors`, three tries in all. Raising, returning `""` or
     a third refusal answers nothing, as an away role would, and sets the role away
     until `away_for` says otherwise. `show(context, session, role)`, where present,
-    gets what the flow shows. A `Run` never calls `mount`: only an engine holding the
-    driver in-process does, once per face before any ask names it.
+    gets what the flow shows. A `Run` never calls `mount`.
     """
 
     def away_for(self, role: str) -> bool: ...

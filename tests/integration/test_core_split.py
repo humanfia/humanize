@@ -1,0 +1,281 @@
+"""What a program with only the client of hmz gets: the SDK, and nothing of the daemon's.
+
+`SPLIT` (`test_core_layering.py`) says which distribution ships each layer. Here a fresh
+interpreter finds only `core` and `client`: a finder put first on `sys.meta_path` before `hmz`
+is imported refuses every module of the other distributions, as an installation without them
+finds none, and writes down each it was asked for. Another fresh interpreter has every
+distribution, and is where the SDK's fakes are the daemon's own objects.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.integration.doubles_core import install, write_flow
+from tests.integration.test_core_layering import CORE, SPLIT
+
+#: The distributions a client install provides, besides `CORE`.
+CLIENTS = ("cli", "sdk")
+
+#: Every layer of the distributions a program with only the client of hmz has none of.
+ABSENT = sorted(
+    root
+    for distribution, roots in SPLIT.items()
+    if distribution not in (CORE, *CLIENTS)
+    for root in roots
+)
+
+#: What runs first in such a program: the finder that refuses `argv[1]`'s layers, and says
+#: what it refused.
+REFUSING = """
+import importlib.abc
+import json
+import sys
+
+absent = tuple(json.loads(sys.argv[1]))
+asked = []
+
+
+class Absent(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if any(name == one or name.startswith(one + ".") for one in absent):
+            asked.append(name)
+            raise ModuleNotFoundError(f"No module named {name!r}", name=name)
+        return None
+
+
+sys.meta_path.insert(0, Absent())
+"""
+
+#: A program with only the client of hmz, in the workspace `argv[2]`: what the SDK offers it,
+#: that it has no `fakes` and asks nothing of the daemon/runtime packages, and an epic of specs
+#: this machine's daemon runs for it.
+CLIENT_ONLY = (
+    REFUSING
+    + """
+import types
+from pathlib import Path
+
+import hmz.sdk
+from hmz.sdk import *  # noqa: F403
+
+said = {"names": [name for name in hmz.sdk.__all__ if getattr(hmz.sdk, name) is not None]}
+try:
+    getattr(hmz.sdk, "fakes")
+    said["has_fakes"] = True
+except AttributeError:
+    said["has_fakes"] = False
+try:
+    import hmz.sdk.fakes  # noqa: F401
+    said["submodule"] = True
+except ModuleNotFoundError:
+    said["submodule"] = False
+said["asked"] = list(asked)
+program = hmz.sdk.Hmz(sys.argv[2])
+try:
+    program.run("@local/plain:plain", "x", agents={"a": object()}, budget={"cost": 1})
+    said["driver"] = ""
+except TypeError as why:
+    said["driver"] = str(why)
+before = len(asked)
+try:
+    program.run(42, "x", budget={"cost": 1})
+    said["object"] = ""
+except hmz.sdk.Refused as why:
+    said["object"] = str(why)
+said["asked_for_an_object"] = asked[before:]
+module = types.ModuleType("synthetic")
+module.__file__ = str(Path(sys.argv[2], ".hmz", "flows", "plain", "__init__.py"))
+said["module"] = program.runner(module, budget={"cost": 1}).started["flow"]
+said["ran"] = program.run("@local/plain:plain", "go", budget={"cost": 1}).run()
+said["asked_after"] = list(asked)
+print(json.dumps(said))
+"""
+)
+
+#: `hmz` with only the client of hmz: each line's status, and what it said on standard error;
+#: and what it asked of the service manager, which here is one that cannot be reached.
+COMMAND_LINE = (
+    REFUSING
+    + """
+import contextlib
+import io
+import subprocess
+
+from hmz.cli import main
+
+ran = []
+
+
+def manager(step, **_):
+    ran.append(step)
+    return subprocess.CompletedProcess(step, 1, "", "no service manager here\\n")
+
+
+subprocess.run = manager
+said = {}
+for line in (
+    [],
+    ["tui", "--help"],
+    ["web", "--help"],
+    ["ctl", "--help"],
+    ["ctl", "run", "--help"],
+    ["service", "--help"],
+    ["tui"],
+    ["web", "--no-open"],
+    ["ctl", "run"],
+    ["service", "install"],
+    ["service", "uninstall"],
+):
+    out, err = io.StringIO(), io.StringIO()
+    before = len(asked)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = main(line)
+    except SystemExit as ended:
+        status = ended.code
+    said[" ".join(line)] = [status, err.getvalue(), asked[before:]]
+said["ran"] = ran
+print(json.dumps(said))
+"""
+)
+
+#: `hmz migrate` with only the client of hmz, at a terminal whose answers are to copy and not
+#: to clean up: its status, what it said, and what it asked of the other distributions. A
+#: failure is left to reach standard error, which says why.
+MIGRATE = (
+    REFUSING
+    + """
+import io
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+import contextlib
+
+from hmz.cli import main
+
+sys.stdin, told = Terminal("yes\\nno\\n"), Terminal()
+with contextlib.redirect_stderr(told):
+    status = main(["migrate"])
+print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
+"""
+)
+
+#: A flow no agent or environment is needed for, which answers with its task.
+PLAIN = """
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def plain(task, *, agents, envs, params, ctx):
+    return "plain:" + task
+"""
+
+
+def _said(script: str, *argv: str, env: dict[str, str] | None = None) -> dict[str, Any]:
+    """What a fresh interpreter running `script` printed, as JSON."""
+    ran = subprocess.run(
+        [sys.executable, "-c", script, *argv],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        env=env,
+    )
+    assert ran.returncode == 0, ran.stderr
+    return json.loads(ran.stdout)
+
+
+@pytest.mark.usefixtures("daemon")
+def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_daemon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = install(tmp_path, monkeypatch)
+    where = write_flow(project / ".hmz" / "flows", "plain", PLAIN)
+
+    said = _said(CLIENT_ONLY, json.dumps(ABSENT), str(project))
+
+    assert said["names"] == [
+        "Accounts",
+        "Ask",
+        "EnvDrivers",
+        "Epics",
+        "Flows",
+        "Flowverses",
+        "HarnessDrivers",
+        "Hmz",
+        "NousBook",
+        "Refused",
+        "Run",
+        "Runtimes",
+    ]
+    assert not said["has_fakes"]
+    assert not said["submodule"]
+    # Nothing of the daemon or runtime is ever asked for by the SDK.
+    assert said["asked"] == []
+    assert said["asked_after"] == []
+    assert "must be a spec string" in said["driver"]
+    assert said["object"] == "42 is not a flow"
+    assert said["asked_for_an_object"] == []
+    assert said["module"] == str(Path(where).resolve())
+    assert said["ran"] == "plain:go"
+
+
+def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
+    if sys.platform == "darwin":
+        service = Path.home() / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
+        asked_the_manager: list[list[str]] = []
+    else:
+        service = Path.home() / ".config/systemd/user/hmz-daemon.service"
+        asked_the_manager = [["systemctl", "--user", "show-environment"]]
+    said = _said(COMMAND_LINE, json.dumps(ABSENT))
+
+    # Bare `hmz` and each command's `--help` ask for nothing missing.
+    for line in (
+        "",
+        "tui --help",
+        "web --help",
+        "ctl --help",
+        "ctl run --help",
+        "service --help",
+    ):
+        assert said[line] == [0, "", []]
+    # Each optional command asks for its own part alone, exits 4, and says what to install.
+    for line, prefix, pkg, extra, asked in (
+        ("tui", "hmz tui", "hmz-tui", "tui", "hmz.tui"),
+        ("web --no-open", "hmz web", "hmz-web", "web", "hmz.web"),
+        ("ctl run", "hmz ctl run", "hmz-daemon", "daemon", "hmz.daemon"),
+        (
+            "service install",
+            "hmz service install",
+            "hmz-daemon",
+            "daemon",
+            "hmz.daemon",
+        ),
+    ):
+        assert said[line] == [
+            4,
+            f"{prefix}: {pkg} is not installed; install with: uv tool install 'hmz[{extra}]'\n",
+            [asked],
+        ]
+    # No service was written that the daemon is not here to run; removing one asks nothing of
+    # the daemon of hmz, only the service manager where the unit is.
+    assert not service.exists()
+    assert said["service uninstall"] == [
+        1,
+        f"hmz service: no service is installed at {service}\n",
+        [],
+    ]
+    assert said["ran"] == asked_the_manager
+

@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GUI = ROOT / "web/static/i18n/en.json"
+GUI = ROOT / "packages/hmz-web-ui/static/i18n/en.json"
 URL_VAR = "ARGON_API_URL"
 MODEL_VAR = "ARGON_MODEL"
 

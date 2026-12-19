@@ -164,15 +164,18 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 
 ## Check the exit status
 
-| Status | `hmz run` | `hmz chat` |
+| Status | `hmz run` | `hmz chat` / other commands |
 | --- | --- | --- |
-| 0 | The flow returned, or its budget ran out. | The turn finished. |
+| 0 | The flow returned, or its budget ran out. | The command finished. |
 | 1 | The flow failed, or the daemon was unreachable. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
 | 2 | The command was refused before starting. | The command line could not be read. |
 | 3 | | The daemon was unreachable. |
+| 4 | | A required plugin extra is not installed (e.g. `hmz[tui]`, `hmz[web]`, `hmz[connector-tcp]`, `hmz[connector-p2p]`). |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 
 Exhausting the budget is a normal exit. `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0.
+
+Pass `-t` / `--target` to any command to target a remote daemon instead of this machine's local controller.
 
 ## Let an agent use the command line
 
@@ -220,34 +223,9 @@ hmz help completions fish > ~/.config/fish/completions/hmz.fish
 
 To try it in the current shell only, run `eval "$(hmz help completions bash)"` in bash or `source <(hmz help completions zsh)` in zsh. Write the script again after `hmz update`, since new commands change it.
 
-## Commands renamed in this release
+## Clean-slate CLI commands
 
-Several commands have new names. This release still takes each old spelling, with the same
-arguments, and first prints one line on stderr naming the new spelling; a line with `--json`
-or `--events` given as an option prints no such line. The next release takes none of them.
-
-| Was | Is |
-| --- | --- |
-| `hmz exec` | `hmz run` |
-| `hmz runs list` (and `show`, `trace`, `timeline`, `span`, `export`, `import`, `usage`) | `hmz epic list` (and the same) |
-| `hmz hosts`, `btw`, `notices`, `workspaces`, `accounts`, `runtimes`, `skills` | `hmz host`, `aside`, `notice`, `workspace`, `account`, `runtime`, `skill` |
-| `hmz daemons` | `hmz remote` |
-| `hmz flows` | `hmz flow` |
-| `hmz flowverses install`, `uninstall` | `hmz flow install`, `rm` |
-| `hmz flowverses` (the rest), `remove` | `hmz flowverse`, `rm` |
-| `hmz env-drivers`, `harness-drivers` | `hmz driver env`, `driver harness` |
-| `hmz daemon secrets`, `generate` | `hmz secret`, `create` |
-| `remove` under `accounts`, `runtimes`, `skills`, `daemons`, `env-drivers`, `harness-drivers` | `rm` |
-| `hmz chat delete`, `hmz ai new`, `hmz ai forget`, `hmz env cat`, `hmz nous clear` | `hmz chat rm`, `hmz ai start`, `hmz ai rm`, `hmz env read`, `hmz nous rm` |
-
-An old group named alone is its new group: `hmz runs` is `hmz epic`. Under an old group, only
-the commands it had are taken, so `hmz runs start` is refused; type `hmz epic start`.
-`hmz help` followed by an old spelling prints the help of the new one.
-
-Scripts keep working until the next release; change them to the new spellings before then.
-Run `hmz skill add` again, with the same `--for` and `--dir` you gave it before, so that your
-agents learn the new names, and write your shell's completion script again (see
-[Complete commands with Tab](#complete-commands-with-tab)).
+Bare `hmz` prints the command and installed-plugin overview. Top-level commands include `hmz version`, `hmz doctor`, `hmz update`, `hmz serve`, `hmz service`, `hmz tui`, `hmz web`, `hmz ctl`, `hmz connector`, `hmz run`, `hmz chat` (including `hmz chat aside`), `hmz workspace`, `hmz env`, `hmz notice`, `hmz ai`, `hmz flow` (including `hmz flow source`), `hmz driver`, `hmz skill`, `hmz backup`, `hmz config`, `hmz runtime`, `hmz account`, `hmz agent`, `hmz secret`, and `hmz remote`. Legacy command shims are no longer accepted. Run `hmz skill add` and regenerate shell completions after `hmz update` so your agents and shell learn the current command tree.
 
 ## Good to know
 

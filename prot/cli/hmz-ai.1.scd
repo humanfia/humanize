@@ -6,99 +6,108 @@ hmz-ai - talk to Ai-chan, who operates hmz for you
 
 # SYNOPSIS
 
-*hmz ai start* _TASK_ [*--scope* _SCOPE_] [*-w* _PATH_] [*--epic* _NAME_]
-\[*--nous* _NOUS_] [*--preset* _PRESET_] [*--wait*] [*--timeout* _SECONDS_]
-
 *hmz ai list*
 
-*hmz ai rename* _ID_ _TITLE_
+*hmz ai create* _TASK_ [*--scope* _SCOPE_] [*--epic* _NAME_] [*--agent* _AGENT_]
+\[*--preset* _PRESET_] [*--wait*] [*--timeout* _SECONDS_]
+
+*hmz ai say* _ID_ _TEXT_ [*--no-wait*] [*--timeout* _SECONDS_]
 
 *hmz ai rm* _ID_ [*-y*]
 
-*hmz ai say* _ID_ _TEXT_ [*--no-wait*] [*--timeout* _SECONDS_]
+*hmz ai rename* _ID_ _TITLE_
 
 *hmz ai wait* _ID_ [*--timeout* _SECONDS_]
 
 *hmz ai stop* _ID_
 
-Every form also takes *--json*, *--daemon* _NAME_ and *--no-color*.
+Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
+_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
-A group of declared commands (see *hmz*(1)) on the conversations with Ai-chan.
-_ID_ is a whole number, as *list* writes it; an _ID_ of no conversation is
-refused with status 1.
-
-*start*
-	Start a conversation with the first line _TASK_. Refused on macOS; on
-	Linux it requires bubblewrap. Its scope is *--scope*,
-	else *epic* with *--epic*, else *workspace* with *--workspace*, else
-	*daemon*. Its workspace is *--workspace*, else the current directory for the
-	scopes *workspace* and *epic*.
+A group of declared commands (see *hmz*(1)) on conversations with Ai-chan. _ID_
+is a positive integer as *list* writes it; an unknown _ID_ is refused with
+status 1.
 
 *list*
-	Every conversation, in the daemon's order.
+	Lists every conversation in the controller's order.
 
-*rename*
-	Give the conversation the title _TITLE_.
-
-*rm*
-	Delete the conversation, asking first.
+*create*
+	Creates a conversation with initial task _TASK_. Refused on macOS; on Linux
+	it requires *bubblewrap*. Its scope is *--scope*, else *epic* with
+	*--epic*, else *workspace* with *-w*/*--workspace*, else *daemon*. Its
+	workspace is *-w*/*--workspace*, else the current directory for *workspace*
+	and *epic* scopes.
 
 *say*
-	Take the conversation up and answer the first question Ai-chan waits on
-	with _TEXT_, or say it into her open turn; then wait for her next question.
+	Answers the first waiting question of conversation _ID_ with _TEXT_, or
+	sends it into Ai-chan's open turn, then waits for her next question unless
+	*--no-wait* is given.
+
+*rm*
+	Deletes conversation _ID_, asking for confirmation unless *-y*/*--yes* is
+	given.
+
+*rename*
+	Sets the title of conversation _ID_ to _TITLE_.
 
 *wait*
-	Wait until Ai-chan waits on a question.
+	Waits until conversation _ID_ reaches a waiting question.
 
 *stop*
-	Stop her open turn. Refused where she is not answering.
+	Stops Ai-chan's open turn in conversation _ID_. Refused if she is not
+	currently answering.
 
-A wait whose conversation ended otherwise than *stopped* is refused with status
-1. A wait that outlasts *--timeout* ends as a daemon that did not answer in
-time.
+A wait whose conversation ends in a state other than *stopped* is refused with
+status 1. A wait that exceeds *--timeout* exits 3 (target timeout).
 
 # OPTIONS
 
 *--scope* _SCOPE_
-	*start*: *daemon*, *workspace* or *epic*: what Ai-chan reaches.
-
-*-w*, *--workspace* _PATH_
-	*start*: the workspace of a *workspace* or *epic* scope.
+	*create*: *daemon*, *workspace* or *epic*.
 
 *--epic* _NAME_
-	*start*: the epic of an *epic* scope.
+	*create*: epic name for an *epic* scope.
 
-*--nous* _NOUS_
-	*start*: the nous Ai-chan thinks with; by default the one the last
-	conversation started with.
+*--agent* _AGENT_
+	*create*: agent alias or model Ai-chan uses (see *hmz-agent*(1)); defaults
+	to the one used by the previous conversation.
 
 *--preset* _PRESET_
-	*start*: *read-only* (default) or *danger-full-access*.
+	*create*: *read-only* (default) or *danger-full-access*.
 
 *--wait*
-	*start*: wait for Ai-chan's answer and write it.
+	*create*: wait for Ai-chan's first answer and write it.
 
 *--no-wait*
-	*say*: end once the line is taken.
+	*say*: return once the message is accepted.
 
 *--timeout* _SECONDS_
-	*start*, *say*, *wait*: seconds to wait for an answer; 600 by default.
+	*create*, *say*, *wait*: seconds to wait for an answer (default 600).
 
-*-y*, *--yes*
-	*rm*: delete without asking.
-
-*--json*, *--daemon* _NAME_, *--no-color*
-	As every declared command takes them (see *hmz*(1)).
+*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *-y*, *--yes*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+	Global options (see *hmz*(1)).
 
 *-h*, *--help*
 	Write the help and exit 0.
 
 # EXIT STATUS
 
-*0* done; *1* refused, or *rm* not answered yes; *2* usage error; *3* the
-daemon cannot be reached, or a wait timed out; *130* interrupted.
+*0*
+	Done.
+
+*1*
+	Refused, or *rm* not confirmed.
+
+*2*
+	Usage error.
+
+*3*
+	Target controller unreachable or wait timed out.
+
+*130*
+	Interrupted.
 
 # ENVIRONMENT
 
@@ -110,8 +119,11 @@ None.
 
 # EXAMPLES
 
-Ask Ai-chan to tidy this workspace's epics, and wait for her answer:
+Ask Ai-chan to tidy this workspace's epics and wait for her answer:
 
 ```
-hmz ai start "archive the failed epics of last week" --scope workspace --wait
+hmz ai create "archive the failed epics of last week" --scope workspace --wait
+hmz ai list
+hmz ai say 1 "proceed with archiving"
+hmz ai rm 1 -y
 ```

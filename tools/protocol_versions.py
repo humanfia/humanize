@@ -68,7 +68,10 @@ def _around(before: str, after: str, *, line: bool = False) -> str:
 #: Each protocol: its owner, and every other place its version is stated.
 PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     "daemon": (
-        Stated("hmz/src/hmz/rpc/hello.py", _around('PROTOCOL = "', '"', line=True)),
+        Stated(
+            "packages/hmz-core/src/hmz/rpc/hello.py",
+            _around('PROTOCOL = "', '"', line=True),
+        ),
         (
             Stated(
                 "prot/daemon/openrpc.json",
@@ -86,7 +89,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
                 "prot/web/openapi.yaml", _around("title: hmz web\n  version: ", "\n")
             ),
             Stated(
-                "web/static/rpc/client.js",
+                "packages/hmz-sdk-javascript/src/client.js",
                 _around("export const PROTOCOL = '", "'", line=True),
             ),
             Stated(
@@ -102,12 +105,12 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     ),
     "controller": (
         Stated(
-            "coganchor/src/controller/mod.rs",
+            "packages/hmz-coganchor/src/controller/mod.rs",
             _around('pub const PROTOCOL: &str = "', '";', line=True),
         ),
         (
             Stated(
-                "hmz/src/hmz/coganchor/controller.py",
+                "packages/hmz-coganchor/src/hmz/coganchor/controller.py",
                 _around('PROTOCOL = "', '"', line=True),
             ),
             Stated(
@@ -118,7 +121,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     ),
     "node": (
         Stated(
-            "coganchor/src/node/control.rs",
+            "packages/hmz-coganchor/src/node/control.rs",
             _around('pub const PROTOCOL: &str = "', '";', line=True),
         ),
         (
