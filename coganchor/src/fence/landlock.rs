@@ -220,8 +220,13 @@ pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
 }
 
 /// What this machine can fence with Landlock: what it lacks nothing for ([`lacks`]), as it
-/// answered once ([`probes`]).
+/// answered once ([`probes`]). Nothing where the process filter cannot be installed, which every
+/// Landlock fence needs: decided before the probes asked in a child, which a process that may
+/// not start one would not survive though it fences nothing, such as an anchor serving files.
 pub fn able() -> Able {
+    if !netfilter::filterable() {
+        return Able::default();
+    }
     let probes = probes();
     Able {
         fs: lacks(probes, false).is_none(),

@@ -329,7 +329,7 @@
             },
             "bubblewrap": {
               "type": "object",
-              "description": "Present on Linux where `sandbox` tries bubblewrap, with what its startup probe came to for each fence it was tried for, the only ones it runs for: both with `bwrap`; under `auto`, each one Landlock cannot hold; none where `supervised`. Whether that probe holds a fence: the filesystem alone (`fs`), and cutting the network in a private network namespace too (`net`).",
+              "description": "Present on Linux where `sandbox` tries bubblewrap for `fs` or `net`, with what its startup probe came to for each of them it was tried for: both with `bwrap`; under `auto`, each one Landlock cannot hold; none where `supervised`. Whether that probe holds a fence: the filesystem alone (`fs`), and cutting the network in a private network namespace too (`net`). Preparing a `policy` may try bubblewrap besides, for that policy (`backend`).",
               "properties": {
                 "fs": {
                   "type": "boolean"

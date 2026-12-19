@@ -189,7 +189,11 @@ def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
     else:
         alone = control.call("fence.able", sandbox="landlock", supervised=False)
         tried = [one for one in ("fs", "net") if not alone[one]]
-    assert sorted(said.get("bubblewrap", {})) == tried, said
+    # Where bubblewrap is tried for a capability, its probe is what decides it.
+    if tried:
+        assert said["bubblewrap"] == {one: said[one] for one in tried}, said
+    else:
+        assert "bubblewrap" not in said, said
 
 
 # --- programs on this machine ---------------------------------------------------------------
