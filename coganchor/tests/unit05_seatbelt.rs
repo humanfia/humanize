@@ -4,7 +4,7 @@ use std::ffi::OsString;
 
 use coganchor::fence::Fence;
 use coganchor::fence::seatbelt::{
-    SANDBOX_EXEC, Sockets, command, profile, realpath, rules, security,
+    SANDBOX_EXEC, Sockets, command, profile, realpath, rules, rules_with_terminals, security,
 };
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -43,7 +43,8 @@ fn profile_text_matches_the_python() {
          (require-any (literal (param \"W0\")) (literal (param \"W1\")))))\n\
          (deny file-write-unlink (require-all (vnode-type DIRECTORY) \
          (require-any (literal (param \"W0\")) (literal (param \"W1\")))))\n\
-         (allow file-read* file-write* (regex #\"^/dev/ttys[0-9]+$\"))\n\
+         (deny file-read* file-write* (regex \
+         #\"^/dev/(ttys[0-9]+|ptmx|pty[p-za-e][0-9a-f]|tty[p-za-e][0-9a-f])$\"))\n\
          (deny network*)\n\
          (allow network-outbound (remote tcp \"localhost:4321\"))\n\
          (allow network-inbound (local tcp \"localhost:*\"))\n\
@@ -69,7 +70,8 @@ fn online_and_empty_profile() {
         text,
         "(version 1)\n(allow default)\n(deny file-read* file-write* process-exec)\n\
          (allow file-read-metadata)\n(allow file-read-data (literal \"/\"))\n\
-         (allow file-read* file-write* (regex #\"^/dev/ttys[0-9]+$\"))"
+         (deny file-read* file-write* (regex \
+         #\"^/dev/(ttys[0-9]+|ptmx|pty[p-za-e][0-9a-f]|tty[p-za-e][0-9a-f])$\"))"
     );
 }
 
@@ -342,6 +344,167 @@ fn nothing_carved_out_says_nothing_more() {
     let (profile, _) = rules(&strings(&["/r"]), &strings(&["/w"]), &[], &[], None);
     assert!(!profile.contains("(deny file-write* "));
     assert!(!profile.contains("file-write-unlink (require-any"));
+}
+
+const TERMINAL_DENY: &str = "(deny file-read* file-write* \
+    (regex #\"^/dev/(ttys[0-9]+|ptmx|pty[p-za-e][0-9a-f]|tty[p-za-e][0-9a-f])$\"))";
+
+#[test]
+fn terminals_are_denied_by_default_after_grants_and_carve_outs() {
+    let (profile, params) = rules(
+        &strings(&["/"]),
+        &strings(&["/w", "/dev/ptmx"]),
+        &[],
+        &strings(&["/w/secret"]),
+        None,
+    );
+    let lines = said(&profile, &params);
+    let written = at(
+        &lines,
+        "(allow file-read* file-write* process-exec (subpath /w) (subpath /dev/ptmx))",
+    );
+    let carved = at(
+        &lines,
+        "(deny file-read* file-write* process-exec (subpath /w/secret))",
+    );
+    let denied = at(&lines, TERMINAL_DENY);
+    assert!(written < carved && carved < denied, "{lines:#?}");
+}
+
+#[test]
+fn own_terminals_are_allowed_after_the_deny_rule_and_deduplicated() {
+    let (profile, params) = rules_with_terminals(
+        &strings(&["/"]),
+        &strings(&["/w"]),
+        &[],
+        &[],
+        None,
+        &strings(&[
+            "/dev/ttys003",
+            "/dev/ttys003",
+            "/dev/ptmx",
+            "/dev/null",
+            "/dev/ttys",
+            "/dev/ttys007",
+        ]),
+    );
+    let lines: Vec<String> = profile.lines().map(str::to_owned).collect();
+    let denied = at(&lines, TERMINAL_DENY);
+    let t0 = at(
+        &lines,
+        "(allow file-read* file-write* (literal (param \"T0\")))",
+    );
+    let t1 = at(
+        &lines,
+        "(allow file-read* file-write* (literal (param \"T1\")))",
+    );
+    assert!(denied < t0 && t0 < t1, "{lines:#?}");
+    let tty_params: Vec<(&str, &str)> = params
+        .iter()
+        .filter(|(name, _)| name.starts_with('T'))
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(tty_params, vec![("T0", "/dev/ttys003"), ("T1", "/dev/ttys007")]);
+}
+
+#[test]
+fn granting_dev_or_writing_root_keeps_machine_terminals() {
+    for (read, write) in [
+        (strings(&["/dev"]), strings(&["/w"])),
+        (strings(&["/dev/"]), strings(&["/w"])),
+        (strings(&["/"]), strings(&["/dev"])),
+        (strings(&["/"]), strings(&["/"])),
+    ] {
+        let (profile, _) = rules(&read, &write, &[], &[], None);
+        assert!(
+            !profile.contains(TERMINAL_DENY),
+            "read={read:?} write={write:?} unexpectedly denied terminals:\n{profile}"
+        );
+    }
+    let (profile, _) = rules(&strings(&["/"]), &strings(&["/w", "/dev/ptmx"]), &[], &[], None);
+    assert!(profile.contains(TERMINAL_DENY), "{profile}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_blocks_other_terminals_and_ptmx_while_allowing_own_terminal() {
+    use std::ffi::CStr;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    use coganchor::fence::seatbelt::{command_with_terminals, terminals};
+
+    if !coganchor::fence::seatbelt::available() {
+        eprintln!("sandbox-exec cannot run here; skipped");
+        return;
+    }
+
+    let open_pty = || -> (OwnedFd, std::fs::File, String) {
+        // SAFETY: `posix_openpt` takes flag integers only.
+        let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
+        assert!(master >= 0, "posix_openpt failed");
+        // SAFETY: `master` is a newly opened valid file descriptor.
+        let master = unsafe { OwnedFd::from_raw_fd(master) };
+        // SAFETY: `master` is an open pty master descriptor.
+        assert_eq!(unsafe { libc::grantpt(master.as_raw_fd()) }, 0);
+        // SAFETY: `master` is an open pty master descriptor.
+        assert_eq!(unsafe { libc::unlockpt(master.as_raw_fd()) }, 0);
+        // SAFETY: `master` is an open pty master descriptor; `ptsname` returns a NUL-terminated path.
+        let ptr = unsafe { libc::ptsname(master.as_raw_fd()) };
+        assert!(!ptr.is_null(), "ptsname returned null");
+        // SAFETY: `ptr` is non-null and NUL-terminated from `ptsname`.
+        let path = unsafe { CStr::from_ptr(ptr) }
+            .to_str()
+            .expect("ptsname is UTF-8")
+            .to_owned();
+        let slave = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .expect("open pty slave");
+        (master, slave, path)
+    };
+
+    let (_own_master, own_slave, own_path) = open_pty();
+    let (_sibling_master, _sibling_slave, sibling_path) = open_pty();
+    assert_ne!(own_path, sibling_path);
+
+    let own = terminals(&[own_slave.as_raw_fd(), own_slave.as_raw_fd()]);
+    assert_eq!(own, vec![own_path.clone()]);
+
+    let tmp = tempfile::tempdir().unwrap();
+    let fence = Fence {
+        read: strings(&["/"]),
+        write: vec![
+            realpath(tmp.path().to_str().unwrap()),
+            "/dev/ptmx".into(),
+            "/dev/tty".into(),
+            "/dev/null".into(),
+        ],
+        tmp: realpath(tmp.path().to_str().unwrap()),
+        ..Fence::default()
+    };
+
+    let run = |script: &str| -> (bool, String) {
+        let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script.into()];
+        let line = command_with_terminals(&fence, None, &Sockets::default(), &own, &argv);
+        let out = std::process::Command::new(&line[0])
+            .args(&line[1..])
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (ok, why) = run("exec 3<>/dev/ptmx");
+    assert!(!ok, "fenced process opened /dev/ptmx: {why}");
+
+    let (ok, why) = run(&format!("exec 3<>'{sibling_path}'"));
+    assert!(!ok, "fenced process opened sibling {sibling_path}: {why}");
+
+    let (ok, why) = run(&format!("exec 3<>'{own_path}'"));
+    assert!(ok, "fenced process could not open own {own_path}: {why}");
 }
 
 #[cfg(target_os = "macos")]

@@ -24,18 +24,61 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
+use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 
-use crate::fence::policy::{depth, under};
+use crate::fence::policy::{depth, machine_dev, under};
 use crate::fence::{Able, Fence};
 use crate::transport::road::Allocated;
 
 /// The command a profile is applied with (`SANDBOX_EXEC`).
 pub const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
-/// The pseudo-terminals a program may write to however little else: the slave side of the
-/// terminal it was started on, which a Mac numbers in `/dev` (`_TERMINALS`).
-const TERMINALS: &str = r"^/dev/ttys[0-9]+$";
+/// The pseudo-terminals and pty-allocation devices denied to a fenced program unless the
+/// fence keeps this machine's `/dev`: every Unix98 slave (`/dev/ttysNNN`), `/dev/ptmx`, and
+/// every legacy BSD pty master and slave (`/dev/pty*`, `/dev/tty*`).
+const TERMINALS: &str = r"^/dev/(ttys[0-9]+|ptmx|pty[p-za-e][0-9a-f]|tty[p-za-e][0-9a-f])$";
+
+/// Whether `path` names a macOS Unix98 pseudo-terminal slave (`/dev/ttysNNN`).
+fn is_ttys(path: &str) -> bool {
+    path.strip_prefix("/dev/ttys")
+        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The `/dev/ttysNNN` paths of `fds` that are terminals, deduplicated in descriptor order.
+/// Empty off a Mac.
+#[cfg(target_os = "macos")]
+pub fn terminals(fds: &[RawFd]) -> Vec<String> {
+    let mut found = Vec::new();
+    for &fd in fds {
+        // SAFETY: `isatty` takes an integer file descriptor and never dereferences pointers.
+        if unsafe { libc::isatty(fd) } != 1 {
+            continue;
+        }
+        let mut buf = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: `buf` is `PATH_MAX` bytes, which `F_GETPATH` requires on macOS.
+        let got =
+            unsafe { libc::fcntl(fd, libc::F_GETPATH, buf.as_mut_ptr().cast::<libc::c_char>()) };
+        if got != 0 {
+            continue;
+        }
+        let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+        let Ok(path) = std::str::from_utf8(&buf[..end]) else {
+            continue;
+        };
+        if is_ttys(path) && !found.iter().any(|one| one == path) {
+            found.push(path.to_owned());
+        }
+    }
+    found
+}
+
+/// The `/dev/ttysNNN` paths of `fds` that are terminals, deduplicated in descriptor order.
+/// Empty off a Mac.
+#[cfg(not(target_os = "macos"))]
+pub fn terminals(_fds: &[RawFd]) -> Vec<String> {
+    Vec::new()
+}
 
 /// The system resolver's socket, shut where the network is cut: a name asked for is a name the
 /// resolver sends out (`_RESOLVER`).
@@ -204,6 +247,17 @@ pub fn profile(
     port: Option<u16>,
     sockets: &Sockets,
 ) -> (String, Vec<(String, String)>) {
+    profile_with_terminals(fence, port, sockets, &[])
+}
+
+/// Like [`profile`], also allowing the turn's own inherited `/dev/ttysNNN` paths in
+/// `own_terminals` after the terminal deny rule.
+pub fn profile_with_terminals(
+    fence: &Fence,
+    port: Option<u16>,
+    sockets: &Sockets,
+    own_terminals: &[String],
+) -> (String, Vec<(String, String)>) {
     let mut write = fence.write.clone();
     if !fence.tmp.is_empty() {
         write.push(fence.tmp.clone());
@@ -214,7 +268,8 @@ pub fn profile(
     // machine directories are carve-outs of the fence itself, the stores' protection's.
     let mut deny = fence.deny.clone();
     deny.extend(sockets.masters.iter().cloned());
-    let (mut text, mut params) = rules(&fence.read, &write, &fence.keep, &deny, port);
+    let (mut text, mut params) =
+        rules_with_terminals(&fence.read, &write, &fence.keep, &deny, port, own_terminals);
     for line in kept(sockets, &mut params) {
         text.push('\n');
         text.push_str(&line);
@@ -300,6 +355,19 @@ pub fn rules(
     deny: &[String],
     port: Option<u16>,
 ) -> (String, Vec<(String, String)>) {
+    rules_with_terminals(read, write, keep, deny, port, &[])
+}
+
+/// Like [`rules`], with `own_terminals` naming the turn's own inherited `/dev/ttysNNN` paths
+/// allowed after the terminal deny rule.
+pub fn rules_with_terminals(
+    read: &[String],
+    write: &[String],
+    keep: &[String],
+    deny: &[String],
+    port: Option<u16>,
+    own_terminals: &[String],
+) -> (String, Vec<(String, String)>) {
     let mut params = Vec::new();
     let mut named = |paths: &[String], prefix: &str, resolved: bool| -> Vec<String> {
         held(paths, resolved)
@@ -340,9 +408,26 @@ pub fn rules(
         ));
     }
     lines.extend(carved(read, write, keep, deny, &mut named));
-    lines.push(format!(
-        "(allow file-read* file-write* (regex #\"{TERMINALS}\"))"
-    ));
+    let read_held = held(read, false);
+    let write_held = held(write, false);
+    if !machine_dev(write_held.iter().map(String::as_str), &read_held) {
+        lines.push(format!(
+            "(deny file-read* file-write* (regex #\"{TERMINALS}\"))"
+        ));
+    }
+    let mut seen_ttys = HashSet::new();
+    let mut tty_index = 0usize;
+    for path in own_terminals {
+        let one = normal(path);
+        if is_ttys(&one) && seen_ttys.insert(one.clone()) {
+            let name = format!("T{tty_index}");
+            tty_index += 1;
+            params.push((name.clone(), one));
+            lines.push(format!(
+                "(allow file-read* file-write* (literal (param \"{name}\")))"
+            ));
+        }
+    }
     if let Some(port) = port {
         lines.push("(deny network*)".into());
         lines.push(format!(
@@ -613,7 +698,19 @@ pub fn command(
     sockets: &Sockets,
     argv: &[OsString],
 ) -> Vec<OsString> {
-    let (profile, params) = profile(fence, port, sockets);
+    command_with_terminals(fence, port, sockets, &[], argv)
+}
+
+/// Like [`command`], also allowing the turn's own inherited `/dev/ttysNNN` paths in
+/// `own_terminals` after the terminal deny rule.
+pub fn command_with_terminals(
+    fence: &Fence,
+    port: Option<u16>,
+    sockets: &Sockets,
+    own_terminals: &[String],
+    argv: &[OsString],
+) -> Vec<OsString> {
+    let (profile, params) = profile_with_terminals(fence, port, sockets, own_terminals);
     let mut line: Vec<OsString> = vec![SANDBOX_EXEC.into()];
     line.extend(
         params
