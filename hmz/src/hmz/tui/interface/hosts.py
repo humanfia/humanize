@@ -1711,9 +1711,11 @@ class _Hosts(_Prompt):
         """Says what became of the words an agent was holding when its turn ended.
 
         The turn is over and it never said it had them, so they are neither waiting nor
-        taken: they were put to it, and what it did with them is between it and the backend.
-        Every backend but codex runs such a word as a turn of its own afterwards, and codex
-        drops it -- which is more than this can tell from here, so it says what it knows.
+        taken: they were put to it while it was open, and whether they reached the model is
+        between it and the backend -- which is more than this can tell from here, so it says
+        what it knows. Who said each is read off what the runs last said was put to the agent,
+        which the record does not repeat; a word of a chat typed here is on the screen
+        already, as it was typed.
 
         Args:
           record: The agent whose turn ended, and what it was holding.
@@ -1721,8 +1723,18 @@ class _Hosts(_Prompt):
         held = [str(one) for one in record.get("texts") or ()]
         if not held:
             return
+        named = str(record.get("agent") or "")
         for text in held:
-            self._said_by_you(text)
+            given = next(
+                (
+                    one
+                    for one in self._given
+                    if one.get("text") == text and one.get("agent") == named
+                ),
+                {"text": text},
+            )
+            if not self._typed_already(given):
+                self._said_by_you(text, by=self._by(given))
         agent = escape(short(str(record.get("agent"))))
         self.show(
             "[dim]   "

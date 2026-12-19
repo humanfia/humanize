@@ -23,7 +23,7 @@ from typing import (
 
 from hmz.coganchor.launch import popen
 
-from .event import Event, Failed, Usage, say
+from .event import BetweenTurns, Event, Failed, Usage, say
 from .metering import statement, states_cost
 from .session import SessionBase, _ended
 from .watchdog import Watchdog
@@ -639,7 +639,7 @@ class StreamSessionBase(SessionBase):
         self._attempting().states(*statement(end))
 
     def interject(self, text: str) -> None:
-        """Says something to the agent now, whether or not a turn is running.
+        """Says something to the agent now, into the turn being read.
 
         Named as it goes, so that the agent saying it has it says which one: several words
         put into one turn come back one at a time, and a name apiece is what tells them
@@ -650,7 +650,10 @@ class StreamSessionBase(SessionBase):
           text: What to say to the agent.
 
         Raises:
-          RuntimeError: If no process is up to hear it, which is a session no turn has opened.
+          BetweenTurns: If no turn is being read to take it (:meth:`_mid_turn`), which a
+            session no turn has opened is too: nothing is written, and the word is the next
+            turn's.
+          RuntimeError: If the process stopped while being told.
         """
         ticket = self.steering(text)
         try:
@@ -723,9 +726,13 @@ class StreamSessionBase(SessionBase):
             own prompt, which needs no name: the turn beginning is the whole of that answer.
 
         Raises:
+          BetweenTurns: For a word put in (`ticket`), if no turn is being read to take it
+            (:meth:`_mid_turn`).
           RuntimeError: If there is no process listening, or it stopped while being told.
         """
         with self._writing:
+            if ticket:
+                self._mid_turn()
             proc = self._proc
             if proc is None or proc.stdin is None:
                 raise RuntimeError("no turn is running to be talked to")
@@ -736,6 +743,22 @@ class StreamSessionBase(SessionBase):
                 # A stdin closed under us raises ValueError rather than BrokenPipeError.
                 raise RuntimeError("the agent is no longer listening") from gone
             self._owed += 1
+
+    def _mid_turn(self) -> None:
+        """Refuses a word put in between turns; held under `_writing`, with the write it allows.
+
+        Mid-turn is while an answer is still owed: from the turn's prompt said to the answer
+        that settles the turn, which the reader decides under the same lock (:meth:`_stream`).
+        So a word is either written before the turn's last answer is read, and the reader
+        reads on to take it in, or refused once that answer has been.
+
+        Raises:
+          BetweenTurns: If no answer is owed: the turn's reader has settled, its prompt is not
+            said yet, or no process is up. Written then, the word would be answered as a turn
+            of its own that nothing reads, and that answer read as the next prompt's.
+        """
+        if self._owed <= 0:
+            raise BetweenTurns("no turn is running to take it")
 
     def _send(self, line: str) -> None:
         """Writes one line of the protocol itself, which is not a thing said to the agent.

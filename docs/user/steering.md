@@ -15,6 +15,8 @@ Send a line to an agent while an epic runs. The agent takes the line into its cu
 
 Each line targets one agent. If the agent has an open turn, the line enters that turn. Otherwise, the line waits until the agent's next turn starts. Waiting lines are never dropped while the epic runs.
 
+With Claude Code, Pi and Oh My Pi, a line that arrives once Humanize has read the agent's answer, before the turn closes, waits for the next turn without a refusal.
+
 The agent's harness determines whether a line can enter a running turn:
 
 | Harness | A line said mid-turn |
@@ -68,7 +70,7 @@ When a turn takes the line, it leaves the pin and joins the transcript. A line c
 
 | The terminal says | What happened |
 | --- | --- |
-| a red line with the harness's reason | The harness refused the line mid-turn. The line goes back to the front of the waiting lines. |
+| a red line with the harness's reason | The harness refused the line mid-turn. The line goes back to the front of the waiting lines, unless the next row's notice shows with it: then the turn had already ended, the line may have reached the model, and it does not wait again. |
 | `sent to` the agent, `which ended its turn without acknowledging it` | The turn ended before the agent confirmed the line. It may or may not have reached the model. Say it again if it matters. |
 | `Never sent` | The epic ended while the line still waited. |
 | `sent to the agent, not acknowledged` | The epic ended while an agent held the line unconfirmed. |

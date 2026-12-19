@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     )
     from hmz.coganchor.agents.event import (
         KINDS,
+        BetweenTurns,
         Event,
         Failed,
         Question,
@@ -127,6 +128,7 @@ __all__ = [
     "AgentBase",
     "AgentConfig",
     "Allowance",
+    "BetweenTurns",
     "Board",
     "Budget",
     "CommandSessionBase",
@@ -174,6 +176,7 @@ _WRITTEN = {
     "AgentBase": "hmz.coganchor.agents.base",
     "AgentConfig": "hmz.coganchor.agents.config",
     "Allowance": "hmz.coganchor.agents.allowance",
+    "BetweenTurns": "hmz.coganchor.agents.event",
     "Board": "hmz.coganchor.agents.board",
     "Budget": "hmz.coganchor.agents.config",
     "CUTOFFS": "hmz.coganchor.agents.config",

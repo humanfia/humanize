@@ -2561,6 +2561,8 @@ class SessionBase(ABC):
         Raises:
             NotImplementedError: If this backend takes a turn's whole prompt up front and has
             nowhere to put a later word.
+            BetweenTurns: If the backend can tell that no turn is open to take it: the word is
+            not said, and is the next turn's.
         """
         raise NotImplementedError(f"{type(self).__name__} cannot be talked to mid-turn")
 

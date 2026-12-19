@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "KINDS",
+    "BetweenTurns",
     "Event",
     "Failed",
     "Question",
@@ -321,6 +322,16 @@ class Stopped(Exception):  # noqa: N818  -- not an error: an agent asked to stop
     A flow is a loop, and a loop that catches a failed turn goes round again -- so stopping
     one cannot be a failed turn. This is not a `CalledProcessError`, so the loops that carry
     on past a turn that failed do not carry on past this.
+    """
+
+
+class BetweenTurns(RuntimeError):  # noqa: N818  -- not an error: the word is the next turn's
+    """Raised in place of putting a word into a turn, where no turn is open to take it.
+
+    A conversation between turns -- its last answer read, its next prompt not yet said --
+    would answer the word as a turn of its own, which nothing reads: that answer would then
+    be read as the next prompt's. So the word is not said at all, and whoever put it in gives
+    it to the next turn instead. A `RuntimeError`, as having no turn to talk to always was.
     """
 
 

@@ -874,7 +874,10 @@ class PiSession(StreamSessionBase):
           text: What to say to the agent.
 
         Raises:
-          RuntimeError: If no process is up to hear it, which is a session no turn has opened.
+          BetweenTurns: If no run is being read to take it -- the turn's run has settled, or no
+            process is up, which a session no turn has opened is too: the word is the next
+            turn's.
+          RuntimeError: If the process stopped while being told.
         """
         with self._gate:
             if self._waiting is not None:
@@ -883,13 +886,15 @@ class PiSession(StreamSessionBase):
                 self._steer(text)
 
     def _steer(self, text: str) -> None:
-        if self._proc is None or self._proc.poll() is not None:
-            raise RuntimeError("no turn is running to be talked to")
         # Named by its own words: pi splices a steered message into the conversation as the
         # user saying it, and the words are what both ends have to go on.
         self.steering(text, ticket=text)
         try:
-            self._write_line(json.dumps({"type": "steer", "message": text}) + "\n")
+            # Only mid-turn, as any word put in (`_mid_turn`): once the reader has settled the
+            # turn, the word is refused here and is the next turn's instead.
+            self._write_line(
+                json.dumps({"type": "steer", "message": text}) + "\n", word=True
+            )
         except BaseException:
             self.unsteered(text)  # nothing is coming back for a word that never went in
             raise
@@ -967,9 +972,15 @@ class PiSession(StreamSessionBase):
         self._deferred = ""
         self._listed = False
 
-    def _write_line(self, line: str) -> None:
-        """Send a required line without counting another answer or hiding a broken pipe."""
+    def _write_line(self, line: str, *, word: bool = False) -> None:
+        """Send a required line without counting another answer or hiding a broken pipe.
+
+        A `word` put into the turn is refused between turns, as the base refuses one
+        (:meth:`_mid_turn`).
+        """
         with self._writing:
+            if word:
+                self._mid_turn()
             proc = self._proc
             if proc is None or proc.stdin is None:
                 raise RuntimeError("the agent is no longer listening")

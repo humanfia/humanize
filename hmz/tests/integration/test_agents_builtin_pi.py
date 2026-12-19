@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from hmz.coganchor import fence, nous
-from hmz.coganchor.agents import Failed, Moment, Verdict, driver
+from hmz.coganchor.agents import BetweenTurns, Failed, Moment, Verdict, driver
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
@@ -393,13 +393,14 @@ def test_a_steer_and_turn_settings_survive_a_retry_before_the_prompt(
     assert levels == ["high", "low"]
 
 
-def test_hooks_may_change_settings_and_cannot_steer_before_a_turn_starts(
+def test_hooks_may_change_settings_and_cannot_steer_outside_a_turn(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spawned, levels = thinking_rpc(monkeypatch)
     agent = _agent(effort="high")
     heard(agent)
     session = agent.new(tmp_path)
+    late: list[str] = []
 
     def on_submit(occasion: Occasion) -> Verdict | None:
         with pytest.raises(RuntimeError, match="no turn"):
@@ -411,6 +412,13 @@ def test_hooks_may_change_settings_and_cannot_steer_before_a_turn_starts(
         return None
 
     def on_stop(occasion: Occasion) -> Verdict | None:
+        # Its run settled, the turn not over: a steer now is refused, and pi is told nothing.
+        try:
+            session.interject("too late")
+        except BetweenTurns:
+            late.append("refused")
+        else:
+            late.append("written")
         if occasion.again == 0:
             session.effort = "high"
             return Verdict(refused=True, because="continue")
@@ -425,6 +433,8 @@ def test_hooks_may_change_settings_and_cannot_steer_before_a_turn_starts(
     _turn(session, "go")
     assert option(spawned[0].args, "--model") == "anthropic/other"
     assert levels == ["low", "high"]
+    assert late == ["refused", "refused"]
+    assert not [cmd for cmd in _told(spawned[-1].told) if cmd["type"] == "steer"]
 
 
 def test_a_fallback_fork_keeps_the_stand_ins_default(

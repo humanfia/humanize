@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor.agents import Hooks, Moment, StreamSessionBase
 from hmz.daemon.reach import Conversations
 from hmz.model.epics import Ran
 from hmz.places import config
@@ -34,6 +35,7 @@ from tests.homes import QUIET
 from tests.integration.doubles_tui import (
     MODEL,
     OWN,
+    PATIENCE,
     PRINTED,
     RUNS,
     SIZE,
@@ -62,6 +64,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from textual.pilot import Pilot
+
+    from hmz.coganchor.agents import Occasion, Verdict
 
 #: Every epic here is held by a daemon of the test's own, in this process.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
@@ -833,12 +837,54 @@ async def test_a_line_another_frontend_says_in_a_chat_is_drawn_in_it(
         finally:
             link.close()
         assert drawn.index("❯ from elsewhere") < drawn.index("heard from elsewhere")
-        # Its turn over, and not only its answer drawn: a line typed before that is said to the
-        # turn still going, which may end without it (`ended its turn without acknowledging`).
-        await until(
-            pilot, lambda: screen(app).count("✻ Worked for") == 2, "its turn to end"
-        )
         # And one typed here is drawn once, as it was typed.
         await typed(pilot, "two")
         drawn = await shows(pilot, "heard two", "◉ Done")
     assert drawn.count("❯ two") == 1
+
+
+async def test_a_line_typed_as_a_turn_ends_is_the_next_turn(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The turn of `one` is held at its `Stop` -- its answer read, the turn not over -- until
+    # the next line has been put to it: where a line typed as the agent finishes lands, which
+    # a loaded machine holds open for seconds.
+    stopping, put = threading.Event(), threading.Event()
+    lines: list[str] = []
+    held: list[bool] = []
+    fire, interject = Hooks.fire, StreamSessionBase.interject
+
+    def fires(hooks: Hooks, occasion: Occasion) -> Verdict:
+        if occasion.moment is Moment.STOP and occasion.said == "heard one":
+            stopping.set()
+            held.append(put.wait(PATIENCE))
+        return fire(hooks, occasion)
+
+    def interjects(session: StreamSessionBase, text: str) -> None:
+        lines.append(text)
+        try:
+            interject(session, text)
+        finally:
+            put.set()
+
+    monkeypatch.setattr(Hooks, "fire", fires)
+    monkeypatch.setattr(StreamSessionBase, "interject", interjects)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "one")
+        await until(pilot, stopping.is_set, "the turn of one to stop")
+        await typed(pilot, "two")
+        await shows(pilot, "heard two")
+        # Put to the turn held, which took nothing: it is the next turn.
+        assert (held, lines) == ([True], ["two"])
+        await until(pilot, lambda: screen(app).count("✻ Worked for") == 2, "its end")
+        await typed(pilot, "three")
+        drawn = await shows(pilot, "heard three")
+    # And the turn after is answered as itself.
+    assert "without acknowledging" not in drawn
+    assert drawn.count("❯ two") == 1
+    assert (
+        drawn.index("heard two") < drawn.index("❯ three") < drawn.index("heard three")
+    )
+    assert heard(workspace) == ["one", "two", "three"]
