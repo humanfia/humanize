@@ -111,7 +111,7 @@ hmz aside ask "And after that?" --aside 3f9c2a1b --epic 20261117T100000.000Z-ab1
 
 `list` and `show` take the same `--epic` or `--chat` as the question; without them, they are about the epic in view in the folder.
 
-These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz aside](../reference/cli.md#hmz-aside).
+These are the same asides the app shows, so one opened here appears in the app's **Side questions** pane. Add `--json` to any command for one JSON document. See [hmz aside](../reference/cli.md#hmz-chat).
 
 ## What the copy knows and can do
 

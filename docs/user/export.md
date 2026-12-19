@@ -130,7 +130,7 @@ $ hmz epic import ~/epics/20261012T091500.123Z-1a2b3c.hmzepic
 | `hmz epic import FILE` | Sends the file to the daemon and imports it. Prints `Imported <name>`, and why it cannot be resumed here if it cannot. |
 | `--there` | `FILE` is an absolute path on the daemon's machine; the daemon reads it there. |
 
-Importing an epic that is already there exits 1. See [The hmz command](../reference/cli.md#hmz-epic).
+Importing an epic that is already there exits 1. See [The hmz command](../reference/cli.md#hmz-run).
 
 ## From Python
 

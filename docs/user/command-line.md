@@ -147,7 +147,7 @@ Each command reaches the epic of the current directory. Pass `-w DIR` for anothe
 | Let go every app, terminal and command following a host, leaving its epic running | `hmz host detach` |
 | Close the host from one of its own frontends | `hmz epic quit` |
 
-Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](../reference/cli.md#hmz-epic).
+Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](../reference/cli.md#hmz-run).
 
 ## Stop a run with a signal
 

@@ -60,7 +60,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 
 ## Messages of an attached epic
 
-An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-epic). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 
