@@ -55,7 +55,6 @@ import base64
 import json
 import os
 import re
-import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -71,19 +70,20 @@ from hmz.harnessdrivers.engine import (
     Event,
     Failed,
     Moment,
-    Unfenced,
     Unrecoverable,
     Unserved,
     Usage,
+    copied,
     merged,
     merger,
     models,
     strict,
+    unlinked,
 )
 from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from hmz.harnessdrivers.engine import Fence
@@ -276,12 +276,17 @@ def _folder(ident: str) -> str:
 
 
 def _subdirectories(at: Path) -> list[Path]:
-    """The directories directly in `at`, links to directories among them, by name."""
-    return sorted(one for one in at.iterdir() if one.is_dir())
+    """The directories directly in `at`, by name: each a directory there, never a link to one."""
+    return sorted(one for one in at.iterdir() if one.is_dir(follow_symlinks=False))
 
 
 @merger
-def _unlinked(home: Path, given: dict[str, Any]) -> tuple[str, ...]:
+def _unlinked(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> tuple[str, ...]:
     """Makes the runtime's state in a virtual home a directory of that home's own.
 
     MiniMax Code refuses to start on a data directory whose `v2` is a link, and to write a
@@ -295,47 +300,83 @@ def _unlinked(home: Path, given: dict[str, Any]) -> tuple[str, ...]:
     new or changed one, to where the link led -- the user's home, or where this agent's
     sessions are kept.
 
+    This runs outside the agent's fence, on state its CLI changes: so only where the agent may
+    read where the link leads, and what is copied in is reached and copied through no link, a
+    file of it only where the agent may read it (:func:`~hmz.harnessdrivers.engine.copied`);
+    the directory a day is listed only where it is one, never through a link, so a day, month
+    or year that is a link is left out; and the directory of databases, where nothing is there
+    yet, is made where the link leads only where the agent may write, through no link
+    (:func:`~hmz.harnessdrivers.engine.unlinked`).
+
     Args:
       home: The virtual home, built moments ago and not yet started in.
       given: `session`, the session the turn carries on, or None for one opening a new one.
+      readable: What the agent may read, judging a path where its links lead.
+      writable: What it may write, judged the same way.
 
     Returns:
       `v2`, whose files are still the user's, where it was a link; nothing otherwise.
+
+    Raises:
+      Unrecoverable: Where the agent may not read where the link leads or a directory to be
+        copied in, the directory of databases is not there and may not be made, or anything
+        could not be copied -- which is no home to start the CLI in, however often it is tried.
     """
     state = home / _STATE
     if not state.is_symlink():
         return ()
     theirs = state.resolve()
-    (theirs / _DATABASES).mkdir(parents=True, exist_ok=True)
-    state.unlink()
-    state.mkdir()
-    for entry in sorted(theirs.iterdir()):
-        if entry.name not in (_MIGRATED, _SESSIONS):
-            (state / entry.name).symlink_to(entry)
-    if (theirs / _MIGRATED).is_dir():
-        shutil.copytree(theirs / _MIGRATED, state / _MIGRATED, symlinks=True)
-        for lock in _LOCKS:
-            (state / _MIGRATED / lock).unlink(missing_ok=True)
-    kept = theirs / _SESSIONS
-    session = given.get("session")
-    carried = f"-{_folder(str(session))}" if session else None
-    if not kept.is_dir():
-        return (_STATE,)
-    for year in _subdirectories(kept):
-        for month in _subdirectories(year):
-            for day in _subdirectories(month):
-                into = state / _SESSIONS / year.name / month.name / day.name
-                into.mkdir(parents=True)
-                for one in sorted(day.iterdir()):
-                    if carried is not None and one.name.endswith(carried):
-                        shutil.copytree(one, into / one.name, symlinks=True)
-                    else:
-                        (into / one.name).symlink_to(one)
+    try:
+        if not readable(str(theirs)):
+            raise PermissionError(f"the agent may not read {theirs}")
+        databases = theirs / _DATABASES
+        if not databases.exists(follow_symlinks=False):
+            made = str(databases)
+            if not writable(made):
+                raise PermissionError(f"the agent may not make {made}")
+            os.close(unlinked(made, make=lambda at: at == made and writable(at)))
+        state.unlink()
+        state.mkdir()
+        for entry in sorted(theirs.iterdir()):
+            if entry.name not in (_MIGRATED, _SESSIONS):
+                (state / entry.name).symlink_to(entry)
+        if (theirs / _MIGRATED).is_dir():
+            copied(str((theirs / _MIGRATED).resolve()), state / _MIGRATED, readable)
+            for lock in _LOCKS:
+                (state / _MIGRATED / lock).unlink(missing_ok=True)
+        kept = theirs / _SESSIONS
+        session = given.get("session")
+        carried = f"-{_folder(str(session))}" if session else None
+        if not kept.is_dir(follow_symlinks=False):
+            return (_STATE,)
+        for year in _subdirectories(kept):
+            for month in _subdirectories(year):
+                for day in _subdirectories(month):
+                    into = state / _SESSIONS / year.name / month.name / day.name
+                    into.mkdir(parents=True)
+                    for one in sorted(day.iterdir()):
+                        if carried is not None and one.name.endswith(carried):
+                            copied(str(one.resolve()), into / one.name, readable)
+                        else:
+                            (into / one.name).symlink_to(one)
+    except OSError as refused:
+        # Before anything was started, and the same however often it is tried: never a CLI
+        # that is not installed, as a spawn that raised would be taken for.
+        said = (
+            f"{_COMMAND}: the state its home links to cannot be taken in as the agent may "
+            f"read and write it ({refused})"
+        )
+        raise Unrecoverable(1, [_COMMAND], "", said) from refused
     return (_STATE,)
 
 
 @merger
-def _plugged(home: Path, given: dict[str, Any]) -> None:
+def _plugged(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Merges the flow's callbacks into a virtual home's copy of the user's `mcp.json`.
 
     The server wins for its own name and nothing of the user's is dropped: their servers stay
@@ -348,6 +389,8 @@ def _plugged(home: Path, given: dict[str, Any]) -> None:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       given: `servers`, the entries :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         makes.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the user's file is there and is not a JSON object whose
@@ -355,6 +398,7 @@ def _plugged(home: Path, given: dict[str, Any]) -> None:
         none of the servers in it, and a turn run without the tools a flow offered is a
         flow that does not do what it says.
     """
+    del readable, writable
     at = home / _SERVERS
     try:
         raw: object = json.loads(at.read_text(encoding="utf-8"))
@@ -402,7 +446,12 @@ _Settings.add_constructor("tag:yaml.org,2002:map", _mapping)
 
 
 @merger
-def _forgotten(home: Path, given: object) -> None:
+def _forgotten(
+    home: Path,
+    given: object,
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Says its memory off in a virtual home's copy of the user's `config.yaml`.
 
     Over what their file says of memory rather than in place of it: only :data:`_FORGETTING`'s
@@ -413,12 +462,14 @@ def _forgotten(home: Path, given: object) -> None:
     Args:
       home: The virtual home, whose copy is not there for a user with no file of their own.
       given: Nothing.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the user's file is there and is not a YAML mapping, whose memory a
         copy could not say off -- refused rather than written over.
     """
-    del given
+    del given, readable, writable
     at = home / _SETTINGS
     try:
         loaded: object = yaml.load(at.read_text(encoding="utf-8"), Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
@@ -772,26 +823,26 @@ class MiniMaxCodeAgent(AgentBase):
         super()._serves(config)
         taken(config.model, config.effort, config.provider)
 
-    def _fences(self, config: AgentConfig) -> None:
-        """Refuses a fence as the base class does, and every one that cuts the network.
+    def refuses(self, fence: Fence) -> str:
+        """Every fence that cuts the network, wherever MiniMax Code would run.
 
         Asked of the fence as it was written, because the hosts a cut network still lets
         through are where its web search runs: see the module.
 
         Args:
-          config: What the agent is to run at.
+          fence: The fence this agent would be held to.
 
-        Raises:
-          Unfenced: If the base class refuses it, or if it cuts the network.
+        Returns:
+          Why, where the fence cuts the network; "" otherwise.
         """
-        super()._fences(config)
-        if config.fence is not None and not config.fence.online:
-            raise Unfenced(
-                f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
-                "runs on MiniMax's own service, through the same hosts as its model, where "
-                "nothing here can take it away; grant it network=True to use "
-                f"{_COMMAND}"
-            )
+        if fence.online:
+            return ""
+        return (
+            f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
+            "runs on MiniMax's own service, through the same hosts as its model, where "
+            "nothing here can take it away; grant it network=True to use "
+            f"{_COMMAND}"
+        )
 
     def _locks(self) -> Path:
         """Where a fenced turn takes the lock beside its home instead, which its fence writes.

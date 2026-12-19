@@ -10,6 +10,7 @@ when its work is mirrored elsewhere.
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import Adoption, Listing, Mirroring
@@ -33,13 +34,34 @@ _LISTING = Listing(read=catalogue)
 #: watched alongside the database so `DEVIN_SESSION_STORE=files` invalidates the cache too).
 _ADOPTION = Adoption(stored=(DATABASE, listed), logs=(FILE_GLOB,))
 
-#: What of Devin CLI stays on this machine when its work is mirrored elsewhere.
+
+def _installed(program: str, shebang: tuple[str, ...]) -> list[str]:
+    """Where its installer keeps every version of Devin CLI, and the link to the one that runs.
+
+    Args:
+      program: The program started, which is in one of those versions; or "" for a Devin CLI
+        not installed here.
+      shebang: The command its `#!` line names.
+
+    Returns:
+      Both, under the data directory its home is, where its installer made them, or, asked
+      with no program, where it would.
+    """
+    del shebang
+    cli = PROFILE.directory() / "cli"
+    stores = (cli / "_versions", cli / "current")
+    return [str(one) for one in stores if not program or os.path.lexists(one)]
+
+
+#: What of Devin CLI stays on this machine when its work is mirrored elsewhere: its state, and
+#: the versions of the CLI itself among it.
 _MIRRORING = Mirroring(
     state_paths=(
         "~/.config/devin",
         "~/.local/share/devin",
         "~/.cache/devin",
-    )
+    ),
+    programs=_installed,
 )
 
 

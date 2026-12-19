@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sqlite3
 import urllib.parse
 from types import SimpleNamespace
@@ -76,6 +77,20 @@ def clis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Backends:
     stood = Backends(tmp_path / "homes")
     monkeypatch.setattr(adopting, "backends", stood)
     return stood
+
+
+@pytest.fixture(autouse=True)
+def _brought(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A file of a session copied into a chat as coganchor's copy would: tested in its own."""
+
+    def brought(
+        source: Path, into: Path, readable: object, writable: object, **_: object
+    ) -> None:
+        del readable, writable
+        into.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, into)
+
+    monkeypatch.setattr("hmz.coganchor.beneath.brought", brought)
 
 
 @pytest.fixture
@@ -333,6 +348,32 @@ def test_the_files_of_a_session_are_those_its_cli_keeps_that_name_it(
     ]
 
 
+def test_a_link_named_for_a_session_is_no_file_of_it(
+    clis: Backends, workspace: Path
+) -> None:
+    """A link named for a session, wherever it leads, is no file of it.
+
+    Not among its files; and a session whose log is such a link is not continued at all,
+    whatever else of it is there.
+    """
+    log = _claude(clis, workspace, "c-1", "one")
+    project = log.parent
+    secret = workspace / "secret"
+    secret.write_text("not the agent's\n")
+    (project / "c-1.key").symlink_to(secret)
+    (one,) = adopting.listed(workspace)
+
+    assert sorted(adopting.files(one)) == [f"projects/{project.name}/c-1.jsonl"]
+
+    kept = workspace / "kept.jsonl"
+    log.rename(kept)
+    log.symlink_to(kept)
+    _written(clis.homes / "claude" / "file-history" / "c-1" / "a@v1", [{}])
+    with pytest.raises(ValueError, match="reached through no link"):
+        adopting.adopt(one, workspace)
+    assert not (data() / "chats").exists()
+
+
 def test_adopting_copies_a_session_into_a_chat_that_rests_and_leaves_it_as_it_was(
     clis: Backends, workspace: Path
 ) -> None:
@@ -400,6 +441,10 @@ def test_a_session_that_says_no_line_is_titled_by_its_id(
 def test_adopting_is_refused_where_a_copy_could_not_be_carried_on(
     clis: Backends, workspace: Path
 ) -> None:
+    # Whose directory in the CLI's projects holds the id of a session that is gone, as a
+    # temporary directory's random name may: another's file is not that session's.
+    workspace /= "abc-0def"
+    workspace.mkdir()
     _written(
         clis.homes / "qwen" / "projects" / _plain(workspace) / "chats" / "q-1.jsonl",
         [

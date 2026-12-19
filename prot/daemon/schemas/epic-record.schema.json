@@ -12,6 +12,7 @@
   "allOf": [
     {"if": {"properties": {"event": {"const": "began"}}}, "then": {"$ref": "#/$defs/began"}},
     {"if": {"properties": {"event": {"const": "opened"}}}, "then": {"$ref": "#/$defs/opened"}},
+    {"if": {"properties": {"event": {"const": "held"}}}, "then": {"$ref": "#/$defs/held"}},
     {"if": {"properties": {"event": {"const": "called"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "returned"}}}, "then": {"$ref": "#/$defs/called"}},
     {"if": {"properties": {"event": {"const": "usage"}}}, "then": {"$ref": "#/$defs/usage"}},
@@ -40,7 +41,7 @@
         "spent_before": {"type": ["number", "null"], "minimum": 0, "description": "In an epic that resumes another: what the epics it goes on from spent, in US dollars, as their records counted it when this one began; null where that could not be counted."},
         "spent_before_accounted": {"type": "number", "minimum": 0, "description": "In an epic that resumes another, beside a spent_before that is null: what the epics it goes on from spent, in US dollars, where some of that was accounted rather than exact (see usage accounted_cost), which strict cost caps that take only what is exact do not hold; a reader knowing nothing of it reads the null, a line it cannot count. Absent where spent_before is exact or could not be counted, and from every epic written before cost_accounting 3. Beside a spent_before that is not null, or with none, it is a line that cannot be counted."},
         "held": {"type": "object", "required": ["ino"], "properties": {"ino": {"type": "integer", "minimum": 0}, "handle": {"type": "string"}}, "description": "Which file the epic's `.held` is, as its run held it when the epic began: ino, its inode number, and handle, `<type>:<hex>`, the handle the file system gives it where the platform gives one (Linux's name_to_handle_at). A `.held` that is free and is not that file -- a copy of the epic made while it ran, put where the epic was -- says nothing of whether the run goes, as no `.held` says nothing; nor does one whose handle cannot be told where held names one. A held that says neither is a record that cannot be read for whether its run goes. Absent where the run could not hold its lock, and in the record of a called flow."},
-        "cost_accounting": {"type": "integer", "minimum": 1, "description": "The rule what the epic spent is written under, a number raised whenever the rule comes to count more: under 3, every cost its usage and spending say is all the epic had spent, every token of it priced as itself at the service tier that served it and no web search among it (see usage), exactly, or said apart as accounted_cost where some of it was counted from the backend's own per-response records, and so is spent_before, which the epics it goes on from said under the same rule, said apart the same way (spent_before_accounted); 2 was the rule before accounted costs were kept, 1 before service tiers and web searches were counted. Absent from an epic that resumes one whose line was not all written under the rule in force, and from every epic written before any: what such a line spent is counted as its records say, but a cost there may leave out what could not be priced, or price it short. Only the rule in force certifies a line."},
+        "cost_accounting": {"type": "integer", "minimum": 1, "description": "The rule what the epic spent is written under, a number raised whenever the rule comes to count more: under 4, every cost its usage and spending say is all the epic had spent, every token of it priced as itself at the service tier that served it and no web search among it (see usage), exactly, or said apart as accounted_cost where some of it was counted from the backend's own per-response records, and so is spent_before, which the epics it goes on from said under the same rule, said apart the same way (spent_before_accounted); 3 was the rule before a Claude Code turn was exact only on a subscription that includes its use, with US-only inference and the clouds' regional premiums priced, 2 before accounted costs were kept, 1 before service tiers and web searches were counted. Absent from an epic that resumes one whose line was not all written under the rule in force, and from every epic written before any: what such a line spent is counted as its records say, but a cost there may leave out what could not be priced, or price it short. Only the rule in force certifies a line."},
         "agents": {
           "type": "array",
           "items": {
@@ -87,7 +88,38 @@
         "name": {"type": "string", "description": "<agent>-<backend>@<provider>-<session>."},
         "where": {"type": "string", "description": "The directory that holds the session's files: relative to the epic's directory, or absolute."},
         "parent": {"type": "string", "description": "The session this one was forked from, for a fork."},
-        "harness": {"type": "string", "description": "Where the harness ran, where the env is on another machine."}
+        "harness": {"type": "string", "description": "Where the harness ran, where the env is on another machine."},
+        "holder": {"$ref": "#/$defs/holder", "description": "What held the session to its permission as its id was stated. Absent where that is not known, and in records written before it was said."}
+      }
+    },
+    "held": {
+      "description": "What holds a session to its permission changed after its opened: a later turn ran on a process held otherwise, or a supervised session's commands were fenced by a backend not yet said. A session's holder is that of its last held, else its opened's.",
+      "required": ["at", "name", "holder"],
+      "properties": {
+        "name": {"type": "string", "description": "The session's name, as its opened gives it."},
+        "holder": {"$ref": "#/$defs/holder"}
+      }
+    },
+    "holder": {
+      "description": "What held a session to its permission, as coganchor said the fence went up.",
+      "type": "object",
+      "required": ["kind", "limitations"],
+      "properties": {
+        "kind": {"enum": ["none", "native", "fence", "supervised"], "description": "none: the permission held nothing, or the fence drawn where its CLI ran held nothing; native: the CLI's own sandbox held all of it, or its turns run nothing a fence could hold; fence: a fence around the CLI where it ran, here or on the machine it ran on; supervised: the CLI here, walled in here, and the commands it ran on another machine fenced there."},
+        "backend": {"type": "string", "description": "What put the fence up around the CLI, or walled in a supervised CLI here: landlock, bwrap or seatbelt. Absent where that was not said."},
+        "there": {"type": "array", "items": {"type": "string"}, "description": "Of a supervised session: what fenced each command it ran on the other machine, each once, in the order first said; open where that machine's drawing of the fence held nothing. For sessions that share one server (Codex's app server, Kimi's daemon), what fenced the commands of that server's turns."},
+        "limitations": {
+          "type": "array",
+          "description": "What the holder leaves within the agent's reach, on each machine it holds it on.",
+          "items": {
+            "type": "object",
+            "required": ["code", "where"],
+            "properties": {
+              "code": {"enum": ["local-endpoints", "host-network", "cli-sandbox"], "description": "local-endpoints: endpoints other processes on that machine serve stay reachable where the agent can reach them, short of what the backend keeps out; host-network: the agent shares that machine's network, so what listens on its loopback stays reachable; cli-sandbox: the CLI's own sandbox holds the commands it runs, not the CLI, what it starts besides, or what anything reads."},
+              "where": {"enum": ["here", "there"], "description": "here: this machine; there: the machine the work is on."}
+            }
+          }
+        }
       }
     },
     "called": {

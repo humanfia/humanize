@@ -7,6 +7,7 @@ a daemon: L0 carries bytes and knows nothing of what they say.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import socket
 import sys
@@ -76,13 +77,33 @@ def unix_echo() -> Iterator[Path]:
     listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listening.bind(str(path))
     listening.listen()
-    threading.Thread(
-        target=echoes, args=(lambda: listening.accept()[0],), daemon=True
-    ).start()
+    listening.settimeout(0.1)
+    stopped = threading.Event()
+
+    def accept() -> socket.socket:
+        # Asked again every tenth of a second, whether to go on: neither closing nor shutting
+        # down a listening socket wakes an accept that waits, on every system.
+        while not stopped.is_set():
+            with contextlib.suppress(TimeoutError):
+                return listening.accept()[0]
+        raise OSError("stopped")
+
+    accepting = threading.Thread(target=echoes, args=(accept,), daemon=True)
+    accepting.start()
     yield path
+    stopped.set()
+    accepting.join(timeout=5)
     listening.close()
     path.unlink(missing_ok=True)
-    where.rmdir()
+    try:
+        where.rmdir()
+    except OSError as why:
+        # On NFS a file removed while something still has it open stays, as `.nfs*`, until it
+        # is closed: that is not a leftover of the test, whatever else is.
+        if why.errno != errno.ENOTEMPTY or any(
+            not one.name.startswith(".nfs") for one in where.iterdir()
+        ):
+            raise
 
 
 def test_a_unix_route_names_a_socket_by_its_path(unix_echo: Path) -> None:

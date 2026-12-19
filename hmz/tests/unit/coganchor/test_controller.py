@@ -342,6 +342,21 @@ def test_a_launch_the_controller_refuses_fails_to_start_as_a_command_does(
     assert isinstance(raised.value.__cause__, RpcError)
 
 
+def test_a_run_the_controller_refuses_fails_to_start_as_a_command_does(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.launch import Launch, run
+
+    def refused(peer: FakePeer, _: dict[str, Any]) -> RpcError:
+        return RpcError(-32603, "the controller failed")
+
+    held, _ = opened(procs_run=refused)
+    monkeypatch.setattr(controller, "shared", lambda: held)
+    with pytest.raises(OSError, match="the controller failed") as raised:
+        run(Launch(["claude", "--version"], cred={"map": []}), capture_output=True)
+    assert isinstance(raised.value.__cause__, RpcError)
+
+
 def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
     held, dial = opened(turns_start=started)
     turn = held.start_turn({}, ["a"], encoding="utf-8", errors="replace")
@@ -360,7 +375,9 @@ def test_a_turn_in_text_sends_its_lines_and_its_end() -> None:
 
 def test_what_arrives_before_the_turn_is_taken_is_kept() -> None:
     def early(peer: FakePeer, _: dict[str, Any]) -> dict[str, Any]:
+        peer.tell("turns.fenced", sub="s1", backend="bwrap", command=False)
         peer.tell("turns.output", sub="s1", stream=1, data=b64(b"first"))
+        peer.tell("turns.fenced", sub="s1", backend="open", command=True)
         peer.tell("turns.exited", sub="s1", signal=int(signal.SIGTERM))
         return {"turn": "t1", "sub": "s1"}
 
@@ -369,6 +386,7 @@ def test_what_arrives_before_the_turn_is_taken_is_kept() -> None:
     assert turn.wait(timeout=5) == -signal.SIGTERM
     assert turn.stdout is not None
     assert turn.stdout.read() == b"first"
+    assert turn.fenced == (("bwrap", False), ("open", True))
 
 
 def test_signals_go_to_a_running_turn_only() -> None:

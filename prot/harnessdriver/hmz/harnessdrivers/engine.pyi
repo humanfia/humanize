@@ -32,7 +32,13 @@ names, and what each is for, are:
   closed with every property required, as a strict structured output takes it).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
   `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, and `fetched` (one file of the
-  machine an anchor reaches, as that machine has it, or None where nothing is there).
+  machine an anchor reaches, as that machine has it, or None where nothing is there). A
+  merger is called with the home, what `merged` was given, and the agent's `readable` and
+  `writable` judges, and copies the user's files only through `copied` (a directory copied
+  for an agent through no link, of it what a judge lets the agent read), and makes a
+  directory among them only through `unlinked` (a directory reached from `/` through no
+  link, one missing on the way made where a judge lets it). `open_everywhere` says whether a
+  fence holds nothing on any machine it is drawn on, rather than on this one alone.
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -40,6 +46,12 @@ names, and what each is for, are:
 - A trace's sessions, what `CanReadTraces.collect` answers: `Session`, `Action`, `label`,
   `mapping`, `records`, `summarize`, `text_of`, `title_of`, `truncate`, `wanted`; and `wire`,
   a module reading protobuf by field number, for a log kept with no schema to read it against.
+  A CLI's home is one an agent's fence may write, so its files are read through no link:
+  `records` (a JSON Lines log read as its records; none for a file it cannot open or read as
+  a regular file reached from `/` through no link, gone or unreadable as much as a link),
+  `opened` (such a file opened to be read, a descriptor the caller closes; `OSError` where it
+  is none) and `reached` (whether a path is one as it is asked, for what is opened by its
+  name, such as a database, which then opens whatever stands there).
 - Whole modules: `backends`, `litellm_params` (a litellm account as litellm's own model string
   and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `providers`,
   `settings`.
@@ -101,7 +113,14 @@ rather than from every token reported at the model that served it, calls `Attemp
 what the records cannot see is a residual it states, never a bound. Either is for good, and an
 attempt's counting only ever falls (`Attempt.counting`); its charge is told it -- a `Charge`
 takes the `Counting` beside what was charged -- and a strict finite cap takes an accounted
-charge only under strict cost caps that take what is accounted, and one not known never. The
+charge only under strict cost caps that take what is accounted, and one not known never. A
+driver that verified, for the session an attempt is taken in, that its backend serves it under
+a subscription sign-in whose plan includes its use -- a ChatGPT plan, or a claude.ai plan
+that includes Claude Code's use -- rather than billing it per use, calls
+`Attempt.subscribed()`, for good and never from the way an account was made alone: all the
+attempt is charged is then API-equivalent
+(`hmz.flows.Usage.api_equivalent`), its use priced at list rates, no less exact or accounted
+for that (metered until then; a `Charge` takes that after the `Counting`). The
 engine leaves an attempt not known for a try left -- failed, cut off, or its reader gone --
 while some of what was reported of it is settled by no end, what an end said was still going on
 included.
@@ -132,9 +151,10 @@ it is exact, and for all it cost where what is accounted counts too
 `SessionBase.strictly_capped` says whether the turn about to be taken is held to a finite cost
 limit under strict cost caps, as whatever drives the flow sets it before each turn or goal, and
 the engine tells a stand-in taking that turn. A driver that finds, before it sends anything,
-that it cannot count the turn as the run's strictness takes calls `Attempt.inexact()` and,
-where the turn is so capped, raises `Unrecoverable` rather than send what would only be
-stopped once it had begun to spend; a turn no such limit holds goes on, not known.
+that it cannot count the turn as the run's strictness takes raises `Unrecoverable`, where the
+turn is so capped, rather than send what would only be stopped once it had begun to spend, and
+tells the attempt nothing, since it spent nothing; a turn no such limit holds goes on, its
+attempt told `Attempt.inexact()`, not known.
 """
 
 from typing import Any
@@ -209,6 +229,7 @@ __all__ = [
     "answers",
     "arriving",
     "backends",
+    "copied",
     "elsewhere",
     "ended",
     "fetched",
@@ -223,11 +244,14 @@ __all__ = [
     "models",
     "named",
     "natives",
+    "open_everywhere",
+    "opened",
     "popen",
     "prices",
     "program",
     "programs",
     "providers",
+    "reached",
     "records",
     "run",
     "rungs",
@@ -245,6 +269,7 @@ __all__ = [
     "text_of",
     "title_of",
     "truncate",
+    "unlinked",
     "wanted",
     "wire",
 ]

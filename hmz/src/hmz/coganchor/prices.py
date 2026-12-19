@@ -13,8 +13,9 @@ faster is priced as itself or not at all, never at the standard rate and called 
 it. So what the providers publish of their tiers is written down here (:data:`_SERVED`), with
 where it was read and when; a tier or a model it does not name leaves a request served there
 counted at no money, and not known. And what a request costs where it was served from a place
-its provider charges more for -- OpenAI's data-residency hosts (:data:`_PLACED`): a multiple of
-everything the request comes to.
+its provider charges more for -- OpenAI's data-residency hosts, Anthropic's US-only inference,
+and the clouds' regional and data-zone endpoints (:data:`_PLACED`): a multiple of everything
+the request comes to.
 
 Two rules hold this whole module up. **Nothing here may cost a prompt its responsiveness**:
 `price` and `cost` read what was already kept and never reach for the network, and fetching
@@ -62,6 +63,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
 __all__ = [
+    "ANTHROPIC_US",
+    "CLOUD_REGIONAL",
+    "FOUNDRY_ZONE",
     "OPENAI_RESIDENCY",
     "SOURCE",
     "Listing",
@@ -236,6 +240,24 @@ class Placed:
 #: the place (:func:`tiered`, `place`), as each provider publishes it where and when its
 #: comment says.
 OPENAI_RESIDENCY = "openai-residency"
+ANTHROPIC_US = "anthropic-us"
+CLOUD_REGIONAL = "cloud-regional"
+FOUNDRY_ZONE = "foundry-us-zone"
+#: The Claude models released before 4.5, and before 4.6: those the clouds' regional premium,
+#: and US-only inference and Foundry's US Data Zone, do not hold for.
+_BEFORE_45 = frozenset(
+    {
+        "claude-opus-4-1",
+        "claude-opus-4",
+        "claude-sonnet-4",
+        "claude-3-7-sonnet",
+        "claude-3-5-sonnet",
+        "claude-3-5-haiku",
+        "claude-3-opus",
+        "claude-3-haiku",
+    }
+)
+_BEFORE_46 = _BEFORE_45 | {"claude-opus-4-5", "claude-sonnet-4-5", "claude-haiku-4-5"}
 _PLACED: Mapping[str, Placed] = MappingProxyType(
     {
         # OpenAI, "Data residency", developers.openai.com/api/docs/guides/data-residency, read
@@ -243,6 +265,24 @@ _PLACED: Mapping[str, Placed] = MappingProxyType(
         # or after March 5, 2026", a request reaching one by its host -- a regional prefix
         # before api.openai.com (:func:`placed`). No model is known here to be older.
         OPENAI_RESIDENCY: Placed(1.1, frozenset()),
+        # Anthropic, "Data residency", platform.claude.com/docs/en/build-with-claude/
+        # data-residency, and "Pricing", read 2026-12-17: a request that asks `inference_geo:
+        # "us"` costs 1.1x "across all token pricing categories (input tokens, output tokens,
+        # cache writes, and cache reads)", on top of fast mode, on Claude 4.6 and later models;
+        # an earlier model refuses the parameter, so is never served so. A web search is no
+        # token category, and is not marked (:func:`tiered` marks the kinds alone). Taken too
+        # where what a session asks cannot be read: over rather than under.
+        ANTHROPIC_US: Placed(1.1, _BEFORE_46),
+        # Anthropic, "Pricing", platform.claude.com/docs/en/about-claude/pricing, read
+        # 2026-12-17: on Amazon Bedrock and Google Vertex AI "regional and multi-region
+        # endpoints include a 10 percent premium over global endpoints", starting with the 4.5
+        # families. What a session's cloud is served from is not read here, so a cloud that
+        # prices itself is taken at that premium whichever endpoint served it: over rather
+        # than under, the cloud's own price list its residual.
+        CLOUD_REGIONAL: Placed(1.1, _BEFORE_45),
+        # The same page and "Data residency": Microsoft Foundry's US Data Zone deployments
+        # cost 1.1x, as US-only inference does, on Claude 4.6 and later models.
+        FOUNDRY_ZONE: Placed(1.1, _BEFORE_46),
     }
 )
 
@@ -457,7 +497,8 @@ class Listing:
           tier: The service tier it was served at, as its provider names it -- `fast` -- or ""
             for the standard one.
           place: Where it was served from, as :data:`_PLACED` names a place its provider
-            charges more for -- :data:`OPENAI_RESIDENCY` -- or "" for anywhere else.
+            charges more for -- :data:`OPENAI_RESIDENCY`, :data:`ANTHROPIC_US`,
+            :data:`CLOUD_REGIONAL`, :data:`FOUNDRY_ZONE` -- or "" for anywhere else.
 
         Returns:
           Its tokens by kind, each under `<kind>><line>` for every line its prompt is past,
@@ -882,7 +923,10 @@ def _place_multiple(listed: Price, place: str) -> float | None:
     said = _PLACED.get(place)
     if said is None:
         return None
-    if any(_squash(model) == _squash(listed.model) for model in said.before):
+    # Against every spelling the list's own name for it comes in -- a dated one among them, as
+    # a list may give a model -- so that a release before the rule is one however listed.
+    spellings = set(_keys(listed.model))
+    if any(_squash(model) in spellings for model in said.before):
         return 1.0
     return said.multiple
 

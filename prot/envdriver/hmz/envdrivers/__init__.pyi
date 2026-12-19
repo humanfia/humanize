@@ -13,10 +13,11 @@ processes that opens environments of it -- the daemon, a flow runner -- the firs
 process asks something of it: the package's root and the site its `dependencies` are
 installed into go last on the module path, after hmz's own, and a driver whose top-level
 module is already imported from elsewhere is refused (`EnvUnavailable`). One instance is
-made per process, and every method of it is called on one event loop there, on a thread of
-its own: concurrently, and never from another loop. What it raises of `EnvError` and
-`ResourceUnmet` reaches the caller as it is; anything else as an `EnvError` saying what it
-was. A driver has no process of its own: what it prints is that process's output.
+made per process, and every method of it but `CanDeclareUnfenced.unfenced` is called on one
+event loop there, on a thread of its own: concurrently, and never from another loop. What it
+raises of `EnvError` and `ResourceUnmet` reaches the caller as it is; anything else as an
+`EnvError` saying what it was. A driver has no process of its own: what it prints is that
+process's output.
 
 What crosses between hmz and the driver -- every argument and result of the methods
 below but `OpenRequest.progress` and the streams of `CanExec.exec` -- is a pydantic model,
@@ -55,6 +56,7 @@ from hmz.flows import (
 __all__ = [
     "NEEDS",
     "CanAddress",
+    "CanDeclareUnfenced",
     "CanDiscover",
     "CanExec",
     "CanSweep",
@@ -210,7 +212,8 @@ class EnvDriver[C: Config](Protocol):
     hmz may call any method concurrently with any other for different names. Cancelling a
     call is how hmz gives up on it; a cancelled `open` must leave nothing running that
     `close` of the same name or `sweep` would not find. An exception other than those
-    named is reported to the flow as `EnvError` with its message.
+    named is reported to the flow as `EnvError` with its message -- but one from
+    `CanDeclareUnfenced.unfenced`, which is read as None.
     """
 
     config: type[C]
@@ -273,6 +276,36 @@ class CanAddress[C: Config](Protocol):
 
         Raises:
             EnvUnavailable: `address` is not one of this driver.
+        """
+
+@runtime_checkable
+class CanDeclareUnfenced[C: Config](Protocol):
+    """A driver that may also say, of a runtime, that its machines cannot fence.
+
+    Asked of a runtime whose machines are not this one: before any of them is up, where the
+    runtime is written down, and as each session is placed on one -- for a machine named in
+    brackets only then, of the config `CanAddress.address` read it as. Humanize refuses an
+    agent held to a restricted permission on a runtime answering True: a chat before its
+    machine is brought up where that can be told then (a machine named in brackets, and a
+    workdir that may be `/`, are told as the chat is placed there); a session as it is placed
+    there, before that machine is asked anything (an epic's environments are brought up as
+    it starts, a pool's as it acquires); and an epic as it starts, where every place
+    elsewhere its role may work answers True and this machine cannot hold the agent either,
+    which a check predicts as `start`. The driver may be made in the daemon only to be
+    asked, so its making should be cheap; one whose `dependencies` are not installed yet is
+    not made to be asked, and declares nothing until they are.
+    """
+
+    def unfenced(self, config: C) -> bool | None:
+        """Whether no machine of the runtime can fence what an agent runs there.
+
+        True where none can; False where every one can; None where it is not known.
+
+        Pure: reads nothing but `config`, does no I/O, does not block, is not a coroutine,
+        and may be asked from any thread -- unlike every other member here, which hmz
+        awaits on the driver's loop. Answering True or False promises that no sandbox of the
+        runtime answers `local`: a driver whose sandboxes may answer `local` answers None.
+        An exception, or any other value, is read as None.
         """
 
 @runtime_checkable

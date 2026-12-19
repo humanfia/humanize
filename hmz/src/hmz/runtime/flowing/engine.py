@@ -65,7 +65,7 @@ from hmz.flows import (
     Usage,
 )
 from hmz.flows import engine as flows_engine
-from hmz.model.budget import Counting, Strictness
+from hmz.model.budget import Counting, Strictness, api_part
 
 from .declaring import (
     AgentRole,
@@ -1005,6 +1005,7 @@ class Call:
         "default",
         "depth",
         "ended",
+        "equivalent",
         "impl",
         "jid",
         "live",
@@ -1042,6 +1043,8 @@ class Call:
         self.since = time.monotonic()
         self.deadline = _INF if parent is None else parent.deadline
         self.cost = 0.0
+        #: What of `cost` was spent under a subscription sign-in: `Usage.api_equivalent`.
+        self.equivalent = 0.0
         self.peak = 0.0
         #: How well `cost` is all it and every call under it spent: `Usage.cost_complete`
         #: where exact, `Usage.cost_accounted` where accounted too; only ever lower.
@@ -1136,7 +1139,7 @@ class Call:
     def usage(self) -> Usage:
         with self.run.lock:
             cost, tokens, secs = self.cost, self.tokens, self.secs
-            counting = self.counting
+            counting, equivalent = self.counting, self.equivalent
         # A sum past what a float holds is no sum of dollars, however it was priced.
         finite = math.isfinite(cost)
         return Usage.model_construct(
@@ -1145,6 +1148,7 @@ class Call:
             output_tokens=tokens,
             cost_complete=counting is Counting.EXACT and finite,
             cost_accounted=counting >= Counting.ACCOUNTED and finite,
+            api_equivalent=api_part(equivalent, cost),
         )
 
     # --------------------------------------------------------------- what views ask

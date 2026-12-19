@@ -37,7 +37,7 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.model.budget import Counting
+from hmz.model.budget import Billing, Counting
 from hmz.model.chat import resolve
 from tests.homes import setting
 from tests.integration.doubles_agents import Standins, kinds, standins
@@ -80,6 +80,7 @@ if "--resume" in flags and "--fork-session" not in flags and (beside / "strict")
 if not ((beside / "mute").exists() and (beside / "drops").exists()
         and int((beside / "drops").read_text())):
     out({"type": "system", "subtype": "init", "session_id": session, "model": model,
+         "served_by_anthropic": True, "apiKeySource": "none",
          "permissionMode": flags.get("--permission-mode", "default"),
          "slash_commands": ["compact", "config", "clear", "tidy"], "skills": ["tidy"]})
 
@@ -496,12 +497,16 @@ class _Bills:
         self._attempts: list[tuple[Mapping[str, Usage], bool]] = []
         session.bills(self._opened)
 
-    def _opened(self, agent: object) -> Callable[[Mapping[str, Usage], Counting], None]:
+    def _opened(
+        self, agent: object
+    ) -> Callable[[Mapping[str, Usage], Counting, Billing], None]:
         del agent
         self._attempts.append(({}, True))
         at = len(self._attempts) - 1
 
-        def bill(told: Mapping[str, Usage], counting: Counting) -> None:
+        def bill(
+            told: Mapping[str, Usage], counting: Counting, _billing: Billing
+        ) -> None:
             self._attempts[at] = (told, counting is Counting.EXACT)
 
         return bill
@@ -559,7 +564,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(claude: Standins) -> None:
 def test_every_model_a_turn_ran_is_charged_what_it_spent(claude: Standins) -> None:
     session = ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _counting: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting, _billing: told.append(charged))
 
     assert session("fleet") == "found"
 
@@ -1718,7 +1723,10 @@ def test_an_opening_turn_cut_off_as_its_retry_comes_up_lands_in_its_conversation
     _dropping(claude, 1)
     (claude.bin / "slow").write_text("")
     session = agent.new()
-    session.budget = Budget(seconds=2, when="immediately")
+    # The turn's first try must end, and the resume start, within it: the time that takes is a
+    # loaded host's to decide, so it is far more than they need (a resume that takes its
+    # time is held for 30 s, and the budget is what ends the wait for it).
+    session.budget = Budget(seconds=10, when="immediately")
 
     session("drop")
 
@@ -1929,7 +1937,7 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "managed"
     folder.mkdir()
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.claude.claude_agent.MANAGED", (folder,)
+        "hmz.harnessdrivers.builtin.claude.claude_settings.MANAGED", (folder,)
     )
     return folder / "managed-settings.json"
 

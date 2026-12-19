@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import signal
 import subprocess
 import sys
@@ -25,6 +24,7 @@ from jsonschema import Draft7Validator, Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
+import hmz.places
 from hmz import where
 from hmz.flows import (
     CostExceeded,
@@ -574,7 +574,7 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del project
-    unwritable = Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+    unwritable = hmz.places.machine_path()
     unwritable.mkdir(mode=0o700, exist_ok=True)
     unwritable.chmod(0o777)
     try:

@@ -291,10 +291,11 @@ class Run:
 
     @property
     def usage(self) -> Usage:
-        """What the epic has spent so far, `cost_complete` and `cost_accounted` among it.
+        """What the epic has spent so far, how well that is known and what is API-equivalent.
 
-        See `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
-        `cost_complete` says.
+        `cost_complete`, `cost_accounted` and `api_equivalent` among it. See
+        `hmz.flows.Usage`; from a daemon too old to say `cost_accounted`, it is as
+        `cost_complete` says, and from one too old to say `api_equivalent`, 0.
         """
 
     @property
@@ -357,6 +358,16 @@ class Run:
         `None` where no check answered: a `git+` flow, checked only as it starts, and a
         daemon too old to say. The start reads the setting again, which may have changed
         since.
+        """
+
+    @property
+    def holders(self) -> dict[str, tuple[Predicted, ...]] | None:
+        """What would hold each agent role's agent, as the daemon's check predicts it.
+
+        By role: every role a driver of Humanize's own fills, each route a turn of it can be
+        taken at, its own first. `None` where no check answered: a `git+` flow, checked only
+        as it starts. A check refused for a role nothing could hold raises `Refused` instead,
+        whose `data["holders"]` holds the same in the daemon's words (`flows.check`).
         """
 
     def unreadable(self) -> str:
@@ -1892,6 +1903,27 @@ class Checked:
     version: str
     short: tuple[str, ...]
     nodes: tuple[str, ...]
+
+@type_check_only
+@dataclass(frozen=True)
+class Predicted:
+    """What the daemon's check predicts would hold an agent at one route its turns can take.
+
+    `route` is `<nous> (via <role>[=<given>])`. `holder` is `"none"` (the permission holds
+    nothing wherever the role works), `"native"` (the agent taking the turn runs nothing a
+    fence could hold: a built-in harness whose turns work nowhere), `"refused"` (nothing could
+    hold it: the CLI refuses the permission wherever it runs; `why` says why, and is `""`
+    otherwise), or what the check cannot tell: `"placement"`, where the session may work on
+    another machine, which could change it (unless every runtime there says its machines
+    cannot fence, which leaves it to the daemon's machine: `"start"`), and `"start"`, where
+    the daemon's machine decides, which the check asks nothing. The start may refuse the role
+    already; what remains is found as the session is placed and opens, or as its route is
+    first used.
+    """
+
+    route: str
+    holder: str
+    why: str = ""
 
 @type_check_only
 @dataclass(frozen=True)

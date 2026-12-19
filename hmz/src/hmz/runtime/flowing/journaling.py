@@ -57,8 +57,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import pydantic_core
 
 from hmz.flows import FlowCancelled, FlowRuntimeError, StateNotSerializable
-from hmz.runtime.epic.lines import synced
-from hmz.runtime.epic.replay import LOST, VERSION, Past, replayable
+from hmz.runtime.epic import LOST, VERSION, Past, replayable, synced
 
 if TYPE_CHECKING:
     import asyncio

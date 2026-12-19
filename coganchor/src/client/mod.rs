@@ -45,6 +45,10 @@ pub enum Event {
     Chunk(Stream, Vec<u8>),
     /// The end of one of its streams.
     End(Stream),
+    /// What a command's fence was put up with on the target, said before anything of its
+    /// output: `landlock`, `bwrap` or `seatbelt`, or `open` where the fence drawn there holds
+    /// nothing. Never said of a command run with no fence.
+    Fenced(String),
     /// The exchange closed: `{exit_code}` or `{signal}` for a command, `{}` for a tunnel; or
     /// the error that ended it, an `EPIPE` when the connection is lost.
     Done(Result<Meta, RemoteError>),
@@ -577,6 +581,9 @@ async fn exec_events(
                     _ => Stream::Stdout,
                 };
                 let _ = events.send(Event::Chunk(stream, out.data));
+            }
+            Some(pb::exec_out::Msg::Fenced(said)) => {
+                let _ = events.send(Event::Fenced(said.backend));
             }
             Some(pb::exec_out::Msg::Exited(how)) => {
                 exited = Some(match how.how {

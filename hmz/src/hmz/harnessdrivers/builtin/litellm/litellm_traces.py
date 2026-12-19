@@ -9,6 +9,7 @@ message for each, saying what it answered, before the next answer of the turn.
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ from hmz.harnessdrivers.engine import (
     Action,
     Session,
     mapping,
+    opened,
     records,
     summarize,
     title_of,
@@ -81,7 +83,7 @@ def collect(
 def _header(path: pathlib.Path) -> dict[str, Any]:
     """Reads a conversation's header without letting one damaged file stop collection."""
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with os.fdopen(opened(path), encoding="utf-8", errors="replace") as stream:
             loaded: object = json.loads(stream.readline())
     except (OSError, json.JSONDecodeError):
         return {}

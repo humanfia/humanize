@@ -17,16 +17,24 @@ Above the carriers, and not imported with them: the daemons a frontend may switc
 (:mod:`hmz.reach.daemons`), a frontend's end of a workspace's runs (:mod:`hmz.reach.link`), and
 this machine's daemon as a client starts it and asks it about the hosts it holds
 (:mod:`hmz.reach.local`).
+
+What this package offers is fetched the first time it is named, and importing it imports none
+of its modules: a thread importing one of them by its own name while another imports this package
+would wait for the package holding that module's import lock, which the package's own import of
+the module would wait for in turn.
 """
 
 from __future__ import annotations
 
-from hmz.reach.dialing import OPENING, command, dial
-from hmz.reach.listening import TcpListener
-from hmz.reach.pipes import SYNC, ProcessPipe, StreamPipe, splice, stdio
-from hmz.reach.racing import FIRST, LONGEST, STAGGER, Backoff, Won, race
-from hmz.reach.routes import KINDS, TRUSTED, Route
-from hmz.rpc.pipe import SocketPipe
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hmz.reach.dialing import OPENING, command, dial
+    from hmz.reach.listening import TcpListener
+    from hmz.reach.pipes import SYNC, ProcessPipe, StreamPipe, splice, stdio
+    from hmz.reach.racing import FIRST, LONGEST, STAGGER, Backoff, Won, race
+    from hmz.reach.routes import KINDS, TRUSTED, Route
+    from hmz.rpc.pipe import SocketPipe
 
 __all__ = [
     "FIRST",
@@ -49,3 +57,47 @@ __all__ = [
     "splice",
     "stdio",
 ]
+
+#: Which module each of them is written in, imported the first time it is named.
+_WRITTEN = {
+    "Backoff": "hmz.reach.racing",
+    "FIRST": "hmz.reach.racing",
+    "KINDS": "hmz.reach.routes",
+    "LONGEST": "hmz.reach.racing",
+    "OPENING": "hmz.reach.dialing",
+    "ProcessPipe": "hmz.reach.pipes",
+    "Route": "hmz.reach.routes",
+    "STAGGER": "hmz.reach.racing",
+    "SYNC": "hmz.reach.pipes",
+    "SocketPipe": "hmz.rpc.pipe",
+    "StreamPipe": "hmz.reach.pipes",
+    "TRUSTED": "hmz.reach.routes",
+    "TcpListener": "hmz.reach.listening",
+    "Won": "hmz.reach.racing",
+    "command": "hmz.reach.dialing",
+    "dial": "hmz.reach.dialing",
+    "race": "hmz.reach.racing",
+    "splice": "hmz.reach.pipes",
+    "stdio": "hmz.reach.pipes",
+}
+
+
+def __getattr__(name: str) -> object:
+    """Hands through what this package offers, out of the module it is written in.
+
+    Args:
+      name: What was asked for.
+
+    Returns:
+      The same object that module holds, so that there is one of each however it was reached.
+
+    Raises:
+      AttributeError: If nothing here is called that, as for any other module. It is also
+        what sends Python looking for a module of that name beside this one.
+    """
+    from importlib import import_module
+
+    where_ = _WRITTEN.get(name)
+    if where_ is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(where_), name)

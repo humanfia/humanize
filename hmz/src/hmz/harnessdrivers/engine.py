@@ -12,17 +12,22 @@ A harness driver's agent subclasses one of the bases here, and its sessions one 
 Around them: the :class:`Event` a turn yields and its kinds, the hooks a flow hangs on an
 agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers that start a
 program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
-one run (:func:`merged`, :func:`merger`), the flow's own tools served to a CLI
+one run (:func:`merged`, :func:`merger`, and what a merger copies the user's files with and
+makes a directory among them with, outside the agent's fence: :func:`copied` and
+:func:`unlinked`), the flow's own
+tools served to a CLI
 (:class:`Toolbox`, :func:`serve`),
 a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
 session readers a trace is built
 of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
-with no schema to read it against).
+with no schema to read it against), which read a CLI's home through no link
+(:func:`records`, :func:`opened`, and :func:`reached` for what is opened by name).
 
 What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
 a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
 held closed as a strict structured output takes it -- beside :func:`supervises`, whether a
-turn can be supervised on this machine at all.
+turn can be supervised on this machine at all, and :func:`open_everywhere`, whether a fence
+holds nothing on any machine it is drawn on, rather than on this one alone.
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
@@ -77,9 +82,7 @@ from hmz.coganchor.agents.base import (
     SessionBase,
     StreamSessionBase,
     identifying,
-)
-from hmz.coganchor.agents.base import (
-    _programs as programs,  # pyright: ignore[reportPrivateUsage]
+    open_everywhere,
 )
 from hmz.coganchor.agents.config import (
     CUTOFFS,
@@ -134,11 +137,13 @@ from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.anchor import elsewhere as runs_elsewhere
 from hmz.coganchor.backends import elsewhere, named, program
+from hmz.coganchor.beneath import copied, opened, reached, unlinked
 from hmz.coganchor.fence import Fence, inside, natives
 from hmz.coganchor.homes import Home, Virtual, merged, merger
 from hmz.coganchor.launch import popen, run, signalled, spawnable
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.providers.redirect import supervises
+from hmz.coganchor.statepaths import programs
 from hmz.model.budget import Counting, Strictness
 from hmz.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.runtime.tracing.readers import _wire as wire
@@ -228,6 +233,7 @@ __all__ = [
     "answers",
     "arriving",
     "backends",
+    "copied",
     "elsewhere",
     "ended",
     "fetched",
@@ -242,11 +248,14 @@ __all__ = [
     "models",
     "named",
     "natives",
+    "open_everywhere",
+    "opened",
     "popen",
     "prices",
     "program",
     "programs",
     "providers",
+    "reached",
     "records",
     "run",
     "rungs",
@@ -264,6 +273,7 @@ __all__ = [
     "text_of",
     "title_of",
     "truncate",
+    "unlinked",
     "wanted",
     "wire",
 ]
@@ -293,10 +303,12 @@ def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
       path: The file, as that machine names it.
 
     Returns:
-      What it holds, or None where nothing is there to read.
+      What it holds, or None where no file is there: none of that name, or a path through
+      something that is no directory.
 
     Raises:
-      ValueError: If that machine answered that the file cannot be read.
+      ValueError: If that machine answered that the file cannot be read -- a directory where
+        the file is asked for among them, which is there and is no file.
       OSError: If it cannot be reached.
     """
     import errno
@@ -308,7 +320,7 @@ def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
         try:
             return opened.read(path)
         except TargetError as why:
-            if why.errno in (errno.ENOENT, errno.ENOTDIR, errno.EISDIR):
+            if why.errno in (errno.ENOENT, errno.ENOTDIR):
                 return None
             raise ValueError(why.strerror) from why
 

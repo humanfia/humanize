@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    opened,
     records,
     summarize,
     text_of,
@@ -107,7 +109,7 @@ def collect(
 def _header(path: pathlib.Path) -> dict[str, Any]:
     """Reads a session header without letting one damaged log stop collection."""
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
+        with os.fdopen(opened(path), encoding="utf-8", errors="replace") as stream:
             loaded: object = json.loads(stream.readline())
     except (OSError, json.JSONDecodeError):
         return {}

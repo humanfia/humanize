@@ -16,6 +16,7 @@ the chat's directory already holds.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -242,6 +243,24 @@ def test_a_chat_talks_in_the_project_and_is_written_down_as_one(
     assert ran.spent["output_tokens"] == 14
 
 
+def test_a_chat_session_is_written_down_with_the_fence_that_held_it(
+    project: Path,
+) -> None:
+    ended = _chat(project, Person(), "hello there")
+
+    lines = (ended.at / CHATTED).read_text().splitlines()
+    (opened,) = [one for one in map(json.loads, lines) if one["event"] == "opened"]
+    holder = opened["holder"]
+    # Held to the default permission by a fence around the CLI here, put up by the backend
+    # the cog said it chose; the network left on.
+    assert holder["kind"] == "fence"
+    assert holder["backend"] in ("landlock", "bwrap", "seatbelt")
+    assert holder["limitations"] == [
+        {"code": "local-endpoints", "where": "here"},
+        {"code": "host-network", "where": "here"},
+    ]
+
+
 def test_a_chat_whose_first_turn_fails_ends_failed_with_what_the_cli_said(
     project: Path,
 ) -> None:
@@ -446,6 +465,52 @@ def test_a_worktree_asked_for_where_there_is_no_repository_refuses_the_chat(
     assert held_in(project) == []
     assert started(tmp_path) == []
     assert not (project / "landed.txt").exists()
+
+
+def test_a_chat_nothing_here_can_hold_is_refused_before_anything_is_made(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return False
+
+    # A machine that cannot fence: no Landlock, no bubblewrap.
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+
+    # Before the worktree it asks for, which this project, being no repository, would refuse.
+    with pytest.raises(
+        Refused, match="cannot be held to its permission on this machine"
+    ):
+        _chat(project, Person(), "hello there", worktree=True)
+
+    assert held_in(project) == []
+    assert started(tmp_path) == []
+
+
+def test_a_chat_carried_on_with_nothing_said_stands_by_until_something_carries_it_on(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = _chat(project, Person(), "hello there", permission="read-only")
+
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return False
+
+    # A machine that cannot fence: no Landlock, no bubblewrap.
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+
+    # Standing by runs nothing and writes nothing, and what it may touch can be set yet.
+    assert _chat(project, Person(), "", resume=first.at).state == "stopped"
+    # What carries it on is decided first: under a permission nothing here could hold, it is
+    # refused before anything is written; under one that holds nothing, it goes on.
+    with pytest.raises(
+        Refused, match="cannot be held to its permission on this machine"
+    ):
+        _chat(project, Person("carry on"), "", resume=first.at)
+    assert len(started(tmp_path)) == 1
+    person = Person("carry on")
+    _chat(project, person, "", resume=first.at, permission="danger-full-access")
+    assert person.shown == ["", "did: carry on"]
 
 
 # ------------------------------------------------------------------- a chat's permission

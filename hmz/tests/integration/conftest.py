@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
 #: The stand-in loops, one directory apiece.
 FLOWS = Path(__file__).parent / "flows"
@@ -49,9 +49,9 @@ DAEMON_LOG = "daemon.log"
 #: How much of the end of each of those a failed test shows.
 _SHOWN = 1 << 14
 
-#: Where each test's own `TMPDIR` is kept, as its setup made it: a test may undo its
-#: monkeypatching before it fails, which sets back the suite's own.
-_TEMP = pytest.StashKey[Path]()
+#: Where each test's own `TMPDIR` and runtime directory are, as its setup made them: a test may
+#: undo its monkeypatching before it fails, which sets back the suite's own.
+_TEMP = pytest.StashKey[set[Path]]()
 
 
 @pytest.hookimpl(wrapper=True)
@@ -61,14 +61,19 @@ def pytest_runtest_makereport(
     """A test whose call failed shows the end of every `daemon.log` it left.
 
     Its failure often only says that a daemon or a runner went, "daemon.log says why": these
-    are those logs, each a regular file under the test's own `TMPDIR` or its `tmp_path`.
+    are those logs, each a regular file under the test's own `TMPDIR`, its runtime directory,
+    where its machine directory is, or its `tmp_path`.
     """
     report = yield
-    if call.when == "setup" and "TMPDIR" in os.environ:
-        item.stash[_TEMP] = Path(os.environ["TMPDIR"])
+    if call.when == "setup":
+        item.stash[_TEMP] = {
+            Path(os.environ[name])
+            for name in ("TMPDIR", "XDG_RUNTIME_DIR")
+            if name in os.environ
+        }
     if call.when != "call" or not report.failed:
         return report
-    places: set[Path] = {item.stash[_TEMP]} if _TEMP in item.stash else set()
+    places: set[Path] = set(item.stash[_TEMP]) if _TEMP in item.stash else set()
     tmp_path = getattr(item, "funcargs", {}).get("tmp_path")
     if isinstance(tmp_path, Path):
         places.add(tmp_path)
@@ -112,15 +117,20 @@ def _held(record: Path) -> bool:
 
 @pytest.fixture(autouse=True)
 def _controllers_end_with_their_test(_machine_temp: None) -> Iterator[None]:
-    """Ends every `coganchor controller`, shared anchor and cog a test left under its `TMPDIR`.
+    """Ends every `coganchor controller`, shared anchor and cog a test left in its places.
+
+    Under its `TMPDIR`, and under its runtime directory where it has one of its own.
 
     The daemon side starts a controller on demand, and a controller an anchor and a cog, and
     each outlives whatever started it, as it must outlive a daemon; one a test started would
     otherwise wait out its idle time long after the test is over, holding what it spawned.
     """
-    under = Path(os.environ["TMPDIR"])
+    under = [Path(os.environ["TMPDIR"])]
+    if run := os.environ.get("XDG_RUNTIME_DIR"):
+        under.append(Path(run))
     yield
-    end_controllers(under)
+    for one in under:
+        end_controllers(one)
 
 
 def end_controllers(under: Path) -> None:
@@ -177,30 +187,32 @@ def _notices_watching_ends_with_its_test() -> Iterator[None]:
         kept["_held"] = None
 
 
-def _supervises() -> bool:
-    """Whether a turn can be supervised here: Linux, and a controller that says so.
+def _asked_apart[T](ask: Callable[[], T]) -> T:
+    """What `ask` answers, asked under a machine directory of its own, whose controller is ended.
 
-    Asked under a machine directory of its own, whose controller is ended at once: one left
-    in the test's would be the one the test went on to use, with the environment it was asked
-    in -- before the test put its stand-ins on `PATH`.
+    One left in the test's would be the one the test went on to use, with the environment it
+    was asked in -- before the test put its stand-ins on `PATH`.
     """
     import tempfile
 
-    from hmz.coganchor.providers import redirect
-
-    if sys.platform != "linux":
-        return False
     asking = Path(tempfile.mkdtemp(prefix="ask-"))
     was = os.environ.get("XDG_RUNTIME_DIR")
     os.environ["XDG_RUNTIME_DIR"] = str(asking)
     try:
-        return redirect.supervises()
+        return ask()
     finally:
         if was is None:
             del os.environ["XDG_RUNTIME_DIR"]
         else:
             os.environ["XDG_RUNTIME_DIR"] = was
         end_controllers(asking)
+
+
+def _supervises() -> bool:
+    """Whether a turn can be supervised here: Linux, and a controller that says so."""
+    from hmz.coganchor.providers import redirect
+
+    return sys.platform == "linux" and _asked_apart(redirect.supervises)
 
 
 @pytest.fixture
@@ -213,6 +225,24 @@ def supervised(_machine_temp: None) -> None:
     """
     if not _supervises():
         pytest.skip("this machine cannot supervise a turn")
+
+
+@pytest.fixture
+def walled_in(supervised: None, apart: None) -> None:
+    """Skips a test of an agent supervised here for work elsewhere that Landlock cannot hold.
+
+    A supervised agent is held to its permission by Landlock whatever `sandbox.backend` says
+    (`Agent.unsupervised`), so a host whose kernel has none of what that needs (ABI 3 and
+    seccomp, Linux 6.2 or later) refuses the turn, and the test says why it was skipped. Asked
+    as `supervised` is, and of the controller itself: a controller that cannot be asked fails
+    the test rather than skipping it.
+    """
+    from hmz.coganchor import fence
+
+    if not _asked_apart(lambda: fence.able(fence.LANDLOCK)[0]):
+        pytest.skip(
+            "this machine has no Landlock (ABI 3 and seccomp) to wall in a supervised agent"
+        )
 
 
 @pytest.fixture

@@ -576,13 +576,7 @@ fn a_supervised_turn_is_refused_a_home_beside_a_fence() {
     let started = start(dir.path(), "600", "").unwrap();
     let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
-    let rules = [
-        ("/".to_owned(), "read".to_owned()),
-        (".".to_owned(), "write".to_owned()),
-    ];
     let workdir = ws.display().to_string();
-    let fence =
-        coganchor::fence::Fence::of(&rules, true, &workdir, "/h", "", &[], &[], &[]).unwrap();
     let home = json!({
         "variable": "X", "default": ".x", "rewrites": [], "outside": [], "lodges": "",
         "secures": "", "private": [], "made": [], "kept": [], "skills": [],
@@ -593,7 +587,7 @@ fn a_supervised_turn_is_refused_a_home_beside_a_fence() {
         "turns.start",
         json!({
             "cog": {"target": format!("local:{workdir}"), "workspace": "/w", "home": home.to_string()},
-            "fence": {"policy": serde_json::from_str::<Value>(&fence.dumps()).unwrap()},
+            "fence": {"policy": drawn_in(&ws, "write")},
             "argv": ["true"],
         }),
     );
@@ -1016,8 +1010,240 @@ fn a_fenced_native_turn_calls_back_through_its_relay_on_the_target() {
         "sandbox-exec must run here"
     );
     let dir = short();
-    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}});
+    // Its workdir read only: a fence that writes it writes the temporary directories too, and
+    // the anchor's machine directory is in one, which Landlock would refuse to hold.
+    let fence = json!({"policy": {"drawn": [["/", "read"], [".", "read"]], "online": true}});
     called_back_natively(dir.path(), dir.path(), Some(fence));
+}
+
+/// A native turn held to a fence is told what put that fence up on its target before anything
+/// its program writes, once, and goes on to its own end.
+#[test]
+fn a_fenced_native_turn_is_told_its_targets_fence_before_its_output() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    // The target is this machine: whatever fences a command here puts the fence up there.
+    if client.ok("fence.able", json!({}))["fs"] != true {
+        eprintln!("skipped: nothing can fence a command here");
+        return;
+    }
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
+            "fence": {"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}},
+            "argv": ["sh", "-c", "echo hi; echo there; exit 3"],
+        }),
+    );
+    let (heard, exited) = client.until("turns.exited", &turn["sub"]);
+    let fenced: Vec<&Value> = heard
+        .iter()
+        .filter(|one| one.get("backend").is_some())
+        .collect();
+    assert_eq!(fenced.len(), 1, "{heard:?}");
+    assert!(
+        heard[0].get("backend").is_some(),
+        "before any output: {heard:?}"
+    );
+    let backend = heard[0]["backend"].as_str().unwrap();
+    assert!(
+        ["landlock", "bwrap", "seatbelt"].contains(&backend),
+        "{backend}"
+    );
+    assert_eq!(heard[0]["command"], false);
+    let out: Vec<u8> = heard
+        .iter()
+        .filter(|one| one["stream"] == 1)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    assert_eq!(String::from_utf8_lossy(&out), "hi\nthere\n");
+    assert_eq!(exited["exit_code"], 3, "{exited}");
+    started.edges_on_unix();
+}
+
+/// On a terminal too, what fenced the CLI comes before anything of its output, the echo of
+/// what it was sent at once included.
+#[test]
+fn a_fenced_native_turn_on_a_terminal_is_told_its_fence_before_any_echo() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    if client.ok("fence.able", json!({}))["fs"] != true {
+        eprintln!("skipped: nothing can fence a command here");
+        return;
+    }
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "workspace": "/w", "native": true},
+            "fence": {"policy": {"drawn": [["/", "read"], [".", "write"]], "online": true}},
+            "argv": ["sh", "-c", "read line; echo got $line"],
+            "tty": true,
+        }),
+    );
+    // Sent at once, before the CLI can have started on the target.
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": b64(b"early\n")}),
+    );
+    let (heard, exited) = client.until("turns.exited", &turn["sub"]);
+    assert!(
+        heard[0].get("backend").is_some(),
+        "before any output: {heard:?}"
+    );
+    assert_eq!(
+        heard
+            .iter()
+            .filter(|one| one.get("backend").is_some())
+            .count(),
+        1,
+        "{heard:?}"
+    );
+    let out: Vec<u8> = heard
+        .iter()
+        .filter(|one| one.get("data").is_some())
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    assert!(
+        String::from_utf8_lossy(&out).contains("got early"),
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(exited["exit_code"], 0, "{exited}");
+    started.edges_on_unix();
+}
+
+/// A fence reading everything and taking `access` to `workdir`, drawn as Humanize draws a
+/// turn's: its grants for an agent walled in on this machine, and its rules for whatever runs
+/// on the target.
+fn drawn_in(workdir: &Path, access: &str) -> Value {
+    let rules = [
+        ("/".to_owned(), "read".to_owned()),
+        (".".to_owned(), access.to_owned()),
+    ];
+    let workdir = workdir.display().to_string();
+    let fence =
+        coganchor::fence::Fence::of(&rules, true, &workdir, "/h", "", &[], &[], &[]).unwrap();
+    serde_json::from_str(&fence.dumps()).unwrap()
+}
+
+/// A supervised turn held to a fence answers what walls its agent in here, and is told what
+/// put up the fence each command it ran on the target was held to there: once for each backend,
+/// however many commands it ran.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_fenced_supervised_turn_is_told_once_what_fenced_its_commands_on_the_target() {
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    std::fs::write(ws.join("said.txt"), b"from the target\n").unwrap();
+    // A command in the workspace, which runs on the target.
+    std::os::unix::fs::symlink("/bin/cat", ws.join("cat")).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {
+                "target": format!("local:{}", ws.display()),
+                "workspace": "/w",
+                "shadow": ws.with_file_name("mirror").display().to_string(),
+            },
+            // Its workdir read only: a fence that writes it writes the temporary directories
+            // too, and the machine directory is in one, which Landlock would refuse to hold.
+            "fence": {"policy": drawn_in(&ws, "read")},
+            "argv": ["sh", "-c", "./cat said.txt; ./cat said.txt"],
+        }),
+    );
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": "", "eof": true}),
+    );
+    let (heard, exited) = client.until("turns.exited", &turn["sub"]);
+    let said = |stream: i64| {
+        let data: Vec<u8> = heard
+            .iter()
+            .filter(|one| one["stream"] == stream)
+            .flat_map(|one| unb64(&one["data"]))
+            .collect();
+        String::from_utf8_lossy(&data).into_owned()
+    };
+    assert_eq!(exited["exit_code"], 0, "{exited} {}", said(2));
+    assert_eq!(said(1), "from the target\nfrom the target\n");
+    assert_eq!(turn["backend"], "landlock", "{turn}");
+    let fenced: Vec<&Value> = heard
+        .iter()
+        .filter(|one| one.get("backend").is_some())
+        .collect();
+    assert_eq!(fenced.len(), 1, "{heard:?}");
+    assert_eq!(fenced[0]["command"], true, "{heard:?}");
+    assert!(
+        ["landlock", "bwrap"].contains(&fenced[0]["backend"].as_str().unwrap_or_default()),
+        "{heard:?}"
+    );
+    started.edges_on_unix();
+}
+
+/// What walls a turn's agent in is said of the cog of another machine as of this one's, which
+/// forked no process here: no pid, and its backend all the same.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_turn_whose_harness_is_another_machine_says_what_walls_its_agent_in() {
+    if !coganchor::fence::landlock::able().fs {
+        eprintln!("skipped: Landlock cannot hold paths here");
+        return;
+    }
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let ws = here.join("ws");
+    std::fs::create_dir(&ws).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let far = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                    "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+            // Its workdir read only: a fence that writes it writes the temporary directories
+            // too, and the machine directory is in one, which Landlock would refuse to hold.
+            "fence": {"policy": drawn_in(&ws, "read")},
+            "argv": ["sh", "-c", "echo far"],
+            "env": {"PATH": "/usr/bin:/bin"},
+        }),
+    );
+    let (heard, exited) = client.until("turns.exited", &far["sub"]);
+    let err: Vec<u8> = heard
+        .iter()
+        .filter(|one| one["stream"] == 2)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    assert_eq!(
+        exited["exit_code"],
+        0,
+        "{exited} {}",
+        String::from_utf8_lossy(&err)
+    );
+    assert!(far.get("pid").is_none(), "{far}");
+    assert_eq!(far["backend"], "landlock", "{far}");
 }
 
 /// Starts the shared anchor of the machine directory under `runtime`, as `attach anchor` would,

@@ -94,6 +94,7 @@ class FakeConfig(Config):
     limits: str = "all"
     homed: str = ""
     hang: bool = False
+    unfenced: bool | None = None
 
 
 #: The process and the thread each `open` was called in.
@@ -111,6 +112,9 @@ class FakeDriver:
 
     def __init__(self):
         self.configs = {}
+
+    def unfenced(self, config):
+        return config.unfenced
 
     async def open(self, config, req):
         import threading
@@ -513,6 +517,7 @@ async def test_a_home_a_driver_reads_a_workdir_under_is_where_it_works(
             "prefix": str(prefix),
             "home": str(far),
             "homed": str(homed),
+            "unfenced": True,
         }
     )
     (spec,) = parse_envs(["box=fake@t/~/w"])
@@ -529,6 +534,8 @@ async def test_a_home_a_driver_reads_a_workdir_under_is_where_it_works(
     assert not (far / "w").exists()
     assert isinstance(placement.machine, AnchoredConfig)
     assert placement.machine.anchor.workspace == str(homed / "w")
+    # What its runtime says of its machines' fences, said where a session is placed there.
+    assert placement.unfenced is True
     # Its mirror is kept with the machine, which took it away as it closed.
     shadow = placement.machine.anchor.shadow
     assert shadow is not None

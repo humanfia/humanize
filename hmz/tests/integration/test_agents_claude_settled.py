@@ -32,6 +32,7 @@ CLAUDE = r"""
 note()
 session = flags.get("--session-id") or flags.get("--resume") or "s-none"
 out({"type": "system", "subtype": "init", "session_id": session,
+     "served_by_anthropic": True, "apiKeySource": "none",
      "model": flags.get("--model"),
      "permissionMode": flags.get("--permission-mode", "default")})
 

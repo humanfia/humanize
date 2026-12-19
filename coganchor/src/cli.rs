@@ -118,6 +118,10 @@ pub struct CogMode {
     /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
     #[arg(long, value_name = "DIR", requires = "plain")]
     pub stage: Option<String>,
+    /// (--plain) Run PROGRAM with the environment and in the directory the pipe FD hands
+    /// over, in place of this process's own.
+    #[arg(long, value_name = "FD", requires = "plain")]
+    pub seat: Option<i32>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -329,9 +333,23 @@ pub struct FenceArgs {
     /// over, with the port it was taken at.
     #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
     pub inward: Option<i32>,
+    /// (--relay) The descriptor to say on, with one byte, that the fence is up: the relay set up
+    /// inside it, just before it starts the program.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub ready: Option<i32>,
+    /// (--relay) The pipe the program's environment and directory are handed over on.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub seat: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,
+    /// (--policy) The descriptor to say what put the fence up on, as one line, once the fence
+    /// is up: `landlock`, `bwrap` or `seatbelt` -- on a Mac once `sandbox-exec`, which applies
+    /// its profile, has started -- or `open` where the fence holds nothing and the program runs
+    /// as it is. Closed then, and never the program's; nothing is said where no fence could be
+    /// put up.
+    #[arg(long, value_name = "FD", conflicts_with = "relay")]
+    pub fenced_fd: Option<i32>,
     /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
     /// program connect to.
     #[arg(long, value_name = "SOCKET")]

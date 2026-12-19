@@ -262,12 +262,14 @@ class _Sink:
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         worst = counting
         with self._lock:
             node: Call | None = self._node
             while node is not None:
                 node.cost += cost
+                node.equivalent += api_equivalent
                 node.peak = max(node.peak, node.cost)
                 node.tokens += output_tokens
                 node.secs += duration
@@ -306,9 +308,14 @@ class _Naming(_Sink):
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         super().add(
-            cost=cost, output_tokens=output_tokens, duration=duration, counting=counting
+            cost=cost,
+            output_tokens=output_tokens,
+            duration=duration,
+            counting=counting,
+            api_equivalent=api_equivalent,
         )
         session = self._session
         handle = session._handle

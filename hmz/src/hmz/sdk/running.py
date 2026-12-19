@@ -209,6 +209,27 @@ class StrictCostCaps:
     accounted: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class Predicted:
+    """What the daemon's check predicts would hold an agent at one route its turns can take.
+
+    Attributes:
+      route: The route, `<nous> (via <role>[=<given>])`: the concrete nous a turn is taken at
+        and the role whose agent takes it.
+      holder: As `flows.check` says it: `none`, `native` or `refused`; or what the check
+        cannot tell, `placement` (the session may work on another machine, unless every
+        runtime there says its machines cannot fence) or `start` (the daemon's machine
+        decides, which the check asks nothing): the start may refuse the role already, and
+        what remains is found as the session is placed and opens, or as its route is first
+        used.
+      why: Why nothing could hold it, for `refused`; "" otherwise.
+    """
+
+    route: str
+    holder: str
+    why: str = ""
+
+
 class Runner:
     """An epic as the daemon checked it, and what it is to be started with.
 
@@ -339,10 +360,12 @@ def located(flow: object) -> str:
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    from hmz.flows.engine import DEFAULT
+    from hmz.flows import engine
 
     # Only the flow engine makes a `Flow`: where it was never imported, nothing is one.
-    where = None if sys.modules.get(DEFAULT) is None else _loading().located(flow)
+    where = (
+        None if sys.modules.get(engine.DEFAULT) is None else _loading().located(flow)
+    )
     if where is None:
         raise Refused(f"{flow!r} is not a flow")
     return where
@@ -831,6 +854,10 @@ class Run:
         # it, counted nothing it could not price apart, and nothing accounted at all.
         self._complete = True
         self._accounted = True
+        # What of its cost is API-equivalent, as the snapshot says beside it, which a usage
+        # reads as it reads the cost: None from a daemon that says nothing of it, which tells
+        # no subscription apart.
+        self._equivalent: Any = None
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
@@ -910,17 +937,24 @@ class Run:
     def usage(self) -> Usage:
         """What the epic has spent so far, as the latest `usage` snapshot says.
 
-        Its `cost_complete` and `cost_accounted` as the snapshot says beside it; an older
-        daemon's, which says no `cost_accounted`, as `cost_complete` says.
+        Its `cost_complete`, `cost_accounted` and `api_equivalent` as the snapshot says beside
+        it; an older daemon's, which says no `cost_accounted`, as `cost_complete` says, and
+        one that says no `api_equivalent`, 0.
         """
         from hmz.flows import Usage
 
         with self._lock:
             usage, complete, accounted = self._usage, self._complete, self._accounted
+            equivalent = self._equivalent
         if usage is None:
             return Usage()
         return Usage.model_validate(
-            {**usage, "cost_complete": complete, "cost_accounted": accounted}
+            {
+                **usage,
+                "cost_complete": complete,
+                "cost_accounted": accounted,
+                "api_equivalent": equivalent or 0.0,
+            }
         )
 
     @property
@@ -977,6 +1011,31 @@ class Run:
             by=str(held.get("by") or ""),
             accounted=held.get("accounted") is True,
         )
+
+    @property
+    def holders(self) -> dict[str, tuple[Predicted, ...]] | None:
+        """What would hold each agent role's agent at each route, as the daemon's check says.
+
+        Every role a driver of Humanize's own fills, its own route first. None where no check
+        answered: a flow fetched from another machine, checked only as it starts. A check
+        refused for a role nothing could hold raised `Refused`, whose `data["holders"]` says
+        the same in the daemon's words.
+        """
+        said = self._runner.checked.get("holders")
+        if not isinstance(said, dict):
+            return None
+        held = cast("dict[str, object]", said)
+        return {
+            role: tuple(
+                Predicted(
+                    route=str(one.get("route") or ""),
+                    holder=str(one.get("holder") or ""),
+                    why=str(one.get("why") or ""),
+                )
+                for one in _objects(routes)
+            )
+            for role, routes in held.items()
+        }
 
     def unreadable(self) -> str:
         """Every limit of the budget nothing the epic drives can enforce, in words, or ""."""
@@ -1302,6 +1361,7 @@ class Run:
                 self._complete = message.get("cost_complete") is not False
                 said = message.get("cost_accounted")
                 self._accounted = self._complete if said is None else said is True
+                self._equivalent = message.get("api_equivalent")
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
@@ -1519,18 +1579,17 @@ def _raised(message: dict[str, Any], how: str, why: str) -> BaseException | None
         return None
     if how == "stopped":
         return asyncio.CancelledError()
-    from hmz.flows import BudgetExceeded, FlowException
-    from hmz.flows.errors import remade
+    from hmz.flows import BudgetExceeded, FlowException, errors
 
     error, said = str(message.get("error") or ""), message.get("fields")
     fields = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
     if how == "budget":
-        made = remade(error, why, within=BudgetExceeded, said=fields)
+        made = errors.remade(error, why, within=BudgetExceeded, said=fields)
         return made or BudgetExceeded(why)
     # A failure's class, or the one that refused an epic before its flow was called: either
     # outside `BudgetExceeded`, which only a budget's end names.
     made = (
-        remade(error, why, within=FlowException, said=fields)
+        errors.remade(error, why, within=FlowException, said=fields)
         if how in ("failed", "refused")
         else None
     )

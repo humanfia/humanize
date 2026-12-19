@@ -154,7 +154,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `budget` | `Budget` | Allowed spend for the epic: once it runs, as the daemon holds it to. A resumed epic's finite cost is less what its line spent before it. |
 | `profile_flow`, `profile_environment` | `bool` | Profiling switches. |
 | `backup` | tuple of `str` | Backup targets for the epic. |
-| `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`, `cost_complete`). Live during the run. |
+| `usage` | `Usage` | Spend so far (`duration`, `cost`, `output_tokens`, `cost_complete`, `cost_accounted`, `api_equivalent`). Live during the run. |
 | `agents` | tuple of `Opened` | Open sessions, oldest first. |
 | `names` | `dict` | Agent name filling each role, keyed by role. |
 | `attempt` | `str` | What this start is called, made with the `Run` before anything is sent and reserved as `start()` attaches: `<daemon>_<rest>`, naming the daemon that checked the run (its machine, store and directory), which alone takes it. The epic says it, the flow reads it as `ctx.attempt`, and `Epics.attempt` finds the start by it. |
@@ -163,6 +163,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `raised` | exception or `None` | Exception set when the epic ends. See the endings table below. |
 | `result` | any | JSON return value of the flow once ended. |
 | `strict_cost_caps` | `StrictCostCaps` or `None` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic, as the daemon's check read them: `on` (`bool`); `accounted` (`bool`), whether they also hold spending that is accounted rather than exact, `False` from a daemon too old to say; and `by` (`str`), the layer of the settings that decided it, `"settings"` where `settings.toml` sets `strict_cost_caps` and `"default"` where it does not. A distribution of hmz may name a layer of its own in `by`. `None` where no check answered, as for a `git+` flow. The start reads the setting again. |
+| `holders` | `dict` of tuples of `Predicted`, or `None` | What would hold each agent role's agent, by role, as the daemon's check predicts it under the permission the role declares: each route a turn of it can be taken at, its own first, as `Predicted(route, holder, why)`. `holder` is `"none"` (the permission holds nothing wherever the role works), `"native"` (the agent taking the turn runs nothing a fence could hold: a built-in harness whose turns work nowhere), `"refused"` (the CLI refuses the permission wherever it runs; `why` says why), or what the check cannot tell: `"placement"`, where the session may work on a machine the epic may hand it (unless every runtime there says its machines cannot fence, which leaves it to this machine: `"start"`), or `"start"`, where this machine decides, which the check asks nothing. The start may refuse the role already; what remains is found as the session is placed and opens, or as its route is first used. `None` where no check answered, as for a `git+` flow. A check refused for such a role raises `Refused`, whose `data["holders"]` holds the same. |
 
 | Method | Returns | What it does |
 | --- | --- | --- |

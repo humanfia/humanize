@@ -46,7 +46,9 @@ a kind or a long-context tier the list has no price for, a charge its conversati
 exactly (`Attempt.counting`), an agent that does not report every token at the model that served
 it (`AgentBase.counting`), a turn let go of while its CLI may still be spending. A charge its
 conversation counts from its backend's own per-response records is accounted rather than exact
-(`Usage.cost_accounted`), which a cost limit holds only under strict cost caps that take it. A turn
+(`Usage.cost_accounted`), which a cost limit holds only under strict cost caps that take it; one
+spent under a subscription sign-in its driver verified (`Attempt.billing`) is API-equivalent
+(`Usage.api_equivalent`), held by a limit as any other. A turn
 reaching a graceful limit runs to its end and answers as usual, whatever it spends, the engine
 refusing the next; one reaching a limit that is not graceful is cut off at once -- the CLI stops
 spending -- and raises the :class:`~hmz.flows.BudgetExceeded` leaf. Each limit is graceful or
@@ -90,6 +92,8 @@ import os
 import subprocess
 import threading
 import time
+from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.flows import (
@@ -117,7 +121,7 @@ from hmz.flows import (
     Usage,
     UserPromptSubmitHookResult,
 )
-from hmz.model.budget import Counting, Strictness
+from hmz.model.budget import Billing, Counting, Strictness, api_part
 
 from . import harnessing
 from .specs import spelled
@@ -131,7 +135,7 @@ from .spi import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from pathlib import Path
 
     import pydantic
@@ -179,6 +183,7 @@ __all__ = [
     "HarnessSession",
     "HumanOutworlder",
     "Listener",
+    "Prediction",
     "open_agent",
     "open_outworlder",
 ]
@@ -186,6 +191,30 @@ __all__ = [
 #: What is told everything a session's CLI says, as coganchor says it: the agent, the
 #: conversation, and the event. How a way in shows a run.
 type Listener = Callable[[AgentBase, SessionBase | None, Event], None]
+
+
+class Prediction(StrEnum):
+    """What would hold a session to its grant, as a check that starts nothing can tell it.
+
+    Each said in the words `flows.check` answers it in.
+    """
+
+    #: Nothing: the grant holds nothing wherever the session works.
+    NONE = "none"
+    #: The CLI itself, whose turns run nothing a fence could hold.
+    NATIVE = "native"
+    #: Nothing could: the CLI refuses the grant wherever it runs.
+    REFUSED = "refused"
+    #: The check cannot tell: the session may work on another machine, which could change
+    #: what holds it -- unless every runtime there says its machines cannot fence, which
+    #: leaves it to this machine (START). The start may refuse the role already; what
+    #: remains is found as the session is placed and opens, or as its route is first used.
+    PLACEMENT = "placement"
+    #: The check cannot tell, since it asks this machine nothing. The start may refuse the
+    #: role already; what remains is found as the session opens, or as its route is first
+    #: used.
+    START = "start"
+
 
 #: The prefix of a prompt that is the harness's own goal.
 _GOAL: Final = "/goal "
@@ -237,6 +266,11 @@ _HAS: Final = 'command -v -- "$1" >/dev/null 2>&1 || command -v -- "$2" >/dev/nu
 #: shell uses, which is also what reaching the machine at all exits with where it has no
 #: Python to serve a turn -- a machine that could not be asked is not one without the CLI.
 _NOT_FOUND: Final = 69
+
+#: Where a session's fence is drawn, before it opens, where no directory it may work in but
+#: `/` is known -- one made later, which never is `/`, in a home that is `/`: any directory
+#: but `/` stands for it, since what is asked of a fence drawn there reads no path.
+_SOMEWHERE: Final = PurePosixPath("/somewhere")
 
 #: How long a machine is given to say whether it has a CLI: long enough to put Humanize there
 #: the first time, which is most of what asking costs.
@@ -322,6 +356,14 @@ _STARTING: Final = frozenset(
 #: own hook table waits on one, so that a hook that never answers cannot hold a turn for
 #: good. A question to the user waits for as long as the loop runs; a person is its answer.
 HOOK_TIMEOUT: float = 900.0
+
+
+def _builtin(harness: str) -> bool:
+    """Whether a built-in harness driver drives a harness, by its id or any alias."""
+    from hmz.coganchor import harnessed
+
+    found = harnessed.find(harness)
+    return found is not None and found.origin == "builtin"
 
 
 def open_agent(
@@ -675,6 +717,300 @@ class FlowHarness:
         made.strictness = self.strictness
         return made.at(nous)
 
+    def unheld(
+        self,
+        permission: Permission,
+        dirs: Sequence[PurePosixPath],
+        *,
+        elsewhere: bool,
+        fenceless: bool = False,
+        probing: bool = True,
+    ) -> str:
+        """Why nothing could hold a session of this agent to `permission`, known before it opens.
+
+        Asked before anything is allocated for it, of the agent a session would be built as --
+        configured as :meth:`build` configures it on this machine, with no hook hung, but built
+        with no fence, so that building it asks nothing of the fence and puts nothing up, as
+        :meth:`attributes` builds one -- and only of what holds wherever the session works
+        and however a flow narrows its grant:
+
+        - the CLI's own refusal of the grant, which holds anywhere
+          (:meth:`~hmz.coganchor.agents.AgentBase.refuses`);
+        - with `probing`, for a CLI one of Humanize's own drivers drives, that nothing could
+          hold it at any place it can work. On this machine: the grant needs an outside fence
+          wherever it is drawn but at `/` (:func:`~.harnessing.confined`), and at each
+          directory of `dirs`; and nothing here holds the agent to it, nor to the narrowest
+          grant a flow could narrow it to (:data:`~.harnessing.NARROWEST`)
+          (:meth:`~hmz.coganchor.agents.AgentBase.unenforceable`). On another machine
+          (`elsewhere`): where every place there says it cannot fence (`fenceless`); else only
+          a harness that must stay here is known now -- one whose memory a turn there could not
+          keep out, supervised from here -- and this machine cannot supervise it
+          (:meth:`~hmz.coganchor.agents.AgentBase.unsupervised`). A harness whose turns work
+          nowhere works only here.
+
+        Humanize's own drivers hold a fence natively in full or not at all, whatever paths it
+        was drawn around, short of what it carves out -- and the narrowest grant carves nothing
+        out -- so one that cannot hold it holds no narrower grant either. Another driver may
+        hold some grants and not others, and its sessions are decided as they open. A hook
+        only takes a CLI's own sandbox away, never adds a holder. What depends on the
+        session's paths -- a carve-out, Humanize's own stores -- is decided as it opens, as is
+        what another machine says of itself.
+
+        Args:
+          permission: What it would be held to: what its role declares.
+          dirs: Each directory of this machine a session of it works in that is known now --
+            the workspace first, for a flow; none, for one in a directory made later, which is
+            never `/` -- and `/` where it may work here wherever an env driver chooses.
+          elsewhere: Whether a session of it may work on another machine.
+          fenceless: Whether every place on another machine it may work says it cannot fence
+            (:class:`~hmz.envdrivers.CanDeclareUnfenced`), where no way there holds it: a CLI
+            driven natively there needs that machine's fence, and so do the commands of one
+            supervised from here.
+          probing: Whether this machine may be asked what it can fence, and a CLI whether its
+            own sandbox starts here; without, only the CLI's own refusal is said.
+
+        Returns:
+          What refuses it, in the words its opening would; or "" where it can be held, where
+          only its placement can say, and where something else would refuse it first.
+        """
+        home = os.path.expanduser("~")  # noqa: PTH111
+        built = self._asked(permission, dirs)
+        if built is None:
+            return ""
+        at, config, asked = built
+        fence = config.fence
+        if fence is None:
+            return ""
+        if why := asked.refuses(fence):
+            return why
+        if not probing or fence.open or not self._own():
+            return ""
+        unsupervised = ""
+        if elsewhere and not nowhere(self.harness):
+            if fenceless:
+                unsupervised = (
+                    f"{type(asked).__name__} cannot be held to its permission elsewhere: "
+                    "every runtime it may be put on says its machines cannot fence"
+                )
+            elif not self._stays(config):
+                return ""  # driven natively there, or not: as it is placed
+            elif not (unsupervised := asked.unsupervised(fence)):
+                return ""
+        try:
+            confined = harnessing.confined(permission, home=home)
+            known = [self._drawn(permission, one).fence for one in dirs]
+            narrowest = self._drawn(harnessing.NARROWEST, at).fence
+        except (HarnessError, ValueError):
+            return ""
+        if not confined or any(one is None or one.open for one in known):
+            return ""  # somewhere a session may work, its fence would hold nothing
+        why = asked.unenforceable(fence)
+        if not why or narrowest is None or not asked.unenforceable(narrowest):
+            return ""
+        return "; ".join([why, *((unsupervised,) if unsupervised else ())])
+
+    def predicted(
+        self,
+        permission: Permission,
+        dirs: Sequence[PurePosixPath],
+        *,
+        elsewhere: bool,
+        fenceless: bool = False,
+        nous: str = "",
+    ) -> tuple[Prediction, str] | None:
+        """What would hold a session of this agent to `permission`, as a check can tell it.
+
+        Asked as :meth:`unheld` is asked without probing -- nothing of this machine's fences,
+        and no CLI's own sandbox, is asked -- of the agent a turn is taken by at `nous`: this
+        one at its own, or the stand-in its step would make at another a walk reaches
+        (:meth:`~hmz.coganchor.agents.AgentBase.at`). In this order: refused, where the
+        CLI refuses the grant wherever it runs; nothing, where the grant holds nothing wherever
+        it is drawn (:func:`~.harnessing.unconfined`); the CLI itself, where the agent taking
+        the turn is of a harness whose turns work nowhere and whose own sandbox holds all of
+        it, and a built-in driver drives it -- what a CLI that works somewhere holds is never
+        asked here, since asking may start it, nor what another driver's says --; but the
+        placement first, where the session may work on another machine but not where every
+        place there says it cannot fence (`fenceless`), which this agent's own harness decides
+        and every agent taking its turns inherits; and else this machine.
+        The check tells neither of those two: :class:`Prediction` says what remains.
+
+        Args:
+          permission: What it would be held to: what its role declares.
+          dirs: As :meth:`unheld` takes them.
+          elsewhere: Whether a session of it may work on another machine.
+          fenceless: Whether every place there says it cannot fence, which leaves this
+            machine's answer, the start's, to decide it.
+          nous: The concrete nous a turn is taken at, or "" for this agent's own.
+
+        Returns:
+          The prediction, and why nothing could hold it where that is refused, else "". None
+          where no agent of this one's takes a turn at `nous`, or something other than what
+          holds it would refuse the session first, as its opening says.
+        """
+        built = self._asked(permission, dirs, nous)
+        if built is None:
+            return None
+        _, config, asked = built
+        fence = config.fence
+        if fence is not None and (why := asked.refuses(fence)):
+            return Prediction.REFUSED, why
+        home = os.path.expanduser("~")  # noqa: PTH111
+        if fence is None or harnessing.unconfined(permission, home=home):
+            return Prediction.NONE, ""
+        # Where the session may work elsewhere, every agent taking its turns works there --
+        # a stand-in of another harness inherits its machine -- so the placement may change
+        # what holds any of them.
+        if elsewhere and not fenceless and not nowhere(self.harness):
+            return Prediction.PLACEMENT, ""
+        # The agent taking the turn decides what holds it, whichever harness the role's is:
+        # a stand-in of another harness is asked as itself, and only where one of Humanize's
+        # own drivers drives it, whose answer asks nothing of this machine.
+        if (
+            nowhere(asked.backend)
+            and _builtin(asked.backend)
+            and asked.natively(fence).open
+        ):
+            return Prediction.NATIVE, ""
+        return Prediction.START, ""
+
+    def _asked(
+        self, permission: Permission, dirs: Sequence[PurePosixPath], nous: str = ""
+    ) -> tuple[PurePosixPath, AgentConfig, AgentBase] | None:
+        """The agent a session would be asked of before it opens, and where it was drawn.
+
+        Configured as :meth:`build` configures it on this machine, at the first directory
+        other than `/` among `dirs` and the home -- where a grant that needs a fence anywhere
+        has one, `/` being one a grant may write itself -- or at a directory standing for
+        one where there is none (:data:`_SOMEWHERE`), with no hook hung, and built with no
+        fence, so that building it asks nothing of the fence and puts nothing up; at another
+        concrete nous, the stand-in its step would make there, nothing installed for it.
+
+        Returns:
+          The directory, the config, and the agent; None where no agent takes a turn at
+          `nous`, or building it is refused for what is no holder's to say -- an effort it has
+          no rung for, an account that is not there -- which opening the session says as it
+          always did.
+        """
+        root = PurePosixPath("/")
+        home = PurePosixPath(os.path.expanduser("~"))  # noqa: PTH111
+        at = next((one for one in (*dirs, home) if one != root), _SOMEWHERE)
+        try:
+            config = self._drawn(permission, at)
+            made = self._kind(dataclasses.replace(config, fence=None), name=self._name)
+            asked = made.at(nous) if nous else made
+        except (HarnessError, UnsupportedOperation, ValueError):
+            return None
+        return None if asked is None else (at, config, asked)
+
+    def _drawn(self, permission: Permission, at: PurePosixPath) -> AgentConfig:
+        """What a session's own agent is configured with, working at `at` on this machine."""
+        from hmz.flows import EnvDriverKind
+
+        from .spi import Placement
+
+        here = Placement(EnvDriverKind.LOCAL, "", at)
+        return self._configured(permission, here, frozenset(), None)
+
+    def unfenced_at(
+        self, permission: Permission, workdir: PurePosixPath | None, where: str
+    ) -> str:
+        """Why a session cannot work at `workdir` on a runtime that says it cannot fence.
+
+        As :meth:`landing` refuses it, asked before the machine is up: of a harness that
+        works somewhere, whose fence drawn at `workdir` holds something -- drawn at `/` where
+        that may be `/` there (:func:`~.environments.rooted`), where a fence holds least, and
+        so left to its placement where it holds nothing there --; or, for a directory made
+        there later, which is never `/`, whose fence holds something wherever it is drawn but
+        at `/` (:func:`~.harnessing.confined`).
+
+        Args:
+          permission: What it would be held to.
+          workdir: Where it would work, or None for a directory made there later.
+          where: The runtime, as `-e` spells it.
+
+        Returns:
+          The refusal, in words; "" where it would not be refused for it.
+        """
+        from .environments import rooted
+
+        if nowhere(self.harness):
+            return ""
+        if workdir is None:
+            home = os.path.expanduser("~")  # noqa: PTH111
+            held = harnessing.confined(permission, home=home)
+        else:
+            at = PurePosixPath("/") if rooted(workdir) else workdir
+            try:
+                fence = self._drawn(permission, at).fence
+            except (HarnessError, ValueError):
+                return ""
+            held = fence is not None and not fence.open
+        return self._fenceless_at(where) if held else ""
+
+    def unfenced_on(self, permission: Permission, placement: Placement) -> str:
+        """Why a session cannot work where it is placed, on a runtime that says it cannot fence.
+
+        What :meth:`landing` refuses (:meth:`_fenceless`), asked of a placement known before
+        the session opens -- a chat standing by on a machine that is up -- of what its agent
+        would be configured with there.
+
+        Args:
+          permission: What it would be held to.
+          placement: Where it works.
+
+        Returns:
+          The refusal, in words; "" where it would not be refused for it.
+        """
+        try:
+            config = self._configured(
+                permission, placement, frozenset(), placement.machine
+            )
+        except (HarnessError, ValueError):
+            return ""
+        return self._fenceless(placement, config.fence)
+
+    def _fenceless(self, placement: Placement, fence: Fence | None) -> str:
+        """The refusal of a session held to `fence` on a runtime that says it cannot fence.
+
+        Of a harness that works somewhere, whose fence holds something, placed where its
+        runtime says so (:attr:`~.spi.Placement.unfenced`): no way there holds it -- a CLI
+        driven natively there needs that machine's fence, and so do the commands of one
+        supervised from here --, so nothing is asked of that machine. "" otherwise.
+        """
+        if (
+            nowhere(self.harness)
+            or placement.unfenced is not True
+            or fence is None
+            or fence.open
+        ):
+            return ""
+        return self._fenceless_at(spelled(placement.driver, placement.provider))
+
+    def _fenceless_at(self, where: str) -> str:
+        """A refusal of this agent's session on a runtime that says it cannot fence."""
+        return (
+            f"{where}: {self._named()} cannot be held to its permission there: that "
+            "runtime says its machines cannot fence"
+        )
+
+    def _own(self) -> bool:
+        """Whether one of Humanize's own drivers drives this CLI.
+
+        A built-in one, or the one that speaks the Agent Client Protocol to a CLI added by hand.
+        """
+        from hmz.coganchor import harnessed
+
+        found = harnessed.find(self._spec.cli)
+        return found is None or found.origin == "builtin"
+
+    def _stays(self, config: AgentConfig) -> bool:
+        """Whether a session of this agent configured so has its harness here, wherever it works.
+
+        One that keeps its CLI's own memory out of a turn, of a CLI that keeps it out only where
+        this machine starts it (:attr:`~hmz.coganchor.agents.AgentBase.forgets_afar`).
+        """
+        return not config.memory and not self._kind.forgets_afar
+
     def _made_as(self, config: AgentConfig) -> AgentBase:
         """The agent a session is built as, refused as `open` refuses it.
 
@@ -830,7 +1166,9 @@ class FlowHarness:
 
         Raises:
           HarnessNotInstalled: If `env` is asked and the CLI is not installed there.
-          HarnessSandboxed: If the harness is asked where the session's fence cannot be held.
+          HarnessSandboxed: If the harness is asked where the session's fence cannot be held,
+            or the session is held to a fence on a machine whose runtime says its machines
+            cannot fence (:attr:`~.spi.Placement.unfenced`).
           HarnessUnrecoverable: If the environment's machine cannot be asked.
           UnsupportedOperation: If `env` is asked and a hook gates the session's tools;
             another machine is asked for work on this one; anything is asked of a harness
@@ -858,8 +1196,10 @@ class FlowHarness:
                     ),
                 )
             return machine
+        if why := self._fenceless(placement, config.fence):
+            raise HarnessSandboxed(why)
         was = None if parent is None else parent.agent.config.machine
-        stays = not config.memory and not self._kind.forgets_afar
+        stays = self._stays(config)
         if stays and (
             asked.kind == "env"
             or (asked.on is not None and isinstance(asked.on.machine, AnchoredConfig))
@@ -1407,6 +1747,9 @@ class _Booked:
 
     Attributes:
       cost: Its charge priced, in US dollars.
+      equivalent: What of `cost` is API-equivalent: all of it once its conversation says the
+        attempt runs under a subscription sign-in
+        (:meth:`~hmz.coganchor.agents.metering.Attempt.subscribed`), and none before.
       written: The tokens it wrote, output and reasoning.
       counting: How well its conversation could say what it spent, as it last said, never
         better than its agent claims (:attr:`~hmz.coganchor.agents.AgentBase.counting`): a
@@ -1416,6 +1759,7 @@ class _Booked:
     """
 
     cost: float = 0.0
+    equivalent: float = 0.0
     written: float = 0.0
     counting: Counting = Counting.EXACT
 
@@ -1438,6 +1782,7 @@ class HarnessSession:
         "_counting",
         "_driver",
         "_duration",
+        "_equivalent",
         "_flying",
         "_hooks",
         "_hung",
@@ -1521,8 +1866,9 @@ class HarnessSession:
         #: that the sink is told in the order it was counted: the flow above holds its budget
         #: to the most it ever spent, which an order told otherwise would change.
         self._booking = threading.Lock()
-        # What the session has spent.
+        # What the session has spent, and what of it is API-equivalent.
         self._cost = 0.0
+        self._equivalent = 0.0
         #: How well `_cost` is known, as `Usage.cost_complete` and `Usage.cost_accounted`
         #: say it: never better again, once worse.
         self._counting = Counting.EXACT
@@ -1574,6 +1920,7 @@ class HarnessSession:
                 and math.isfinite(self._cost),
                 cost_accounted=self._counting >= Counting.ACCOUNTED
                 and math.isfinite(self._cost),
+                api_equivalent=api_part(self._equivalent, self._cost),
             )
 
     def keep(self, sessions: Path) -> Kept:
@@ -1598,7 +1945,7 @@ class HarnessSession:
             self._session.keep(into)
         except NotImplementedError as refused:
             raise UnsupportedOperation(str(refused)) from refused
-        except (RuntimeError, OSError) as refused:
+        except (RuntimeError, OSError, ValueError) as refused:
             shutil.rmtree(into, ignore_errors=True)
             raise SessionError(f"the session cannot be kept: {refused}") from refused
         return Kept(harness, named, into)
@@ -2108,7 +2455,7 @@ class HarnessSession:
 
     def _billing(
         self, agent: AgentBase
-    ) -> Callable[[Mapping[str, Tokens], Counting], None]:
+    ) -> Callable[[Mapping[str, Tokens], Counting, Billing], None]:
         """Where an attempt opening now is charged: the turn in flight, or else the last one.
 
         Asked by the conversation as each of its attempts opens (:meth:`SessionBase.bills`),
@@ -2131,6 +2478,7 @@ class HarnessSession:
         booked: _Booked,
         charged: Mapping[str, Tokens],
         counting: Counting,
+        billing: Billing,
     ) -> None:
         """Counts what an attempt of this session now comes to, and checks its turn's limits.
 
@@ -2158,11 +2506,15 @@ class HarnessSession:
             booking, never better again once worse (:attr:`_Booked.counting`). A charge not
             known leaves what was spent not known, as a price list's gap does; an accounted
             one leaves it accounted.
+          billing: How it is paid for, as its conversation says: all of a subscribed
+            attempt's charge is API-equivalent (:attr:`_Booked.equivalent`), what it was
+            charged before it said so among it.
         """
         booked.counting = min(booked.counting, counting)
         if turn is None:
             return
         cost, priced = self._priced(charged)
+        equivalent = cost if billing is Billing.SUBSCRIBED else 0.0
         quality = booked.counting if priced else Counting.UNKNOWN
         writing = sum(
             one.output + one.get("reasoning", 0.0) for one in charged.values()
@@ -2172,6 +2524,12 @@ class HarnessSession:
             # A charge no number counts stays one: nothing told after it can take it back.
             dollars = 0.0 if math.isinf(booked.cost) else cost - booked.cost
             booked.cost = booked.cost if math.isinf(booked.cost) else cost
+            api = (
+                0.0 if math.isinf(booked.equivalent) else equivalent - booked.equivalent
+            )
+            booked.equivalent = (
+                booked.equivalent if math.isinf(booked.equivalent) else equivalent
+            )
             wrote = max(writing - booked.written, 0.0)
             booked.written = max(booked.written, writing)
             with self._lock:
@@ -2179,6 +2537,7 @@ class HarnessSession:
                 tokens = int(written) - int(self._written)
                 self._written = written
                 self._cost += dollars
+                self._equivalent += api
                 self._counting = min(self._counting, quality)
                 self._tokens += tokens
                 duration = 0.0
@@ -2209,7 +2568,11 @@ class HarnessSession:
                     if over is not None and self._reaches(over) and self._running:
                         returned = self._returned
             turn.sink.add(
-                cost=dollars, output_tokens=tokens, duration=duration, counting=quality
+                cost=dollars,
+                output_tokens=tokens,
+                duration=duration,
+                counting=quality,
+                api_equivalent=api,
             )
         if returned is not None:
             self._cut("its budget is spent", returned)

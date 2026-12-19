@@ -43,7 +43,18 @@ if TYPE_CHECKING:
     from .specs import EnvSpec
     from .spi import EnvDriver
 
-__all__ = ["MachineEnvDriver", "local_env", "open_env", "probe", "settle"]
+__all__ = [
+    "MachineEnvDriver",
+    "afar",
+    "candidates",
+    "here",
+    "local_env",
+    "open_env",
+    "probe",
+    "rooted",
+    "settle",
+    "unfenced",
+]
 
 
 def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
@@ -83,7 +94,7 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     """
     found = _package(str(spec.driver))
     if found is not None:
-        if found.id == EnvDriverKind.LOCAL and found.origin == "builtin":
+        if _own_local(found):
             # A directory here, as the run's own workspace is: one place, opened one way.
             return _here_env(Path(spec.workdir).expanduser(), found)
         return _driver_env(spec, role, found)
@@ -92,6 +103,110 @@ def open_env(spec: EnvSpec, role: EnvRole | None = None) -> EnvDriver:
     if sources := project("env-driver", spec.driver):
         raise EnvUnavailable(sources[0].why)
     raise EnvUnavailable(f"there is no env driver {spec.driver}")
+
+
+def here(spec: EnvSpec) -> bool:
+    """Whether an `-e` names a directory on this machine, and nothing else whatever it meets.
+
+    Humanize's own `local` driver -- never a nearer one under its id, which may bring a machine
+    up anywhere -- on a runtime that falls back to nothing: what :func:`open_env` opens here at
+    once, and what :func:`settle` never moves elsewhere. So it is known before anything is
+    opened where an agent working in it is put, which is what an admission decides by
+    (:meth:`hmz.runtime.runner.Runner.unheld`).
+
+    Args:
+      spec: The environment, as `-e` gave it.
+    """
+    from .specs import fallbacks
+
+    found = _package(str(spec.driver))
+    return found is not None and _own_local(found) and not fallbacks(spec)
+
+
+def afar(spec: EnvSpec, role: EnvRole | None = None, *, falling: bool = True) -> bool:
+    """Whether an `-e` names places on other machines only, whatever it meets.
+
+    Every runtime it may be brought up on (:func:`candidates`) is one of Humanize's own
+    drivers other than `local` -- a machine reached over ssh, a container, a cluster's node --
+    or one whose driver declares what its machines can fence (:func:`unfenced`), which
+    promises that none of its sandboxes is this machine. What else an `-e` names may be
+    anywhere, this machine among them, at a directory known only once it is opened: what an
+    admission cannot ask of before then (:meth:`hmz.runtime.runner.Runner.unheld`).
+
+    Args:
+      spec: The environment, as `-e` gave it.
+      role: What the environment is for, whose driver it never falls back off.
+      falling: Whether it may fall back to another runtime; a chat's never does.
+    """
+    return all(
+        _elsewhere(one) for one in (candidates(spec, role) if falling else [spec])
+    )
+
+
+def rooted(workdir: PurePosixPath | str) -> bool:
+    """Whether a workdir on another machine is `/`, or may be.
+
+    `/` as a fence drawn around it takes it, `.` and `..` taken out; or exactly `~`, the home
+    of a machine not known yet, which may be `/`.
+    """
+    said = posixpath.normpath(str(workdir))
+    return said == "~" or not said.strip("/")
+
+
+def _elsewhere(spec: EnvSpec) -> bool:
+    """Whether the one runtime an `-e` names is on other machines only, fallbacks aside."""
+    found = _package(str(spec.driver))
+    if found is None:
+        return False
+    if found.origin == "builtin":
+        return found.id != EnvDriverKind.LOCAL
+    return unfenced(spec) is not None
+
+
+def candidates(spec: EnvSpec, role: EnvRole | None = None) -> list[EnvSpec]:
+    """Every runtime an environment an `-e` names may be brought up on, in the order tried.
+
+    The runtime the `-e` names, then each of its fallback list (:func:`~.specs.fallbacks`)
+    -- what :func:`settle` moves it to, in turn, where one cannot hold it -- but never onto
+    another driver for a role typed as one driver's own.
+
+    Args:
+      spec: The environment, as `-e` gave it.
+      role: What the environment is for.
+    """
+    from .specs import fallbacks
+
+    onward = fallbacks(spec)
+    if role is not None and role.driver is not None:
+        onward = [one for one in onward if one.driver == role.driver]
+    return [spec, *onward]
+
+
+def unfenced(spec: EnvSpec) -> bool | None:
+    """What the runtime an `-e` names declares of its machines: True, none of them can fence.
+
+    As its driver declares it (:class:`~hmz.envdrivers.CanDeclareUnfenced`), asked before
+    anything is brought up or installed: None for one of Humanize's own drivers, which
+    declare nothing, a machine named in brackets (whose runtime its driver reads only as it
+    is opened), a runtime not written down, and a driver that declares nothing.
+
+    Args:
+      spec: The environment, as `-e` gave it.
+    """
+    from hmz.runtime.envdriving.hosting import hosted
+
+    from .environing_driver import settings_of
+
+    found = _package(str(spec.driver))
+    if found is None or found.origin == "builtin" or spec.provider.startswith("["):
+        return None
+    config = settings_of(found.id, spec.provider)
+    return None if config is None else hosted(found).unfenced(config)
+
+
+def _own_local(found: Driver) -> bool:
+    """Whether a driver package is Humanize's own `local`: this machine, worked in directly."""
+    return found.id == EnvDriverKind.LOCAL and found.origin == "builtin"
 
 
 def _package(driver: str) -> Driver | None:
@@ -216,11 +331,7 @@ def _builtin_local() -> Driver | None:
     except OSError:
         return None
     return next(
-        (
-            one
-            for one in (*found.drivers, *found.shadowed)
-            if one.id == EnvDriverKind.LOCAL and one.origin == "builtin"
-        ),
+        (one for one in (*found.drivers, *found.shadowed) if _own_local(one)),
         None,
     )
 
@@ -307,12 +418,7 @@ async def settle(
         naming every runtime tried and why.
       ResourceUnmet: Likewise.
     """
-    from .specs import fallbacks
-
-    onward = fallbacks(spec)
-    if role is not None and role.driver is not None:
-        # A role typed as one driver's own is never moved onto another.
-        onward = [one for one in onward if one.driver == role.driver]
+    onward = candidates(spec, role)[1:]
     refused: list[str] = []
     last: EnvError | ResourceUnmet | None = None
     for at, said in enumerate((spec, *onward)):

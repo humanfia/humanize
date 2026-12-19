@@ -32,7 +32,7 @@ import secrets
 import threading
 import time
 import weakref
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
@@ -63,7 +63,7 @@ if TYPE_CHECKING:
         SessionHandle,
     )
     from hmz.runtime.flowing.declaring import EnvRole
-    from hmz.runtime.flowing.harnesses import FlowHarness, Listener
+    from hmz.runtime.flowing.harnesses import FlowHarness, Listener, Prediction
     from hmz.runtime.flowing.pooling import EnvSource
     from hmz.runtime.flowing.specs import AgentSpec, EnvSpec
     from hmz.runtime.flowing.spi import Placement
@@ -158,6 +158,8 @@ class _Route(NamedTuple):
         the route (:attr:`hmz.coganchor.agents.AgentBase.uncounted`), or "" for nothing said.
       tier: The service tier its turns ask for, which the price list prices them at: `fast`,
         or "" for the standard one.
+      role: The role whose agent takes it.
+      nous: The concrete nous a turn is taken at.
     """
 
     said: str
@@ -165,6 +167,8 @@ class _Route(NamedTuple):
     counting: Counting
     why: str = ""
     tier: str = ""
+    role: str = ""
+    nous: str = ""
 
 
 def _said(routes: Iterable[_Route]) -> list[str]:
@@ -349,6 +353,9 @@ class Runner:
         #: Every route a turn of the run's agents can be taken at, once worked out: of what the
         #: run was given and the nous book it read, neither of which changes (:meth:`_routes`).
         self._reached: list[_Route] | None = None
+        #: Why an agent role of the run could be held to its permission nowhere it can work,
+        #: once worked out, "" for none: what its start was admitted by (:meth:`unheld`).
+        self._unheld: str | None = None
 
     # ------------------------------------------------------------------ what is checked
 
@@ -566,8 +573,19 @@ class Runner:
 
         from hmz.model.epics import Liveness
 
-        from .epic import Uncarried, certified, liveness, outlay, resumed, under
-        from .epic.lines import Unreadable, Unsaved, checked, newest, picking
+        from .epic import (
+            Uncarried,
+            Unreadable,
+            Unsaved,
+            certified,
+            checked,
+            liveness,
+            newest,
+            outlay,
+            picking,
+            resumed,
+            under,
+        )
 
         if resume is False:
             return None
@@ -853,22 +871,238 @@ class Runner:
         raise Refused(why)
 
     def admit(self, stopped: Callable[[], bool] | None = None) -> None:
-        """Refuses the run where strict cost caps cannot hold its cost cap, as it is to start.
+        """Refuses the run, as it is to start, where it could not be held to what it was given.
 
-        What a host asks before it says the run started: under strict cost caps, a stale or
-        missing price list is fetched first -- waited on for no longer than the fetch takes,
-        and not at all once the run is stopped -- and the run refused of the list then kept
-        (:meth:`unreadable`). Nothing at all is done without them.
+        What a host asks before it says the run started. An agent role nothing could hold to
+        its permission where it works is refused whatever else is on (:meth:`unheld`). Under
+        strict cost caps, a stale or missing price list is fetched first -- waited on for no
+        longer than the fetch takes, and not at all once the run is stopped -- and the run
+        refused of the list then kept (:meth:`unreadable`); without them, nothing more is done.
 
         Args:
           stopped: Asked while the list is waited for.
 
         Raises:
-          Refused: Under strict cost caps, for a cost cap that cannot stop what the run
-            spends, or a price list that gives a price that is not a finite number.
+          Refused: For an agent role nothing could hold; and under strict cost caps, for a
+            cost cap that cannot stop what the run spends, or a price list that gives a price
+            that is not a finite number.
         """
+        self.unheld()
         if self._strict.on:
             self.unreadable(stopped)
+
+    def unheld(self, *, probing: bool = True) -> None:
+        """Refuses the run where an agent role could be held to its permission nowhere it works.
+
+        Asked before anything is allocated for the run -- no environment probed, reached on
+        another machine or brought up, no epic made -- of what is known by then, and only of
+        what holds however the flow places a role's sessions and narrows their grants
+        (:meth:`hmz.runtime.flowing.harnesses.FlowHarness.unheld`): the CLI's own refusal of
+        the grant the role declares, which holds wherever it works; and that nothing could hold
+        it at any place its sessions can work: this machine's directories the run knows of, and
+        -- where an environment may be elsewhere (:meth:`_here`) -- another machine, which is
+        known now only for a harness that must stay here and so be supervised from here, and
+        where every runtime there says its machines cannot fence (:meth:`_fenceless`).
+        Anywhere else, a session is decided as it is placed, and one refused for its paths -- a
+        carve-out, a store -- as it opens, as it always was. Only a role a driver of Humanize's
+        own fills is asked: any other driver holds its own sessions. A role is refused whether
+        or not the flow would open a session of it.
+
+        Args:
+          probing: Whether this machine may be asked what it can fence, which starts its
+            controller where none runs, and a CLI whether its own sandbox starts here: a check
+            that starts nothing asks only the CLI's own refusal.
+
+        Raises:
+          Refused: Naming each role nothing could hold, and why: what its CLI, or this
+            machine, says of the grant. Worked out once with probing and kept: what the run's
+            start was admitted by. Blocking, so a caller on a loop asks it off the loop.
+        """
+        if not probing:
+            said = self._holding(probing=False)
+        else:
+            if self._unheld is None:
+                self._unheld = self._holding(probing=True)
+            said = self._unheld
+        if said:
+            raise Refused(said)
+
+    def holders(self) -> dict[str, list[tuple[str, Prediction, str]]]:
+        """What would hold each agent role's agent, at each route a turn of it can be taken at.
+
+        As a check that starts nothing tells it: of every role a driver of Humanize's own
+        fills, its own route -- the agent its admission asks, configured at its nous's entry
+        (:func:`hmz.coganchor.nous.entry`), whatever a walk comes to and whichever route a
+        balance picks first as it runs -- then each other route :meth:`_routes` names, under
+        the permission the role declares
+        (:meth:`hmz.runtime.flowing.harnesses.FlowHarness.predicted`): the route, the
+        prediction, and why where it is refused. A route at which no agent takes a turn, or
+        where something else refuses a session first, is left out.
+
+        Raises:
+          Refused: For a nous of the run's book no walk can start at.
+        """
+        from hmz.coganchor import nous
+        from hmz.model.nous import spec
+        from hmz.runtime.flowing.harnesses import FlowHarness
+
+        dirs, elsewhere, fenceless = self._dirs()
+        routes = self._routes()
+        said: dict[str, list[tuple[str, Prediction, str]]] = {}
+        for role, root in self._roots.items():
+            driver = self._agents[role]
+            declared = self._declared.agent(role)
+            if not isinstance(driver, FlowHarness) or declared is None:
+                continue
+            given = root.nous or spec(root.cli, root.model, root.provider, root.effort)
+            try:
+                own = nous.entry(given, self._rules)
+            except ValueError as why:
+                raise Refused(f"{self._named}: {role!r}: {why}") from why
+            via = role if own == given else f"{role}={given}"
+            asked = [
+                (f"{own} (via {via})", ""),
+                *(
+                    (one.said, one.nous)
+                    for one in routes
+                    if one.role == role and one.nous != own
+                ),
+            ]
+            for route, at in asked:
+                predicted = driver.predicted(
+                    declared.permission,
+                    dirs,
+                    elsewhere=elsewhere,
+                    fenceless=fenceless,
+                    nous=at,
+                )
+                if predicted is not None:
+                    said.setdefault(role, []).append((route, *predicted))
+        return said
+
+    def _holding(self, *, probing: bool) -> str:
+        """Why each agent role of the run could be held nowhere it works, "" for none."""
+        from hmz.runtime.flowing.harnesses import FlowHarness
+
+        dirs, elsewhere, fenceless = self._dirs()
+        said: list[str] = []
+        for role, driver in self._agents.items():
+            declared = self._declared.agent(role)
+            if not isinstance(driver, FlowHarness) or declared is None:
+                continue
+            why = driver.unheld(
+                declared.permission,
+                dirs,
+                elsewhere=elsewhere,
+                fenceless=fenceless,
+                probing=probing,
+            )
+            if why:
+                said.append(f"{self._named}: {role!r}: {why}")
+        return "; ".join(said)
+
+    def _dirs(self) -> tuple[list[PurePosixPath], bool, bool]:
+        """The directories a session's fence may be drawn around, and where else it may work.
+
+        Every directory known now -- the workspace, and each environment role's given an `-e`
+        of this machine, whatever the others are given; and `/`, where a session may work at
+        `/` anywhere (:meth:`_rooted`) -- since a grant may come to another fence around another
+        one: what a rule says of `.` is said of wherever that is. Then whether a session may
+        work on another machine (:meth:`_here`), and whether every place there says it cannot
+        fence (:meth:`_fenceless`).
+        """
+        from hmz.runtime.flowing.environments import here
+
+        dirs = [
+            PurePosixPath(self._workspace.absolute()),
+            *(
+                PurePosixPath(Path(spec.workdir).expanduser().absolute())
+                for spec in self._asked.values()
+                if here(spec)
+            ),
+            *((PurePosixPath("/"),) if self._rooted() else ()),
+        ]
+        elsewhere = not self._here()
+        return dirs, elsewhere, elsewhere and self._fenceless()
+
+    def _given(self) -> list[tuple[EnvSpec | EnvSource | None, EnvRole | None]]:
+        """What each environment role and pool was given, beside what it is declared as.
+
+        An `-e`, a pool's source, or None for a role given a driver; and the role -- a pool's
+        environments as the role they are -- or None where the flow declares none.
+        """
+        return [
+            *(
+                (self._asked.get(role), self._declared.env(role))
+                for role in self._places
+                if role not in self._pooled
+            ),
+            *(
+                (spec, pool.env if (pool := self._declared.pool(role)) else None)
+                for role, spec in self._pooled.items()
+            ),
+        ]
+
+    def _fenceless(self) -> bool:
+        """Whether every place on another machine a session may work says it cannot fence.
+
+        Every runtime each environment role and pool not given this machine's directory may
+        be brought up on (:func:`~hmz.runtime.flowing.environments.candidates`) declares that
+        none of its machines can fence what runs there
+        (:func:`~hmz.runtime.flowing.environments.unfenced`). One given a driver says nothing.
+        """
+        from hmz.runtime.flowing.environments import candidates, here, unfenced
+        from hmz.runtime.flowing.specs import EnvSpec
+
+        afar = [
+            (spec, role)
+            for spec, role in self._given()
+            if not (isinstance(spec, EnvSpec) and here(spec))
+        ]
+        return bool(afar) and all(
+            isinstance(spec, EnvSpec)
+            and all(unfenced(one) is True for one in candidates(spec, role))
+            for spec, role in afar
+        )
+
+    def _here(self) -> bool:
+        """Whether every place the run can hand a session is this machine, known before any is.
+
+        The workspace always is. An environment role is where it was given as an `-e` that
+        :func:`~hmz.runtime.flowing.environments.here` answers for, and so is a pool, each
+        environment it acquires a directory of that one's; one given as a driver says where
+        it is only once its machine is reached.
+        """
+        from hmz.runtime.flowing.environments import here
+        from hmz.runtime.flowing.specs import EnvSpec
+
+        return all(
+            isinstance(spec, EnvSpec) and here(spec) for spec, _ in self._given()
+        )
+
+    def _rooted(self) -> bool:
+        """Whether a session may work at `/`, on this machine or another, beyond what is known.
+
+        A session's fence is drawn around its workdir, and `/` is where a grant may hold
+        nothing at all. Where an environment role or a pool is given a driver, or an `-e`
+        naming neither this machine's directory (:func:`~hmz.runtime.flowing.environments.here`)
+        nor places on other machines only (:func:`~hmz.runtime.flowing.environments.afar`) -- a
+        driver not Humanize's own may put a session anywhere --; and where an `-e` on another
+        machine, or a runtime it falls back to, works at `/`.
+        """
+        from hmz.runtime.flowing.environments import afar, candidates, here, rooted
+        from hmz.runtime.flowing.specs import EnvSpec
+
+        for spec, role in self._given():
+            if not isinstance(spec, EnvSpec):
+                return True
+            if here(spec):
+                continue
+            if not afar(spec, role) or any(
+                rooted(one.workdir) for one in candidates(spec, role)
+            ):
+                return True
+        return False
 
     def _reading(
         self, stopped: Callable[[], bool] | None = None, *, fetch: bool = True
@@ -958,7 +1192,9 @@ class Runner:
                         counting = Counting.UNKNOWN
                 via = role if one == given else f"{role}={given}"
                 model = parted(one.partition("/")[2])[0]
-                routes.append(_Route(f"{one} (via {via})", model, counting, why, tier))
+                routes.append(
+                    _Route(f"{one} (via {via})", model, counting, why, tier, role, one)
+                )
         self._reached = routes
         return routes
 
@@ -1011,9 +1247,10 @@ class Runner:
           What the flow returned.
 
         Raises:
-          Refused: If an environment cannot be reached -- nor any runtime its runtime falls
-            back to --, the drivers do not meet what the flow declares, or strict cost caps
-            cannot hold its cost cap (:meth:`unreadable`) -- before the flow has been
+          Refused: If an agent role could be held to its permission nowhere it works
+            (:meth:`unheld`), an environment cannot be reached -- nor any runtime its runtime
+            falls back to --, the drivers do not meet what the flow declares, or strict cost
+            caps cannot hold its cost cap (:meth:`unreadable`) -- before the flow has been
             called; and from the `CostUnknown` that ended it once it ran. Where a harness
             runs is settled by each session's first turn.
           BaseException: Whatever else the flow raised, as it raised it.
@@ -1024,8 +1261,8 @@ class Runner:
             FlowException,
             ParamsError,
             RequirementError,
+            errors,
         )
-        from hmz.flows.errors import named
         from hmz.runtime.flowing import local_env, open_outworlder, run_flow
         from hmz.runtime.flowing.harnesses import FlowHarness
 
@@ -1034,6 +1271,9 @@ class Runner:
 
         local: EnvDriver | None = None
         try:
+            # Before anything is opened for it, and on a thread, since it may ask this
+            # machine's controller what it can fence.
+            await asyncio.to_thread(self.unheld)
             # On a thread, since it may wait on a fetch: the loop is the flow's, and a cancel
             # reaching it here lets go of the wait rather than sitting it out.
             given_up = threading.Event()
@@ -1111,7 +1351,7 @@ class Runner:
                     # Written down as its end is said: stopped for one stopped or spent,
                     # failed for any other, named alike.
                     how, typed, within = ending(why)
-                    epic.raised("" if typed is None else named(typed, within))
+                    epic.raised("" if typed is None else errors.named(typed, within))
                     if how in ("stopped", "budget"):
                         epic.stopped()
                     # Refused by the engine before the flow was called -- the drivers do not
@@ -1739,7 +1979,7 @@ def spent(
       settled: Whether no turn of it was under way: what one spends is in no figure until it
         ends, so a figure written while one is says no cost, which is what is not known.
     """
-    from .epic.spend import ACCOUNTED_COST
+    from .epic import ACCOUNTED_COST
 
     cost = usage.cost
     # Lasting a crash of the machine: what the run goes on to keep is never on disk without

@@ -250,8 +250,9 @@ impl CogOps {
     }
 
     /// `turn.start {turn, options, argv, target_edge?, scope?, cwd?, env?, tty?, winsize?}` ->
-    /// `{pid?}`, answered once the program has been forked here (`pid`), or has ended first,
-    /// or -- run on the target -- at once.
+    /// `{pid?, backend?}`, answered once the program has been forked here (`pid`) and whether
+    /// its fence went up here is known (`backend`, what put it up), or it has ended first, or
+    /// -- run on the target -- at once.
     fn start(
         self: &Arc<Self>,
         params: &Map<String, Value>,
@@ -266,8 +267,12 @@ impl CogOps {
                     return Ok(json!({}));
                 }
                 let pid = running.started.told();
-                if pid > 0 {
-                    return Ok(json!({"pid": pid}));
+                if pid > 0 && running.started.settled() {
+                    let mut answer = json!({"pid": pid});
+                    if let Some(backend) = running.started.backend() {
+                        answer["backend"] = backend.name().into();
+                    }
+                    return Ok(answer);
                 }
                 if running.over.load(Ordering::SeqCst) {
                     return match locked(&refused).take() {
@@ -469,6 +474,11 @@ impl CogOps {
             How::Targeted(Box::new(config), client)
         };
         let here = !matches!(&how, How::Targeted(config, _) if config.native);
+        // A native turn held to a fence is told what fenced its CLI on the target before
+        // anything of its output: what its own terminal here says meanwhile -- the echo of what
+        // it was sent -- waits until then.
+        let holding =
+            matches!(&how, How::Targeted(config, _) if config.native && config.fence.is_some());
         let made =
             |why: std::io::Error| refuse(-32603, format!("Something went wrong here: {why}"));
         // The program's ends, and this side's: written to, read from, and the terminal's
@@ -526,6 +536,9 @@ impl CogOps {
             here,
             over: Arc::new(AtomicBool::new(false)),
         });
+        if holding {
+            running.started.hold();
+        }
         {
             let mut turns = locked(&self.turns);
             if self.ended.load(Ordering::SeqCst) {
@@ -539,6 +552,21 @@ impl CogOps {
         let refused = Arc::new(Mutex::new(None));
         // Set once the turn has said its end, after which nothing more of its output is said.
         let gate = Arc::new(Mutex::new(false));
+        // What fenced its program, or the commands it ran, on another machine: said as the
+        // target says it, before anything the program writes after, while its end is not yet
+        // said.
+        {
+            let (notify, turn, gate) = (notify.clone(), name.clone(), Arc::clone(&gate));
+            running.started.listen(move |backend, command| {
+                let over = locked(&gate);
+                if !*over {
+                    notify(
+                        "turn.fenced",
+                        json!({"turn": turn, "backend": backend, "command": command}),
+                    );
+                }
+            });
+        }
         let (pumped, pumping) = mpsc::channel::<()>();
         let pumps = reading.len();
         for (stream, from) in reading {
@@ -546,6 +574,7 @@ impl CogOps {
                 notify: notify.clone(),
                 turn: name.clone(),
                 gate: Arc::clone(&gate),
+                started: Arc::clone(&running.started),
             };
             pump(said, stream, from, pumped.clone());
         }
@@ -575,6 +604,8 @@ impl CogOps {
                 } else {
                     how.run(&seat, &held.signals, &told)
                 };
+                // Nothing more will say what fenced it: what is held back goes on.
+                held.started.release();
                 // Its callbacks end with it: its token, its directory and every connection.
                 drop(given);
                 seat.reaped();
@@ -826,6 +857,8 @@ struct Said {
     turn: String,
     /// True once the turn's end has been said.
     gate: Arc<Mutex<bool>>,
+    /// What holds its output back until what fenced it is told ([`Started::hold`]).
+    started: Arc<Started>,
 }
 
 /// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
@@ -839,6 +872,7 @@ fn pump(said: Said, stream: u8, from: OwnedFd, done: mpsc::Sender<()>) {
             match from.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
+                    said.started.released();
                     let over = locked(&said.gate);
                     if *over {
                         continue;

@@ -676,6 +676,11 @@
    "text": "whether `usage.cost` is all it has spent where what is accounted counts too, or null with `usage`"
   },
   {
+   "wants": "JSON field `api_equivalent` (number or null) of `hmz epic status --json`: what of `usage.cost` the epic going spent under a subscription sign-in, priced at list rates, or null with `usage` (keep the backticks)",
+   "where": "null) of `hmz epic status --json`|description of one field of a JSON document, lower case start, no full stop",
+   "text": "what of `usage.cost` was spent under a subscription sign-in, priced at list rates, `Infinity` where `usage.cost` is, or null with `usage`"
+  },
+  {
    "wants": "JSON field `flows` (list) of `hmz epic status --json`: the refs of the flow calls in progress",
    "where": "description of one field of a JSON document, lower case start, no full stop",
    "text": "the refs of the flow calls in progress"

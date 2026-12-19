@@ -402,6 +402,44 @@ def test_what_each_session_was_logged_to_is_found(world: World, ran: Path) -> No
     }
 
 
+def test_a_bundle_holds_nothing_a_link_left_among_a_sessions_logs_leads_to(
+    world: World, ran: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where an agent's fence writes, a link it left is no log of the session's.
+
+    Neither one at a log's name nor one on the way to it, nor one put in place of a log
+    after the logs were listed.
+    """
+    (tmp_path / "secret").write_text("not for the agent\n")
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "s1.jsonl").write_text("not for the agent either\n")
+    projects = ran / SESSIONS / "claude" / "projects"
+    (projects / "q").mkdir()
+    (projects / "q" / "s1.jsonl").symlink_to(tmp_path / "secret")
+    (projects / "r").symlink_to(tmp_path / "elsewhere")
+
+    assert list(exporting.logged(ran)["NeiKos496-claude@work-s1"]) == [
+        "projects/p/s1.jsonl"
+    ]
+
+    def listed(_epic: Path) -> dict[str, dict[str, Path]]:
+        return {
+            "NeiKos496-claude@work-s1": {
+                "projects/q/s1.jsonl": projects / "q" / "s1.jsonl"
+            }
+        }
+
+    landed, _ = bundle(ran, tmp_path / "out.hmzepic")
+    monkeypatch.setattr(exporting, "logged", listed)
+    swapped, manifest = bundle(ran, tmp_path / "swapped.hmzepic")
+
+    for archive in (landed, swapped):
+        assert not [
+            one for one, said in _members(archive).items() if b"not for" in said
+        ]
+    assert manifest["sessions"][0]["logs"] == []
+
+
 # ------------------------------------------------------------------ read back in
 
 
@@ -567,10 +605,9 @@ def test_a_resumed_import_exports_its_kept_logs_and_the_new_local_session(
     linked = kept.parent.parent / "linked"
     linked.mkdir()
     (linked / "kept.jsonl").symlink_to(project / "new.jsonl")
-    assert (
-        "projects/linked/kept.jsonl"
-        in exporting.logged(chat.path)["a-claude@local-kept"]
-    )
+    assert list(exporting.logged(chat.path)["a-claude@local-kept"]) == [
+        "projects/p/kept.jsonl"
+    ]
 
     (chat.path / MANIFEST).write_text("{}")
     note(chat.path, "imported")

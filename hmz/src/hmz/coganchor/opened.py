@@ -14,7 +14,7 @@ import contextlib
 import errno
 from typing import TYPE_CHECKING, Any, Self, cast
 
-from hmz.rpc.errors import Code, RpcError
+from hmz.rpc import Code, RpcError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
@@ -150,7 +150,12 @@ class Opened:
         """
         from hmz.coganchor import controller
 
-        held = controller.connect(_KIND)
+        try:
+            held = controller.connect(_KIND)
+        except RpcError as error:
+            # The controller would not take the session: it cannot be reached, as far as
+            # anything opened through it goes -- never the controller's protocol to its caller.
+            raise ConnectionError(error.message) from error
         try:
             with _translated():
                 anchor = held.anchors_open(

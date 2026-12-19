@@ -273,6 +273,8 @@ def test_an_answer_is_kept_where_it_was_asked_for_wherever_the_machine_keeps_it_
             }
         )
     )
+    # The machine directory in the temporary directory, which the test then moves.
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
     asked_at = models.where("claude")
     moved = tmp_path / "moved"
     moved.mkdir()

@@ -181,7 +181,6 @@ def test_an_epic_is_read_still_while_another_would_pick_it_up(
 
     from hmz.daemon.api import runs
     from hmz.runtime import Hmz
-    from hmz.runtime.epic import lines
 
     workspace = tmp_path / "w"
     workspace.mkdir()
@@ -196,7 +195,7 @@ def test_an_epic_is_read_still_while_another_would_pick_it_up(
             pass
         picked.set()
 
-    read_liveness = lines.liveness
+    read_liveness = epic.liveness
     tried = threading.Event()
 
     def liveness_once_another_tried(at: Path) -> Liveness:
@@ -208,7 +207,7 @@ def test_an_epic_is_read_still_while_another_would_pick_it_up(
             picked.wait(1.0)
         return read_liveness(at)
 
-    monkeypatch.setattr(lines, "liveness", liveness_once_another_tried)
+    monkeypatch.setattr(epic, "liveness", liveness_once_another_tried)
     epics = runs.Runs(
         lambda workspace: Hmz(Path(workspace)),
         lambda: [one for one in epic.under(workspace).iterdir() if one.is_dir()],

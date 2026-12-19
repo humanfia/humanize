@@ -506,6 +506,11 @@
    "text": "whether a cost limit also holds what is accounted rather than exact"
   },
   {
+   "wants": "JSON field holders: what would hold each agent role's agent, by role: its routes, own first, each with `route`, `holder` (`none`, `native`, `refused`, `placement` or `start`) and, if refused, `why` (keep the backticks)",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "what would hold each agent role's agent, by role: its routes, own first, each with `route`, `holder` (`none`, `native`, `refused`, `placement` or `start`) and, if refused, `why`"
+  },
+  {
    "wants": "summary of `hmz flow setup FLOW`: save what a workspace starts a flow with",
    "where": "command summary in a --help listing",
    "text": "save what a workspace starts a flow with"

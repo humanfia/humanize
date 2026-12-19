@@ -5,9 +5,10 @@
 //! backends, which `--sandbox` chooses between ([`backend`]): Landlock with a filter on what it
 //! leaves open of other processes, and a socket filter and a `bind`/`listen` user-notification
 //! filter answered from outside ([`landlock`], [`netfilter`], [`loopback`]); or bubblewrap
-//! ([`bubblewrap`], [`relay`]), where Landlock cannot hold the fence or give it pseudo-terminals
-//! of its own ([`Terminals`]). On a Mac it is Seatbelt ([`seatbelt`]). Where the network is cut,
-//! [`proxy`] is the one way out, passing only the hosts the fence names.
+//! ([`bubblewrap`], [`relay`]), where Landlock cannot hold the fence, would close a write no
+//! rule requested to new entries, or cannot give it pseudo-terminals of its own
+//! ([`Terminals`]). On a Mac it is Seatbelt ([`seatbelt`]). Where the network is cut, [`proxy`]
+//! is the one way out, passing only the hosts the fence names.
 //! [`abroad`] draws a fence again on the target for a command a fenced agent runs there.
 
 pub mod abroad;
@@ -24,10 +25,11 @@ pub mod proxy;
 pub mod relay;
 pub mod seat;
 pub mod seatbelt;
+mod ways;
 pub mod wrap;
 
 pub use policy::Fence;
-pub(crate) use private::Outside;
+pub(crate) use private::{Outside, guarded};
 
 use crate::cli::FenceArgs;
 
@@ -124,9 +126,11 @@ pub(crate) enum Prepared {
 /// that was: a machine pinned to a backend is refused rather than held some other way.
 ///
 /// Left to choose on Linux: Landlock where it can, else bubblewrap where it starts. A fence
-/// Landlock would hold without all it asks for -- a requested write, a directory Landlock
-/// cannot list, or pseudo-terminals of its own ([`Terminals`]) -- is moved to bubblewrap where
-/// bubblewrap can put that fence up ([`Fence::prepared`]).
+/// Landlock would hold without all it asks for -- a write it would withdraw, a write no rule
+/// requested that holds more than what it keeps read-only and that Landlock would close to new
+/// entries around it, a directory Landlock cannot list, or pseudo-terminals of its own
+/// ([`Terminals`]) -- is moved to bubblewrap where bubblewrap can put that fence up
+/// ([`Fence::prepared`]).
 pub fn backend(net: bool, asked: Sandbox) -> Option<Backend> {
     #[cfg(target_os = "linux")]
     {
@@ -164,8 +168,8 @@ pub fn able() -> Able {
 }
 
 impl Backend {
-    /// The backend as `fence.able` says it.
-    fn name(self) -> &'static str {
+    /// The backend as `fence.able`, a turn's answer and a fenced program's report say it.
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Backend::Landlock => "landlock",
             Backend::Bwrap => "bwrap",
@@ -175,11 +179,20 @@ impl Backend {
 }
 
 /// Filesystem and network support. With a policy, also return the effective grants, backend,
-/// any writes lost to Landlock and whether its program gets no pseudo-terminal, or the cause of
-/// refusal.
-/// Selecting a backend may create private mount points and test the mounts, and asks a child
-/// whether a user and mount namespace can be made ([`landlock::offered`]).
-pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
+/// any writes lost to Landlock, the writes it takes apart to keep a program to reading, and whether
+/// its program gets no pseudo-terminal, or the cause of refusal: for a policy that walls in a
+/// supervised agent (`supervised`), which no other backend could hold, a refusal that names none
+/// ([`Fence::prepared_as`]).
+/// Selecting a backend may make missing private stores -- bubblewrap's mount points, and under
+/// Seatbelt each a fenced program could make -- and test the mounts, and asks a child whether a
+/// user and mount namespace can be made ([`landlock::offered`]).
+pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_json::Value {
+    // A supervised agent's wall is Landlock's alone, on Linux, whatever was asked.
+    let asked = if supervised && cfg!(target_os = "linux") {
+        Sandbox::Landlock
+    } else {
+        asked
+    };
     let able = able_with(asked);
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
     if let Some(policy) = policy {
@@ -190,7 +203,7 @@ pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
                     said["policy"] = serde_json::json!(fence);
                     return Ok(());
                 }
-                let (backend, held, withdrawn) = fence.prepared(asked)?;
+                let (backend, held, withdrawn) = fence.prepared_as(asked, !supervised)?;
                 if !withdrawn.is_empty() {
                     said["readonly"] = serde_json::json!(withdrawn);
                 }
@@ -198,6 +211,13 @@ pub fn said(policy: Option<&str>, asked: Sandbox) -> serde_json::Value {
                     && terminals.withheld_from(&held)
                 {
                     said["terminals"] = false.into();
+                }
+                #[cfg(target_os = "linux")]
+                if let Prepared::Landlock((_, granted), _) = &backend {
+                    let apart = held.apart(granted);
+                    if !apart.is_empty() {
+                        said["apart"] = serde_json::json!(apart);
+                    }
                 }
                 said["policy"] = serde_json::json!(held);
                 said["backend"] = match &backend {

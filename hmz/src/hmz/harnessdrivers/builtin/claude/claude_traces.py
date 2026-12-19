@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 from typing import TYPE_CHECKING, Any, cast
 
@@ -16,6 +17,7 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    opened,
     records,
     summarize,
     text_of,
@@ -73,15 +75,16 @@ def collect(
         key = f"{root}:{path.stem}"
         if not wanted(sessions, key, path.stem.removeprefix("agent-")):
             continue
-        meta_path = path.with_suffix(".meta.json")
         meta: dict[str, Any] = {}
-        if meta_path.is_file():
-            try:
-                meta = json.loads(
-                    meta_path.read_text(encoding="utf-8", errors="replace")
-                )
-            except json.JSONDecodeError:
-                meta = {}
+        try:
+            with os.fdopen(
+                opened(path.with_suffix(".meta.json")),
+                encoding="utf-8",
+                errors="replace",
+            ) as said:
+                meta = json.loads(said.read())
+        except (OSError, json.JSONDecodeError):
+            meta = {}
         name = str(meta.get("agentType") or "subagent")
         if meta.get("description"):
             name = f"{name} · {meta['description']}"

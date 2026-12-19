@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __all__ = [
+    "Billing",
     "Budget",
     "BudgetExceeded",
     "Counting",
@@ -40,6 +41,7 @@ __all__ = [
     "Graceful",
     "Strictness",
     "Usage",
+    "api_part",
     "parse_budget",
     "parse_params",
 ]
@@ -152,6 +154,22 @@ class Counting(enum.IntEnum):
     EXACT = 2
 
 
+class Billing(enum.Enum):
+    """How what an attempt spends is paid for, which says what its figure in dollars is.
+
+    Attributes:
+      METERED: Per use, at the backend's rates: the figure is a list-price estimate of what is
+        billed.
+      SUBSCRIBED: Under a subscription sign-in whose plan includes its use -- a ChatGPT plan,
+        or a claude.ai plan that includes Claude Code's use -- that Humanize verified: the
+        figure is API-equivalent, the same use priced at list rates, a convention for budgeting
+        rather than what the subscription charges.
+    """
+
+    METERED = enum.auto()
+    SUBSCRIBED = enum.auto()
+
+
 class Strictness(enum.Enum):
     """How a machine holds a finite cost limit: its `strict_cost_caps` setting, as read.
 
@@ -200,6 +218,12 @@ class Usage(pydantic.BaseModel):
         controls Humanize verified. False, and false from then on, as `cost_complete` is,
         for spending neither exact nor accounted. Not given, it is as `cost_complete` says:
         nothing is taken for accounted that did not say it was.
+      api_equivalent: What of `cost` was spent under a subscription sign-in Humanize verified
+        (:attr:`Billing.SUBSCRIBED`), priced at list rates as though it were billed: a
+        convention for budgeting, not what the subscription charges -- which can bill use past
+        its allowance, or nothing more. Never below 0 nor above `cost`; the rest of `cost` is a
+        list-price estimate of billed spend: one given outside that is held to it
+        (:func:`api_part`).
     """
 
     model_config = pydantic.ConfigDict(
@@ -211,6 +235,7 @@ class Usage(pydantic.BaseModel):
     output_tokens: int = 0
     cost_complete: bool = True
     cost_accounted: bool = True
+    api_equivalent: float = 0.0
 
     @pydantic.model_validator(mode="before")
     @classmethod
@@ -230,12 +255,31 @@ class Usage(pydantic.BaseModel):
             given["cost_complete"] = False
         return given
 
+    @pydantic.field_validator("api_equivalent")
+    @classmethod
+    def _within_cost(
+        cls, api_equivalent: float, info: pydantic.ValidationInfo
+    ) -> float:
+        """Held between 0 and `cost`, read as numbers both (:func:`api_part`)."""
+        cost = info.data.get("cost")
+        return api_part(api_equivalent, cost if isinstance(cost, float) else math.inf)
+
     @pydantic.model_validator(mode="after")
     def _complete_is_accounted(self) -> Self:
         if self.cost_complete and not self.cost_accounted:
             msg = "a cost that is complete is accounted too: cost_complete implies it"
             raise ValueError(msg)
         return self
+
+
+def api_part(api_equivalent: float, cost: float) -> float:
+    """What of `cost` a sum of API-equivalent dollars comes to, as `Usage.api_equivalent` holds it.
+
+    A sum kept beside the sum of `cost` -- each charge adding to both, each correction taking
+    from both -- can stray past either end by what floating point rounds off: it is held
+    between 0 and `cost` (0 where rounding left `cost` itself below it).
+    """
+    return min(max(api_equivalent, 0.0), max(cost, 0.0))
 
 
 class FlowException(Exception):  # noqa: N818 -- the root the flow API's spec names

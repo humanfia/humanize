@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+import warnings
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -16,7 +17,7 @@ import pytest
 from hmz.coganchor.transport import Road, Target
 from hmz.envdrivers import OpenRequest
 from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
-from hmz.runtime.envdriving import hosting, install, loaded, named
+from hmz.runtime.envdriving import hosting, install, loaded, named, sites
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -293,6 +294,95 @@ def test_a_driver_edited_after_it_loaded_is_called_as_it_was(
         "called as it was until Humanize is restarted"
     )
     assert [one.getMessage() for one in caplog.records] == [said]
+
+
+#: What the toy's runtimes declare of their machines, by `way`: an answer, or a failure -- an
+#: exception, an answer that is no boolean, a declaration made as a coroutine.
+_DECLARES = """
+
+
+async def _later():
+    return True
+
+
+def _unfenced(self, config):
+    if config.way == "raise":
+        raise KeyError("nothing here")
+    if config.way == "async":
+        return _later()
+    return {"none": True, "some": False, "one": 1}.get(config.way)
+
+
+Toy.unfenced = _unfenced
+"""
+
+
+@pytest.mark.parametrize(
+    ("declares", "way", "said"),
+    [
+        (True, "none", True),
+        (True, "some", False),
+        (True, "raise", None),
+        (True, "one", None),
+        (True, "async", None),
+        (False, "none", None),
+    ],
+)
+def test_what_a_driver_declares_of_its_machines_is_nothing_where_that_fails(
+    toy: Driver, declares: bool, way: str, said: bool | None
+) -> None:
+    module = toy.root / f"{toy.manifest.driver.module}.py"
+    module.write_text(_MODULE + (_DECLARES if declares else ""))
+    host = hosting.Host(toy)
+    try:
+        with warnings.catch_warnings(record=True) as warned:
+            warnings.simplefilter("always")
+            assert host.unfenced({"name": "r", "way": way}) is said
+        # A declaration made as a coroutine is closed unrun, not left unawaited. Only that
+        # warning is its subject's: a file or a coroutine another test left is collected, and
+        # warned of, wherever the next collection is, here included.
+        assert [
+            str(one.message)
+            for one in warned
+            if "was never awaited" in str(one.message)
+        ] == []
+    finally:
+        host.stop()
+
+
+async def test_a_driver_whose_dependencies_are_not_installed_declares_nothing_till_they_are(
+    toy: Driver, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (toy.root / f"{toy.manifest.driver.module}.py").write_text(_MODULE + _DECLARES)
+    manifest = toy.root / "hmz.toml"
+    manifest.write_text(
+        manifest.read_text().replace(
+            "[driver]", 'dependencies = ["toy-needs"]\n[driver]'
+        )
+    )
+    needing = named("toy")
+    assert needing is not None
+    installed: list[str] = []
+
+    def prepared(driver: Driver) -> Path | None:
+        at = sites.site(driver)
+        assert at is not None
+        at.mkdir(parents=True)
+        installed.append(driver.id)
+        return at
+
+    monkeypatch.setattr(hosting, "prepared", prepared)
+    host = hosting.Host(needing)
+    try:
+        # Asking installs nothing, and makes nothing.
+        assert host.unfenced({"name": "r", "way": "none"}) is None
+        assert installed == []
+        # What a call of the driver needs installs them, and the driver then declares.
+        await host.check({"name": "r"})
+        assert installed == ["toy"]
+        assert host.unfenced({"name": "r", "way": "none"}) is True
+    finally:
+        host.stop()
 
 
 def test_what_is_no_env_driver_is_refused(toy: Driver) -> None:

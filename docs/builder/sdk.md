@@ -111,6 +111,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
 | `strict_cost_caps` | Whether [strict cost caps](../user/budgets.md#strict) hold the epic (`on`), whether they also hold accounted spending (`accounted`), and which layer of the settings decided it (`by`), or `None` where no check answered. |
+| `holders` | What would hold each agent role's agent at each of its routes, as the check predicts it (see [The sandbox](../user/sandbox.md#what-the-fence-holds)), or `None` where no check answered. |
 
 A program that must not spend under a cost limit Humanize cannot hold checks `strict_cost_caps` before it calls `start()`:
 

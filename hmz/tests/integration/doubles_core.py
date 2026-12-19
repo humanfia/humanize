@@ -67,6 +67,10 @@ while at < len(argv):
     else:
         flags[word] = True
         at += 1
+if argv[-3:] == ["auth", "status", "--json"]:
+    print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty",
+                      "subscriptionType": "max"}), flush=True)
+    sys.exit(0)
 if "--version" in flags:
     print("2.1.0 (Claude Code)")
     sys.exit(0)
@@ -181,7 +185,8 @@ for line in sys.stdin:
     if said.get("type") != "user":
         continue
     text = said["message"]["content"][0]["text"]
-    out({"type": "system", "subtype": "init", "session_id": session, "model": model})
+    out({"type": "system", "subtype": "init", "served_by_anthropic": True, "apiKeySource": "none",
+         "session_id": session, "model": model})
     asked_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     with transcript.open("a") as kept:
         kept.write(json.dumps({"type": "user", "sessionId": session, "cwd": os.getcwd(),
@@ -248,10 +253,23 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("PATH", os.pathsep.join((str(binaries), "/usr/bin", "/bin")))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    unbilled(monkeypatch)
     project = tmp_path / "project"
     project.mkdir()
     monkeypatch.chdir(project)
     return project
+
+
+def unbilled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unsets every variable that decides how a Claude Code process is billed.
+
+    Whoever runs the suite may have a key, a gateway or a geography of their own set; a
+    stand-in Claude is billed by what its test says, never by that.
+    """
+    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
+
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def priced(*models: str) -> None:

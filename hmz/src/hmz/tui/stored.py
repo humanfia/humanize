@@ -309,6 +309,9 @@ class Stored(Sheet[tuple[str, ...]]):
 
     def _fill(self) -> None:
         """Puts each machine up, each directory under it, and each epic under that."""
+        # A fetch or a download left running when the sheet was: nothing is left to put up.
+        if not self.is_running:
+            return
         self.query_one("#asked", Label).update(
             t("Download from {target}", target=escape(self._target))
         )

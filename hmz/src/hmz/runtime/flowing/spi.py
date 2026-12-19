@@ -342,6 +342,9 @@ class Placement:
         handed down -- which is what tells two places on one machine apart to whoever
         watches.
       harness: Where the session's harness runs, as the turn's flow asked.
+      unfenced: What the runtime of a machine other than this one declares of it: True, it
+        cannot fence what an agent runs there (:class:`~hmz.envdrivers.CanDeclareUnfenced`);
+        False, it can; None, nothing is declared, as for this machine.
     """
 
     driver: EnvDriverKind
@@ -350,6 +353,7 @@ class Placement:
     machine: MachineConfig | None = None
     env: str = ""
     harness: Harnessing = Harnessing()
+    unfenced: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -481,6 +485,7 @@ class UsageSink(Protocol):
         output_tokens: int,
         duration: float,
         counting: Counting = Counting.EXACT,
+        api_equivalent: float = 0.0,
     ) -> None:
         """Adds what was spent since the last call.
 
@@ -495,6 +500,9 @@ class UsageSink(Protocol):
             above the turn spent accounted from then on; or not known, where some of it could
             not be priced, or may go on being spent where nothing counts it, which leaves it
             not known from then on.
+          api_equivalent: What of `cost` was spent under a subscription sign-in, priced at
+            list rates (`Usage.api_equivalent`); less than nothing where a correction lowers
+            it, as `cost` falls.
         """
         ...
 

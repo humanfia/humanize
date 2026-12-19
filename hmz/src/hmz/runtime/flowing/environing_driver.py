@@ -399,7 +399,13 @@ class DriverMachine(SSHMachine):
                     target_paths=(*box.path, *said.anchor.target_paths),
                 ),
             )
-        return Placement(self.driver, self.provider, there, said)
+        return Placement(
+            self.driver,
+            self.provider,
+            there,
+            said,
+            unfenced=self.host.unfenced(self.config),
+        )
 
     def _there(self, path: PurePosixPath) -> PurePosixPath:
         """A path under a `~/...` workdir, under the absolute one the sandbox says it is.

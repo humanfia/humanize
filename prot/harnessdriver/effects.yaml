@@ -52,6 +52,8 @@ filesystem:
     - ${PROGRAMDATA}/Antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, on Windows
     - /etc/antigravity/admin_settings.json  # used by hmz's built-in agy driver: the same, elsewhere
     - ${HOME}/.gemini/**  # used by hmz's built-in agy driver: its config, AGENTS.md and GEMINI.md, fingerprinted so that a change restarts the process held open
+    - "{workspace}/.claude/settings.json"  # used by hmz's built-in claude driver: the project's shared settings layer, read for what each process it starts is billed by
+    - "{workspace}/.claude/settings.local.json"  # used by hmz's built-in claude driver: the project's local settings layer, the same
     - "{workspace}/**"  # used by hmz's built-in agy and qwen drivers: agy's the same of the workspace's: .agents/, .agent/, AGENTS.md, GEMINI.md; qwen's .qwen/settings.json, read off the machine the work is on where that is another
     - "{workspace:above}/.agents/**"  # used by hmz's built-in agy driver: the same, of each directory above it
     - "{workspace:above}/.agent/**"
@@ -63,6 +65,15 @@ filesystem:
     - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the same
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
+    - ${XDG_RUNTIME_DIR}/hmz/reported/  # used by hmz's built-in dsh driver, through the engine's spawnable: whether the directory its runtime's report is made in is this user's alone, not followed
+    - ${TMPDIR}/hmz-{uid}/reported/
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: what its runtime's turn said of its fence, read through the file held open since it was made
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
+    - "{harness:runtime}"  # used by hmz's built-in claude, codex, cursor-agent, devin, grok, kimi and omp drivers: whether each store of the CLI's own program its driver names is there (claude ~/.local/share/claude/versions, codex ~/.codex/packages, cursor-agent ~/.local/share/cursor-agent/versions, devin its data directory's cli/_versions and cli/current, grok ~/.grok/bin and downloads, kimi ~/.kimi-code/bin, omp ~/.omp/natives), each under the home its variable moves it to as well; never read past that
   write:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
@@ -72,6 +83,10 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**  # the same, where the machine directory is there
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**  # the same, in the machine directory of an SDK's private daemon
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: what its runtime's turn says of its fence, written by the process the SDK spawns
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   create:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
@@ -82,6 +97,14 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/homes/hmz.*/hmz.*/**
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/**"
     - "{harness:home}/v2/sqlite/"  # used by hmz's built-in mcode driver: where its databases are, made where the virtual home's v2 link led (the real home, or where an epic keeps its sessions) before that link is replaced, so a first turn's land there
+    - ${XDG_RUNTIME_DIR}/hmz/reported/  # used by hmz's built-in dsh driver, through the engine's spawnable: the directory a runtime's report is made in, mode 0700
+    - ${TMPDIR}/hmz-{uid}/reported/
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: a runtime's report, mode 0600, made empty and of no other name
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   delete:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
@@ -107,6 +130,10 @@ filesystem:
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/mcp.json"
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2"
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/homes/hmz.*/hmz.*/v2/migration/migration.lock*"
+    - ${XDG_RUNTIME_DIR}/hmz/reported/hmz.*  # used by hmz's built-in dsh driver, through the engine's spawnable: a runtime's report, its name taken away as the process the SDK spawns opens it, or with the session it was made for
+    - ${TMPDIR}/hmz-{uid}/reported/hmz.*
+    - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
+    - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session
 
 network:
@@ -144,6 +171,7 @@ env:
     - WEBSOCKETS_SERVER
     - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: the same
     - PI_CODING_AGENT_DIR  # used by hmz's built-in pi and omp drivers: the same
+    - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where omp unpacks the native addons it loads, which a fence keeps to reading
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same
     - XDG_DATA_HOME  # used by hmz's built-in opencode, mimo and devin drivers: the same
     - XDG_CONFIG_HOME  # used by hmz's built-in devin driver: where its user configuration and skills live
@@ -176,6 +204,21 @@ env:
     - CLAUDE_CODE_USE_MANTLE  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
     - CLAUDE_CODE_USE_ANTHROPIC_AWS  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
     - CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD  # used by hmz's built-in claude driver: which model a turn on a gateway runs on, and its subagents
+    - ANTHROPIC_BEDROCK_BASE_URL  # used by hmz's built-in claude driver: what each process it starts is billed by, as Claude Code resolves it from its settings and environment, and held on its command line under a strict cost cap
+    - ANTHROPIC_VERTEX_BASE_URL  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_FOUNDRY_BASE_URL  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_EXTRA_BODY  # used by hmz's built-in claude driver: the same, the inference_geo a process asks for
+    - ANTHROPIC_API_KEY  # used by hmz's built-in claude driver: whether a credential that can outrank a stored sign-in is set, never its value written anywhere
+    - ANTHROPIC_AUTH_TOKEN  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_OAUTH_TOKEN  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_CUSTOM_HEADERS  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_FEDERATION_RULE_ID  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_IDENTITY_TOKEN  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_IDENTITY_TOKEN_FILE  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_PROFILE  # used by hmz's built-in claude driver: the same
+    - ANTHROPIC_CONFIG_DIR  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
+    - CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
   write:
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
@@ -241,11 +284,12 @@ env:
     - DEEPSEEK_BASE_URL  # used by hmz's built-in dsh driver: a way's endpoint
     - DSH_GATEWAY_API  # used by hmz's built-in dsh driver: a way through a gateway
     - PKG_NATIVE_CACHE_PATH  # used by hmz's built-in dsh driver: where its SDK unpacks the runtime it bundles
+    - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where a fenced turn unpacks omp's native addons, a directory of its agent's own
     - LITELLM_LOCAL_MODEL_COST_MAP  # used by hmz's built-in litellm driver: litellm's own price table, never fetched
 
 subprocess:
   exec:
-    - claude  # used by hmz's built-in claude driver: --version for opted-in launches and the CLI held open over --print and stream-json
+    - claude  # used by hmz's built-in claude driver: --version for opted-in launches, the CLI held open over --print and stream-json, and `auth status --json` through each process's launch, before it starts, before each turn and as each ends
     - codex  # used by hmz's built-in codex driver: the CLI
     - cursor-agent  # used by hmz's built-in cursor-agent driver: the CLI
     - kimi  # used by hmz's built-in kimi driver: the CLI

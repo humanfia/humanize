@@ -157,6 +157,12 @@ _CELL = 12.2
 _STAND_IN = """
 import json, os, re, shutil, sys, uuid
 
+if sys.argv[-3:] == ["auth", "status", "--json"]:
+    # What Claude Code's `auth status` says: a sign-in to a plan that includes its use.
+    print(json.dumps({"loggedIn": True, "authMethod": "claude.ai", "apiProvider": "firstParty",
+                      "subscriptionType": "max"}), flush=True)
+    sys.exit(0)
+
 def log(name, said):
     try:
         os.makedirs(".stand-in", exist_ok=True)
@@ -192,7 +198,8 @@ if "--resume" in flags and "--fork-session" in sys.argv:
     said = str(uuid.uuid4())
     shutil.copy(os.path.join(projects, flags["--resume"] + ".jsonl"),
                 os.path.join(projects, said + ".jsonl"))
-say(type="system", subtype="init", session_id=said, model=flags.get("--model", ""))
+say(type="system", subtype="init", served_by_anthropic=True, apiKeySource="none",
+    session_id=said, model=flags.get("--model", ""))
 held, turns = [], 0
 for line in sys.stdin:
     message = json.loads(line)
@@ -370,10 +377,13 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Returns:
       The workspace, which is the working directory from here on.
     """
+    from tests.integration.doubles_core import unbilled
+
     binaries = tmp_path / "bin"
     binaries.mkdir()
     install_claude(binaries)
     monkeypatch.setenv("PATH", f"{binaries}{os.pathsep}{os.defpath}")
+    unbilled(monkeypatch)
     # And the daemon's chats, stood in for until it serves them.
     Chats().install(monkeypatch)
     return _workspace(tmp_path, monkeypatch)

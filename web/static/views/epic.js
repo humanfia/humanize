@@ -1848,8 +1848,14 @@ function budgetTile(usage) {
     )
   }
   const dollars = (amount) => `$${amount.toFixed(2)}`
-  // What was spent is not known where not all of it could be counted: no amount says it.
-  meter(t('cost'), spent.cost, allowed.cost, dollars, usage.cost_complete === false ? () => '$?' : dollars)
+  // What was spent is not known where not all of it could be counted: no amount says it. One
+  // that is accounted, counted rather than exact, says its amount marked not exact; a daemon
+  // too old to say accounted says nothing of it.
+  const accounted = usage.cost_accounted === undefined ? usage.cost_complete !== false : usage.cost_accounted !== false
+  const known = !accounted ? () => '$?' : usage.cost_complete === false ? (amount) => `${dollars(amount)}+` : dollars
+  // And what of it was spent under a subscription sign-in, priced at list rates: not what it bills.
+  const equivalent = typeof usage.api_equivalent === 'number' && usage.api_equivalent > 0 ? usage.api_equivalent : 0
+  meter(t('cost'), spent.cost, allowed.cost, dollars, equivalent ? (amount) => t('{cost} (API-equivalent {equivalent})', { cost: known(amount), equivalent: dollars(equivalent) }) : known)
   meter(t('output'), spent.output_tokens, allowed.output_tokens, (count) => String(Math.round(count)))
   meter(t('time'), secondsOf(spent.duration), secondsOf(allowed.duration), lasting)
   return h('div', { class: 'tile' }, h('div', { class: 'kicker' }, t('budget@@limit')), limits.length ? limits : h('div', { class: 'sub' }, t('No measurable limit')))

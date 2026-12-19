@@ -119,11 +119,13 @@ _FOLDED = "this chat has folded away; carry it on with chat.start"
 #: pick an epic up once, exclusively and strictly, which the ones before 4.4 did not.
 _NAMING = (4, 5)
 
-#: The first protocol whose runners read strict cost caps as this daemon does: `"accounted"`
-#: among them, and a value that is none of true, false or `"accounted"` as exact. A runner
-#: before it reads both as off, so while this machine holds finite cost limits strictly at
+#: The first protocol whose runners hold strict cost caps as this daemon does: `"accounted"`
+#: among them, a value that is none of true, false or `"accounted"` as exact, and Claude
+#: Code's turns classified by how each of its processes is billed, a subscription that
+#: includes its use alone exact. A runner before 4.10 reads the first two as off, and one
+#: before this by an older rule, so while this machine holds finite cost limits strictly at
 #: all, it is refused a start.
-_STRICTNESS = (4, 10)
+_STRICTNESS = (4, 13)
 
 
 def _names_starts(said: Mapping[str, Any]) -> None:
@@ -589,7 +591,7 @@ class _Methods:
                 # one of another agent ends as it was first.
                 first = {key: checked[key] for key in ("agent", "prefer", "permission")}
                 # Where it is carried on, before anything is said there.
-                self._moved_first(call, holding, checked["env"])
+                self._moved_first(call, holding, checked["env"], first)
                 said = {"do": "say", "text": checked["task"], "first": first}
                 if not self._chatted(call, holding[0], said).get("ended"):
                     return {"slot": holding[0].slot, "chat": resumed}
@@ -602,15 +604,26 @@ class _Methods:
             return self._chat_started(call, named, slotted, checked, resumed)
 
     def _moved_first(
-        self, call: Call, holding: tuple[Hosted, dict[str, Any]], env: str
+        self,
+        call: Call,
+        holding: tuple[Hosted, dict[str, Any]],
+        env: str,
+        first: dict[str, Any] | None = None,
     ) -> None:
         """Moves the chat a host holds to the env a `chat.start` names, where it is not there.
+
+        Told what the chat is carried on with, set once it has moved, where something is said:
+        by another agent the host does not move it, the chat being carried on by another host;
+        by its own, its assistant is to be held there to the permission said.
 
         Raises:
           RpcError: As `chat.move` is refused, the chat left where it was.
         """
         if env and env != holding[1].get("env"):
-            self._chatted(call, holding[0], {"do": "move", "env": env})
+            order: dict[str, Any] = {"do": "move", "env": env}
+            if first is not None:
+                order["first"] = first
+            self._chatted(call, holding[0], order)
 
     def _let_go(self, chat: str) -> None:
         """Waits a while for the host that held a chat to have ended."""

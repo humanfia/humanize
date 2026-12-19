@@ -47,7 +47,8 @@ CLAUDE = (
     + r"""
 note()
 session = flags.get("--session-id") or flags.get("--resume") or "s-none"
-out({"type": "system", "subtype": "init", "session_id": session, "model": "m"})
+out({"type": "system", "subtype": "init", "served_by_anthropic": True,
+     "apiKeySource": "none", "session_id": session, "model": "m"})
 for line in sys.stdin:
     said = json.loads(line)["message"]["content"][0]["text"]
     note(said)

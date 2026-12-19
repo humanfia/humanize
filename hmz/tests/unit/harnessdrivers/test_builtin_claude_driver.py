@@ -166,7 +166,6 @@ def test_its_state_stays_on_this_machine() -> None:
         "~/.local/share/claude",
         "~/.cache/claude-cli-nodejs",
     )
-    assert mirroring.programs is None
     assert mirroring.launched == ()
 
 

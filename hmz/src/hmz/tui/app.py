@@ -703,7 +703,8 @@ class Humanize(_Flows):
 
         Returns:
           What it started as, its `state` -- `running`, `stopping`, or "" once over -- and
-          what it has spent as `usage`, or nothing before any run.
+          what it has spent as `usage`, what of that is API-equivalent as `api_equivalent`,
+          or nothing before any run.
         """
         spent = (
             self._usage if self._usage.get("run") == self._epic_as.get("run") else {}
@@ -717,6 +718,7 @@ class Humanize(_Flows):
             if self._stopping is not None and self._stopping not in self._forcing
             else "",
             "usage": spent.get("usage"),
+            "api_equivalent": spent.get("api_equivalent"),
         }
 
     def _stops(self, force: bool) -> None:  # noqa: FBT001 -- which of the two

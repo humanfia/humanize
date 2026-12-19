@@ -299,6 +299,7 @@ def _reopened(line: list[str], work: Path) -> list[str]:
     return (work / "seat").read_text().split()
 
 
+@pytest.mark.usefixtures("apart")
 def test_the_pseudo_terminals_under_landlock_are_the_fences_own(tmp_path: Path) -> None:
     seated = _seated()
     fence = _fence(tmp_path)
@@ -335,6 +336,7 @@ def test_a_fence_inside_a_landlock_fence_keeps_its_pseudo_terminals(
     assert (own == "carried") is seated, own
 
 
+@pytest.mark.usefixtures("apart")
 def test_a_devpts_mounted_elsewhere_is_carved_out_of_a_landlock_fence(
     tmp_path: Path,
 ) -> None:
@@ -352,6 +354,7 @@ def test_a_devpts_mounted_elsewhere_is_carved_out_of_a_landlock_fence(
     assert named != "opened"
 
 
+@pytest.mark.usefixtures("apart")
 def test_a_filesystem_mounted_after_launch_reaches_a_landlock_fence(
     tmp_path: Path,
 ) -> None:

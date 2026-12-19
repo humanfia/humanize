@@ -7,15 +7,28 @@ notification or response between two :class:`Peer` ends. One end serves methods 
 every session opens with `session.hello` (:func:`hello` and :func:`admit`).
 
 Everything here is threads and blocking calls, as the daemon is: see :mod:`hmz.rpc.pipe` for why.
+
+What this package offers from the modules it does not import is fetched the first time it is
+named: a thread importing one of those by its own name while another imports this package would
+otherwise wait for the package holding that module's import lock, which the package's own import
+of the module would wait for in turn. :func:`hello` and :func:`document` are imported with the
+package, each with its module: each shares its module's name, which, imported after the package,
+would be what the package hands out under that name.
 """
 
-from hmz.rpc.dispatch import Dispatcher, Handler
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from hmz.rpc.document import document
 from hmz.rpc.errors import Closed, Code, RpcError, Unsent, Untaken
 from hmz.rpc.hello import PROTOCOL, Kind, admit, hello
-from hmz.rpc.lines import LONGEST, LineError, Lines, encode
-from hmz.rpc.peer import Call, Peer, Pending
-from hmz.rpc.pipe import Pipe
+
+if TYPE_CHECKING:
+    from hmz.rpc.dispatch import Dispatcher, Handler
+    from hmz.rpc.lines import LONGEST, LineError, Lines, encode
+    from hmz.rpc.peer import Call, Peer, Pending
+    from hmz.rpc.pipe import Pipe
 
 __all__ = [
     "LONGEST",
@@ -39,3 +52,38 @@ __all__ = [
     "encode",
     "hello",
 ]
+
+#: Which module each of the rest is written in, imported the first time it is named.
+_WRITTEN = {
+    "Call": "hmz.rpc.peer",
+    "Dispatcher": "hmz.rpc.dispatch",
+    "Handler": "hmz.rpc.dispatch",
+    "LONGEST": "hmz.rpc.lines",
+    "LineError": "hmz.rpc.lines",
+    "Lines": "hmz.rpc.lines",
+    "Peer": "hmz.rpc.peer",
+    "Pending": "hmz.rpc.peer",
+    "Pipe": "hmz.rpc.pipe",
+    "encode": "hmz.rpc.lines",
+}
+
+
+def __getattr__(name: str) -> object:
+    """Hands through what this package offers, out of the module it is written in.
+
+    Args:
+      name: What was asked for.
+
+    Returns:
+      The same object that module holds, so that there is one of each however it was reached.
+
+    Raises:
+      AttributeError: If nothing here is called that, as for any other module. It is also
+        what sends Python looking for a module of that name beside this one.
+    """
+    from importlib import import_module
+
+    where_ = _WRITTEN.get(name)
+    if where_ is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(where_), name)

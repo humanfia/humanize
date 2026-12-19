@@ -834,19 +834,18 @@ class DshSession(SessionBase):
             # home it would have added are added here too.
             # Spawned by the SDK rather than from here: what the controller holds the runtime
             # under is carried by a process of this interpreter's that the SDK can spawn.
-            launch = spawnable(
-                self._agent.spawned(
-                    [
-                        *_runtime_args(),
-                        "--profile",
-                        _PROFILE,
-                        "--patch",
-                        str(Path(written.name) / _PATCH),
-                        *reset,
-                    ],
-                    self.cwd,
-                )
+            built = self._agent.spawned(
+                [
+                    *_runtime_args(),
+                    "--profile",
+                    _PROFILE,
+                    "--patch",
+                    str(Path(written.name) / _PATCH),
+                    *reset,
+                ],
+                self.cwd,
             )
+            launch = spawnable(built)
             if env is not None:
                 launch = [
                     env,
@@ -910,6 +909,8 @@ class DshSession(SessionBase):
         self._runtime_offered = offered
         self._as, self._pathed = self._agent.node().name, pathed
         self._reaper = weakref.finalize(self, harness.close)
+        # Its turns run in this runtime from here: what holds it holds the session.
+        self._runs_in(built)
         return harness
 
     @staticmethod
@@ -1002,11 +1003,13 @@ class DshSession(SessionBase):
     def _lodge(self, lodged: str | None) -> bool:
         """Puts exactly the flow's skills this session carries where its runtime reads them.
 
-        Copies each skill's directory, preserving resource symlinks without following them, and
-        takes away any the session no longer carries -- then says it did, in
-        :data:`_GENERATION`, which the runtime reads at its next step. Into the runtime's own
-        directory, which is this session's alone and goes with the runtime: never the
-        workspace, and never a home of anybody's.
+        Copies each skill's directory as the agent's fence reads it (:meth:`AgentBase.give`),
+        preserving resource symlinks without following them, and takes away any the session no
+        longer carries -- then says it did, in :data:`_GENERATION`, which the runtime reads at
+        its next step. Into the runtime's own directory, which is this session's alone and goes
+        with the runtime: never the workspace, and never a home of anybody's. A skill whose path
+        leads through a link a fenced program could have made is not among what the fence
+        reads, and is left out.
 
         Args:
           lodged: The runtime's skill-provider directory, or None if it has no flow provider.
@@ -1050,12 +1053,7 @@ class DshSession(SessionBase):
                 for name, at in added.items():
                     try:
                         copied = Path(stage) / name
-                        shutil.copytree(at, copied, symlinks=True)
-                        # copytree preserves source modes. Our private copy's directories
-                        # must allow publishing, later deselection and cleanup as this user.
-                        for directory, _, _ in os.walk(copied):
-                            here = Path(directory)
-                            here.chmod(here.stat().st_mode | stat.S_IRWXU)
+                        self._agent.give(at, copied)
                         copied.replace(root / name)
                     except OSError as why:
                         log.warning("omitting dsh flow skill %r: %s", name, why)

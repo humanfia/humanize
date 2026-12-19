@@ -79,7 +79,9 @@ agent in a workspace. Every command has the daemon do what it does; *say*,
 	Set the permission (from the next turn) and preference of the chat.
 
 *move*
-	Move the chat to _ENV_, and write the env it works in.
+	Move the chat to _ENV_, and write the env it works in. A chat no host holds
+	is carried on there with nothing said: what holds its assistant there is
+	decided, and the move kept, once something is said in it.
 
 *commands*
 	The chat's catalogue of commands.

@@ -137,6 +137,21 @@ home built for one run (`merged`, `merger`), the preload that watches a Node CLI
 (`preloaded`), and the flow's own tools served to a CLI (`Toolbox`, `serve`). A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.model`, and nothing else of hmz's.
 
+A session's record says what held it to its permission: whatever holds the process its turns
+run in, which the session bases above know. A session whose process your driver starts itself
+-- with `popen`, or with `spawnable` for a program another one spawns -- outside those bases is
+written down with no holder (see [Keys of `holder`](../reference/events.md#keys-of-holder)).
+
+A merger is called as `merging(home, said, readable, writable)`: the home just built, what
+`merged` was given, and the agent's two judges, each taking a path and saying, where its
+links lead, whether the agent's fence lets it be read or written. It answers None, or the
+names directly in the home it made directories of the home's own in place of links to the
+user's. It runs outside the agent's fence, so it copies the user's files only through `copied`
+(a directory copied through no link, of it what `readable` lets the agent read), and makes a
+directory among them only through `unlinked` (a directory opened through no link, a missing
+one made where the judge it is given says so; close the descriptor it answers). A merger
+written for `(home, said)` alone takes the two judges as well.
+
 ### What a turn spends
 
 Budgets and cost figures count what your driver reports, attempt by attempt. Each try of a
@@ -187,6 +202,12 @@ takes, the driver calls `Attempt.inexact()`, and raises `Unrecoverable` where th
 `strictly_capped` says a strict cost cap holds the turn, rather than send what would only be
 stopped once it had begun to spend.
 
+A driver that checks, for the session an attempt is taken in, that the backend serves it under
+a subscription sign-in rather than billing it per use calls `Attempt.subscribed()`: all the
+attempt is charged is then API-equivalent (`Usage.api_equivalent`), priced at list rates, and no
+less exact or accounted for that. Decide it from what the session's own check found, never from
+the way the account was made alone.
+
 ## The capabilities
 
 A driver may also be any of these, each one method answering a frozen record. hmz finds them
@@ -195,10 +216,10 @@ with `isinstance`; a harness whose driver is not one does not do that:
 | Protocol | Method | Record | What it says |
 | --- | --- | --- | --- |
 | `CanListModels` | `listing()` | `Listing(read, advisory=())` | How the CLI is asked which models it runs: `read(profile, run)`, `run(*argv)` running a command of it under the account asked for. `advisory` is offered before it has been asked. |
-| `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. |
+| `CanReadTraces` | `collect(home, workspace, sessions, window)` | a list of `Session` | Its session logs read into a trace: `home` the CLI's home, its own links followed, `workspace` the one wanted or `None`, `sessions` the `<harness>:<id>` keys wanted or `None`, `window` the epoch seconds a record falls within. An agent's fence may write the home, so read each file under it through no link: with the engine's `records` or `opened`, and check one opened by name, such as a database, with `reached` first. |
 | `CanAdopt` | `adoption()` | `Adoption(logs, ident, placed, stored, carried, package)` | Where it keeps the sessions a person had of it, for a chat to list and carry one on: the globs of its logs (taking `{plain}` and `{quoted}`, the workspace spelled as it spells a directory), what reads an id off a log's path, or the database its sessions are rows of. |
 | `CanTally` | `tallying()` | `Tallying(kinds, spent, written, everywhere=False, hour=None, tier=None)` | How a run's spending is read off its log as it is written: what each kind of token is called, and what one row says was spent and when, and at which service tier. |
-| `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. |
+| `CanMirror` | `mirroring()` | `Mirroring(state_paths, programs=None, launched=())` | What of the CLI stays on this machine when its work is on another: its state directories, the programs of its runtime, the other programs that are it. A fenced turn writes its state directories and never its program: the one started, each of `programs` (a directory among them, such as a store of the versions its installer keeps), the tree each was installed in and the links on the way to it. What `programs` names that is not there is left out, but for a store the CLI fills on its first run, directly in its state, which is made empty before a fenced turn here. Asked with no program, for a CLI not installed here, `programs` names every store the CLI may keep, whether or not it is here. |
 | `CanHarnessFlows` | `flowing()` | `Flowing(configure=None, reasonless=False, unoffered=None)` | How a flow's session sets it up: the config fields to change for the hooks hung on it, whether a refusal reaches it with no reason, and why a fence keeps a turn from the flow's tools. |
 | `CanInstall` | `installing()` | `Installing(modules, missing, requirement, programless, ready)` | What says it is installed beyond its program on `PATH`: modules of this Python, the line that adds them, and whether it starts no program at all. |
 | `CanAccount` | `accounting()` | `Accounting(ways="any", local="", unaccounted="", usable=None)` | Which ways an account of it is made by (`own` for its own alone, `any` for those and variables of your own), what its account nobody made is, what is said where it has none a turn runs under, and which accounts a turn of it runs under. |

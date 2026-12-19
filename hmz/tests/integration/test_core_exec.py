@@ -11,6 +11,7 @@ an epic. A line that is wrong is refused with exit status 2 before anything is s
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import json
 import os
@@ -27,8 +28,11 @@ from pathlib import Path
 import pytest
 
 from hmz.cli import main
-from hmz.runtime.epic import ACCOUNTING
+from hmz.model import Refused as ModelRefused
+from hmz.runtime.epic import ACCOUNTING, epics
+from hmz.runtime.runner import Runner
 from hmz.sdk import Hmz, Refused, Run
+from hmz.sdk.running import Predicted
 from tests.homes import setting
 from tests.integration.doubles_core import (
     AGENT,
@@ -63,6 +67,59 @@ class Envs(EnvCollection):
 
 @flow(agents=Agents, envs=Envs, params=FlowParams)
 async def elsewhere(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    return await worker.run(task, session=await worker.spawn(), env=envs["there"])
+"""
+
+
+#: A flow whose one role may not reach the network, and may work somewhere `-e` names.
+OFFLINE = """
+from typing import NotRequired
+
+from hmz.flows import (
+    Agent, AgentCollection, Env, EnvCollection, FlowParams, LocalEnv, Permission, flow,
+)
+
+
+class Offline(Agent):
+    permission = Permission(network=False)
+
+
+class Agents(AgentCollection):
+    worker: Offline
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+    there: NotRequired[Env]
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def offline(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    return await worker.run(task, session=await worker.spawn())
+"""
+
+
+#: A flow whose one agent may work in either of two environments `-e` names.
+MIXED = """
+from typing import NotRequired
+
+from hmz.flows import Agent, AgentCollection, Env, EnvCollection, FlowParams, LocalEnv, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+    files: NotRequired[Env]
+    there: NotRequired[Env]
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def mixed(task, *, agents, envs, params, ctx):
     worker = agents["worker"]
     return await worker.run(task, session=await worker.spawn(), env=envs["there"])
 """
@@ -1063,6 +1120,172 @@ def test_an_env_role_works_where_its_e_names(project: Path, tmp_path: Path) -> N
     (start,) = started(tmp_path)
     assert start["cwd"] == str(there.resolve())
     assert (there / "landed.txt").read_text() == "work there\n"
+
+
+def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def enforceable(*, net: bool) -> bool:
+        del net
+        return False
+
+    # A machine that cannot fence: no Landlock, no bubblewrap.
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    hmz = Hmz(project)
+
+    # A check starts nothing, and so does not ask what this machine can fence: the start does.
+    run = hmz.run("goal", "win", agents={"worker": AGENT}, budget={"cost": 1})
+    with pytest.raises(Refused) as refused:
+        run.start()
+
+    said = str(refused.value)
+    assert refused.value.code == 409
+    assert said.startswith(
+        "goal: 'worker': ClaudeCodeAgent cannot be held to its permission on this machine"
+    )
+    ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
+    assert ran.returncode == 2, ran.stderr
+    assert f"hmz run: error: {said}" in ran.stderr
+    # Refused before any epic was made or any agent started.
+    assert epics(project) == []
+    assert started(tmp_path) == []
+
+    # Where the flow may put the role on another machine, where it works is decided as it is
+    # put there: nothing is refused before the epic.
+    flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
+    runner = Runner(
+        flow,
+        agents={"worker": AGENT},
+        envs={"there": "ssh@[nowhere.invalid]/x"},
+        budget={"cost": 1},
+        workspace=project,
+    )
+    try:
+        runner.unheld()
+    finally:
+        asyncio.run(runner.aclose())
+
+
+@pytest.mark.parametrize(
+    ("envs", "refused"),
+    [
+        # Elsewhere, its harness supervised from here, which cannot wall it in.
+        ({"there": "ssh@[nowhere.invalid]/x"}, True),
+        # There at `/`, where its fence holds nothing.
+        ({"there": "ssh@[nowhere.invalid]/"}, False),
+        # Here at `/`, whatever the other environment is.
+        ({"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+    ],
+)
+def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
+    tmp_path: Path,
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    envs: dict[str, str],
+    refused: bool,
+) -> None:
+    def unable(*, net: bool) -> bool:
+        del net
+        return False
+
+    # A machine that can neither fence nor supervise: no Landlock, no bubblewrap.
+    monkeypatch.setattr("hmz.coganchor.fence.enforceable", unable)
+    monkeypatch.setattr("hmz.coganchor.fence.landlocked", unable)
+    flow = write_flow(tmp_path / "flows", "mixed", MIXED)
+    # A harness that keeps its own memory out of a flow's turn only where this machine starts
+    # it, so that a session of it elsewhere is supervised from here.
+    runner = Runner(
+        flow,
+        agents={"worker": "qwen/qwen3-coder-plus"},
+        envs=envs,
+        budget={"cost": 1},
+        workspace=project,
+    )
+    try:
+        if refused:
+            with pytest.raises(ModelRefused, match="cannot be held to its permission"):
+                runner.unheld()
+        else:
+            runner.unheld()
+    finally:
+        asyncio.run(runner.aclose())
+
+
+def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(
+    tmp_path: Path, project: Path
+) -> None:
+    flow = write_flow(tmp_path / "flows", "offline", OFFLINE)
+
+    with pytest.raises(Refused) as refused:
+        Hmz(project).run(
+            flow,
+            "work",
+            agents={"worker": "cursor-agent/auto"},
+            envs={"there": "ssh@[nowhere.invalid]/x"},
+            budget={"cost": 1},
+        )
+
+    said = f"{flow}: 'worker': cursor-agent: this permission cuts the network"
+    assert refused.value.code == 400
+    assert str(refused.value).startswith(said)
+    # With every role's prediction, as the check answers them.
+    ((one,),) = refused.value.data["holders"].values()
+    assert (one["route"], one["holder"]) == (
+        "cursor-agent/auto (via worker)",
+        "refused",
+    )
+    assert one["why"].startswith("cursor-agent: this permission cuts the network")
+
+
+def test_the_check_says_what_would_hold_each_role(
+    tmp_path: Path, project: Path
+) -> None:
+    hmz = Hmz(project)
+
+    # Here, a fence: which this machine can put up is the start's to ask.
+    assert hmz.run(
+        "goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
+    ).holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
+    # Where the flow may put the role on another machine, it is decided as it is put there.
+    flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
+    assert hmz.run(
+        flow,
+        "work",
+        agents={"worker": AGENT},
+        envs={"there": "ssh@[nowhere.invalid]/x"},
+        budget={"cost": 1},
+    ).holders == {"worker": (Predicted(f"{AGENT} (via worker)", "placement"),)}
+
+
+def test_the_check_says_what_would_hold_each_route_of_a_balance(
+    tmp_path: Path, project: Path
+) -> None:
+    from hmz.coganchor import nous
+    from hmz.model.nous import Graph, Node, Nous
+
+    balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
+    pool = Node("pool", balance="least-busy", among=balanced)
+    nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
+    flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
+
+    def holders(**envs: str) -> dict[str, tuple[Predicted, ...]] | None:
+        return (
+            Hmz(project)
+            .run(flow, "work", agents={"worker": "mix"}, envs=envs, budget={"cost": 1})
+            .holders
+        )
+
+    # Here: its entry, which its admission asks, first; a route that runs nothing a fence
+    # could hold is held by itself.
+    qwen, litellm = (f"{one} (via worker=mix)" for one, _ in balanced)
+    assert holders() == {
+        "worker": (Predicted(qwen, "start"), Predicted(litellm, "native"))
+    }
+    # Where the session may work on another machine, every agent taking its turns works
+    # there, a stand-in of another harness included.
+    assert holders(there="ssh@[nowhere.invalid]/x") == {
+        "worker": (Predicted(qwen, "placement"), Predicted(litellm, "placement"))
+    }
 
 
 @pytest.mark.parametrize(

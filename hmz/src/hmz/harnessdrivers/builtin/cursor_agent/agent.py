@@ -88,7 +88,6 @@ from hmz.harnessdrivers.engine import (
     Event,
     Failed,
     Moment,
-    Unfenced,
     Unrecoverable,
     Unserved,
     Usage,
@@ -99,7 +98,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
     from pydantic import BaseModel
 
@@ -437,7 +436,12 @@ def effort_flag(model: str, effort: str, *, grok: bool) -> tuple[str, ...]:
 
 
 @merger
-def _served(home: Path, given: dict[str, Any]) -> None:
+def _served(
+    home: Path,
+    given: dict[str, Any],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
     """Puts the flow's callbacks among the user's MCP servers, in a virtual home's `mcp.json`.
 
     The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.harnessdrivers.Profile.
@@ -451,12 +455,15 @@ def _served(home: Path, given: dict[str, Any]) -> None:
         one the agent may not read.
       given: The servers to add, by name, as :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         says them under `mcpServers`.
+      readable: What the agent may read, which this merge has no need to ask.
+      writable: What it may write, which it has no need to ask either.
 
     Raises:
       Unrecoverable: If the user's `mcp.json` is there and is not a JSON object whose
         `mcpServers` is one. Refused rather than written over: Cursor reads a file it cannot
         parse as no servers at all, so a turn run against it would be run without theirs.
     """
+    del readable, writable
     at = home / _SERVERS
     try:
         raw: object = json.loads(at.read_text(encoding="utf-8"))
@@ -941,27 +948,27 @@ class CursorAgent(AgentBase):
             grok=grok,
         )
 
-    def _fences(self, config: AgentConfig) -> None:
-        """Refuses a fence as the base class does, and every one that cuts the network.
+    def refuses(self, fence: Fence) -> str:
+        """Every fence that cuts the network, wherever Cursor would run.
 
         Asked of the fence as it was written rather than of what it comes to once Cursor's own
         hosts are let through, because those hosts are exactly where its web tools run: see
         the module. A fence with no network is one this CLI would reach the web around.
 
         Args:
-          config: What the agent is to run at.
+          fence: The fence this agent would be held to.
 
-        Raises:
-          Unfenced: If the base class refuses it, or if it cuts the network.
+        Returns:
+          Why, where the fence cuts the network; "" otherwise.
         """
-        super()._fences(config)
-        if config.fence is not None and not config.fence.online:
-            raise Unfenced(
-                f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
-                "and web fetch run on Cursor's own servers, through the same hosts as its "
-                "model, where nothing here can tell them apart or switch them off; grant "
-                f"it network=True to use {_COMMAND}"
-            )
+        if fence.online:
+            return ""
+        return (
+            f"{_COMMAND}: this permission cuts the network, and {_COMMAND}'s web search "
+            "and web fetch run on Cursor's own servers, through the same hosts as its "
+            "model, where nothing here can tell them apart or switch them off; grant "
+            f"it network=True to use {_COMMAND}"
+        )
 
     def natively(self, fence: Fence) -> Fence:
         """The whole fence, to be held from outside, with where Cursor keeps its sign-in.

@@ -2,14 +2,16 @@
 
 What Humanize reads or writes for an agent outside its fence -- the copies a virtual home is
 built with and what is written back from it (:mod:`hmz.coganchor.homes`), a file a client
-reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`) -- is judged where its links
-lead, as the agent's fence reaches it. Then it is reached only through directories held open
-from `/` one name at a time, none of them a link (:func:`unlinked`), and a file is used only
-while its name there still holds the one judged (:meth:`Resolved.reopened`). So a link put in
-its way after the judgement -- by a program in a directory it may write -- fails the walk
-rather than leading it elsewhere. Nothing on procfs is acted on: its entries are those of the
-process that reads them, never the agent's. Nor is anything under a Mac's `/dev/fd` or `/.vol`
-(:data:`_OWN`), each told by its device and inode however a path spells it.
+reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`), a directory copied for its CLI
+to load (:func:`copied`), a file of a conversation copied for it (:func:`brought`) -- is judged
+where its links lead, as the agent's fence reaches it.
+Then it is reached only through directories held open from `/` one name at a time, none of them
+a link (:func:`unlinked`), and a file is used only while its name there still holds the one
+judged (:meth:`Resolved.reopened`). So a link put in its way after the judgement -- by a program
+in a directory it may write -- fails the walk rather than leading it elsewhere. Nothing on
+procfs is acted on: its entries are those of the process that reads them, never the agent's.
+Nor is anything under a Mac's `/dev/fd` or `/.vol` (:data:`_OWN`), each told by its device and
+inode however a path spells it.
 
 Nor is one of Humanize's own stores reached under a name other than its own: in another case
 or another Unicode form on a volume that folds them, as a Mac's does, or through a hard link
@@ -18,6 +20,11 @@ Humanize's stores by its device and inode (:func:`hmz.coganchor.fence.stores`), 
 that is or lies in one is judged again as that store names it (:meth:`Resolved.allowed`):
 what the fence keeps the agent from there, it keeps the agent from however the path is
 spelled.
+
+What Humanize reads for itself out of a directory an agent's fence may write -- the files of a
+session where its CLI keeps them, read into a trace or a bundle -- is read only as a regular
+file reached from `/` through no link at all (:func:`opened`; :func:`reached` says whether a
+path is one): a link left there is no file of the session's, wherever it leads.
 
 The counterpart of coganchor's own walk (`beneath.rs`: `unlinked` and `Resolved`), and of the
 judge it acts by (`fence::Outside`).
@@ -28,15 +35,18 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
+from hmz.atomic import creates, writes
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-__all__ = ["Resolved", "unlinked"]
+__all__ = ["Resolved", "brought", "copied", "opened", "reached", "unlinked"]
 
 #: What a file or a directory is, whatever names it: its device and its inode.
 type _Identity = tuple[int, int]
@@ -243,6 +253,246 @@ class Resolved:
             os.close(fd)
             raise OSError(errno.ELOOP, "it was replaced since it was judged", self.at)
         return fd
+
+
+def copied(source: str, into: Path, may: Callable[[str], bool]) -> None:
+    """Copies the directory at `source` to `into`, which is not there yet, for an agent.
+
+    Each directory, file and link in it is reached through no link, judged as
+    :meth:`Resolved.allowed` judges it, and copied only where `may` lets the agent read it:
+    nothing on procfs, and none of Humanize's stores where `may` keeps the agent from them,
+    as the judge of a protected fence does. A file is read while its name still holds what was
+    judged; a link is copied as a link, never followed by the copy, where `may` lets the agent
+    read what it leads to. So a link put in the way, before or while it is copied, leads the
+    copy nowhere the agent could not read itself. A file keeps
+    its mode and times; a directory its mode, with its owner's bits added, so that this user
+    can read, change and take away the copy. Walked one directory at a time, however deep.
+
+    Args:
+      source: The directory: absolute, with no `..`, its links followed where they are the
+        user's (`os.path.realpath`).
+      into: Where the copy goes, in a directory no fenced program changes.
+      may: What the agent's fence lets be read, judging a path where its links lead.
+
+    Raises:
+      PermissionError: Where `may` keeps the agent from `source` itself.
+      OSError: `ENOTDIR` where `source` is no directory, `EINVAL` where something in it is
+        neither a directory, a regular file nor a link, such as a named pipe, and whatever else
+        the system said where it cannot be reached through no link or a file in it cannot be
+        read or written.
+    """
+
+    def held(at: str, kind: int) -> tuple[int, os.stat_result] | None:
+        # What is at `at` opened to be read where it is of `kind` and may be read: None else.
+        with Resolved.of(at) as found:
+            seen = found.entry()
+            if seen is None or stat.S_IFMT(seen.st_mode) != kind:
+                return None
+            if not found.allowed(may, seen):
+                return None
+            return found.reopened(seen), seen
+
+    def linked(at: str) -> str | None:
+        # Where the link at `at` points, where it is still a link and may be read: None else.
+        with Resolved.of(at) as found:
+            seen = found.entry()
+            if seen is None or not stat.S_ISLNK(seen.st_mode):
+                return None
+            if not found.allowed(may, seen):
+                return None
+            return os.readlink(found.name, dir_fd=found.dir)
+
+    def file(to: Path, fd: int, seen: os.stat_result) -> None:
+        with os.fdopen(fd, "rb") as reading:
+            made = os.open(
+                to,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                0o600,
+            )
+            with os.fdopen(made, "wb") as writing:
+                for chunk in iter(lambda: reading.read(1 << 20), b""):
+                    writing.write(chunk)
+                writing.flush()
+                os.fchmod(made, stat.S_IMODE(seen.st_mode))
+                os.utime(made, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+    with Resolved.of(source) as found:
+        seen = found.entry()
+        if seen is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), source)
+        if not stat.S_ISDIR(seen.st_mode):
+            raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), source)
+        if not found.allowed(may, seen):
+            raise PermissionError(
+                errno.EACCES, "its fence keeps the agent from it", source
+            )
+        first = found.reopened(seen), seen
+    # Each directory still to copy, and where to; held open only while it is listed.
+    pending: list[tuple[str, Path, tuple[int, os.stat_result] | None]] = [
+        (source, into, first)
+    ]
+    while pending:
+        at, to, opened = pending.pop()
+        if opened is None and (opened := held(at, stat.S_IFDIR)) is None:
+            continue  # what the agent may not read, or changed since, is left out
+        fd, mode = opened[0], stat.S_IMODE(opened[1].st_mode)
+        try:
+            to.mkdir(mode=0o700)
+            to.chmod(mode | stat.S_IRWXU)
+            names = sorted(os.listdir(fd))  # noqa: PTH208 -- by descriptor, not by path
+            kinds = [
+                stat.S_IFMT(os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode)
+                for name in names
+            ]
+        finally:
+            os.close(fd)
+        for name, kind in zip(names, kinds, strict=True):
+            there = f"{at}/{name}"
+            if kind == stat.S_IFDIR:
+                pending.append((there, to / name, None))
+            elif kind == stat.S_IFLNK:
+                if (target := linked(there)) is not None:
+                    (to / name).symlink_to(target)
+            elif kind == stat.S_IFREG:
+                if (inner := held(there, kind)) is not None:
+                    file(to / name, *inner)
+            else:
+                raise OSError(
+                    errno.EINVAL,
+                    "neither a directory, a regular file nor a link",
+                    there,
+                )
+
+
+def brought(
+    source: str | os.PathLike[str],
+    into: str | os.PathLike[str],
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+    *,
+    replace: bool = False,
+) -> None:
+    """Copies the file at `source` to `into`, from where an agent may read to where it may write.
+
+    The file is reached through no link -- a link at its name is never followed, and only a
+    regular file is copied -- judged where it is by `readable` (:meth:`Resolved.allowed`), and
+    read while its name still holds the file judged (:meth:`Resolved.reopened`). Where it goes is
+    judged where its links lead by `writable`, which also says whether a directory missing on the
+    way may be made, and it is written there through no link, whole, before it is put in place
+    (:mod:`hmz.atomic`): where nothing is there yet, or, where `replace`, over what is. It keeps
+    its mode, and its times where they can be set once it is in place.
+
+    Args:
+      source: The file, absolute: the links in its directory followed, its own name never.
+      into: Where the copy goes, absolute.
+      readable: What the agent may read, judging a path where its links lead.
+      writable: What it may write, judging a path where its links lead.
+      replace: Whether to write over what is at `into`, rather than refuse it.
+
+    Raises:
+      PermissionError: Where `readable` keeps the agent from `source`, or `writable` from `into`.
+      FileNotFoundError: Where `source` is not there, or a directory missing on the way to
+        `into` is not one `writable` lets be made.
+      FileExistsError: Where something is at `into` already, and it is not to be replaced.
+      OSError: `ELOOP` where `source` is a link, `EINVAL` where it is neither that nor a regular
+        file, and whatever else the system said.
+    """
+    with Resolved.of(source) as found:
+        seen = _regular(found)
+        if not found.allowed(readable, seen):
+            raise PermissionError(errno.EACCES, "the agent may not read it", found.at)
+        with Resolved.of(into, make=writable) as target:
+            if not target.allowed(writable, target.entry()):
+                raise PermissionError(
+                    errno.EACCES, "the agent may not write it", target.at
+                )
+            with os.fdopen(found.reopened(seen), "rb") as reading:
+                (writes if replace else creates)(
+                    target.name,
+                    iter(lambda: reading.read(1 << 20), b""),
+                    mode=stat.S_IMODE(seen.st_mode),
+                    dir_fd=target.dir,
+                )
+            # The copy is in place, and stays the copy made where its times cannot be set.
+            with contextlib.suppress(OSError):
+                os.utime(
+                    target.name,
+                    dir_fd=target.dir,
+                    follow_symlinks=False,
+                    ns=(seen.st_atime_ns, seen.st_mtime_ns),
+                )
+
+
+def opened(path: str | os.PathLike[str]) -> int:
+    """The regular file at `path`, reached from `/` through no link, opened to be read.
+
+    No name on the way to it is a link, nor its own: what lies in a directory an agent's fence
+    may write is read as itself, never as what a link there leads to. Its directory is held as
+    it is reached (:meth:`Resolved.of`), and the file opened while its name still holds what was
+    found there (:meth:`Resolved.reopened`), so a link put in the way meanwhile fails the
+    reading rather than leading it.
+
+    Args:
+      path: The file, absolute. A directory the user keeps behind a link -- a CLI's home a
+        dotfiles manager links elsewhere -- is given with its links followed
+        (`os.path.realpath`), and the file as it lies under it.
+
+    Returns:
+      A descriptor reading it, the caller's to close.
+
+    Raises:
+      OSError: `ELOOP` where a name on the way to it or its own is a link, or `path` is not the
+        file's own -- relative, or stepping back --; `EINVAL` where it is no regular file;
+        `ENOENT` where it is not there; and whatever else the system said.
+    """
+    said = os.fspath(path)
+    with Resolved.of(said) as found:
+        return found.reopened(_reached(found, said))
+
+
+def reached(path: str | os.PathLike[str]) -> bool:
+    """Whether `path` is a regular file reached from `/` through no link, as :func:`opened` reads.
+
+    The file itself is not opened: a database this process holds open through SQLite keeps its
+    locks. And it is as it stands when asked: what opens it by its name afterwards -- SQLite,
+    a database -- opens whatever stands there then. Where the reading can be done on a
+    descriptor, it is done on the one :func:`opened` answers.
+    """
+    said = os.fspath(path)
+    try:
+        with Resolved.of(said) as found:
+            _reached(found, said)
+    except OSError:
+        return False
+    return True
+
+
+def _reached(found: Resolved, said: str) -> os.stat_result:
+    """What is at `found`'s name, where `said` reaches a regular file there through no link.
+
+    Raises:
+      OSError: As :func:`opened` says.
+    """
+    if found.at != said:
+        raise OSError(errno.ELOOP, "reached through a link", said)
+    return _regular(found)
+
+
+def _regular(found: Resolved) -> os.stat_result:
+    """What is at `found`'s name, never followed, where that is a regular file.
+
+    Raises:
+      FileNotFoundError: Where nothing is there.
+      OSError: `ELOOP` where a link is there, and `EINVAL` where something else is that is no
+        regular file.
+    """
+    seen = found.entry()
+    if seen is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), found.at)
+    if not stat.S_ISREG(seen.st_mode):
+        why = errno.ELOOP if stat.S_ISLNK(seen.st_mode) else errno.EINVAL
+        raise OSError(why, "not a regular file reached through no link", found.at)
+    return seen
 
 
 def _identity(seen: os.stat_result) -> _Identity:

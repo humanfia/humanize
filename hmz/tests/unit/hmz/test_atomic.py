@@ -5,6 +5,7 @@ And making one only one writer may make: whole, or not at all where one is there
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 from typing import TYPE_CHECKING
@@ -151,3 +152,39 @@ def test_creates_that_failed_leaves_nothing(tmp_path: Path) -> None:
         creates(tmp_path / "file", pieces())
 
     assert listed(tmp_path) == []
+
+
+def test_creates_links_a_link_put_in_the_way_as_a_link(tmp_path: Path) -> None:
+    """A link put in place of what is being written is linked as itself, never followed.
+
+    So what is made is what was written, or that link, and never a second name for a file the
+    writer was not given.
+    """
+    secret = tmp_path / "secret"
+    secret.write_text("not the writer's\n")
+    into = tmp_path / "into"
+    into.mkdir()
+    planted = tmp_path / "planted"
+    planted.symlink_to(secret)
+
+    def said() -> Iterator[bytes]:
+        (beside,) = into.glob(".copy.*.new")
+        planted.rename(beside)
+        yield b"what was said\n"
+
+    held = os.open(into, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        creates("copy", said(), dir_fd=held)
+    except OSError as refused:
+        # A file system that makes no hard link to a symbolic link, as a Mac's HFS+, refuses
+        # it: then nothing is made.
+        if refused.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+        assert not os.path.lexists(into / "copy")
+    else:
+        assert (into / "copy").is_symlink()
+    finally:
+        os.close(held)
+
+    assert secret.stat().st_nlink == 1
+    assert list(into.glob(".copy.*.new")) == []

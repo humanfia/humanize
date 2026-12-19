@@ -292,6 +292,8 @@ class CommandSessionBase(SessionBase):
                     # opened at another; an anchored turn is put there by the anchor instead.
                     cwd=None if self._agent.anchor is not None else where,
                 )
+                # This turn runs in it: what holds it holds the session.
+                self._runs_in(argv)
                 try:
                     assert proc.stdout is not None  # noqa: S101
                     assert proc.stderr is not None  # noqa: S101
@@ -453,9 +455,11 @@ class StreamSessionBase(SessionBase):
         self._complaints: list[str] = []
         #: What ends the process if the session is dropped while it is still up.
         self._reaper: weakref.finalize[..., Any] | None = None
-        #: What drops the virtual home the process is in, for a CLI started in one, and the
-        #: skills that home was built carrying: a process carrying others is started again.
+        #: What drops the virtual home the process is in, for a CLI started in one, that home
+        #: while the process is up, and the skills it was built carrying: a process carrying
+        #: others is started again.
         self._unhoming: weakref.finalize[..., Any] | None = None
+        self._housed: Home | None = None
         self._lodged: tuple[str, ...] | None = None
         #: Who is reading the process's complaints, so a failed turn can wait for the last.
         self._draining: threading.Thread | None = None
@@ -704,6 +708,7 @@ class StreamSessionBase(SessionBase):
                 proc.stdout.close()
         if self._unhoming is not None:
             self._unhoming()
+        self._housed = None
 
     def _say(self, text: str, ticket: str = "") -> None:
         """Writes one line of JSON to the agent, whole, whoever else is writing.
@@ -793,10 +798,13 @@ class StreamSessionBase(SessionBase):
             if home is not None:
                 home.drop()
             raise
+        # The session's turns run in it from here: what holds it holds the session.
+        self._runs_in(argv)
         # Dropped with the process: as the session lets go of it, or as it is collected.
         if self._unhoming is not None:
             self._unhoming()
         self._unhoming = None if home is None else weakref.finalize(self, home.drop)
+        self._housed = home
         self._lodged = (
             None if home is None else tuple(one.name for one in self._carrying())
         )

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,6 +12,7 @@ from pydantic import BaseModel
 
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
+from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.flows import (
     Agent,
     AgentCollection,
@@ -27,6 +30,8 @@ from hmz.flows import (
 )
 from hmz.flows.hooks import StopHookParams, StopHookResult
 from hmz.harnessdrivers.builtin.claude import claude_agent as driver
+from hmz.harnessdrivers.builtin.claude import claude_reading
+from hmz.harnessdrivers.builtin.claude.background import Background
 from hmz.model.accounts import Provider
 from hmz.model.budget import Counting
 from hmz.runtime.flowing import AgentSpec, open_agent, run_flow
@@ -34,14 +39,17 @@ from tests.homes import setting
 from tests.integration.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import Occasion, Usage
 
 SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 CONFIG = driver.ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
-pytestmark = pytest.mark.timeout(20)
+# A turn here runs a stand-in Python program, and the flow tests run several: a test of the
+# module takes 9 to 13 s of a loaded CI runner's 8 workers on 4 vCPUs, and its timeout ends the
+# worker itself (the run's `--timeout-method=thread`), so it is far past what a test takes.
+pytestmark = pytest.mark.timeout(60)
 
 CLAUDE = r"""
 import time
@@ -73,6 +81,8 @@ if "--resume" in flags and kept.exists():
     totals = json.loads(kept.read_text().splitlines()[-1])["modelUsage"]
 
 def system(kind, **data):
+    if kind == "init":
+        data = {"served_by_anthropic": True, "apiKeySource": "none", **data}
     out(dict(type="system", subtype=kind, session_id=session, **data))
 
 def user(line):
@@ -499,8 +509,11 @@ for line in sys.stdin:
 def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     cli = standins(tmp_path, monkeypatch, SWITCH)
     monkeypatch.setenv(SWITCH, "0")
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 5)
-    monkeypatch.setattr(driver, "BACKGROUND_CLEANUP", 0.5)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 5)
+    # What a stand-in confirms of the stops it is sent is confirmed within this: a round trip
+    # through a Python program, which a loaded host can make longer than a second. A turn that
+    # is confirmed does not wait it out, and one that never is does, as it would a short one.
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 5)
     cli.install("claude", CLAUDE)
     return cli
 
@@ -833,7 +846,9 @@ def test_a_held_reply_carries_what_subagents_are_still_writing(
     session = agent.new()
     told: list[bool] = []
     session.bills(
-        lambda _: lambda _charged, counting: told.append(counting is Counting.EXACT)
+        lambda _: (
+            lambda _charged, counting, _billing: told.append(counting is Counting.EXACT)
+        )
     )
     for event in session.stream(prompt):
         if event.text == "holding":
@@ -854,7 +869,9 @@ def test_a_gateways_name_for_the_routed_model_it_is_bound_to_is_that_model(
     session = agent.new()
     told: list[bool] = []
     session.bills(
-        lambda _: lambda _charged, counting: told.append(counting is Counting.EXACT)
+        lambda _: (
+            lambda _charged, counting, _billing: told.append(counting is Counting.EXACT)
+        )
     )
     for event in session.stream("cut-routed"):
         if event.text == "holding":
@@ -905,7 +922,7 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
     claude: Standins, monkeypatch: pytest.MonkeyPatch, prompt: str, why: str
 ) -> None:
     setting("watchdog", value=0)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     session = driver.ClaudeCodeAgent(CONFIG).new()
     if why:
         with pytest.raises(Unrecoverable, match=why):
@@ -917,17 +934,124 @@ def test_deadline_even_without_watchdog_or_with_heartbeats(
     )
 
 
+def _turn_with(claude: Standins) -> tuple[driver.ClaudeCodeSession, Background]:
+    """A session with a turn's work open, as its reader has it, and no process."""
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    work = Background({})
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._ours = True  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    return session, work
+
+
+@pytest.mark.parametrize(
+    ("outstanding", "overdue"),
+    [(False, False), (True, False), (False, True)],
+    ids=["answer", "work-left", "answer-after-the-deadline"],
+)
+def test_a_result_settles_the_turn_only_where_it_leaves_nothing_outstanding_in_time(
+    claude: Standins, outstanding: bool, overdue: bool
+) -> None:
+    session, work = _turn_with(claude)
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    line = json.dumps({"type": "result", "subtype": "success", "result": "hi"})
+
+    list(session._read(line))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.settled is not (outstanding or overdue)
+    if work.timer is not None:
+        work.timer.cancel()
+
+
+@pytest.mark.parametrize(
+    ("answer_in", "outstanding", "overdue", "fails"),
+    [
+        (False, False, False, False),
+        (False, False, True, True),
+        (False, True, False, True),
+        (True, True, False, True),
+        (True, False, False, False),
+        (True, False, True, False),
+    ],
+    ids=[
+        "nothing-yet",
+        "overdue",
+        "owed",
+        "answer-in-work-started-since",
+        "answer-in",
+        "answer-in-and-a-lapse-after",
+    ],
+)
+def test_a_turn_fails_for_what_is_owed_or_a_deadline_only_until_its_answer_is_in(
+    claude: Standins, answer_in: bool, outstanding: bool, overdue: bool, fails: bool
+) -> None:
+    _, work = _turn_with(claude)
+    work.answer_in = answer_in
+    work.overdue = overdue
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert work.unfinished is fails
+
+
+@pytest.mark.parametrize(
+    "outstanding", [False, True], ids=["overdue", "overdue-work-left"]
+)
+def test_an_attempt_ending_cuts_a_process_a_stop_request_is_held_up_on(
+    claude: Standins, monkeypatch: pytest.MonkeyPatch, outstanding: bool
+) -> None:
+    monkeypatch.setattr(claude_reading, "BACKGROUND_CLEANUP", 0.05)
+    session = driver.ClaudeCodeAgent(CONFIG).new()
+    cut = threading.Event()
+    work = Background({})
+    # The wait timer's thread, writing a stop request to a process that does not read: it goes
+    # on until the process is cut, and the cleanup that would cut it is cancelled with the
+    # attempt.
+    writing = threading.Event()
+
+    def held() -> None:
+        writing.set()
+        cut.wait()
+
+    work.timer = threading.Timer(0, held)
+    work.timer.daemon = True
+    work.timer.start()
+    assert writing.wait(10)
+    work.cleanup = threading.Timer(60, cut.set)
+    work.overdue = True
+    if outstanding:
+        work._live["run"] = "a"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    session._background = work  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(session, "_cuts", cut.set)
+    # Shutting takes the lock that write is held under: it comes after the cut, or never.
+    monkeypatch.setattr(
+        session, "_shut", lambda: cut.is_set() or pytest.fail("shut first")
+    )
+
+    def nothing(self: object, prompt: str, schema: object = None) -> Iterator[object]:
+        return iter(())
+
+    monkeypatch.setattr(StreamSessionBase, "_stream", nothing)
+
+    with pytest.raises(Unrecoverable):
+        list(session._attempt("go", None))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    assert cut.is_set()
+    assert not work.timer.is_alive()
+
+
 def test_a_stop_hook_does_not_restart_the_wait(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     agent = driver.ClaudeCodeAgent(CONFIG)
 
     def again(occasion: Occasion) -> Verdict | None:
         if occasion.again:
             return None
         # The turn's deadline has already fired. A fresh wait would hang.
-        monkeypatch.setattr(driver, "BACKGROUND_WAIT", 60)
+        monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 60)
         return Verdict(refused=True, because="grace")
 
     agent.hooks.on(Moment.STOP, again)
@@ -938,7 +1062,7 @@ def test_a_stop_hook_does_not_restart_the_wait(
 def test_a_stand_in_keeps_the_turns_deadline(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     nous.then("claude/claude-gone", ["claude/claude-stand-in"])
     agent = driver.ClaudeCodeAgent(
         driver.ClaudeCodeAgentConfig(model="claude-gone", effort="high")
@@ -947,7 +1071,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
     def again(occasion: Occasion) -> Verdict | None:
         if occasion.again:
             return None
-        monkeypatch.setattr(driver, "BACKGROUND_WAIT", 60)
+        monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 60)
         return Verdict(refused=True, because="grace")
 
     agent.hooks.on(Moment.STOP, again)
@@ -972,7 +1096,7 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
 ) -> None:
     session = driver.ClaudeCodeAgent(CONFIG).new()
     told: list[Mapping[str, Usage]] = []
-    session.bills(lambda _: lambda charged, _counting: told.append(charged))
+    session.bills(lambda _: lambda charged, _counting, _billing: told.append(charged))
 
     with pytest.raises(Unrecoverable, match="failed turn"):
         session("failure-child")
@@ -1037,7 +1161,7 @@ async def test_the_flow_sees_the_last_answer_and_can_cancel_the_wait(
     claude: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.5)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.5)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         waiting,
@@ -1063,20 +1187,22 @@ async def sent_on(
         if stop.again:
             return StopHookResult()
         # The turn's deadline has already fired: a fresh wait would outlast the flow's.
-        driver.BACKGROUND_WAIT = 60
+        claude_reading.BACKGROUND_WAIT = 60
         return StopHookResult(block=True, reason="grace")
 
     agents.worker.on_stop(again)
     session = await agents.worker.spawn()
     ran = agents.worker.run(task, session=session)
-    assert await asyncio.wait_for(ran, timeout=5) == "stopped"
+    # A wait started again would last the 60 s the hook gives it: anything under that tells
+    # it apart, and a loaded runner's turn takes a good many seconds.
+    assert await asyncio.wait_for(ran, timeout=30) == "stopped"
 
 
 async def test_a_flow_stop_hook_does_not_restart_the_wait(
     claude: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(driver, "BACKGROUND_WAIT", 0.15)
+    monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
     spec = AgentSpec("worker", HarnessKind.CLAUDE, "", "claude-haiku-4-5", "", "claude")
     await run_flow(
         sent_on,

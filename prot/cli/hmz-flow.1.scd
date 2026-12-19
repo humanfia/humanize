@@ -50,11 +50,17 @@ directory; any other is sent as written.
 
 *check*
 	Has the daemon check an epic of _FLOW_ set up as the line says, refusing as
-	it would refuse to start it. Starts no epic, and fetches no price list:
+	it would refuse to start it, but for what only reaching its envs, or asking
+	what this machine can fence, tells. Starts no epic, and fetches no price list:
 	under strict cost caps with a finite *budget.cost*, where the one kept is
 	stale or missing, it says the list needs refreshing rather than answering of
 	it, unless a harness that cannot say what each model spends as well as the
-	strict cost caps take refuses it, and a start fetches it and decides.
+	strict cost caps take refuses it, and a start fetches it and decides. It
+	refuses an agent role whose CLI refuses its permission wherever it runs;
+	asking what this machine can fence is left to the start. A check that passes
+	says in its *--json* what would hold each agent role's agent; one refused for
+	what would hold a role's own agent carries that in the refusal's data, which
+	the SDK and the daemon's API return and this command does not print.
 
 *setup*
 	Has the workspace remember the line as the whole set-up of _FLOW_: nothing

@@ -16,7 +16,7 @@ from hmz.coganchor.agents.event import Event
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from pydantic import BaseModel
@@ -59,6 +59,10 @@ class Turns(SessionBase):
     def tells(self, session: str) -> None:
         """Has the backend say this conversation's name as a turn goes, before it lands."""
         self._tells(session)
+
+    def runs_in(self, launch: Sequence[str]) -> None:
+        """Has the backend say which process this conversation's turns now run in."""
+        self._runs_in(launch)
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
@@ -129,11 +133,25 @@ class Run:
     def __init__(self, keeps: Path) -> None:
         self.at = keeps
         self.said: list[tuple[str, str]] = []
+        #: What each session was said to be held by, as it opened and as that changed.
+        self.holders: list[tuple[str, Mapping[str, Any] | None]] = []
 
     @property
     def keeps(self) -> Path:
         return self.at
 
-    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
         del agent
         self.said.append((session, parent))
+        self.holders.append((session, holder))
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        del agent
+        self.holders.append((session, holder))

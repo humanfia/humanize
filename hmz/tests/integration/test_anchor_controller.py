@@ -18,26 +18,31 @@ import signal
 import socket
 import stat
 import sys
+import threading
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+import hmz.places
 from hmz.coganchor import binary, controller
-from hmz.coganchor.fence import READ
+from hmz.coganchor.fence import READ, Fence
 from tests.integration.doubles_anchor import (
+    GATED,
+    LOADER,
     Controlled,
     RpcError,
     controlled,
     echoing,
     fakes,
+    helper,
     packed,
     unpacked,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
@@ -152,6 +157,56 @@ def test_a_program_run_here_out_of_time_is_ended(control: Controlled) -> None:
     assert ran.get("exit_code") not in (0, None) or ran.get("signal") is not None
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="a process is looked at in /proc")
+def test_a_held_programs_cog_starts_from_the_root_with_no_environment(
+    control: Controlled, tmp_path: Path
+) -> None:
+    """A fenced `procs.run`'s plain cog starts from `/` with no environment.
+
+    The cog runs outside the fence, while the program it holds finds its own environment
+    and directory, as it always did.
+    """
+    if not control.call("fence.able")["fs"]:
+        pytest.skip("this machine cannot fence a program")
+    work, gate = tmp_path / "work", tmp_path / "gate"
+    work.mkdir()
+    gate.mkdir()
+    fence = Fence(read=("/",), write=(str(gate),))
+    env = {**os.environ, **LOADER, "ONLY_FOR_THE_PROGRAM": "yes"}
+    ran: dict[str, Any] = {}
+
+    def run() -> None:
+        ran.update(
+            control.call(
+                "procs.run",
+                argv=[sys.executable, "-I", "-c", GATED, str(gate)],
+                fence={"policy": json.loads(fence.dumps())},
+                cwd=str(work),
+                env=env,
+                timeout=PATIENCE,
+            )
+        )
+
+    running = threading.Thread(target=run)
+    running.start()
+    try:
+        own, at = helper(
+            control.pid, "coganchor", gate, alive=running.is_alive, word="--plain"
+        )
+    finally:
+        (gate / "go").touch()
+        running.join(PATIENCE)
+
+    if own:  # names alone, never values, in what a failure says
+        pytest.fail(f"the cog was started with {sorted(own)}")
+    assert at == "/"
+    assert ran.get("exit_code") == 0, unpacked(ran.get("stderr", ""))
+    said = json.loads(unpacked(ran["stdout"]))
+    assert said["cwd"] == str(work.resolve())
+    assert {name: said["env"].get(name) for name in LOADER} == LOADER
+    assert said["env"]["ONLY_FOR_THE_PROGRAM"] == "yes"
+
+
 # --- a target --------------------------------------------------------------------------------
 
 
@@ -184,7 +239,7 @@ def test_one_anchor_per_machine_is_shared_and_outlives_each_controller(
         found = one.call("fs.stat", anchor=opened["anchor"], path=f"{VIRTUAL}/a.txt")
         assert found["size"] == 2
     os.kill(pid, 0)  # the anchor waits out its idle time
-    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    machine = hmz.places.machine_path()
     assert json.loads((machine / "anchor.json").read_text())["pid"] == pid
     assert (machine / "anchor.sock").is_socket()
 
@@ -517,7 +572,7 @@ def test_a_turn_with_no_cog_is_a_program_of_this_machine(
 def test_turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them(
     real: Path,
 ) -> None:
-    machine = Path(os.environ["TMPDIR"]) / f"hmz-{os.getuid()}"
+    machine = hmz.places.machine_path()
     with controlled() as one, controlled() as two:
         long = one.call("turns.start", argv=["/bin/sh", "-c", "echo up; exec sleep 60"])
         one.until("turns.output", long["sub"], timeout=PATIENCE)

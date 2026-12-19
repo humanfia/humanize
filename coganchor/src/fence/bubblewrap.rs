@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use crate::fence::Fence;
-use crate::fence::policy::{DEV, LINKS, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
+use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
@@ -97,6 +97,10 @@ const FRESH: [&str; 3] = ["--tmpfs", "--proc", OWN_DEV[0]];
 /// The first bubblewrap that mounts a file over a device, a socket or a FIFO ([`too_old`]).
 #[cfg(any(target_os = "linux", test))]
 const OVER_NODES: (u32, u32) = (0, 5);
+
+/// How many fences [`fits`] keeps that they fit before it starts again.
+#[cfg(target_os = "linux")]
+const FITTED_KEPT: usize = 64;
 
 /// Where `bwrap` is looked for after the `PATH`: the system's own places.
 pub const PLACES: [&str; 3] = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
@@ -173,6 +177,25 @@ fn runnable(path: &Path) -> bool {
         .is_ok_and(|held| held.is_file() && held.permissions().mode() & 0o111 != 0)
 }
 
+/// `bwrap` as every fence and every probe starts it: with no environment, and from `/`, once
+/// [`crate::fence::seat::Seat::seat`] has entered the program's directory, where it sets one,
+/// and so refused one the program cannot start in. `bwrap` runs outside the fence, and nothing
+/// meant for the program, a loader's variable among it, is for it: the relay is handed the
+/// program's environment and directory instead, and gives them to the program inside
+/// ([`put_up`]).
+#[cfg(any(target_os = "linux", test))]
+fn launcher(bwrap: &Path) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+
+    let mut command = std::process::Command::new(bwrap);
+    command.env_clear();
+    // SAFETY: what it runs is async-signal-safe.
+    unsafe {
+        command.pre_exec(crate::fence::seat::rooted);
+    }
+    command
+}
+
 /// Whether bubblewrap holds a fence here, cutting the network too where `net`; asked of it
 /// once.
 ///
@@ -223,7 +246,7 @@ fn probe(net: bool) -> Result<(), Option<String>> {
     };
     let (heard, report) = report_pipe().map_err(|_| None)?;
     let told = report.as_raw_fd();
-    let mut line = std::process::Command::new(&bwrap);
+    let mut line = launcher(&bwrap);
     line.args(["--ro-bind", "/", "/", "--die-with-parent"])
         .args(PID_NAMESPACE)
         .args(PROCFS)
@@ -235,6 +258,8 @@ fn probe(net: bool) -> Result<(), Option<String>> {
         .args(relay_line(
             &relay,
             told,
+            None,
+            None,
             None,
             None,
             &[bwrap.clone().into_os_string(), "--version".into()],
@@ -296,7 +321,9 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 
 /// The relay, as bubblewrap is told to start it: `relay` saying why it starts nothing on
 /// `report`, carrying loopback where the network is cut -- out through `through`, and in over
-/// `inward`, its end of the [`relay::channel`] -- and starting `argv`.
+/// `inward`, its end of the [`relay::channel`] -- saying on `ready` that the fence is up, and
+/// starting `argv`, with the environment and in the directory the pipe `seat` hands it
+/// ([`crate::fence::seat::hand`]) where there is one.
 ///
 /// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
@@ -304,6 +331,8 @@ fn relay_line(
     relay: &Path,
     report: RawFd,
     inward: Option<RawFd>,
+    ready: Option<RawFd>,
+    seat: Option<RawFd>,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -317,11 +346,52 @@ fn relay_line(
     if let Some(inward) = inward {
         said.extend(["--inward".into(), inward.to_string().into()]);
     }
+    if let Some(ready) = ready {
+        said.extend(["--ready".into(), ready.to_string().into()]);
+    }
+    if let Some(seat) = seat {
+        said.extend(["--seat".into(), seat.to_string().into()]);
+    }
     said.push("--relay".into());
     said.extend(through.map(OsString::from));
     said.push("--".into());
     said.extend(argv.iter().cloned());
     said
+}
+
+/// Whether the relay said on `up`, with its one byte, that the fence is up: waited for until it
+/// does, every writer of `up` is gone, or `bwrap` has ended -- not reaped, which is left to
+/// whoever waits for it -- since a bubblewrap that dies putting a fence up can leave the
+/// namespace it was making behind, holding the other end for good.
+#[cfg(target_os = "linux")]
+fn up_said(up: &std::os::fd::OwnedFd, bwrap: libc::pid_t) -> bool {
+    use std::os::fd::AsFd as _;
+
+    use nix::errno::Errno;
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use nix::sys::wait::{Id, WaitPidFlag, WaitStatus, waitid};
+
+    let ended = || {
+        let flags = WaitPidFlag::WEXITED | WaitPidFlag::WNOHANG | WaitPidFlag::WNOWAIT;
+        !matches!(
+            waitid(Id::Pid(nix::unistd::Pid::from_raw(bwrap)), flags),
+            Ok(WaitStatus::StillAlive) | Err(Errno::EINTR)
+        )
+    };
+    loop {
+        let mut said = [0u8; 1];
+        match nix::unistd::read(up, &mut said) {
+            Ok(got) => return got == 1,
+            Err(Errno::EAGAIN | Errno::EINTR) => {}
+            Err(_) => return false,
+        }
+        if ended() {
+            // Ended, perhaps once it said so: whatever it said is there to read.
+            return nix::unistd::read(up, &mut said) == Ok(1);
+        }
+        let mut watched = [PollFd::new(up.as_fd(), PollFlags::POLLIN)];
+        let _ = poll(&mut watched, PollTimeout::from(50u16));
+    }
 }
 
 /// A pipe for the relay to say why it starts nothing on: the end read, and the end it writes.
@@ -353,7 +423,7 @@ fn refusal(heard: std::os::fd::OwnedFd) -> io::Result<String> {
 fn version(bwrap: &Path) -> Option<(u32, u32)> {
     let asked = {
         let _forking = crate::fence::seat::forking();
-        std::process::Command::new(bwrap)
+        launcher(bwrap)
             .arg("--version")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
@@ -487,16 +557,36 @@ pub(super) fn reserve(
     path: &str,
     legacy: bool,
 ) -> io::Result<Option<String>> {
-    use crate::fence::policy::{errno_of, spelled};
-
     // A system link may lead to the user's real home. Check the links
     // before creating the resolved directory.
     pinnable(fence, led, path)?;
+    made(fence, led, path, legacy)
+}
+
+/// Make an absent store where it leads ([`super::seatbelt::realpath`]), with every directory
+/// missing on its way, mode 0700: where it was made, or `None` where it cannot be made and no
+/// fenced program could make it either, where a legacy store is skipped. A link on its way is
+/// trusted because every fence holds it: bubblewrap refuses one the user could replace, and
+/// Seatbelt holds each at its name ([`crate::fence::ways`]). It is reached as a write of the
+/// fence is, but not judged against the carve-outs, among which it is about to be one.
+pub(super) fn made(
+    fence: &Fence,
+    led: &Fence,
+    path: &str,
+    legacy: bool,
+) -> io::Result<Option<String>> {
+    use crate::fence::policy::{errno_of, spelled};
+
     let target = super::seatbelt::realpath(path);
     if legacy && !replaceable(fence, led, Path::new(&target))? {
         return Ok(None);
     }
-    match fence.reach(&target, true) {
+    let bare = Fence {
+        keep: Vec::new(),
+        deny: Vec::new(),
+        ..fence.clone()
+    };
+    match bare.reach(&target, true) {
         Ok((_, at)) => Ok(Some(at)),
         Err(why) => {
             if matches!(
@@ -517,7 +607,7 @@ pub(super) fn reserve(
 /// Can the fenced user change the directory entry, including by first changing
 /// the directory's mode? For a missing tree, check the parent of the first
 /// component the user would have to create. Judged as [`changes`] judges it.
-fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
+pub(super) fn replaceable(fence: &Fence, led: &Fence, path: &Path) -> io::Result<bool> {
     use nix::errno::Errno;
     use nix::unistd::{AccessFlags, access, getuid};
     use std::os::unix::fs::MetadataExt;
@@ -614,54 +704,17 @@ fn host_path(path: &str) -> Option<String> {
 }
 
 /// Every name on the way to a path, the path included, that is a symbolic link, each where it
-/// is: beneath the directory the names before it lead to, links followed. A link's target is
-/// walked name by name, as the kernel walks it, so a link that it leads through is on the way
-/// too: a venv's `bin/python` leads to the Python uv installed through the link uv keeps for
-/// its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to `usr/bin`, and
-/// a `/usr` mounted from this machine holds it already.
-fn links(path: &str) -> Vec<String> {
-    // The names still to walk, the next one last.
-    fn names(path: &str) -> impl Iterator<Item = String> + '_ {
-        path.split('/')
-            .filter(|one| !one.is_empty() && *one != ".")
-            .rev()
-            .map(str::to_owned)
-    }
-    let mut todo: Vec<String> = names(path).collect();
-    let mut at = String::new();
-    let mut found: Vec<String> = Vec::new();
-    let mut followed = 0;
-    while let Some(name) = todo.pop() {
-        if name == ".." {
-            at.truncate(at.rfind('/').unwrap_or(0));
-            continue;
-        }
-        let next = format!("{at}/{name}");
-        match std::fs::symlink_metadata(&next) {
-            Ok(held) if held.file_type().is_symlink() => {}
-            Ok(_) => {
-                at = next;
-                continue;
-            }
-            // It leads nowhere from here.
-            Err(_) => break,
-        }
-        followed += 1;
-        if followed > LINKS {
-            break;
-        }
-        let led = std::fs::read_link(&next);
-        if !found.contains(&next) {
-            found.push(next);
-        }
-        let Ok(led) = led else { break };
-        let led = led.to_string_lossy();
-        if led.starts_with('/') {
-            at.clear();
-        }
-        todo.extend(names(&led));
-    }
-    found
+/// is ([`super::ways`]): beneath the directory the names before it lead to, links followed. A
+/// link's target is walked name by name, as the kernel walks it, so a link that it leads through
+/// is on the way too: a venv's `bin/python` leads to the Python uv installed through the link uv
+/// keeps for its minor version. `/bin/sh` is at `/usr/bin/sh` where `/bin` is a link to
+/// `usr/bin`, and a `/usr` mounted from this machine holds it already.
+pub(crate) fn links(path: &str) -> Vec<String> {
+    super::ways::walk(path)
+        .into_iter()
+        .filter(|step| step.link)
+        .map(|step| step.at)
+        .collect()
 }
 
 /// This machine's mounts that no grant of a fence holds again, each masked where one would
@@ -1091,9 +1144,33 @@ fn with_relay(fence: &Fence) -> io::Result<(Fence, PathBuf)> {
 
 /// Can this installation put up these mounts? A plain availability probe
 /// can succeed even where mounting a device over a read-only root fails.
-/// Run only bubblewrap's own version command, never the user's program.
+/// Run only bubblewrap's own version command, never the user's program, and
+/// until it fits: one agent's fence is drawn again on every turn and tool
+/// call. That the last few fences fit is kept; one that did not is asked
+/// again.
 #[cfg(target_os = "linux")]
 pub(super) fn fits(fence: &Fence) -> bool {
+    use std::collections::HashSet;
+    use std::sync::Mutex;
+    static FITTED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let asked = serde_json::to_string(fence).unwrap_or_default();
+    let fitted = FITTED.get_or_init(Mutex::default);
+    if fitted.lock().is_ok_and(|held| held.contains(&asked)) {
+        return true;
+    }
+    let fits = probed(fence);
+    if fits && let Ok(mut held) = fitted.lock() {
+        if held.len() >= FITTED_KEPT {
+            held.clear();
+        }
+        held.insert(asked);
+    }
+    fits
+}
+
+/// [`fits`], asked of bubblewrap itself.
+#[cfg(target_os = "linux")]
+fn probed(fence: &Fence) -> bool {
     use std::process::Stdio;
     let Ok(bwrap) = program() else { return false };
     let Ok((walled, _)) = with_relay(fence) else {
@@ -1149,7 +1226,7 @@ fn mounted(
     let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
     too_old(&line, bwrap).map_err(io::Error::other)?;
-    let mut command = std::process::Command::new(&line[0]);
+    let mut command = launcher(Path::new(&line[0]));
     command.args(&line[1..]);
     // Only the real launch has a seat and a relay to unblock signals.
     // Block group signals in the monitor until the relay can handle them.
@@ -1184,6 +1261,32 @@ fn mounted(
     Ok(command)
 }
 
+/// The directory a program started in `cwd` with `env` is started in inside the fence, as
+/// bubblewrap names it when started there itself (`get_current_dir_name`): `PWD` -- its last
+/// value, the one the program would see -- where that is absolute and leads to the directory
+/// `cwd` does, else the directory as the kernel names it. The relay goes there, or else where
+/// bubblewrap would go instead ([`crate::fence::relay::main`]).
+#[cfg(target_os = "linux")]
+fn named(cwd: &Path, env: &[(OsString, OsString)]) -> PathBuf {
+    use std::os::unix::fs::MetadataExt;
+
+    let same = |one: &std::fs::Metadata, other: &std::fs::Metadata| {
+        (one.dev(), one.ino()) == (other.dev(), other.ino())
+    };
+    let pwd = env
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "PWD")
+        .map(|(_, pwd)| Path::new(pwd))
+        .filter(|pwd| pwd.is_absolute());
+    if let (Some(pwd), Ok(here)) = (pwd, std::fs::metadata(cwd))
+        && std::fs::metadata(pwd).is_ok_and(|there| same(&here, &there))
+    {
+        return pwd.to_owned();
+    }
+    std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_owned())
+}
+
 /// Linux: `run` from the scratch on, under bubblewrap; `walled` is the fence with its scratch.
 #[cfg(target_os = "linux")]
 pub(crate) fn put_up(
@@ -1196,6 +1299,7 @@ pub(crate) fn put_up(
     use std::os::fd::AsRawFd;
 
     use crate::exit;
+    use crate::fence::Backend;
     use crate::fence::policy::spelled;
     use crate::fence::relay;
     use crate::fence::seat::Ended;
@@ -1219,9 +1323,15 @@ pub(crate) fn put_up(
     if let Some(through) = &through {
         walled = walled.granting(&[], std::slice::from_ref(&through.path), &[], &[]);
     }
-    // What the relay says why it starts nothing on, read once bubblewrap has ended.
+    // What the relay says why it starts nothing on, read once bubblewrap has ended; and what it
+    // says the fence is up on, once it is set up inside it (`up_said`).
     let (heard, report) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
-    let handed: Vec<RawFd> = std::iter::once(&report)
+    let (up, saying_up) = report_pipe().map_err(|errno| spelled(&errno.into()))?;
+    // The program's environment and directory, handed to the relay, which starts the program
+    // with them: `bwrap` itself is started with neither ([`launcher`]).
+    let (seated, seating) = crate::fence::seat::pipe().map_err(|why| spelled(&why))?;
+    let handed: Vec<RawFd> = [&report, &saying_up, &seated]
+        .into_iter()
         .chain(&theirs)
         .map(AsRawFd::as_raw_fd)
         .collect();
@@ -1229,6 +1339,8 @@ pub(crate) fn put_up(
         &ours,
         report.as_raw_fd(),
         theirs.as_ref().map(AsRawFd::as_raw_fd),
+        Some(saying_up.as_raw_fd()),
+        Some(seated.as_raw_fd()),
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -1247,7 +1359,12 @@ pub(crate) fn put_up(
     let proxy = Serving::start(fence)?;
     let port = proxy.port();
     let env = environ(fence, seat.environ(), &walled.tmp, port);
-    command.env_clear().envs(env);
+    let cwd = seat
+        .cwd
+        .clone()
+        .map_or_else(std::env::current_dir, Ok)
+        .map_err(|why| spelled(&why))?;
+    crate::fence::seat::hand(seating, &env, &named(&cwd, &env)).map_err(|why| spelled(&why))?;
     // A rejected mount must not leave relay listeners behind.
     let bridges = if let (Some(port), Some(through)) = (port, &through) {
         let inward = inward.map(|ours| (fence.listen.as_slice(), ours));
@@ -1260,6 +1377,8 @@ pub(crate) fn put_up(
     drop(forking);
     drop(said);
     drop(report);
+    drop(saying_up);
+    drop(seated);
     // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
     // handed in.
     drop(theirs);
@@ -1275,14 +1394,20 @@ pub(crate) fn put_up(
     };
     let pid = child.id() as libc::pid_t;
     let init = self::child(info);
+    // Its fence is up once the relay says so from inside it: bubblewrap's mounts made and the
+    // relay's own checks passed. Nothing where either failed, the program never run. Heard
+    // once what is sent to the program is passed on, as it is while the fence goes up.
+    let settle = || seat.settle((init.is_some() && up_said(&up, pid)).then_some(Backend::Bwrap));
     let status = if let Some(mask) = mask {
-        Ended::Code(waited_aimed(pid, init.unwrap_or(pid), Some(mask)))
+        Ended::Code(waited_aimed(pid, init.unwrap_or(pid), Some(mask), settle))
     } else {
         // The monitor leads the turn's process group. Release queued signals only
         // once the relay has joined it and can receive them.
+        seat.settling();
         if let (Some(started), Some(relay)) = (&seat.started, init) {
             started.tell_in_group(relay, pid);
         }
+        settle();
         waited_in(seat, pid)
     };
     for bridge in bridges {

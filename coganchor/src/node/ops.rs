@@ -173,6 +173,9 @@ impl Outbox for Notified {
                 );
                 (self.over)();
             }
+            // What fenced a command is said to a turn's cog alone (`ExecOut.fenced`): no
+            // notification of `exec.start` carries it.
+            (Kind::Fenced, _) => {}
             _ => {}
         }
         Ok(())
