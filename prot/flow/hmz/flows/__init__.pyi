@@ -407,6 +407,16 @@ class FlowContext(Protocol):
     def flow(self) -> Flow:
         """The flow being called."""
 
+    def progress(self, done: float, total: float | None = None) -> None:
+        """Report how far along this call is, shown beside it while it runs.
+
+        `done` is how much of the work is done and `total` how much there is, in units
+        the flow picks (items, steps, bytes). The pair is live state of the running
+        call: it is not kept, a resumed call reports afresh, and it says nothing about
+        what a call costs or when it will end. Omitting `total` keeps the total last
+        reported (initially None, an unknown denominator).
+        """
+
     @property
     def resumed(self) -> bool:
         """Whether this call picks up a call of an earlier epic.

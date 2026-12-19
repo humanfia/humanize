@@ -82,7 +82,7 @@ The **Details** pane has these sections:
 | **Environments** | Where each session works, with a link to open that environment |
 | **Done in its environments** | The last 8 things a person did in those environments |
 | **Frontends** | Every interface attached to the run |
-| **Running flows** | The flows running now, as a tree, with their time |
+| **Running flows** | The flows running now, as a tree, with their time and, where a flow reports it, how far along each call is |
 | **Setup** | The epic's name, where it is written, workdir, agents, environments, params, budget and sessions |
 
 ![The Details pane: time, tokens and budget meters, the handovers, and spending by model](/shots/user-watch-a-run-panel.svg)
@@ -153,6 +153,8 @@ Below the graph, the monitor shows run details:
 | `Handovers` | Handovers between agents that are not neighbours |
 | `Tokens` | A line per model: tokens, money and output tokens per second |
 | `Kinds` | Tokens by kind |
+
+Where a flow reports how far along it is, each call's row of the running flows shows it beside the call's name (`3/10`, or `3` where the flow gives no total).
 
 The prompt remains at the bottom of the monitor. When you type, keys go to the prompt instead of the monitor, except <kbd>ctrl+t</kbd>.
 

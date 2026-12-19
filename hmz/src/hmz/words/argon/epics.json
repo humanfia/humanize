@@ -691,6 +691,16 @@
    "text": "the flow calls in progress, oldest first"
   },
   {
+   "wants": "JSON field `calls[].done` (number, string or null) of `hmz epic status --json`: how much of its work the call reports done, in units its flow picks, as text where it is not finite, or null where it reports nothing",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "how much of its work the call reports done, in units its flow picks, as text where it is not finite, or null where it reports nothing"
+  },
+  {
+   "wants": "JSON field `calls[].total` (number, string or null) of `hmz epic status --json`: how much work the call reports there is, as text where it is not finite, or null where it reports none",
+   "where": "description of one field of a JSON document, lower case start, no full stop",
+   "text": "how much work the call reports there is, as text where it is not finite, or null where it reports none"
+  },
+  {
    "wants": "summary of `hmz host`: list and close the hosts this daemon holds epics and chats in",
    "where": "command summary in a --help listing",
    "text": "list and close the hosts this daemon holds epics and chats in"

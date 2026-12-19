@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from hmz.cli.tree import (
     DONE,
@@ -524,6 +524,12 @@ def _status(call: Call) -> None:
     if said["usage"] is not None and "api_equivalent" not in status:
         # One that says nothing API-equivalent, which told no subscription apart.
         said["api_equivalent"] = 0.0
+    if isinstance(said["calls"], list):
+        # One that says nothing of how far along its calls are: none reported, as null.
+        said["calls"] = [
+            {"done": None, "total": None, **one}
+            for one in cast("list[dict[str, Any]]", said["calls"])
+        ]
     call.answers(
         said,
         [
@@ -1165,6 +1171,19 @@ COMMANDS = (
                         "calls",
                         "list",
                         "the flow calls in progress, oldest first",
+                    ),
+                    Field(
+                        "calls[].done",
+                        "number|string|null",
+                        "how much of its work the call reports done, in units its flow "
+                        "picks, as text where it is not finite, or null where it reports "
+                        "nothing",
+                    ),
+                    Field(
+                        "calls[].total",
+                        "number|string|null",
+                        "how much work the call reports there is, as text where it is not "
+                        "finite, or null where it reports none",
                     ),
                 ),
                 methods=("hosts.status",),

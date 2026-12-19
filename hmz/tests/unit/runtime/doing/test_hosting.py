@@ -846,6 +846,8 @@ class Live:
     since: float = 0.0
     id: int = 1
     parent: Live | None = None
+    done: float | None = None
+    total: float | None = None
 
 
 def test_the_flows_running_are_said_as_a_tree(host: Host, where: Workspace) -> None:

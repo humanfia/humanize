@@ -1463,6 +1463,8 @@ class Host:
                 ),
                 "id": one.id,
                 "parent": None if one.parent is None else at.get(id(one.parent)),
+                "done": one.done,
+                "total": one.total,
             }
             for one in running
         ]
