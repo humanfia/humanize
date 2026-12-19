@@ -44,7 +44,7 @@ filesystem:
     - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
-    - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, at its first fence decision
+    - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, where a fence may be put up with Landlock
     - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out
     - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable

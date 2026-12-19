@@ -274,7 +274,7 @@
             },
             "landlock": {
               "type": "object",
-              "description": "Linux only; absent on macOS. The Landlock probe: `abi` is the ABI this kernel speaks, 0 where it has none or does not say; `network` says whether that ABI can govern TCP ports (ABI 4 or later); `scope` whether it can confine signals and abstract Unix sockets to the ruleset (ABI 6 or later).",
+              "description": "Present on Linux where `sandbox` tries Landlock (`auto`, `landlock`, or `supervised`), the only answers its probes run for; absent otherwise. The Landlock probe: `abi` is the ABI this kernel speaks, 0 where it has none or does not say; `network` says whether that ABI can govern TCP ports (ABI 4 or later); `scope` whether it can confine signals and abstract Unix sockets to the ruleset (ABI 6 or later).",
               "required": [
                 "abi",
                 "network",
@@ -294,7 +294,7 @@
             },
             "seccomp": {
               "type": "object",
-              "description": "Linux only; absent on macOS. Whether a seccomp process filter can be installed here (`filter`), which every Landlock fence needs, and whether seccomp user notification is available (`notify`), which a Landlock fence that cuts the network needs.",
+              "description": "Present where `landlock` is. Whether a seccomp process filter can be installed here (`filter`), which every Landlock fence needs, and whether seccomp user notification is available (`notify`), which a Landlock fence that cuts the network needs.",
               "required": [
                 "filter",
                 "notify"
@@ -310,7 +310,7 @@
             },
             "loopback": {
               "type": "object",
-              "description": "Linux only; absent on macOS. The loopback supervisor's probes: whether `pidfd_getfd` works here, and the value of `/proc/sys/kernel/yama/ptrace_scope`, null where this kernel has no Yama or the file cannot be read. A Landlock fence that cuts the network needs `pidfd_getfd`, and `ptrace_scope` below 2 where it is read.",
+              "description": "Present where `landlock` is. The loopback supervisor's probes: whether `pidfd_getfd` works here, and the value of `/proc/sys/kernel/yama/ptrace_scope`, null where this kernel has no Yama or the file cannot be read. A Landlock fence that cuts the network needs `pidfd_getfd`, and `ptrace_scope` below 2 where it is read.",
               "required": [
                 "pidfd_getfd",
                 "ptrace_scope"
@@ -425,7 +425,7 @@
           "$ref": "#/components/errors/Refused"
         }
       ],
-      "description": "Reports filesystem (`fs`) and network (`net`) support under `sandbox`. On Linux it also reports the probes behind them (`landlock`, `seccomp`, `loopback`, and `bubblewrap` where `sandbox` tries it) and `missing`, what each backend that `sandbox` tries lacks where it cannot put the fence up; on macOS those fields are absent. The controller asks the kernel once, the first time it needs an answer, and answers from that: a setting changed since shows once it restarts. With `policy`, `unheld` gives the error or null on success. An open policy needs no backend and is returned unchanged after normalization. A prepared non-open fence returns its `backend`, effective `policy`, any `readonly` withdrawals, and `terminals` where it writes `/dev/pts` and Landlock, holding it, withholds its pseudo-terminals; one Landlock would hold only by withdrawing the write of a temporary directory the fence grants is refused (`unheld`) instead, naming no other backend where `supervised`. This check may list grant ancestors, make missing private stores (bubblewrap's mount points, and under Seatbelt each one a fenced program could make), probe bubblewrap with the proposed mounts and, on Linux, try in a child process the user and mount namespace a Landlock fence's pseudo-terminals are mounted in. It never runs the requested program."
+      "description": "Reports filesystem (`fs`) and network (`net`) support under `sandbox`. On Linux it also reports the probes behind them, each where `sandbox` tries its backend (`landlock`, `seccomp` and `loopback` for Landlock, `bubblewrap` for bubblewrap), and `missing`, what each backend that `sandbox` tries lacks where it cannot put the fence up; on macOS those fields are absent. The controller runs these probes once, the first time it needs them, and answers from them after: a setting changed since shows once it restarts. With `policy`, `unheld` gives the error or null on success. An open policy needs no backend and is returned unchanged after normalization. A prepared non-open fence returns its `backend`, effective `policy`, any `readonly` withdrawals, and `terminals` where it writes `/dev/pts` and Landlock, holding it, withholds its pseudo-terminals; one Landlock would hold only by withdrawing the write of a temporary directory the fence grants is refused (`unheld`) instead, naming no other backend where `supervised`. This check may list grant ancestors, make missing private stores (bubblewrap's mount points, and under Seatbelt each one a fenced program could make), probe bubblewrap with the proposed mounts and, on Linux, try in a child process the user and mount namespace a Landlock fence's pseudo-terminals are mounted in. It never runs the requested program."
     },
     {
       "name": "procs.run",

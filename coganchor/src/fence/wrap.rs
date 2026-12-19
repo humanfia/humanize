@@ -523,8 +523,7 @@ pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend,
     // What no backend holds, each backend tried lacks something for: the same rule over the
     // same answers decides both.
     #[cfg(target_os = "linux")]
-    let needs = crate::fence::missing(net, asked, &crate::fence::facts())
-        .expect("what no backend holds lacks something");
+    let needs = crate::fence::lacking(net, asked).expect("what no backend holds lacks something");
     #[cfg(not(target_os = "linux"))]
     let needs = "Seatbelt, which a process already inside a sandbox cannot apply";
     Err(format!(

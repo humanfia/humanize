@@ -149,10 +149,10 @@ def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
 ) -> None:
     """`fence.able` on this machine, held to the result its document states.
 
-    On Linux, also what that result promises of itself: the probes behind it, a cause in
-    `missing` exactly where a capability is not there, and bubblewrap's probe only where
-    `sandbox` tries bubblewrap, which a supervised agent's wall never does. On a Mac, none of
-    those.
+    On Linux, also what that result promises of itself: each backend's probes only where
+    `sandbox` tries it -- Landlock's unless bubblewrap is pinned, bubblewrap's unless Landlock
+    alone puts the fence up, as it does a supervised agent's wall -- and a cause in `missing`
+    exactly where a capability is not there. On a Mac, none of those.
     """
     document = json.loads(DOCUMENT.read_text("utf-8"))
     at = next(
@@ -168,11 +168,15 @@ def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
     said = control.call("fence.able", sandbox=sandbox, supervised=supervised)
 
     assert [one.message for one in schema.iter_errors(said)] == [], said
-    probes = ("landlock", "seccomp", "loopback", "missing")
+    landlock = ("landlock", "seccomp", "loopback")
     if sys.platform != "linux":
-        assert not [one for one in (*probes, "bubblewrap") if one in said], said
+        assert not [
+            one for one in (*landlock, "bubblewrap", "missing") if one in said
+        ], said
         return
-    assert [one for one in probes if one in said] == list(probes), said
+    landlocked = sandbox != "bwrap" or supervised
+    reported = [one for one in landlock if one in said]
+    assert reported == (list(landlock) if landlocked else []), said
     for capability in ("fs", "net"):
         why = said["missing"][capability]
         assert (why is None) is said[capability], said
