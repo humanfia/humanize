@@ -39,6 +39,7 @@ from hmz.coganchor.agents.base import (
 )
 from hmz.coganchor.agents.config import AgentConfig, Budget, Unserved
 from hmz.coganchor.agents.event import (
+    BetweenTurns,
     Event,
     Failed,
     Question,
@@ -65,6 +66,7 @@ from tests.unit.coganchor.agents.doubles_core import (
     answering,
     heard,
 )
+from tests.unit.coganchor.agents.doubles_u4 import Spawner
 from tests.unit.coganchor.agents.doubles_u5 import afar, carried, spawning
 from tests.unit.coganchor.doubles_controller import controlled
 
@@ -2382,6 +2384,50 @@ def test_the_transport_base_classes_are_abstract() -> None:
         Command(agent)  # pyright: ignore[reportAbstractUsage]
     with pytest.raises(TypeError):
         Stream(agent)  # pyright: ignore[reportAbstractUsage]
+
+
+class _Echoing(StreamSessionBase):
+    """A session held open over a stream, whose agent answers each thing said with its own."""
+
+    def _command(self) -> list[str]:
+        return ["echoing"]
+
+    def _write(self, text: str, ticket: str = "") -> str:
+        return json.dumps({"text": text, "ticket": ticket}) + "\n"
+
+    def _read(self, line: str) -> Iterator[Event]:
+        yield Event(kind="result", text=json.loads(line)["answer"])
+
+
+def test_a_word_put_in_once_the_turn_has_read_its_last_answer_is_never_written(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawner = Spawner(monkeypatch)
+    spawner.replying(lambda proc, said: proc.say({"answer": f"heard {said['text']}"}))
+    agent = Scripted()
+    session = _Echoing(agent, tmp_path)
+    put: list[str] = []
+
+    def hears(_: AgentBase, __: SessionBase | None, event: Event) -> None:
+        # Told the turn's answer once its reader has settled, before the turn ends: where a
+        # word said as the agent finishes lands. The agent, still up, would answer one written
+        # now as a turn of its own, and the next turn would read that answer as its own.
+        if event.kind == "result" and not put:
+            try:
+                session.interject("late")
+            except BetweenTurns:
+                put.append("refused")
+            else:
+                put.append("written")
+
+    agent.watch(hears)
+    assert session("first") == "heard first"
+    assert put == ["refused"]
+    told = spawner.last.stdin
+    assert told is not None
+    assert [one["text"] for one in told.said] == ["first"]
+    assert session("next") == "heard next"
+    session.close()
 
 
 @dataclass(frozen=True, slots=True)

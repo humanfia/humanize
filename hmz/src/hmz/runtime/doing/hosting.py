@@ -109,6 +109,11 @@ _TICK = 0.5
 #: How often what a run has spent is said, at most.
 _SPENDING = 1.0
 
+#: How long a turn's end waits, at most, for a word still being put into that turn: its
+#: conversation says on the spot whether the turn took it (`BetweenTurns`), and one that is
+#: slow to say -- a backend reached over the network -- is settled whenever it does.
+_LANDING = 5.0
+
 #: How many of a run's conversations are kept to open an aside on, newest kept.
 _SIDES = 256
 
@@ -599,6 +604,10 @@ class _Given:
     by: str
     client: str
     to: str
+    #: Whether it is still being written, which only `_puts_in` sees the end of.
+    landing: bool = True
+    #: Whether the turn it was put into ended while it was still being written.
+    ended: bool = False
 
 
 @dataclasses.dataclass(slots=True, eq=False)
@@ -2540,9 +2549,10 @@ class Host:
             elif event.kind == "ends":
                 if session is not None:
                     current.working.discard(session)
-                if ours:
-                    self._unholds(current, agent)
+                # Said before what it held is settled, which may give up the lock a while.
                 self._snap_sessions(current)
+                if ours:
+                    self._unholds(current, agent, key)
             elif event.kind == "took" and ours:
                 handing = self._took(current, agent, key, event.text)
         if handing:
@@ -2613,6 +2623,9 @@ class Host:
         the last one: a backend given a second word while swallowing the first answers once.
         And one per agent each time this is asked: a word the agent refuses goes back to the
         head of the queue, and is tried again when something next moves rather than at once.
+        Open is between the turn's `begins` and its `ends`, and the conversation knows better
+        at either edge: one that says no turn is open to take the word (`BetweenTurns`) has
+        written nothing, and the word goes back as if it had never been handed over.
         """
         handed: set[str] = set()
         while True:
@@ -2681,37 +2694,83 @@ class Host:
     def _puts_in(self, current: _Run, given: _Given, session: SessionBase) -> None:
         import subprocess
 
+        from hmz.coganchor.agents import BetweenTurns
+
+        written, unsent, because = False, False, None
         try:
             session.interject(given.text)
+        except BetweenTurns:
+            # Its turn was over, or not yet begun: nothing went, and nothing refused it. It is
+            # the next turn's, as a line that found no turn open always was.
+            unsent = True
+        except NotImplementedError as why:
+            # A backend with nowhere to put a word mid-turn, which wrote nothing.
+            unsent, because = True, str(why) or type(why).__name__
         except subprocess.CalledProcessError as refused:
             # A backend that refused it: codex drops a steer that named a turn already
-            # over, and kimi answers one inside a 200. Either way it never went.
+            # over, and kimi answers one inside a 200.
             said: object = refused.stderr
             if isinstance(said, bytes):
                 said = said.decode(errors="replace")
-            self._unreached(current, given, str(said or "the agent refused it"))
-        except Exception as why:  # noqa: BLE001 -- whatever it was, the word never went
-            self._unreached(current, given, str(why) or type(why).__name__)
-
-    def _unreached(self, current: _Run, given: _Given, because: str) -> None:
-        """Puts a word back at the head of the queue, the agent never having taken it."""
+            because = str(said or "the agent refused it")
+        except Exception as why:  # noqa: BLE001 -- whatever it was, it is said as it was
+            because = str(why) or type(why).__name__
+        else:
+            written = True
         with self._lock:
-            if given in self._given:
+            self._settles(
+                current, given, written=written, unsent=unsent, because=because
+            )
+
+    def _settles(
+        self,
+        current: _Run,
+        given: _Given,
+        *,
+        written: bool,
+        unsent: bool,
+        because: str | None,
+    ) -> None:
+        """Settles a word whose write has returned. Under the lock.
+
+        One taken or dropped meanwhile has been said already. One written is the agent's to
+        say it has, and said held where its turn has ended. One that surely never went goes
+        back to the head of the queue, whenever it comes: given back, as if it had never been
+        handed over, or refused by a backend with nowhere to put it, said refused. One
+        refused otherwise goes back the same -- unless its turn had ended first: a backend
+        may refuse a word that went all the same (kimi submits it as a prompt of its own
+        before it is refused the turn that has ended), so it is said held, and refused, and
+        not given again.
+
+        Args:
+          current: The run it was said to.
+          given: The word.
+          written: Whether the write returned without raising.
+          unsent: Whether nothing of it surely went.
+          because: Why the agent refused it, or None for a word it took or gave back.
+        """
+        given.landing = False
+        if given in self._given:
+            if written or (given.ended and not unsent):
+                if given.ended:
+                    self._unheld(current, given.agent, [given])
+            else:
                 self._given.remove(given)
                 self._queue.insert(
                     0, _Line(given.text, given.by, given.client, given.to)
                 )
-            self._record(
-                {
-                    "type": "refused",
-                    "run": current.number,
-                    "agent": given.agent,
-                    "text": given.text,
-                    "because": because,
-                }
-            )
-            self._snap_waiting()
-            self._spoke.notify_all()
+            if because is not None:
+                self._record(
+                    {
+                        "type": "refused",
+                        "run": current.number,
+                        "agent": given.agent,
+                        "text": given.text,
+                        "because": because,
+                    }
+                )
+        self._snap_waiting()
+        self._spoke.notify_all()
 
     def _took(self, current: _Run, agent: AgentBase, key: str, text: str) -> bool:
         """Takes a word off what is given, the agent having said it has it. Under the lock."""
@@ -2735,17 +2794,43 @@ class Host:
         self._snap_waiting()
         return True
 
-    def _unholds(self, current: _Run, agent: AgentBase) -> None:
-        """Says what an agent was holding when its turn ended. Under the lock."""
-        held = [one for one in self._given if one.agent == agent.id]
+    def _unholds(self, current: _Run, agent: AgentBase, key: str) -> None:
+        """Says what a conversation was holding when its turn ended. Under the lock.
+
+        A word still being written into it is waited for (:data:`_LANDING` at most, the lock
+        given up meanwhile) and settled as its write returns (`_settles`), its turn ended: so
+        one given back is at the head of the queue before the next turn -- which may start the
+        moment this one has ended -- takes anything from it. One still out past the wait is
+        settled whenever it returns.
+        """
+        held = [
+            one
+            for one in self._given
+            if one.agent == agent.id and one.key in (key, agent.id)
+        ]
+        for one in held:
+            one.ended = True
+        self._spoke.wait_for(
+            lambda: not any(one.landing and one in self._given for one in held),
+            _LANDING,
+        )
+        self._unheld(current, agent.id, [one for one in held if not one.landing])
+
+    def _unheld(self, current: _Run, agent: str, held: list[_Given]) -> None:
+        """Says these words were held by an agent whose turn ended, and lets go of them.
+
+        Under the lock, and only of those still given: one taken or dropped meanwhile has
+        been said already.
+        """
+        held = [one for one in held if one in self._given]
         if not held:
             return
-        self._given = [one for one in self._given if one.agent != agent.id]
+        self._given = [one for one in self._given if one not in held]
         self._record(
             {
                 "type": "unheld",
                 "run": current.number,
-                "agent": agent.id,
+                "agent": agent,
                 "texts": [one.text for one in held],
             }
         )

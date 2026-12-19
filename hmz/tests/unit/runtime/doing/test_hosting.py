@@ -16,6 +16,7 @@ from unittest import mock
 
 import pytest
 
+from hmz.coganchor.agents import BetweenTurns
 from hmz.flows import Budget, BudgetExceeded, FlowNotFound, Usage
 from hmz.model import Refused
 from hmz.rpc import PROTOCOL
@@ -50,10 +51,14 @@ class Session:
     said: list[str] = field(default_factory=list[str])
     refuses: BaseException | None = None
     given: threading.Event = field(default_factory=threading.Event)
+    #: What a word put to it waits for before it is through, where something is.
+    lands: threading.Event | None = None
 
     def interject(self, text: str) -> None:
         self.said.append(text)
         self.given.set()
+        if self.lands is not None:
+            assert self.lands.wait(PATIENCE)
         if self.refuses is not None:
             raise self.refuses
 
@@ -1332,6 +1337,59 @@ def test_what_an_agent_held_when_its_turn_ended_is_said(
     _heard(run, agent, session, Event("ends"))
 
     assert alice.told("unheld", agent="NeiKos496")["texts"] == ["held word"]
+    run.released.set()
+
+
+@pytest.mark.parametrize(
+    ("refusal", "next_turns", "said"),
+    [
+        (BetweenTurns("no turn is running to take it"), True, []),
+        (NotImplementedError("cannot be talked to mid-turn"), True, ["refused"]),
+        (
+            subprocess.CalledProcessError(1, "x", stderr=b"turn is over"),
+            False,
+            ["unheld", "refused"],
+        ),
+    ],
+    ids=["given-back", "nowhere-to-put-it", "refused"],
+)
+def test_a_word_put_as_its_turn_ends_is_settled_before_the_end_is_done(
+    host: Host,
+    where: Workspace,
+    refusal: BaseException,
+    said: list[str],
+    *,
+    next_turns: bool,
+) -> None:
+    alice = Told(host, "alice")
+    run = _started(alice, where)
+    agent = Agent()
+    session = Session(refuses=refusal, lands=threading.Event())
+    _opened(run, agent, session)
+    _heard(run, agent, session, Event("begins"))
+    alice.asks("say", text="late word")
+    assert session.given.wait(PATIENCE)
+
+    # The turn ends, on its own thread, while the word is still being put to it.
+    ending = threading.Thread(target=_heard, args=(run, agent, session, Event("ends")))
+    ending.start()
+    alice.told("event", kind="ends")
+    assert session.lands is not None
+    session.lands.set()
+    ending.join(PATIENCE)
+    assert not ending.is_alive()
+
+    # Settled before the end was done. One that surely never went is the next turn's; one
+    # refused once its turn had ended may have gone all the same, and is not given again.
+    waiting = cast("Callable[[], list[str]]", agent.waiting)
+    if next_turns:
+        assert waiting() == ["late word"]
+        assert alice.told("said", text="late word")["key"] == "NeiKos496/1"
+    else:
+        assert waiting() == []
+        alice.told("refused", text="late word")
+    told = [one["type"] for one in alice.snapshot()]
+    assert [kind for kind in told if kind in ("unheld", "refused")] == said
     run.released.set()
 
 
