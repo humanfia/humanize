@@ -379,8 +379,8 @@ pub(crate) fn in_a_child(probe: impl FnOnce() -> bool) -> bool {
 }
 
 /// Whether this kernel has user notifications of the sizes this build was written against.
-/// Asked in a child ([`in_a_child`]), as every process deciding a Landlock fence asks it: a
-/// seccomp profile that ends a process asking ends the child, and the answer is no.
+/// Asked in a child ([`in_a_child`]): a seccomp profile that ends a process asking ends the
+/// child, and the answer is no.
 pub fn notifiable() -> bool {
     in_a_child(|| {
         if !offers(RET_USER_NOTIF) {

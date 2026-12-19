@@ -223,9 +223,9 @@ pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
 /// Landlock's probes as deciding and refusing a fence need them: as answered once ([`probes`])
 /// where the process filter can be installed. Where it cannot, Landlock holds nothing whatever
 /// else answers, and [`lacks`] names the ABI and the filter alone, so the probes asked in a child
-/// are not asked, and their answers are given as no: a process that may not start a child
-/// decides and refuses rather than ends, such as an anchor saying hello, or asked to check a
-/// fence for a target. Only `fence.able`'s report asks them all.
+/// are not asked, their answers given as no and Yama's as unread: a process that may not start
+/// a child decides and refuses rather than ends, such as an anchor saying hello, or asked to
+/// check a fence for a target. Only `fence.able`'s report asks them all.
 pub(crate) fn deciding() -> Probes {
     if netfilter::filterable() {
         return *probes();

@@ -91,8 +91,8 @@ pub fn ptrace_scope() -> Option<i64> {
 /// Whether `pidfd_open` and `pidfd_getfd` work here, as the supervisor answering a fenced
 /// tree's binds takes a descriptor with them: asked of a child's own, which Yama never refuses,
 /// so whether it refuses another's is [`ptrace_scope`]'s to say. Asked in that child
-/// ([`netfilter::in_a_child`]), as every process deciding a Landlock fence asks it: a seccomp
-/// profile that ends a process calling either ends the child, and the answer is no.
+/// ([`netfilter::in_a_child`]): a seccomp profile that ends a process calling either ends the
+/// child, and the answer is no.
 pub fn pidfd_getfd() -> bool {
     netfilter::in_a_child(|| {
         // SAFETY: integer arguments only.
