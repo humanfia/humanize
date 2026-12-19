@@ -283,9 +283,10 @@ pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_jso
     let mut said = serde_json::json!({"fs": able.fs, "net": able.net});
     #[cfg(target_os = "linux")]
     {
-        // Each backend is probed only where `asked` tries it: Landlock unless bubblewrap is
-        // pinned, and bubblewrap unless Landlock alone puts the fence up, pinned or walling in a
-        // supervised agent.
+        // Each backend is probed only where `asked` tries it, as [`backend`] tries it: Landlock
+        // unless bubblewrap is pinned; bubblewrap where pinned, and under `auto` for a fence
+        // Landlock cannot hold, never where Landlock alone puts the fence up, pinned or walling
+        // in a supervised agent.
         if asked != Sandbox::Bwrap {
             let answered = landlock::probes();
             said["landlock"] = serde_json::json!({
@@ -302,16 +303,28 @@ pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_jso
                 "ptrace_scope": answered.ptrace_scope,
             });
         }
-        if asked != Sandbox::Landlock {
-            said["bubblewrap"] = serde_json::json!({
-                "fs": bubblewrap::available(false),
-                "net": bubblewrap::available(true),
-            });
-        }
+        // What is missing tries bubblewrap where `backend` does; what its probe came to for each
+        // fence it was tried for is reported, and only that.
+        let tried: [std::cell::Cell<Option<bool>>; 2] = Default::default();
+        let bubblewrap_probe = |net: bool| {
+            let came = probed(net);
+            tried[usize::from(net)].set(Some(came == Probed::Holds));
+            came
+        };
+        let landlock_probes = || *landlock::probes();
         said["missing"] = serde_json::json!({
-            "fs": lacking(false, asked),
-            "net": lacking(true, asked),
+            "fs": missing(false, asked, &landlock_probes, &bubblewrap_probe),
+            "net": missing(true, asked, &landlock_probes, &bubblewrap_probe),
         });
+        let mut holds = serde_json::Map::new();
+        for (fence, net) in [("fs", false), ("net", true)] {
+            if let Some(held) = tried[usize::from(net)].get() {
+                holds.insert(fence.to_owned(), held.into());
+            }
+        }
+        if !holds.is_empty() {
+            said["bubblewrap"] = holds.into();
+        }
     }
     if let Some(policy) = policy {
         let unheld = Fence::loads(policy)

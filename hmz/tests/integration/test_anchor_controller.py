@@ -150,9 +150,9 @@ def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
     """`fence.able` on this machine, held to the result its document states.
 
     On Linux, also what that result promises of itself: each backend's probes only where
-    `sandbox` tries it -- Landlock's unless bubblewrap is pinned, bubblewrap's unless Landlock
-    alone puts the fence up, as it does a supervised agent's wall -- and a cause in `missing`
-    exactly where a capability is not there. On a Mac, none of those.
+    `sandbox` tries it -- Landlock's unless bubblewrap is pinned, bubblewrap's where pinned and,
+    under `auto`, for each fence Landlock cannot hold, never for a supervised agent's wall -- and
+    a cause in `missing` exactly where a capability is not there. On a Mac, none of those.
     """
     document = json.loads(DOCUMENT.read_text("utf-8"))
     at = next(
@@ -181,8 +181,15 @@ def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
         why = said["missing"][capability]
         assert (why is None) is said[capability], said
         assert why is None or why.strip(), said
-    tried = sandbox != "landlock" and not supervised
-    assert ("bubblewrap" in said) is tried, said
+    tried: list[str]
+    if supervised or sandbox == "landlock":
+        tried = []
+    elif sandbox == "bwrap":
+        tried = ["fs", "net"]
+    else:
+        alone = control.call("fence.able", sandbox="landlock", supervised=False)
+        tried = [one for one in ("fs", "net") if not alone[one]]
+    assert sorted(said.get("bubblewrap", {})) == tried, said
 
 
 # --- programs on this machine ---------------------------------------------------------------
