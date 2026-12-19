@@ -520,6 +520,48 @@ def test_what_a_fenced_native_cli_replaced_is_written_back_only_where_it_may_wri
     assert followed.read_text() == "theirs\n"
 
 
+def test_a_program_a_fenced_native_cli_replaced_in_its_home_is_never_written_back(
+    driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    if not enforceable(net=False):
+        pytest.skip("this machine has nothing to fence with")
+    real = home / ".codex"
+    program = real / "packages" / "standalone" / "bin" / "codex"
+    program.parent.mkdir(parents=True)
+    program.write_text("installed\n")
+    (real / "config.toml").write_text("theirs = true\n")
+    (real / "auth.json").write_text("a token\n")
+    os.utime(real / "auth.json", (1_000_000, 1_000_000))
+    # The releases its installer keeps in its home, kept to reading as an agent's fence keeps
+    # them.
+    fence = _readonly(home)
+    fence = replace(fence, keep=(*fence.keep, str(real / "packages")))
+    script = (
+        'at="$CODEX_HOME"; '
+        # A sign-in saved by renaming over its link: written back, as the CLI may write it.
+        'printf "refreshed\\n" > "$at/a.tmp"; mv "$at/a.tmp" "$at/auth.json"; '
+        # Its releases replaced in its home by a directory of its own.
+        'rm "$at/packages"; mkdir -p "$at/packages/standalone/bin"; '
+        'printf "changed\\n" > "$at/packages/standalone/bin/codex"'
+    )
+
+    said = driven.run(
+        "/bin/sh",
+        "-c",
+        script,
+        home=Virtual(
+            variable="CODEX_HOME", default=".codex", rewrites=("config.toml",)
+        ),
+        fence=fence,
+    )
+
+    assert said.returncode == 0, said.stderr
+    assert (real / "auth.json").read_text() == "refreshed\n"
+    assert program.read_text() == "installed\n"
+
+
 def test_nothing_a_fenced_native_cli_planted_is_read_past_its_fence(
     driven: Driven, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

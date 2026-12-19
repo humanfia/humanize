@@ -339,12 +339,9 @@ pub fn filterable() -> bool {
             len: u16::try_from(program.len()).expect("a short program"),
             filter: program.as_ptr().cast_mut(),
         };
-        // SAFETY: the child makes only raw syscalls on what was made before the fork, and leaves
-        // with `_exit`: a process with threads may fork it.
-        let pid = unsafe { libc::fork() };
-        if pid == 0 {
+        in_a_child(|| {
             // SAFETY: integer arguments, and `fprog`, alive in the child, for the kernel to copy.
-            let installed = unsafe {
+            unsafe {
                 libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
                     && libc::syscall(
                         nr::SECCOMP,
@@ -352,32 +349,52 @@ pub fn filterable() -> bool {
                         0 as libc::c_uint,
                         &fprog as *const libc::sock_fprog,
                     ) == 0
-            };
-            // SAFETY: leaving the forked child at once.
-            unsafe { libc::_exit(if installed { 0 } else { 1 }) };
-        }
-        let mut status = 0;
-        // SAFETY: `status` is a valid out-pointer.
-        while pid > 0 && unsafe { libc::waitpid(pid, &mut status, libc::__WALL) } != pid {
-            if io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                return false;
             }
-        }
-        pid > 0 && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+        })
     })
 }
 
+/// Whether `probe` holds, asked of a child forked for it, which leaves with what it found: what
+/// a probe that could change or end the process asking is run in, so that only the child does.
+/// `probe` runs between `fork` and `_exit` in a process that may have threads, so it makes only
+/// raw syscalls, on what was made before the fork. False where no child could be made, or it
+/// ended otherwise.
+pub(crate) fn in_a_child(probe: impl FnOnce() -> bool) -> bool {
+    // SAFETY: the child runs `probe`, which makes only raw syscalls, and leaves with `_exit`: a
+    // process with threads may fork it.
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        let held = probe();
+        // SAFETY: leaving the forked child at once.
+        unsafe { libc::_exit(if held { 0 } else { 1 }) };
+    }
+    let mut status = 0;
+    // SAFETY: `status` is a valid out-pointer.
+    while pid > 0 && unsafe { libc::waitpid(pid, &mut status, libc::__WALL) } != pid {
+        if io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+            return false;
+        }
+    }
+    pid > 0 && libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0
+}
+
 /// Whether this kernel has user notifications of the sizes this build was written against.
+/// Asked in a child ([`in_a_child`]): a seccomp profile that ends a process asking ends the
+/// child, and the answer is no.
 pub fn notifiable() -> bool {
-    if !offers(RET_USER_NOTIF) {
-        return false;
-    }
-    let mut sizes = [0u16; 3];
-    // SAFETY: `sizes` is the `struct seccomp_notif_sizes` the kernel writes.
-    if unsafe { libc::syscall(nr::SECCOMP, SECCOMP_GET_NOTIF_SIZES, 0, sizes.as_mut_ptr()) } != 0 {
-        return false;
-    }
-    sizes == [NOTIF_SIZE as u16, RESP_SIZE as u16, DATA_SIZE as u16]
+    in_a_child(|| {
+        if !offers(RET_USER_NOTIF) {
+            return false;
+        }
+        let mut sizes = [0u16; 3];
+        // SAFETY: `sizes` is the `struct seccomp_notif_sizes` the kernel writes.
+        if unsafe { libc::syscall(nr::SECCOMP, SECCOMP_GET_NOTIF_SIZES, 0, sizes.as_mut_ptr()) }
+            != 0
+        {
+            return false;
+        }
+        sizes == [NOTIF_SIZE as u16, RESP_SIZE as u16, DATA_SIZE as u16]
+    })
 }
 
 /// Whether a filter may return `action` here (`SECCOMP_GET_ACTION_AVAIL`).

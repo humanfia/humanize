@@ -1039,6 +1039,39 @@ def test_skills_changed_between_turns_reach_the_same_runtime(
     assert _lodged(harness) == {"review": ["SKILL.md"], "write": ["SKILL.md"]}
 
 
+def test_a_fenced_agent_is_given_only_what_its_fence_reads_of_its_skills(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only what the agent may read of its skills is copied, a link in one as a link.
+
+    A link to what it may not read is left out, and a skill reached through a link the agent
+    could have made altogether.
+    """
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    work = tmp_path / "work"
+    flow = work / "flow"
+    review = _skill(flow, "review")
+    secret = review.at / "secret"
+    secret.mkdir()
+    (secret / "key").write_text("key", encoding="utf-8")
+    (review.at / "notes").symlink_to(secret)
+    (review.at / "alias").symlink_to("SKILL.md")
+    (flow / "write").symlink_to(_skill(tmp_path / "elsewhere", "write").at)
+    agent = made(fence=Fence(write=(str(work),), deny=(str(secret),), online=False))
+    agent.loads([review, Loaded("write", flow / "write", "flow")])
+
+    _turn(agent.new(work))
+
+    (harness,) = runtime.harnesses
+    assert _lodged(harness) == {"review": ["SKILL.md", "alias"]}
+    config = _provided(harness)
+    assert config is not None
+    assert (Path(config["customSkillDirs"][0]) / "review" / "alias").is_symlink()
+
+
 def _user_patch(home: Path, text: str, *, profile: bool = False) -> Path:
     at = home / "profiles" / "sdk" if profile else home
     at.mkdir(parents=True, exist_ok=True)

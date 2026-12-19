@@ -27,6 +27,9 @@ const INET6: usize = 24;
 /// `PIDFD_THREAD`, which is `O_EXCL`.
 const PIDFD_THREAD: libc::c_uint = libc::O_EXCL as libc::c_uint;
 const YAMA: &str = "/proc/sys/kernel/yama/ptrace_scope";
+/// The `ptrace_scope` from which Yama lets only a process holding `CAP_SYS_PTRACE` attach (3
+/// lets none): the supervisor can then take no descriptor of the tree it answers.
+pub(crate) const ADMIN_ONLY: i64 = 2;
 
 /// Whether a socket address is on loopback (`Some(true)`), an internet address off it or
 /// `AF_UNSPEC` (`Some(false)`), or of another family this does not judge (`None`).
@@ -79,18 +82,27 @@ fn getfd(pidfd: &OwnedFd, fd: RawFd) -> Result<OwnedFd, i32> {
     Ok(unsafe { OwnedFd::from_raw_fd(held as RawFd) })
 }
 
-/// Whether this machine lets a supervisor take a tracee's descriptor (`ptrace_scope` < 2 and a
-/// working `pidfd_getfd`).
-pub fn supervisable() -> bool {
-    if let Ok(said) = std::fs::read_to_string(YAMA)
-        && said.trim().parse::<i64>().is_ok_and(|scope| scope >= 2)
-    {
-        return false;
-    }
-    let Ok(pidfd) = pidfd_open(std::process::id() as libc::pid_t, 0) else {
-        return false;
-    };
-    getfd(&pidfd, pidfd.as_raw_fd()).is_ok()
+/// The value of `/proc/sys/kernel/yama/ptrace_scope`, where this kernel has Yama and it reads
+/// as a number.
+pub fn ptrace_scope() -> Option<i64> {
+    std::fs::read_to_string(YAMA).ok()?.trim().parse().ok()
+}
+
+/// Whether `pidfd_open` and `pidfd_getfd` work here, as the supervisor answering a fenced
+/// tree's binds takes a descriptor with them: asked of a child's own, which Yama never refuses,
+/// so whether it refuses another's is [`ptrace_scope`]'s to say. Asked in that child
+/// ([`netfilter::in_a_child`]): a seccomp profile that ends a process calling either ends the
+/// child, and the answer is no.
+pub fn pidfd_getfd() -> bool {
+    netfilter::in_a_child(|| {
+        // SAFETY: integer arguments only.
+        let pidfd = unsafe { libc::syscall(netfilter::PIDFD_OPEN, libc::getpid(), 0u32) };
+        let Ok(pidfd) = libc::c_int::try_from(pidfd) else {
+            return false;
+        };
+        // SAFETY: integer arguments only.
+        pidfd >= 0 && unsafe { libc::syscall(netfilter::PIDFD_GETFD, pidfd, pidfd, 0u32) } >= 0
+    })
 }
 
 /// A pidfd on a thread whose descriptors are the ones it names: the thread itself where the

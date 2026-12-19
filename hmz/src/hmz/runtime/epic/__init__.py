@@ -74,7 +74,7 @@ import shutil
 import threading
 import uuid
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 from hmz.atomic import appended
@@ -137,7 +137,7 @@ from .replay import HEADER, LOST, VERSION, Past, framed, replayable, replayed
 from .spend import ACCOUNTED_COST, figures, spending, tallied
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.coganchor.agents import AgentBase
     from hmz.coganchor.machines import MachineConfig
@@ -1406,6 +1406,10 @@ def adopted(
     its home, and the chat's record says it began as that session stands, opened it, and
     rests: carried on, it goes on from the copy, and the files copied are as they were.
 
+    Each copied through no link (:func:`~hmz.coganchor.beneath.brought`), only where it lies
+    under the CLI's home, as that home's own links lead, and only into the chat's directory;
+    a link there is never followed.
+
     Args:
       workspace: The workspace the chat is of.
       agent: The chat's assistant, of the harness whose session it is.
@@ -1419,6 +1423,8 @@ def adopted(
     Raises:
       ValueError: Where a file of the session cannot be copied.
     """
+    from hmz.coganchor.beneath import brought
+
     at = (
         data()
         / "chats"
@@ -1426,10 +1432,19 @@ def adopted(
         / f"{_stamp()}-{uuid.uuid4().hex[:6]}"
     )
     kept = at / SESSIONS / agent.backend
+
+    def within(root: str) -> Callable[[str], bool]:
+        return lambda path: path == root or path.startswith(f"{root}/")
+
+    try:
+        at.mkdir(parents=True)
+    except OSError as why:
+        raise ValueError(f"{session} cannot be continued: {why}") from why
+    chat = os.path.realpath(at)
     try:
         for under, source in files.items():
-            (kept / under).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, kept / under)
+            home = os.path.realpath(source.parents[len(PurePosixPath(under).parts) - 1])
+            brought(source, kept / under, within(home), within(chat))
     except OSError as why:
         shutil.rmtree(at, ignore_errors=True)
         raise ValueError(f"{session} cannot be continued: {why}") from why
@@ -2172,11 +2187,16 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
     Returns:
       Each by where it is under :func:`where` -- the CLI's own layout, such as
       `projects/<dir>/<id>.jsonl` -- and nothing at all for a backend that logs none or a
-      session whose logs have gone. For an epic written before sessions were kept, each link
-      that still leads somewhere, by the name the link is under. Sessions brought in by
-      an import can supply only files inside the epic. A session opened here afterwards
-      can use its local CLI home.
+      session whose logs have gone. Each a regular file reached through no link below where
+      the session is kept, as that directory's own links lead: an agent's fence may write
+      there, and a link it left is no log of the session's, wherever it leads. For an epic
+      written before sessions were kept, each link that leads to a file inside the epic, or
+      inside the session's CLI home for an epic of this machine's, by the name the link is
+      under. Sessions brought in by an import can supply only files inside the epic. A
+      session opened here afterwards can use its local CLI home.
     """
+    from hmz.coganchor.beneath import reached
+
     home = where(epic, session)
     at = home.resolve()
     root = epic.resolve()
@@ -2194,16 +2214,24 @@ def logs(epic: Path, session: Session) -> dict[str, Path]:
 
     if not at.is_relative_to(root) and not local():
         return {}
-    if home == epic / SESSIONS / session.name:
-        patterns = ("*",)  # A link per log in the original layout.
-    else:
-        profile = backends.named(session.backend)
-        patterns = profile.logged(session.ident) if profile is not None else ()
+    profile = backends.named(session.backend)
     held: dict[str, Path] = {}
-    for pattern in patterns:
+    if home == epic / SESSIONS / session.name:
+        # A link per log in the original layout, made by Humanize where no agent writes, and
+        # followed: to a file inside the epic, or inside the CLI's home where the session was
+        # this machine's, as that home's own links lead.
+        inside = [root]
+        if profile is not None and local():
+            inside.append(profile.directory().resolve())
+        with contextlib.suppress(OSError, ValueError):
+            for one in sorted(at.glob("*")):
+                source = one.resolve()
+                if any(map(source.is_relative_to, inside)) and reached(source):
+                    held[one.name] = source
+        return held
+    for pattern in profile.logged(session.ident) if profile is not None else ():
         with contextlib.suppress(OSError, ValueError):
             for one in sorted(at.glob(pattern)):
-                source = one.resolve()
-                if (source.is_relative_to(root) or local()) and source.is_file():
-                    held[one.relative_to(at).as_posix()] = source
+                if reached(one):
+                    held[one.relative_to(at).as_posix()] = one
     return held

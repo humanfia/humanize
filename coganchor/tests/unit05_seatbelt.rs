@@ -286,9 +286,7 @@ fn a_carve_out_and_every_directory_above_it_are_held_at_their_names() {
     );
     at(
         &lines,
-        &format!(
-            "(deny file-write-create (require-all (vnode-type SYMLINK) (require-any {held})))"
-        ),
+        &format!("(deny file-write-create (require-any {held}))"),
     );
 }
 

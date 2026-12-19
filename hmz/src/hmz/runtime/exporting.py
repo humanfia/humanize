@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import telemetry
-from hmz.coganchor import backends
+from hmz.coganchor import backends, beneath
 from hmz.model.epics import BUNDLE
 from hmz.runtime.epic import (
     CHATTED,
@@ -247,7 +247,9 @@ def unpacked(epic: Path, into: Path) -> dict[str, Any]:
         # that goes while it is read is left out, as an archive leaves it.
         try:
             with (
-                source.open("r", encoding="utf-8", errors="replace") as reading,
+                os.fdopen(
+                    beneath.opened(source), "r", encoding="utf-8", errors="replace"
+                ) as reading,
                 to.open("w", encoding="utf-8") as writing,
             ):
                 for line in reading:
@@ -746,21 +748,23 @@ def _files(epic: Path) -> Iterator[tuple[str, Path]]:
       epic: The run, by the directory it is written in.
 
     Yields:
-      What to call it inside the archive, and where to read it from.
+      What to call it inside the archive, and where to read it from: under the run's
+      directory as its links lead, which is how :func:`_copies` reads it.
     """
     from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE
 
+    root = epic.resolve()
     # The journal before the records: copied while the run goes on, what the records say it
     # spent then covers at least what the journal says it got to, never less.
-    if (epic / RESUME).is_file():
-        yield RESUME, epic / RESUME
-    for one in records(epic):
+    if (root / RESUME).is_file():
+        yield RESUME, root / RESUME
+    for one in records(root):
         yield one.name, one
     for name in (PROFILE, FLOW_PROFILE):
-        if (epic / name).is_file():
-            yield name, epic / name
+        if (root / name).is_file():
+            yield name, root / name
     with contextlib.suppress(OSError):
-        for one in sorted((epic / TRACES).iterdir()):
+        for one in sorted((root / TRACES).iterdir()):
             if one.is_file():
                 yield f"{TRACES}/{one.name}", one
 
@@ -781,7 +785,9 @@ def _copies(
     Args:
       writing: The archive.
       name: What to call it inside it.
-      source: The file to read.
+      source: The file to read: a regular file reached through no link
+        (:func:`hmz.coganchor.beneath.opened`), for a session's log lies where an agent's fence
+        may write, and a link left there is no file of the run's.
       struck: The values to strike out as well as the patterns.
       spill: Where it spills to: the directory the archive is written in.
 
@@ -796,7 +802,9 @@ def _copies(
     with tempfile.SpooledTemporaryFile(max_size=_SPOOL, dir=os.fspath(spill)) as holder:
         size = 0
         try:
-            reading = source.open("r", encoding="utf-8", errors="replace")
+            reading = os.fdopen(
+                beneath.opened(source), "r", encoding="utf-8", errors="replace"
+            )
         except OSError:
             return False
         with reading:

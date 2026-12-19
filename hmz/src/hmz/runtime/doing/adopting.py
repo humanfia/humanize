@@ -308,8 +308,12 @@ def files(one: Found) -> dict[str, Path]:
     """Every file of one session, by where it is under its harness's home.
 
     Those under what its CLI keeps a session in whose path names the session, which is what
-    carrying a copy on reads back (:meth:`hmz.coganchor.agents.AgentBase.recall`).
+    carrying a copy on reads back (:meth:`hmz.coganchor.agents.AgentBase.recall`): each a
+    regular file, found without following a link at what its CLI keeps sessions in or below
+    it -- a link there is no session's file, nor anything reached through one.
     """
+    from hmz.coganchor.agents.session import names_session
+
     profile = backends.named(one.harness)
     if profile is None:
         return {}
@@ -317,9 +321,12 @@ def files(one: Found) -> dict[str, Path]:
     held: dict[str, Path] = {}
     for kept in profile.sessions:
         for at in under.glob(kept):
-            for path in (at, *at.rglob("*")) if at.is_dir() else (at,):
+            listed = at.rglob("*") if at.is_dir(follow_symlinks=False) else ()
+            for path in (at, *listed):
                 where = path.relative_to(under).as_posix()
-                if one.ident in where and path.is_file():
+                if names_session(where, one.ident) and path.is_file(
+                    follow_symlinks=False
+                ):
                     held[where] = path
     return held
 
@@ -338,8 +345,9 @@ def adopt(one: Found, workspace: Path, agent: str = "") -> Path:
 
     Raises:
       ValueError: Saying why, for a harness that cannot carry a copy of a session on, an
-        agent of another harness, a session that says no model where no agent is given, and
-        a session whose files cannot be copied.
+        agent of another harness, a session that says no model where no agent is given, a
+        session whose files are gone or whose log is not among them, and a session whose files
+        cannot be copied.
     """
     from hmz.runtime.epic import adopted
     from hmz.runtime.runner import drove
@@ -359,6 +367,13 @@ def adopt(one: Found, workspace: Path, agent: str = "") -> Path:
     copied = files(one)
     if not copied:
         raise ValueError(f"{one.ident} cannot be continued: its files are gone")
+    if one.log not in copied.values():
+        # Its log is what carrying the copy on reads, and one reached through a link is none of
+        # the files copied: a chat of the rest would go on from nothing.
+        raise ValueError(
+            f"{one.ident} cannot be continued: its log is not a regular file of its CLI's "
+            "home reached through no link"
+        )
     # Titled by its id where the head of its log gave no line said in it.
     return adopted(
         workspace, assistant, one.ident, copied, title=one.title or one.ident

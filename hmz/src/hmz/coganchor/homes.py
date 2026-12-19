@@ -289,11 +289,16 @@ def _globbed(name: str) -> bool:
     return any(one in name for one in "*?[")
 
 
-#: What a merger is: called with the home just built and what :func:`merged` was given, it
-#: answers None, or the names directly in the home it made a directory of the home's own in
-#: place of a link whose files are still the user's -- written back as the home is dropped, as
-#: a link the CLI replaced is, rather than going with the home as a merger's own files do.
-type Merging = Callable[[Path, Any], Iterable[str] | None]
+#: What a merger is: called with the home just built, what :func:`merged` was given, and what
+#: the agent the home is for may read and may write (:func:`build`'s `readable` and `writable`,
+#: by which a merger reads the user's files and makes anything among them, outside the agent's
+#: fence), it answers None, or the names directly in the home it made a directory of the home's
+#: own in place of a link whose files are still the user's -- written back as the home is
+#: dropped, as a link the CLI replaced is, rather than going with the home as a merger's own
+#: files do.
+type Merging = Callable[
+    [Path, Any, Callable[[str], bool], Callable[[str], bool]], Iterable[str] | None
+]
 
 #: Every way of merging what a driver manages into a virtual home, by its name (:func:`merger`).
 _MERGERS: dict[str, Merging] = {}
@@ -307,8 +312,8 @@ def merger[M: Merging](merging: M) -> M:
     supervising the CLI there.
 
     Args:
-      merging: It, which is called with the home just built and what :func:`merged` was given,
-        and answers as :data:`Merging` says.
+      merging: It, which is called with the home just built, what :func:`merged` was given and
+        the agent's two judges, and answers as :data:`Merging` says.
 
     Returns:
       It, as it was.
@@ -520,9 +525,10 @@ def build(
         would have read where this home copies the file instead.
       readable: Whether the agent the home is for may read a path, every link in it followed:
         a file it may not is never copied into the home, which it may read, however the
-        user's home links to it.
+        user's home links to it -- by a merger neither.
       writable: Whether it may write one, every link in it followed: where the home is
-        written back to as it is dropped (:meth:`Home.drop`).
+        written back to as it is dropped (:meth:`Home.drop`), and where a merger makes
+        anything among the user's files.
 
     Returns:
       The home, to be dropped once the process is over.
@@ -544,7 +550,10 @@ def build(
             linked, held = _built(spec, said, real, at, answered, readable)
             theirs: set[str] = set()
             for merge, argument in spec.merges:
-                theirs.update(_merging(merge)(at, json.loads(argument)) or ())
+                merging = _merging(merge)
+                theirs.update(
+                    merging(at, json.loads(argument), readable, writable) or ()
+                )
             # Paths a home never dropped wrote down, followed before the CLI reads them.
             _respelled(at, spec.records, writable=writable, left=True)
         except BaseException:

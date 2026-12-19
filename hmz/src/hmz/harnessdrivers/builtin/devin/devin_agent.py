@@ -10,10 +10,10 @@ than relying solely on cooperative `session/cancel` notifications.
 Model selection goes on `--model` for new sessions and via ACP `session/set_config_option`
 when resuming an existing session whose active model differs; reasoning effort maps onto
 ACP's `thought_level` config option. Under a fence, the session is switched to `bypass` mode
-(`session/set_mode`) while the fence enforces filesystem and network bounds (including a
-read-only carve-out for Devin's installed binary tree under `~/.local/share/devin/cli/_versions`),
-and an isolated `--config` file disables cross-tool imports and cloud plugins by default for
-local fenced runs.
+(`session/set_mode`) while the fence enforces filesystem and network bounds -- its installed
+versions under `~/.local/share/devin/cli/_versions` kept read-only, as every CLI's own program
+is -- and an isolated `--config` file disables cross-tool imports and cloud plugins by default
+for local fenced runs.
 """
 
 # pyright: reportPrivateUsage=false
@@ -21,7 +21,6 @@ local fenced runs.
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import json
 import os
 import shutil
@@ -194,25 +193,6 @@ def _devin_config_dir(environ: Mapping[str, str]) -> Path:
     if base:
         return Path(base) / "devin"
     return Path.home() / ".config" / "devin"
-
-
-def _install_carveouts(data_dir: Path) -> list[str]:
-    """Paths under `data_dir` holding the installed CLI binary, kept read-only in fences."""
-    carveouts: list[str] = []
-    for base in dict.fromkeys((data_dir, Path(os.path.realpath(data_dir)))):
-        carveouts.extend(
-            (str(base / "cli" / "_versions"), str(base / "cli" / "current"))
-        )
-    found = shutil.which(_COMMAND)
-    if found:
-        try:
-            real_bin = Path(os.path.realpath(found))
-            real_data = Path(os.path.realpath(data_dir))
-            if real_bin.is_relative_to(real_data):
-                carveouts.append(str(real_bin.parent))
-        except OSError:
-            pass
-    return list(dict.fromkeys(carveouts))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -786,9 +766,8 @@ class DevinAgent(AgentBase):
     def fenced(self) -> Fence | None:
         """Grants Devin's mutable state, policy/config reads, and enterprise hosts under a fence.
 
-        Carves out Devin's installation directory (`cli/_versions`, `cli/current`, and the
-        resolved executable's directory if inside `data_dir`) as read-only via `Fence.keep`
-        so a fenced turn cannot overwrite the CLI binary.
+        Its installed versions stay read-only, as every CLI's own program does
+        (:meth:`AgentBase.fenced`).
         """
         fence = super().fenced()
         if fence is None:
@@ -805,14 +784,7 @@ class DevinAgent(AgentBase):
             reads.append(cfg)
         creds_path = self._effective_credentials_path(data_dir)
         extra_hosts = (*_system_hosts(), *_credential_hosts(creds_path))
-        granted = fence.granting(read=reads, write=writes, hosts=extra_hosts)
-        if fence.open:
-            return granted
-        carveouts = _install_carveouts(data_dir)
-        return dataclasses.replace(
-            granted,
-            keep=(*granted.keep, *(str(Path(one)) for one in carveouts)),
-        )
+        return fence.granting(read=reads, write=writes, hosts=extra_hosts)
 
 
 def _needs_bypass(opened: dict[str, Any]) -> bool:

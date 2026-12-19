@@ -18,33 +18,43 @@ import signal
 import socket
 import stat
 import sys
+import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from jsonschema import Draft7Validator
+from referencing import Registry
+from referencing.jsonschema import DRAFT7
 
 import hmz.places
 from hmz.coganchor import binary, controller
-from hmz.coganchor.fence import READ
+from hmz.coganchor.fence import READ, Fence
 from tests.integration.doubles_anchor import (
+    GATED,
+    LOADER,
     Controlled,
     RpcError,
     controlled,
     echoing,
     fakes,
+    helper,
     packed,
     unpacked,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
 
 #: How long anything here may take before it is a hang.
 PATIENCE = 60
+
+#: The controller's methods, as prot states them.
+DOCUMENT = Path(__file__).resolve().parents[3] / "prot" / "coganchor" / "openrpc.json"
 
 #: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored
 #: session needs a Linux harness machine; elsewhere a cog drives the target's own program.
@@ -130,6 +140,62 @@ def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     os.kill(control.pid, 0)  # alive, and a process of this user's
 
 
+@pytest.mark.parametrize(
+    ("sandbox", "supervised"),
+    [("auto", False), ("landlock", False), ("bwrap", False), ("bwrap", True)],
+)
+def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
+    control: Controlled, sandbox: str, supervised: bool
+) -> None:
+    """`fence.able` on this machine, held to the result its document states.
+
+    On Linux, also what that result promises of itself: each backend's probes only where
+    `sandbox` tries it -- Landlock's unless bubblewrap is pinned, bubblewrap's where pinned and,
+    under `auto`, for each fence Landlock cannot hold, never for a supervised agent's wall -- and
+    a cause in `missing` exactly where a capability is not there. On a Mac, none of those.
+    """
+    document = json.loads(DOCUMENT.read_text("utf-8"))
+    at = next(
+        i for i, one in enumerate(document["methods"]) if one["name"] == "fence.able"
+    )
+    registry: Registry[Any] = Registry[Any]().with_resource(
+        "urn:hmz:coganchor", DRAFT7.create_resource(document)
+    )
+    schema: Any = Draft7Validator(
+        {"$ref": f"urn:hmz:coganchor#/methods/{at}/result/schema"}, registry=registry
+    )
+
+    said = control.call("fence.able", sandbox=sandbox, supervised=supervised)
+
+    assert [one.message for one in schema.iter_errors(said)] == [], said
+    landlock = ("landlock", "seccomp", "loopback")
+    if sys.platform != "linux":
+        assert not [
+            one for one in (*landlock, "bubblewrap", "missing") if one in said
+        ], said
+        return
+    landlocked = sandbox != "bwrap" or supervised
+    reported = [one for one in landlock if one in said]
+    assert reported == (list(landlock) if landlocked else []), said
+    for capability in ("fs", "net"):
+        why = said["missing"][capability]
+        assert (why is None) is said[capability], said
+        assert why is None or why.strip(), said
+    tried: list[str]
+    if supervised or sandbox == "landlock":
+        tried = []
+    elif sandbox == "bwrap":
+        tried = ["fs", "net"]
+    else:
+        alone = control.call("fence.able", sandbox="landlock", supervised=False)
+        tried = [one for one in ("fs", "net") if not alone[one]]
+    # Where bubblewrap is tried for a capability, its probe is what decides it.
+    if tried:
+        assert said["bubblewrap"] == {one: said[one] for one in tried}, said
+    else:
+        assert "bubblewrap" not in said, said
+
+
 # --- programs on this machine ---------------------------------------------------------------
 
 
@@ -151,6 +217,56 @@ def test_a_program_run_here_out_of_time_is_ended(control: Controlled) -> None:
     ran = control.call("procs.run", argv=["/bin/sh", "-c", "exec sleep 30"], timeout=1)
 
     assert ran.get("exit_code") not in (0, None) or ran.get("signal") is not None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a process is looked at in /proc")
+def test_a_held_programs_cog_starts_from_the_root_with_no_environment(
+    control: Controlled, tmp_path: Path
+) -> None:
+    """A fenced `procs.run`'s plain cog starts from `/` with no environment.
+
+    The cog runs outside the fence, while the program it holds finds its own environment
+    and directory, as it always did.
+    """
+    if not control.call("fence.able")["fs"]:
+        pytest.skip("this machine cannot fence a program")
+    work, gate = tmp_path / "work", tmp_path / "gate"
+    work.mkdir()
+    gate.mkdir()
+    fence = Fence(read=("/",), write=(str(gate),))
+    env = {**os.environ, **LOADER, "ONLY_FOR_THE_PROGRAM": "yes"}
+    ran: dict[str, Any] = {}
+
+    def run() -> None:
+        ran.update(
+            control.call(
+                "procs.run",
+                argv=[sys.executable, "-I", "-c", GATED, str(gate)],
+                fence={"policy": json.loads(fence.dumps())},
+                cwd=str(work),
+                env=env,
+                timeout=PATIENCE,
+            )
+        )
+
+    running = threading.Thread(target=run)
+    running.start()
+    try:
+        own, at = helper(
+            control.pid, "coganchor", gate, alive=running.is_alive, word="--plain"
+        )
+    finally:
+        (gate / "go").touch()
+        running.join(PATIENCE)
+
+    if own:  # names alone, never values, in what a failure says
+        pytest.fail(f"the cog was started with {sorted(own)}")
+    assert at == "/"
+    assert ran.get("exit_code") == 0, unpacked(ran.get("stderr", ""))
+    said = json.loads(unpacked(ran["stdout"]))
+    assert said["cwd"] == str(work.resolve())
+    assert {name: said["env"].get(name) for name in LOADER} == LOADER
+    assert said["env"]["ONLY_FOR_THE_PROGRAM"] == "yes"
 
 
 # --- a target --------------------------------------------------------------------------------

@@ -38,12 +38,15 @@ response id on 1.4.11, and is left without one where nothing joins.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers.engine import (
     Action,
     Session,
+    opened,
+    reached,
     summarize,
     title_of,
     truncate,
@@ -110,9 +113,9 @@ def collect(
     folder = home / CONVERSATIONS
     if not folder.is_dir():
         return []
-    opened = _opened(home)
+    last = _opened(home)
     summaries = _summaries(home)
-    kept = None if workspace is None else opened.get(str(workspace))
+    kept = None if workspace is None else last.get(str(workspace))
     collected: list[Session] = []
     for path in sorted(folder.glob("*.db")):
         ident = path.stem
@@ -173,22 +176,23 @@ def _args(
 def _opened(home: pathlib.Path) -> dict[str, str]:
     """Which conversation each workspace last opened, as the cache writes it."""
     try:
-        held = json.loads((home / _OPENED).read_text(encoding="utf-8"))
+        with os.fdopen(opened(home / _OPENED), encoding="utf-8") as said:
+            held = json.loads(said.read())
     except (OSError, ValueError):
         return {}
     if not isinstance(held, dict):
         return {}
-    opened = cast("dict[Any, Any]", held)
-    return {str(where): str(which) for where, which in opened.items()}
+    table = cast("dict[Any, Any]", held)
+    return {str(where): str(which) for where, which in table.items()}
 
 
 def _summaries(home: pathlib.Path) -> dict[str, dict[str, Any]]:
     """What the summaries database says about each conversation, or nothing at all."""
     path = home / SUMMARIES
-    if not path.is_file():
+    if not reached(path):
         return {}
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     except sqlite3.Error:
         return {}
     connection.row_factory = sqlite3.Row
@@ -205,8 +209,10 @@ def _summaries(home: pathlib.Path) -> dict[str, dict[str, Any]]:
 
 def _actions(path: pathlib.Path, window: tuple[float, float]) -> list[Action]:
     """One slice per step of a conversation, in the order the steps were taken."""
+    if not reached(path):
+        return []  # no conversation of this home's: a link left among them
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
     except sqlite3.Error:
         return []
     # By name: a build of agy that keeps no payload has steps that say no words.

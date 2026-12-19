@@ -1068,7 +1068,11 @@ class Permission:
     `preset` expands to `read_only("/")`; `read_only("/"), allow(".")`; or
     `allow("/")`. `network` governs all network access, the harness's own web tools
     included, independently of the rules. On top of the rules, hmz always grants the
-    harness its own state, sign-in and temporary files. A writable `.` also grants
+    harness its own state, sign-in and temporary files, but never write access to its own
+    program: the program it runs, every link on the way to it, the tree that program was
+    installed in and what its driver names of its runtime stay read-only wherever those
+    grants would cover them, unless a rule grants them (not where `sandbox.native` lets
+    Codex's own sandbox hold the permission instead). A writable `.` also grants
     writes to `/tmp`, `/var/tmp` and `$TMPDIR` subject to the exclusions below.
     The deeper path decides, and for one path the more permissive. On each
     machine a fence excludes Humanize's credential stores, daemon secrets, web
@@ -1084,28 +1088,35 @@ class Permission:
 
     A network cut or path restriction also fences Full access. Linux `auto`
     prefers bubblewrap when a write (including `.`, `~`, `/` or a temporary
-    directory) would be withdrawn, Landlock cannot list a required directory, or
-    Landlock cannot give the session pseudo-terminals of its own. If bubblewrap
+    directory) would be withdrawn, Landlock would close to new entries a write no
+    rule requests that holds more than what it keeps read-only, such as the
+    harness's state around its program, Landlock cannot list a required directory,
+    or Landlock cannot give the session pseudo-terminals of its own. If bubblewrap
     cannot hold the fence or Landlock is pinned, hmz names lost writes and their
     stores once per session and suggests a narrower rule, a different workdir or
-    bubblewrap, and says once per session where Landlock itself withholds the
-    session's pseudo-terminals, suggesting bubblewrap or unprivileged user
-    namespaces; a session left without them by an enclosing Landlock fence gets no
-    such notice. An unlistable directory then causes refusal with its path, and so
-    does a temporary directory the fence grants that holds a protected store, such
-    as a machine directory of the user: the session is refused, naming the store
-    and what to change, rather than running with that directory read-only. Where
-    the build Humanize installed on a machine it works on remotely holds the
-    fence, the directory is named read-only instead.
+    bubblewrap, names once per session each directory so closed, with what it
+    keeps, warning that a harness saving its sessions there may not resume them,
+    and says once per session where Landlock itself withholds the session's
+    pseudo-terminals, suggesting bubblewrap or unprivileged user namespaces; a
+    session left without them by an enclosing Landlock fence gets no such notice.
+    An unlistable directory then causes refusal with its path, and so does a
+    temporary directory the fence grants that holds a protected store, such as a
+    machine directory of the user: the session is refused, naming the store and
+    what to change, rather than running with that directory read-only. Where the
+    build Humanize installed on a machine it works on remotely holds the fence,
+    the directory is named read-only instead.
 
     Bubblewrap and Seatbelt keep a containing write grant. Landlock withdraws
     each write grant containing a protected path. The agent's own `TMPDIR` and
     independent grants below the withdrawn write stay writable.
     Landlock grants existing siblings along each path to an exclusion. The program
-    can traverse those ancestors but cannot list them, add entries there or reach
-    entries added there after launch, including later automounts. With the
-    default stores these can include `/`, `~`, `~/.config`, `~/.cache`, `~/.local`,
-    `~/.local/share`, `~/.local/state` and the parent of the machine directory.
+    can traverse those ancestors but cannot add entries there. Where an exclusion
+    keeps a path out of reach, it also cannot list them or reach entries added
+    there after launch, including later automounts; where every exclusion beneath
+    an ancestor only keeps a path read-only, it can list that ancestor and read
+    what is added to it. With the default stores these can include `/`, `~`,
+    `~/.config`, `~/.cache`, `~/.local`, `~/.local/share`, `~/.local/state`, the
+    parent of the machine directory and a harness's state that holds its program.
     A session never runs wider than its permission. If the fence cannot be
     enforced, hmz raises `HarnessSandboxed`.
 

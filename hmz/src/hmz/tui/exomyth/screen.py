@@ -603,10 +603,15 @@ class Exomyth(ModalScreen[None]):
                 _laid_out, self._daemon, self._ran.name
             )
         except Exception as why:  # noqa: BLE001 -- every log every backend wrote is read
+            if not self.is_running:
+                return
             self._said = bad(escape(str(why) or type(why).__name__))
             self._drawn()
             if was is not None and was.live:
                 self._again = self.set_timer(_LIVE, self._reads)
+            return
+        # Left while it read: what was drawn on is gone, and the thread is not stopped by that.
+        if not self.is_running:
             return
         chart = self._chart
         # What was folded and the span under the cursor, found again where they are now: a

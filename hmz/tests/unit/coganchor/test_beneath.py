@@ -170,3 +170,59 @@ def test_judging_a_path_makes_no_store(tmp_path: Path) -> None:
         assert found.allowed(lambda _path: True, found.entry())
 
     assert not machine.exists()
+
+
+def test_a_copy_goes_nowhere_a_link_on_its_way_leads_out_of_what_may_be_written(
+    tmp_path: Path,
+) -> None:
+    """Where an agent may write, a link it left on the way to a copy leads the copy nowhere.
+
+    Refused as `writable` judges where it leads, and nothing is written there.
+    """
+    root = Path(os.path.realpath(tmp_path))
+    (root / "sessions").mkdir()
+    (root / "elsewhere").mkdir()
+    (root / "sessions" / "projects").symlink_to(root / "elsewhere")
+    source = root / "told.jsonl"
+    source.write_text("what was said\n")
+    sessions = f"{root}/sessions"
+
+    def writable(path: str) -> bool:
+        return path == sessions or path.startswith(f"{sessions}/")
+
+    with pytest.raises(PermissionError):
+        beneath.brought(
+            source,
+            root / "sessions" / "projects" / "told.jsonl",
+            lambda _: True,
+            writable,
+        )
+
+    assert list((root / "elsewhere").iterdir()) == []
+
+
+def test_a_file_is_read_only_where_no_link_leads_to_it(tmp_path: Path) -> None:
+    """Neither a link at its name nor one on the way is followed, nor is a FIFO opened."""
+    root = Path(os.path.realpath(tmp_path))
+    (root / "home" / "projects").mkdir(parents=True)
+    (root / "home" / "projects" / "own.jsonl").write_text("its own\n")
+    (root / "secret").write_text("not for the agent\n")
+    (root / "elsewhere").mkdir()
+    (root / "elsewhere" / "log.jsonl").write_text("not for the agent\n")
+    (root / "home" / "projects" / "left.jsonl").symlink_to(root / "secret")
+    (root / "home" / "linked").symlink_to(root / "elsewhere")
+    os.mkfifo(root / "home" / "projects" / "pipe.jsonl")
+
+    with os.fdopen(beneath.opened(root / "home" / "projects" / "own.jsonl")) as said:
+        assert said.read() == "its own\n"
+    for path, why in (
+        (root / "home" / "projects" / "left.jsonl", errno.ELOOP),
+        (root / "home" / "linked" / "log.jsonl", errno.ELOOP),
+        (root / "home" / "projects" / "pipe.jsonl", errno.EINVAL),
+        (root / "home" / "projects" / ".." / "projects" / "own.jsonl", errno.ELOOP),
+    ):
+        with pytest.raises(OSError) as raised:  # noqa: PT011 -- told apart by errno
+            beneath.opened(path)
+        assert raised.value.errno == why, path
+        assert not beneath.reached(path)
+    assert beneath.reached(root / "home" / "projects" / "own.jsonl")

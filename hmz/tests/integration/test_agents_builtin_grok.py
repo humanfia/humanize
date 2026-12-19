@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tomllib
@@ -175,9 +176,25 @@ def test_a_negative_turn_cap_is_refused() -> None:
         GrokBuildAgentConfig(model="m", effort="", max_turns=-1)
 
 
-def test_a_fenced_agent_cannot_join_the_leader() -> None:
+def test_a_fenced_agent_cannot_join_the_leader(tmp_path: Path) -> None:
+    from hmz.coganchor.anchor import AnchorConfig
+    from hmz.coganchor.fence import WRITE
+    from hmz.coganchor.machines import AnchoredConfig
+
     with pytest.raises(Unfenced, match="leader"):
         _agent(leader=True, fence=Fence(online=False))
+    if os.geteuid() == 0:
+        return
+    # Nor one held on another machine to a fence open here only through the home, which that
+    # machine draws again as its own user.
+    walls = Fence.of(
+        rules=[("~", WRITE)], online=True, workdir=tmp_path, home=tmp_path / "h"
+    )
+    afar = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    )
+    with pytest.raises(Unfenced, match="leader"):
+        _agent(leader=True, fence=walls, machine=afar)
 
 
 def test_a_turn_over_acp_is_a_handshake_a_session_and_a_prompt(

@@ -219,6 +219,15 @@ pub fn profile(
         text.push('\n');
         text.push_str(&line);
     }
+    if sockets.links {
+        // What is kept to reading is linked nowhere.
+        for (index, path) in held(&fence.keep, true).into_iter().enumerate() {
+            text.push_str(&format!(
+                "\n(deny file-link (subpath (param \"K{index}\")))"
+            ));
+            params.push((format!("K{index}"), path));
+        }
+    }
     (text, params)
 }
 
@@ -282,8 +291,8 @@ const WRITE: &str = "(allow file-read* file-write* process-exec {})";
 /// earlier one: so a path's level is that of the deepest path named above it, as a fence reads
 /// it, and a path granted again beneath a carve-out is said again after it. Each carve-out is
 /// named as given and as it resolves, which can only deny more. None may be taken from its
-/// name, nor may any directory on the way down to it, nor may a link be made at any of their
-/// names.
+/// name, nor may any directory on the way down to it, nor may anything be made at any of their
+/// names where it is missing.
 pub fn rules(
     read: &[String],
     write: &[String],
@@ -353,7 +362,8 @@ pub fn rules(
 /// Each carve-out, and each grant beneath one said again after it, shallowest first -- a
 /// carve-out before a grant at the same path, which the grant then wins -- and then what holds
 /// every carve-out at its name: neither it nor a directory on the way down to it taken from its
-/// name, and no link made at any of them.
+/// name, nor any entry a lookup of it passes through, each link and each directory a link leads
+/// into ([`crate::fence::ways`]), and nothing made at any of them that is missing.
 fn carved(
     read: &[String],
     write: &[String],
@@ -396,7 +406,14 @@ fn carved(
         .collect();
     let mut ways: Vec<String> = Vec::new();
     for path in &cuts {
-        for one in above(path).into_iter().chain([(*path).clone()]) {
+        let walked = crate::fence::ways::walk(path)
+            .into_iter()
+            .map(|step| step.at);
+        for one in above(path)
+            .into_iter()
+            .chain([(*path).clone()])
+            .chain(walked)
+        {
             if !ways.contains(&one) {
                 ways.push(one);
             }
@@ -405,9 +422,10 @@ fn carved(
     let held_at = joined(&named(&ways, "A", false), "literal");
     lines.push("(allow file-read-metadata)".into());
     lines.push(format!("(deny file-write-unlink (require-any {held_at}))"));
-    lines.push(format!(
-        "(deny file-write-create (require-all (vnode-type SYMLINK) (require-any {held_at})))"
-    ));
+    // Nothing made there either -- a directory moved in among it, as Seatbelt is taken to judge
+    // a rename where it lands: where a carve-out, or a directory on the way to one, is missing,
+    // a program could otherwise make it, links and all, and lead the carve-out where it chose.
+    lines.push(format!("(deny file-write-create (require-any {held_at}))"));
     // A root written again beneath a carve-out is held at its name as every one is.
     let again: Vec<String> = said
         .iter()

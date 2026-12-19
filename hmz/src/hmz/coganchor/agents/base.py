@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import sys
 import threading
@@ -373,78 +374,48 @@ def identifying(config: type[AgentConfig], backend: str) -> dict[str, Any]:
 _FENCING: set[tuple[str, bool]] = set()
 
 
-def _programs(name: str) -> list[str]:
-    """What a fence has to let a CLI read for it to run: its programs and where they live.
-
-    The programs :func:`hmz.coganchor.statepaths.resolve` finds the CLI is made of -- the
-    command, the file its links lead to, the interpreter its first line names -- and, for
-    each, the tree it was installed as a part of: the npm package it is in, the install prefix
-    a `bin` directory with a `lib` beside it is part of, or the directory it sits in, which is
-    where a CLI that re-executes a native binary of its own keeps it. Never the home directory
-    or `/` themselves, which a program kept loose in either would otherwise hand the whole of
-    to read.
-
-    Args:
-      name: The CLI's command, as its driver runs it.
-
-    Returns:
-      The paths, or nothing for a command that is not there -- which then fails to start as
-      it would have unfenced, rather than failing here.
-    """
-    from hmz.coganchor import statepaths
-    from hmz.coganchor.backends import elsewhere
-
-    try:
-        resolved = statepaths.resolve([elsewhere(name) or name])
-    except (FileNotFoundError, ValueError):
-        return []
-    from pathlib import Path
-
-    never = {Path(os.sep), Path.home()}
-    # The CLI's state directories, which `resolve` counts among its programs, are written by
-    # the fence already, and are not programs whose parent is an install tree.
-    state = set(resolved.local_paths)
-    held: list[str] = []
-    for program in resolved.local_programs:
-        held.append(program)
-        if program in state:
-            continue
-        real = Path(program).resolve()
-        if not real.exists():
-            continue
-        held.append(str(real))
-        parts = real.parts
-        if "node_modules" in parts:
-            # The package: `node_modules/NAME`, or `node_modules/@SCOPE/NAME`.
-            at = len(parts) - parts[::-1].index("node_modules")
-            width = 2 if at < len(parts) and parts[at].startswith("@") else 1
-            held.append(str(Path(*parts[: at + width])))
-            continue
-        directory = real.parent
-        if directory.name == "bin" and (directory.parent / "lib").is_dir():
-            # An install prefix, `bin` beside the `lib` its programs load from -- which is
-            # where node keeps the packages a CLI installed with npm is made of.
-            directory = directory.parent
-        if directory not in never:
-            held.append(str(directory))
-    return held
-
-
 def _protected(
     fence: Fence, *, supervised: bool = False, sandbox: str = ""
-) -> tuple[Fence, dict[str, str], bool]:
-    """Refuse a turn whose private stores cannot be located."""
+) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+    """Refuse a turn whose fence cannot be put up here as drawn.
+
+    Its private stores not located, or what it keeps to reading -- a store, the CLI's own
+    program -- held by no backend this machine has.
+    """
     from hmz.coganchor.fence import forecast
 
     try:
         return forecast(fence, supervised=supervised, sandbox=sandbox)
     except OSError as why:
-        raise Unfenced(
-            f"cannot exclude Humanize's stores from the fence: {why}"
-        ) from why
+        raise Unfenced(f"cannot put the fence up here: {why}") from why
 
 
-def _ready(fence: Fence) -> None:
+def open_everywhere(fence: Fence) -> bool:
+    """Whether `fence` holds nothing on any machine it is held on, rather than on this one alone.
+
+    A fence drawn from rules is drawn again on the target, as the target's user and around its
+    home and directories. A rule that writes the home writes there whatever that user may change,
+    which is `/` for a user other than root but only root's own few directories for root
+    (:meth:`~hmz.coganchor.fence.Fence.of`). So a fence open here may hold something there, and
+    only one the rules that stand leave open wherever they are drawn
+    (:func:`~hmz.coganchor.fence.unconfined`) is open on every machine. One drawn path by path is
+    held as it is.
+
+    Args:
+      fence: The fence an anchored agent is held to.
+
+    Returns:
+      True where it is open, and would be open drawn on any machine.
+    """
+    from hmz.coganchor.fence import unconfined
+
+    # No home: a rule of the home grants something else on every machine, and so never counts.
+    return fence.open and (
+        not fence.drawn or unconfined(fence.standing, online=fence.online, home="")
+    )
+
+
+def _ready(fence: Fence, paths: Iterable[str] | None = None) -> None:
     """Makes the directories a fence lets be written, where they are not there yet.
 
     A grant of a path that is not there yet is no grant at all -- Landlock can hold only what
@@ -453,8 +424,14 @@ def _ready(fence: Fence) -> None:
     its first run. Made as the fence reaches them where it is put up, through no link a fenced
     program could have made; one that leads through such a link is left for the fence to
     refuse.
+
+    Args:
+      fence: The fence.
+      paths: What to make instead of what it writes: the stores of the CLI's program it keeps
+        to reading (:func:`hmz.coganchor.statepaths.held`), which bubblewrap holds only once
+        they are there.
     """
-    for path in fence.write:
+    for path in fence.write if paths is None else paths:
         if not os.path.lexists(path) and _directory(path):
             with contextlib.suppress(OSError, ValueError):
                 held, _ = fence.reach(path, make=True)
@@ -533,11 +510,13 @@ def _within(fence: Fence | None, *, write: bool) -> Callable[[str], bool]:
                 held.append(at)
         return held
 
-    # And what it carves out, as given and as it resolves, which can only keep out more.
+    # With its scratch, which the wall lets be written beside the paths it names; and what it
+    # carves out, as given and as it resolves, which can only keep out more.
+    writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
     seen = replace(
         fence,
         read=tuple(reached(fence.read)),
-        write=tuple(reached(fence.write)),
+        write=tuple(reached(writes)),
         keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
         deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
     )
@@ -1044,18 +1023,19 @@ class AgentBase(ABC):
           fence: The fence this agent would be held to.
 
         Returns:
-          The refusal, in words; "" where the CLI holds all of it, or a backend here holds the
-          rest.
+          The refusal, in words, ending with what that backend lacks here; "" where the CLI
+          holds all of it, or a backend here holds the rest.
         """
         from hmz.coganchor.fence import enforceable, needs
 
         rest = self.natively(fence)
-        if rest.open or enforceable(net=not rest.online):
+        net = not rest.online
+        if rest.open or enforceable(net=net):
             return ""
         return (
             f"{type(self).__name__} cannot be held to its permission on this machine: "
             "it does not enforce it natively, and fencing it from outside needs "
-            f"{needs(net=not rest.online)}"
+            f"{needs(net=net)}"
         )
 
     def _abroad(self, config: AgentConfig) -> None:
@@ -1071,7 +1051,9 @@ class AgentBase(ABC):
 
         The whole fence, rather than what :meth:`natively` leaves of it: what a CLI enforces
         natively it enforces around the commands it starts on this machine, and a supervised
-        CLI's commands are started on another one.
+        CLI's commands are started on another one. Nor is it judged open here: one open here
+        may hold something on the target, which draws it again as its own user
+        (:func:`open_everywhere`).
 
         Args:
           config: What the agent is to run at, whose `machine` is set.
@@ -1085,7 +1067,7 @@ class AgentBase(ABC):
         from hmz.coganchor.anchor import elsewhere
 
         fence = config.fence
-        if fence is None or fence.open:
+        if fence is None or open_everywhere(fence):
             return
         name = type(self).__name__
         anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
@@ -1120,20 +1102,26 @@ class AgentBase(ABC):
           fence: The fence this agent would be held to.
 
         Returns:
-          The refusal, in words; "" where this machine can wall it in, or the fence is open.
+          The refusal, in words: on Linux, ending with what Landlock lacks here, whatever
+          backend fences a turn here; elsewhere, that this machine has no Landlock. "" where
+          this machine can wall it in, or the fence is open.
         """
-        from hmz.coganchor.fence import landlocked
+        from hmz.coganchor.fence import LANDLOCK, landlocked, needs
 
-        if fence.open or landlocked(net=not fence.online):
+        net = not fence.online
+        if fence.open or landlocked(net=net):
             return ""
-        return (
+        refused = (
             f"{type(self).__name__} cannot be held to its permission: it is supervised on "
-            "this machine, which has no Landlock"
-            + (
-                " ABI 3 and seccomp"
-                if fence.online
-                else " ABI 4 and seccomp to cut the network"
+            "this machine"
+        )
+        if not sys.platform.startswith("linux"):
+            return f"{refused}, which has no Landlock" + (
+                " ABI 4 and seccomp to cut the network" if net else " ABI 3 and seccomp"
             )
+        return (
+            f"{refused}, where Landlock alone walls it in, and that needs "
+            f"{needs(net=net, sandbox=LANDLOCK)}"
         )
 
     def _reached(
@@ -1187,8 +1175,15 @@ class AgentBase(ABC):
                     if net
                     else ""
                 )
-                + f", or {bubblewrap_needs(net=net)}. You can grant the agent "
-                "everything, or run it where it can be fenced"
+                + f", or {bubblewrap_needs(net=net)}. "
+                + (
+                    "This permission writes your home, which here is everything your user may "
+                    "change; that machine draws it as its own user, for whom it may grant less. "
+                    if fence.open
+                    else ""
+                )
+                + "You can grant the agent everything with Full access and the network, or "
+                "run it where it can be fenced"
             )
         if writes and (why := answer.get("unheld")):
             raise Unfenced(f"{self._id}: {anchor.target} cannot fence the agent: {why}")
@@ -1260,35 +1255,55 @@ class AgentBase(ABC):
         """
         return fence
 
-    def _withheld(self) -> tuple[dict[str, str], bool]:
-        """What Landlock withholds of this agent's fence where it is put up.
+    def _unclaimed(self) -> tuple[str, tuple[str, ...]] | None:
+        """A CLI no harness driver claims: its command, and its state (:meth:`_drawn`).
+
+        Nothing else knows either of a CLI no harness driver drives.
 
         Returns:
-          The writes lost to it, asked for or not, with the store behind each, and whether
-          it withholds the pseudo-terminals of the agent's commands there: never said of a
-          fence that an enclosing Landlock fence leaves without them.
+          The program its command runs and the state it was declared to keep, or None, as
+          here, for a CLI a harness driver drives.
+        """
+        return None
+
+    def _withheld(self) -> tuple[dict[str, str], bool, dict[str, str]]:
+        """What Landlock withholds of this agent's fence where it is put up.
+
+        Asked once, of the whole fence the agent is held to here, its CLI's own state and
+        program among it, as drawn before Humanize's stores are carved out of it
+        (:meth:`_drawn`).
+
+        Returns:
+          The writes lost to it, asked for or not, with the store behind each; whether it
+          withholds the pseudo-terminals of the agent's commands there, never said of a fence
+          that an enclosing Landlock fence leaves without them; and the CLI's own writes it
+          takes apart to keep its program to reading, with the first path kept beneath each,
+          which then take no new entries.
 
         Raises:
           Unfenced: Where the machine the work is on says it cannot put the fence up.
         """
         fence = self._config.fence
         if fence is None or fence.open:
-            return {}, False
+            return {}, False, {}
         anchor = self.anchor
         if anchor is None:
             # Only Landlock withholds pseudo-terminals, and only Linux has it: elsewhere, a
             # fence that requests no writes has nothing withheld to ask about.
             if not (fence.requested or sys.platform.startswith("linux")):
-                return {}, False
-            _, withdrawn, unseated = _protected(
-                self.natively(fence), sandbox=self._config.fence_backend
+                return {}, False, {}
+            whole, _ = self._drawn() or (fence, False)
+            _, withdrawn, unseated, apart = _protected(
+                self.natively(whole), sandbox=self._config.fence_backend
             )
-            return withdrawn, unseated
+            return withdrawn, unseated, apart
         # Asked of the target whatever this machine is: a Linux one's Landlock may withhold
         # pseudo-terminals there. An agent supervised here is supervised on Linux alone.
         withdrawn, unseated = self._reached(anchor, fence, writes=True)
+        apart: dict[str, str] = {}
         if not anchor.native:
-            _, here, unseated_here = _protected(fence, supervised=True)
+            whole, _ = self._drawn() or (fence, False)
+            _, here, unseated_here, apart = _protected(whole, supervised=True)
             # A path withdrawn on both machines, for each one's store: both said.
             for root, store in here.items():
                 there = withdrawn.get(root)
@@ -1296,7 +1311,7 @@ class AgentBase(ABC):
                     store if there in (None, store) else f"{there}, {store}"
                 )
             unseated = unseated or unseated_here
-        return withdrawn, unseated
+        return withdrawn, unseated, apart
 
     def fenced(self) -> Fence | None:
         """The whole of what this agent's processes may reach, or None for no fence at all.
@@ -1310,7 +1325,9 @@ class AgentBase(ABC):
         its processes are given as their temporary directory. Not Humanize's own home nor its
         cache: its settings, every account's credentials and its record of mirrors are no
         agent's to write. Nor the virtual homes its processes are started in: each process is
-        let into its own alone, where :meth:`spawned` starts it.
+        let into its own alone, where :meth:`spawned` starts it. Nor the CLI's own program:
+        what of its install, and of the runtime its driver names, those grants would let be
+        written is held to reading (:func:`hmz.coganchor.statepaths.held`).
 
         This is what a driver that enforces a fence natively builds its sandbox from, and what
         is left of it once :meth:`natively` has taken its part is what :meth:`spawned` puts
@@ -1318,6 +1335,26 @@ class AgentBase(ABC):
 
         Returns:
           The fence, or None for an agent nobody said one for.
+        """
+        drawn = self._drawn()
+        if drawn is None:
+            return None
+        fence, protecting = drawn
+        if protecting:
+            fence, *_ = _protected(
+                fence,
+                supervised=self._config.machine is not None,
+                sandbox=self._config.fence_backend,
+            )
+        return fence
+
+    def _drawn(self) -> tuple[Fence, bool] | None:
+        """:meth:`fenced`, before Humanize's stores are carved out of it.
+
+        Returns:
+          The fence, the stores of the CLI's program it keeps made where they are not there
+          yet; and whether it is put up from outside the CLI on this machine, which is where
+          those stores are carved out of it. None for an agent nobody said a fence for.
         """
         fence = self._config.fence
         if fence is None:
@@ -1332,9 +1369,13 @@ class AgentBase(ABC):
         outside = not self.natively(fence).open
         environ = self._environ()
         profile = backends.named(self.backend)
+        added = self._unclaimed()
         writes: list[str | os.PathLike[str]] = [
             os.path.expanduser(one)  # noqa: PTH111 -- a string, as a fence holds it
-            for one in statepaths.profile_for(self.backend).state_paths
+            for one in (
+                *statepaths.profile_for(self.backend).state_paths,
+                *(added[1] if added is not None else ()),
+            )
         ]
         hosts: tuple[str, ...] = ()
         if profile is not None:
@@ -1396,22 +1437,31 @@ class AgentBase(ABC):
                     self._scratch = tempfile.mkdtemp(prefix="hmz.")
                     self._sweeping.append(weakref.finalize(self, _swept, self._scratch))
                 tmp = self._scratch
-        fence = replace(
-            fence.granting(
-                read=reads,
-                write=writes,
-                hosts=hosts,
-            ),
-            tmp=tmp,
-            stage=stage,
-        )
-        if outside and (anchor is None or not anchor.native):
-            fence, *_ = _protected(
+        # Its own state, and never its own program: what of the CLI's install those grants
+        # would let be written is held to reading. Not where the CLI's own sandbox holds the
+        # fence instead, as the person at this machine chose: it has no word for it. For a CLI
+        # another machine runs, every store its driver names, whether or not this machine has it.
+        here = anchor is None or not anchor.native
+        named = profile.name if profile is not None else self.backend
+        cli = added[0] if added is not None else named
+        kept = (
+            statepaths.held(
+                [
+                    *statepaths.made(cli),
+                    *([] if here else statepaths.runtime(cli)),
+                ],
+                writes,
                 fence,
-                supervised=self._config.machine is not None,
-                sandbox=self._config.fence_backend,
+                here=here,
             )
-        return fence
+            if outside
+            else []
+        )
+        granted = fence.granting(read=reads, write=writes, hosts=hosts)
+        fence = replace(granted, keep=(*granted.keep, *kept), tmp=tmp, stage=stage)
+        if outside and here:
+            _ready(fence, kept)
+        return fence, outside and here
 
     def _thinks(self, effort: str) -> None:
         """Refuses a rung this backend has no word for, wherever the rung arrives.
@@ -2277,6 +2327,42 @@ class AgentBase(ABC):
 
         return self._homing() / homes.GIVEN
 
+    def give(self, source: str | os.PathLike[str], into: Path) -> None:
+        """Copies the directory `source` to `into`, for this agent's CLI to load (:meth:`given`).
+
+        As the agent's fence (:meth:`fenced`) reads it: only a directory it reads as named, and
+        from where it was found to lead, or one it writes. One that leads through a link a
+        fenced program could have made is not among what it reads. Reached and copied through
+        no link, a file only where the fence lets the agent read it
+        (:func:`~hmz.coganchor.beneath.copied`): for a CLI Humanize fences, whose fence is
+        protected, none of Humanize's stores. So the copy holds nothing the agent could not
+        read itself, however the paths in it change while it is copied. For an agent held to
+        no fence, all of it.
+
+        Args:
+          source: The directory, a relative one taken from this process's directory.
+          into: Where the copy goes, which is not there yet, among what is given the CLI.
+
+        Raises:
+          PermissionError: Where the agent's fence does not read `source`, or no longer where
+            it was found to lead.
+          OSError: Where it could not be copied.
+        """
+        from hmz.coganchor import beneath
+
+        fence = self.fenced()
+        if fence is not None and fence.open:
+            fence = None
+        # As named, as a fence holds it: not resolved, which would follow links; and where it
+        # leads now, which a read the fence grants is granted at as well.
+        named = os.path.normpath(os.path.abspath(source))  # noqa: PTH100
+        real = os.path.realpath(named)
+        if fence is not None and not (
+            (named in fence.read and real in fence.read) or named in fence.write
+        ):
+            raise PermissionError(errno.EACCES, "its fence does not read it", named)
+        beneath.copied(real, into, _within(fence, write=False))
+
     def unpacked(self) -> Path:
         """A directory of this agent's own for what a runtime of its CLI unpacks to load.
 
@@ -2470,11 +2556,11 @@ class AgentBase(ABC):
         if rest.open:
             kind = Holder.NONE if fence.open else Holder.NATIVE
             return self._holds_launch(self._calling(wrapped), kind, fence)
-        from hmz.coganchor import binary
+        from hmz.coganchor import binary, statepaths
         from hmz.coganchor.fence import inside
 
         _ready(rest)
-        read = _programs(argv[0])
+        read = statepaths.programs(argv[0], rest)
         supervisor = binary.found()
         if (wrapped.cred is not None or wrapped.cog is not None) and supervisor:
             # The supervisor, which is `coganchor` again and is started inside the wall: a
@@ -2602,7 +2688,9 @@ class AgentBase(ABC):
 
         provider = self.provider
         anchor = self.anchor
-        if anchor is not None and fence is not None and not fence.open:
+        # Open here is not open there: the target draws the rules again as its own user, who may
+        # be root, and holds what that drawing holds.
+        if anchor is not None and fence is not None and not open_everywhere(fence):
             anchor = self._walled(anchor, fence, argv[0])
         native = anchor is not None and anchor.native
         # A command this machine's PATH does not name is run by the path it is installed at
@@ -2657,6 +2745,8 @@ class AgentBase(ABC):
         """
         from dataclasses import replace
 
+        from hmz.coganchor import statepaths
+
         self._reached(anchor, fence)
         # What the driver lets the CLI past a wall that it knows the CLI needs -- a port it
         # serves itself on (Kimi's), a sign-in kept outside its home (Cursor's), settings it
@@ -2678,7 +2768,7 @@ class AgentBase(ABC):
             held = replace(fence, read=(), write=tuple(added))
         else:
             _ready(fence)
-            held = fence.granting(read=_programs(cli))
+            held = fence.granting(read=statepaths.programs(cli, fence))
         try:
             return replace(anchor, fence=held)
         except ValueError as refused:
@@ -3445,7 +3535,7 @@ class AgentBase(ABC):
 
         Raises:
           NotImplementedError: If this backend has no fork to carry a conversation on with.
-          RuntimeError: If nothing under `kept` is the conversation.
+          RuntimeError: If nothing under `kept` is the conversation, or `kept` is a link.
         """
         from pathlib import Path
 
@@ -3456,6 +3546,14 @@ class AgentBase(ABC):
                 f"{self.backend} has no way of carrying a conversation into a second one"
             )
         source = Path(kept)
+        if source.is_symlink():
+            # Never followed: what it leads to is walked for the conversation's files, and a
+            # link an agent of an earlier run left there is no different from one the user made.
+            held.close()
+            raise RuntimeError(
+                f"{self.backend}: conversation {session_id} is kept at {source}, "
+                "which is a link"
+            )
         if not _naming(source, session_id):
             held.close()
             raise RuntimeError(

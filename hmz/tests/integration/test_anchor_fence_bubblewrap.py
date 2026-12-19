@@ -28,6 +28,7 @@ import pytest
 from hmz.coganchor import binary
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
 from hmz.places import data
+from tests.integration.doubles_anchor import GATED, LOADER, helper
 
 
 def _free() -> int:
@@ -144,6 +145,55 @@ def test_bubblewrap_shows_only_its_own_processes_and_closes_mount_fds(
     *fds, namespace = done.stdout.splitlines()
     assert fds == ["0", "1", "2"]
     assert namespace != str(Path("/proc/self/ns/pid").readlink())
+
+
+def test_bwrap_starts_from_the_root_with_no_environment_and_its_program_as_before(
+    tmp_path: Path,
+) -> None:
+    """`bwrap` starts from `/` with no environment, and its program as before.
+
+    `bwrap` runs outside the fence, while the program inside finds its own environment and
+    directory, as it always did, with `PWD` as bubblewrap set it.
+    """
+    _fenced_here(net=False)
+    work, gate = tmp_path / "work", tmp_path / "gate"
+    work.mkdir()
+    gate.mkdir()
+    fence = Fence(read=("/",), write=(str(gate),))
+    held = subprocess.Popen(
+        [
+            str(binary.here()),
+            "internal",
+            "fence",
+            f"--policy={fence.dumps()}",
+            "--sandbox=bwrap",
+            "--",
+            sys.executable,
+            "-I",
+            "-c",
+            GATED,
+            str(gate),
+        ],
+        cwd=work,
+        env={**os.environ, **LOADER, "ONLY_FOR_THE_PROGRAM": "yes"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        own, at = helper(held.pid, "bwrap", gate, alive=lambda: held.poll() is None)
+    finally:
+        (gate / "go").touch()
+        out, err = held.communicate(timeout=60)
+
+    if own:  # names alone, never values, in what a failure says
+        pytest.fail(f"bwrap was started with {sorted(own)}")
+    assert at == "/"
+    assert held.returncode == 0, err
+    said = json.loads(out)
+    assert said["cwd"] == said["env"]["PWD"] == str(work.resolve())
+    assert {name: said["env"].get(name) for name in LOADER} == LOADER
+    assert said["env"]["ONLY_FOR_THE_PROGRAM"] == "yes"
 
 
 #: What the program inside tries, and says it could: each path it reads and writes, and a
@@ -426,19 +476,41 @@ def test_an_uncreatable_store_only_stops_a_fence_that_could_create_it(
 
 
 @pytest.mark.parametrize("into", [".", "providers/other"])
-def test_a_read_through_a_link_into_a_store_is_refused(
+def test_a_read_through_a_link_into_a_store_is_refused_or_not_granted(
     tmp_path: Path, into: str
 ) -> None:
-    """A link the rule names, or one an earlier turn left, leads where bubblewrap mounts it."""
+    """A link the rule names leads where bubblewrap mounts it: into a store, the fence refuses.
+
+    One a fenced program could have made, as one in a temporary directory is, is not granted at
+    all: the fence comes up, and the store stays out of reach.
+    """
     _fenced_here(net=False)
     store = data()
     (store / "providers/other").mkdir(parents=True)
     (store / "providers/other/auth.json").write_text("other")
-    (tmp_path / "report").symlink_to(store / into)
-
-    done = _run_true(Fence(read=("/", str(tmp_path / "report"))), tmp_path)
-    assert done.returncode == 126, done.stdout
-    assert "cannot grant a private Humanize store" in done.stderr
+    # Where no fenced program could have made it: in no directory the fence writes, nor in a
+    # temporary one.
+    shm = Path("/dev/shm")
+    temporary = Path(os.environ.get("TMPDIR") or "/tmp").resolve()
+    if (
+        shm.is_dir()
+        and os.access(shm, os.W_OK)
+        and not shm.resolve().is_relative_to(temporary)
+    ):
+        with tempfile.TemporaryDirectory(dir=shm) as named:
+            report = Path(named) / "report"
+            report.symlink_to(store / into)
+            done = _run_true(Fence(read=("/", str(report))), tmp_path)
+            assert done.returncode == 126, done.stdout
+            assert "cannot grant a private Humanize store" in done.stderr
+    secret = str(store / "providers/other/auth.json")
+    with tempfile.TemporaryDirectory() as planted:
+        report = Path(planted) / "report"
+        report.symlink_to(store / into)
+        done = _run_true(Fence(read=("/", str(report))), tmp_path, "cat", secret)
+    assert done.returncode == 1, done.stderr
+    assert secret in done.stderr
+    assert "other" not in done.stdout
 
 
 def test_a_write_through_a_link_cannot_move_a_store_aside(

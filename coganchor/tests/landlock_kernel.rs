@@ -187,7 +187,8 @@ mod linux {
         assert_eq!(done.status.code(), Some(126), "{done:?}");
         let stderr = String::from_utf8_lossy(&done.stderr);
         assert!(
-            stderr.contains("Landlock ABI 4 and seccomp"),
+            stderr.contains("Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network")
+                && stderr.contains("cutting the network needs 4"),
             "network refusal said: {stderr}"
         );
         println!("landlock kernel matrix: network is refused before ABI 4");

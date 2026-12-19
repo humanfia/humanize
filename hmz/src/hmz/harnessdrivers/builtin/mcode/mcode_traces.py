@@ -33,6 +33,7 @@ from hmz.harnessdrivers.engine import (
     Session,
     label,
     mapping,
+    reached,
     records,
     summarize,
     text_of,
@@ -111,11 +112,13 @@ def workspaces(home: pathlib.Path) -> dict[str, str]:
     """Which workspace each session was opened in, as the database it is resumed out of says.
 
     Read only, and nothing at all where there is no database or it cannot be read: a trace is
-    not worth failing over a database being written to.
+    not worth failing over a database being written to. Nor where it is no regular file
+    reached through no link below the home, as the home's own links lead: an agent's fence
+    may write there, and a link left there is not the CLI's database.
     """
     held: dict[str, str] = {}
-    database = home / DATABASE
-    if not database.is_file():
+    database = home.resolve() / DATABASE
+    if not reached(database):
         return held
     with contextlib.suppress(sqlite3.Error):
         connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)

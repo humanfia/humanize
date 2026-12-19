@@ -908,9 +908,9 @@ def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_r
 ) -> None:
     def forecast(
         fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool]:
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
-        return fence, {}, True
+        return fence, {}, True, {}
 
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
@@ -928,6 +928,61 @@ def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_r
     assert "bubblewrap" in notice
 
 
+def test_a_write_landlock_withdraws_is_said_from_the_fence_before_its_stores_are_carved_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As the controller protects a fence: the requested write holding a store is withdrawn,
+    # and said to be, only where it is still written in the fence it is asked about.
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+        del supervised, sandbox
+        if "/w" not in fence.write:
+            return fence, {}, False, {}
+        held = replace(
+            fence,
+            write=tuple(one for one in fence.write if one != "/w"),
+            read=(*fence.read, "/w"),
+        )
+        return held, {"/w": "/w/store"}, False, {}
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/w",), requested=("/w",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+
+    agent.new()("one")
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "/w (to protect /w/store)" in notice
+
+
+def test_a_cli_state_landlock_closes_to_keep_its_program_is_said_once_a_session_with_its_remedy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def forecast(
+        fence: Fence, *, supervised: bool = False, sandbox: str = ""
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
+        del supervised, sandbox
+        return fence, {}, False, {"/h/.codex": "/h/.codex/packages"}
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
+    walls = Fence(read=("/",), write=("/nowhere",))
+    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
+    said = heard(agent)
+    session = agent.new()
+
+    session("one")
+    session("two")
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "/h/.codex" in notice
+    assert "resume" in notice
+    assert "bubblewrap" in notice
+
+
 def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_at_its_turns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -935,10 +990,10 @@ def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_
 
     def forecast(
         fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool]:
+    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
         del supervised, sandbox
         asked.append(fence)
-        return fence, {}, True
+        return fence, {}, True, {}
 
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
@@ -1290,7 +1345,7 @@ def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
     run = _Run(tmp_path / "taken" / "epic")
     agent.epic = run
 
-    with pytest.raises(NotADirectoryError):
+    with pytest.raises(RuntimeError, match="cannot be carried on"):
         child("one")
     run.at = tmp_path / "epic"
     child("two")
@@ -1410,6 +1465,47 @@ def test_what_is_kept_beside_a_clis_sessions_is_no_conversation_of_them(
         if one.is_file()
     )
     assert kept == [f"projects/-where-it-was-had/{session.id}.jsonl"]
+
+
+@pytest.mark.usefixtures("supervised")
+def test_a_link_named_for_a_conversation_is_neither_kept_nor_brought_in(
+    tmp_path: Path,
+) -> None:
+    """A link among its files, as an agent could leave where its CLI keeps sessions, is none.
+
+    Not kept, wherever it leads; nor brought in from a kept copy by a fork carrying it on; nor
+    is a kept copy recalled through a link to it.
+    """
+    secret = tmp_path / "secret"
+    secret.write_text("not the agent's\n")
+    agent = Scripted(backend="claude", script=_forking())
+    agent.epic = _Run(tmp_path / "epic")
+    session = agent.new(tmp_path)
+    session("the codeword is papaya")
+    home = agent.kept()
+    assert home is not None
+    project = home / "projects" / "-where-it-was-had"
+    project.mkdir(parents=True)
+    (project / f"{session.id}.jsonl").write_text(TOLD)
+    (project / f"{session.id}.key").symlink_to(secret)
+
+    session.keep(tmp_path / "snapshot")
+
+    kept = tmp_path / "snapshot" / "projects" / "-where-it-was-had"
+    assert sorted(one.name for one in kept.iterdir()) == [f"{session.id}.jsonl"]
+    (kept / f"{session.id}.again").symlink_to(secret)
+    later = Scripted(backend="claude", script=_forking())
+    later("a conversation of its own first, so that the fork is not named s-1 too")
+    child = later.recall(session.id, tmp_path / "snapshot").fork()
+    later.epic = _Run(tmp_path / "later")
+    child("what was the codeword?")
+    brought = later.kept()
+    assert brought is not None
+    landed = brought / "projects" / "-where-it-was-had"
+    assert sorted(one.name for one in landed.iterdir()) == [f"{session.id}.jsonl"]
+    (tmp_path / "linked").symlink_to(tmp_path / "snapshot")
+    with pytest.raises(RuntimeError, match="which is a link"):
+        later.recall(session.id, tmp_path / "linked")
 
 
 def test_a_conversation_is_kept_only_once_it_is_one(tmp_path: Path) -> None:
@@ -1596,6 +1692,122 @@ def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
     with pytest.raises(Unfenced, match="what it carves out cannot be held"):
         Scripted(AgentConfig(model="m", effort="", fence=carved))
     assert Scripted(AgentConfig(model="m", effort="", fence=Fence(write=("/w",))))
+
+
+@pytest.mark.usefixtures("serving")
+def test_a_fence_open_here_alone_is_held_on_the_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fence open here only through the home is held on the target all the same.
+
+    Its rules write the home, which is everything a user other than root may change. The anchor
+    that runs the turn carries them, for the target to draw again as its own user, and a harness
+    on another machine, which no fence holds, is refused it. Drawn as root, the rules it carries
+    hold something. Rules that leave a fence open wherever they are drawn need nothing there.
+    """
+    from hmz.coganchor.agents.config import Unfenced
+    from hmz.coganchor.launch import Launch
+
+    if os.geteuid() == 0:
+        pytest.skip("drawn as root, the home writes only root's own directories")
+    far = controlled(monkeypatch)
+    far.dirs.add(str(tmp_path))
+    ran: list[AnchorConfig] = []
+
+    def command(self: AnchorConfig, argv: list[str], **_: object) -> Launch:
+        ran.append(self)
+        return Launch(argv)
+
+    monkeypatch.setattr(AnchorConfig, "command", command)
+    home = tmp_path / "h"
+    native = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
+    )
+    supervised = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path))
+    )
+    harnessed = AnchoredConfig(
+        anchor=AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
+    )
+    sent: Fence | None = None
+    for rules, held in (
+        ([("/", READ), ("~", WRITE)], True),
+        ([("~", WRITE)], True),
+        ([("/", WRITE)], False),
+    ):
+        walls = Fence.of(rules=rules, online=True, workdir=tmp_path, home=home)
+        assert walls.open
+        for machine in (native, supervised):
+            agent = Scripted(
+                AgentConfig(model="m", effort="", fence=walls, machine=machine)
+            )
+            agent.spawned(["cli"])
+            told = ran.pop().fence
+            assert (told is not None) is held, (rules, machine)
+            if told is not None:
+                # The rules themselves, for the target to draw again as its own user.
+                assert (told.drawn, told.online) == (walls.drawn, walls.online)
+                sent = told
+        if held:
+            with pytest.raises(
+                Unfenced, match="cannot hold a harness that runs on another"
+            ):
+                Scripted(
+                    AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
+                )
+        else:
+            assert Scripted(
+                AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
+            )
+    assert sent is not None
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    rooted = Fence.of(rules=sent.drawn, online=sent.online, workdir=tmp_path, home=home)
+    assert not rooted.open
+
+
+@pytest.mark.parametrize(
+    ("backend", "supervised", "asked"),
+    [
+        # Here, with the backend this machine's settings choose.
+        ("", False, "auto"),
+        # Supervised for work on another machine: walled in by Landlock alone, whatever the
+        # agent names.
+        ("bwrap", True, "landlock"),
+    ],
+)
+def test_a_refusal_ends_with_what_the_backend_holding_the_agent_lacks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    supervised: bool,
+    asked: str,
+) -> None:
+    """What the controller says that backend lacks, in the answer that refused the agent."""
+    from hmz.coganchor import fence
+    from hmz.coganchor.agents.config import Unfenced
+
+    def able(sandbox: str = fence.AUTO) -> fence.Able:
+        return fence.Able(fs=True, net=False, net_missing=f"what {sandbox} lacks")
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(fence, "able", able)
+    offline = Fence.of(
+        rules=[("/", READ), (".", WRITE)],
+        online=False,
+        workdir=tmp_path,
+        home=tmp_path / "h",
+    )
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path))
+    config = AgentConfig(
+        model="m",
+        effort="",
+        fence=offline,
+        machine=AnchoredConfig(anchor=anchor) if supervised else None,
+        fence_backend=backend,
+    )
+
+    with pytest.raises(Unfenced, match=f"needs what {asked} lacks$"):
+        Scripted(config)
 
 
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:

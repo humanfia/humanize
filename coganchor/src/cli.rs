@@ -47,8 +47,9 @@ pub enum Mode {
 pub enum Internal {
     /// Run a program held to what its flow permits.
     Fence(FenceArgs),
-    /// Say what this machine can fence, as `{"fs": bool, "net": bool}`; with --policy, also
-    /// why it cannot hold what that fence carves out of its grants, as `"unheld"`.
+    /// Say what this machine can fence, as `{"fs": bool, "net": bool}` and, on Linux, the
+    /// probes behind them and what each backend lacks (`missing`); with --policy, also why it
+    /// cannot hold what that fence carves out of its grants, as `"unheld"`.
     Able(AbleArgs),
     /// Relay this process's standard input and output to its turn's tools, line by line.
     Tools,
@@ -118,6 +119,10 @@ pub struct CogMode {
     /// (--plain) Keep the copies --map answers reads with in DIR, an absolute directory.
     #[arg(long, value_name = "DIR", requires = "plain")]
     pub stage: Option<String>,
+    /// (--plain) Run PROGRAM with the environment and in the directory the pipe FD hands
+    /// over, in place of this process's own.
+    #[arg(long, value_name = "FD", requires = "plain")]
+    pub seat: Option<i32>,
     /// One of debug, info, warning, error (default: warning).
     #[arg(long, value_parser = crate::log::LEVELS)]
     pub log_level: Option<String>,
@@ -333,6 +338,9 @@ pub struct FenceArgs {
     /// inside it, just before it starts the program.
     #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
     pub ready: Option<i32>,
+    /// (--relay) The pipe the program's environment and directory are handed over on.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub seat: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
     pub sandbox: Option<String>,

@@ -33,7 +33,9 @@ pub const NAMES: [&str; 7] = [
 ];
 
 /// Runs the merger `name` on the virtual home `home`, built moments ago and not yet started
-/// in, with `said`: its argument, as `homes.merged` said it (JSON, read back).
+/// in, with `said`: its argument, as `homes.merged` said it (JSON, read back); and what the
+/// agent the home is for may read and write (`homes.build`'s judges), by which a merger reads
+/// the user's files and makes anything among them.
 ///
 /// Returns what Python's merger answers (`homes.Merging`): the names directly in the home it
 /// made a directory of the home's own in place of a link whose files are still the user's, to
@@ -44,14 +46,22 @@ pub const NAMES: [&str; 7] = [
 /// `InvalidInput` for a name no merger has (Python's `ValueError("no merger ...")`), and
 /// whatever the merger could not merge: `InvalidData` for a file of the user's it refuses to
 /// write over (Python's `Unrecoverable` or `ValueError`), any other for the file system's.
-pub fn merge(name: &str, home: &Path, said: &Value) -> io::Result<Vec<String>> {
+pub fn merge(
+    name: &str,
+    home: &Path,
+    said: &Value,
+    readable: &dyn Fn(&str) -> bool,
+    writable: &dyn Fn(&str) -> bool,
+) -> io::Result<Vec<String>> {
     let none = |done: io::Result<()>| done.map(|()| Vec::new());
     match name {
         "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => none(agy::agents(home)),
         "hmz.harnessdrivers.builtin.codex.agent:_ruled" => none(codex::ruled(home, said)),
         "hmz.harnessdrivers.builtin.grok.agent:_entered" => none(grok::entered(home, said)),
         "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged" => none(mcode::plugged(home, said)),
-        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked" => mcode::unlinked(home, said),
+        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked" => {
+            mcode::unlinked(home, said, readable, writable)
+        }
         "hmz.harnessdrivers.builtin.pi.agent:_declare" => none(pi::declare(home, said)),
         "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => none(qwen::merged(home, said)),
         _ => Err(io::Error::new(
@@ -114,7 +124,15 @@ mod tests {
     #[test]
     fn a_name_no_merger_has_is_refused() {
         let home = tempfile::tempdir().expect("a directory");
-        let error = merge("hmz.nowhere:_merge", home.path(), &Value::Null).expect_err("refused");
+        let anything = |_: &str| true;
+        let error = merge(
+            "hmz.nowhere:_merge",
+            home.path(),
+            &Value::Null,
+            &anything,
+            &anything,
+        )
+        .expect_err("refused");
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert!(error.to_string().contains("no merger"));
     }
