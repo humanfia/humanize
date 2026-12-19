@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz import where
-from hmz.cli.daemon import daemon
+from hmz.cli.service import service
 from hmz.model import Refused
 from hmz.reach import local
 from hmz.runtime import Hmz
@@ -203,7 +203,7 @@ def test_installed_service_keeps_the_installers_locations(
         patch.setattr(sys, "platform", system)
         patch.setattr(sys, "argv", [str(program)])
         patch.setattr(subprocess, "run", manager)
-        assert daemon(["install"]) == 0
+        assert service(["install"]) == 0
 
     if system == "linux":
         unit = (
@@ -221,7 +221,6 @@ def test_installed_service_keeps_the_installers_locations(
             "-c",
             'exec "$$0" "$$@"',
             str(program).replace("%", "%%").replace("$", "$$"),
-            "daemon",
             "serve",
         ]
         assignments = [
@@ -246,14 +245,14 @@ def test_installed_service_keeps_the_installers_locations(
             ).read_bytes()
         )
         argv = job["ProgramArguments"]
-        assert argv[-3:] == [str(program), "daemon", "serve"]
+        assert argv[-2:] == [str(program), "serve"]
         # Give the prefix a manager environment in which even the absent keys are set.
         env = (
             dict.fromkeys((*expected, *absent), "manager") | job["EnvironmentVariables"]
         )
         output = subprocess.check_output(
             [
-                *argv[:-3],
+                *argv[:-2],
                 sys.executable,
                 "-c",
                 "import json, os; print(json.dumps(dict(os.environ)))",

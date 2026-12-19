@@ -24,7 +24,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from hmz import cli
-from hmz.cli import spellings, tree
+from hmz.cli import tree
 from hmz.sdk import Hmz
 
 if TYPE_CHECKING:
@@ -173,79 +173,8 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
     return set(_declared((name,), tree.commands()[name]))
 
 
-def _named_in(text: str) -> list[tuple[str, ...]]:
-    """Every command line a text of `hmz(1)` names in bold, as its words after `hmz`."""
-    return [tuple(line.split()) for line in re.findall(r"\*hmz ([^*]+)\*", text)]
-
-
-def _words_in(text: str) -> list[str]:
-    """Every word a text of `hmz(1)` names in bold alone, a command under a group."""
-    return re.findall(r"\*([\w-]+)\*", text)
-
-
-def _old_spellings() -> dict[tuple[str, ...], tuple[str, ...]]:
-    """The old spellings `hmz(1)` lists, each with its new one, as words after `hmz`.
-
-    Each entry is old spellings and their new ones in order; or an old group with the commands
-    it had, its new group "with the same" (but those it says are renamed, `*a* being *b*`) or
-    with the commands under the new group in the same order, and those that went elsewhere
-    (`; *a* and *b* are *hmz x a* and *hmz y b*`).
-    """
-    listed = _section(_page("hmz").read_text("utf-8"), "DESCRIPTION")
-    listed = listed[listed.index("## Old spellings") :]
-    found: dict[tuple[str, ...], tuple[str, ...]] = {}
-    for term, lines in re.findall(r"^(\*hmz .*)\n((?:\t.*\n)+)", listed, re.MULTILINE):
-        said = " ".join(line.strip() for line in lines.splitlines()).removesuffix(".")
-        said, _, went = said.partition("; ")
-        news, _, under = said.partition(" with ")
-        olds, _, had = term.partition(" with ")
-        old, new = _named_in(olds), _named_in(news)
-        if not had:
-            found.update(zip(old, new, strict=True))
-            continue
-        moved, _, to = went.partition(" are ")
-        away = dict(zip(_words_in(moved), _named_in(to), strict=True))
-        kept = [one for one in _words_in(had) if one not in away]
-        if under.startswith("the same"):
-            renamed = dict(re.findall(r"\*([\w-]+)\* being \*([\w-]+)\*", under))
-            names = [renamed.get(one, one) for one in kept]
-        else:
-            names = _words_in(under)
-        ((group,), (into,)) = old, new
-        found[group] = into
-        found.update(
-            {
-                (*group, one): (*into, name)
-                for one, name in zip(kept, names, strict=True)
-            }
-        )
-        found.update({(*group, one): path for one, path in away.items()})
-    return found
-
-
 def test_every_command_has_its_page_and_every_page_a_command() -> None:
     assert set(_paged()) - {"hmz"} == set(_commands())
-
-
-def test_the_code_takes_exactly_the_old_spellings_hmz_lists() -> None:
-    assert _old_spellings() == spellings.OLD
-
-
-@pytest.mark.parametrize("old", sorted(spellings.OLD), ids=" ".join)
-def test_an_old_spelling_and_its_new_one_write_the_same_help(
-    old: tuple[str, ...], capsys: pytest.CaptureFixture[str]
-) -> None:
-    new = spellings.OLD[old]
-    written: list[str] = []
-    for line in ([*new, "--help"], [*old, "--help"], ["help", *old]):
-        try:
-            status = cli.main(line)
-        except SystemExit as done:
-            status = done.code
-        assert status == 0
-        written.append(capsys.readouterr().out)
-
-    assert written[1] == written[2] == written[0]
 
 
 @pytest.mark.parametrize("name", _paged())

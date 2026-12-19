@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from typing import cast
 
 from .connector import KNOWN_CONNECTORS
 from .tree import DONE, REFUSED, missing_plugin
@@ -46,7 +47,11 @@ def _configured_listeners() -> list[str]:
 
         loaded = settings.read()
         listen = loaded.get("listen", ())
-        return [str(one) for one in listen] if isinstance(listen, list) else []
+        return (
+            [str(one) for one in cast("list[object]", listen)]
+            if isinstance(listen, list)
+            else []
+        )
     except (OSError, ValueError, TypeError):
         return []
 

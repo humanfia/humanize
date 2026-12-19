@@ -13,7 +13,8 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from hmz import connector_tcp, where
+import hmz.connector_tcp as connector_tcp  # noqa: PLR0402
+from hmz import where
 from hmz.connector_tcp import TcpConnector
 from hmz.rpc.pipe import SocketPipe
 from hmz.trust import psk

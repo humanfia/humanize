@@ -90,10 +90,10 @@ def grouped() -> list[tuple[str, list[tuple[str, str]]]]:
 
 def _about() -> list[str]:
     return [
+        t("Runs AI coding agents on your own machines, as chats and as flow runs."),
         t(
-            "Runs AI coding agents on your own machines, as chats and as flow runs."
+            "Run `hmz tui` for the terminal interface or `hmz web` for the browser interface."
         ),
-        t("Run `hmz tui` for the terminal interface or `hmz web` for the browser interface."),
     ]
 
 

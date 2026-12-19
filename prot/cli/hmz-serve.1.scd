@@ -16,7 +16,7 @@ configured independent network connector processes (*hmz connector tcp*,
 *hmz connector p2p*). It runs until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored.
 
 *hmz serve* reads listener specifications from the *listen* setting in
-_CONFIG_/settings.toml* and from any *--listen* options (deduplicated). For
+_CONFIG_/settings.toml and from any *--listen* options (deduplicated). For
 each listener kind:
 
 - *tcp://...* listeners are served by launching the standalone

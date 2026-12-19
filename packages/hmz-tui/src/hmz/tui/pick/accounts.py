@@ -235,9 +235,7 @@ def _sets(provider: Provider) -> str:
     return f"{made}{_DOT}{variables}" if variables else made
 
 
-def _serving(
-    daemon: str, cli: str, way: str, names: Iterable[str]
-) -> tuple[str, ...]:
+def _serving(daemon: str, cli: str, way: str, names: Iterable[str]) -> tuple[str, ...]:
     """Which other CLIs an account could be written down for, as `accounts.preview` answers.
 
     Args:
@@ -543,9 +541,7 @@ def _catalogued(
       By CLI and account -- "" for the machine's own -- the models, and when the CLI was
       last asked, "" for never.
     """
-    swarms = frozenset(
-        str(one) for one in cast("list[Any]", said.get("swarms") or ())
-    )
+    swarms = frozenset(str(one) for one in cast("list[Any]", said.get("swarms") or ()))
     found: dict[tuple[str, str], tuple[tuple[Model, ...], str]] = {}
     for cli, held in cast("dict[str, Any]", said.get("clis") or {}).items():
         wide = cli in swarms

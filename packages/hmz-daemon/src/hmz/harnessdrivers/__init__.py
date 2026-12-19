@@ -26,10 +26,7 @@ the module would wait for in turn.
 
 from __future__ import annotations
 
-import pkgutil
 from typing import TYPE_CHECKING
-
-__path__ = pkgutil.extend_path(__path__, __name__)
 
 if TYPE_CHECKING:
     from hmz.coganchor.harnessed import (

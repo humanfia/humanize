@@ -35,14 +35,23 @@ def test_doctor_json_reports_checks(
     fake_client = mock.MagicMock()
     fake_client.__enter__.return_value = fake_client
     fake_client.__exit__.return_value = None
-    monkeypatch.setattr("hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client))
+    monkeypatch.setattr(
+        "hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client)
+    )
     monkeypatch.setattr(hmz.where, "at", lambda: tmp_path / "daemon.sock")
 
     assert main(["doctor", "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is True
     names = {c["name"] for c in data["checks"]}
-    assert {"packages", "connectors", "sockets", "coganchor", "service", "controller"} <= names
+    assert {
+        "packages",
+        "connectors",
+        "sockets",
+        "coganchor",
+        "service",
+        "controller",
+    } <= names
 
 
 def test_doctor_unreachable_target_exits_3(
@@ -140,10 +149,14 @@ def test_ctl_run_status_stop_and_runners(
     fake_client.__enter__.return_value = fake_client
     fake_client.__exit__.return_value = None
     fake_client.hosts.list.return_value = [
-        types.SimpleNamespace(workspace="/w", slot="", pid=123, started="2026-01-01T00:00:00Z")
+        types.SimpleNamespace(
+            workspace="/w", slot="", pid=123, started="2026-01-01T00:00:00Z"
+        )
     ]
     fake_client.hosts.running.return_value = []
-    monkeypatch.setattr("hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client))
+    monkeypatch.setattr(
+        "hmz.sdk.client.Client.local", mock.Mock(return_value=fake_client)
+    )
     assert main(["ctl", "runners", "--json"]) == 0
     runners = json.loads(capsys.readouterr().out)["runners"]
     assert len(runners) == 1

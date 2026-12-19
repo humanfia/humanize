@@ -17,7 +17,7 @@ hmz-ctl - run and inspect this machine's Unix-only control plane
 *hmz ctl* manages this machine's local control plane (*hmz-daemon*). The
 control plane listens strictly on local Unix domain sockets (_MDIR_/daemon.sock
 for trusted local clients, _MDIR_/ingress.sock for downgraded sessions from
-standalone network connectors, and _MDIR_/ai-*.sock for Ai-chan) and opens zero
+standalone network connectors, and _MDIR_/ai-\*.sock for Ai-chan) and opens zero
 public network listeners. To expose the control plane over TCP or P2P, run
 *hmz serve* or standalone connectors via *hmz connector*.
 

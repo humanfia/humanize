@@ -574,9 +574,7 @@ class Router:
         with self._keying:
             secret = self.secrets.all().get(device)
             if secret is None:
-                self._refuses(
-                    f"unknown or revoked secret {device} ({where.INGRESS})"
-                )
+                self._refuses(f"unknown or revoked secret {device} ({where.INGRESS})")
                 return None
             identity = secret.identity()
             session = self._pends(

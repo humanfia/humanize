@@ -78,9 +78,9 @@ def tui(argv: list[str]) -> int:
     if mod is None:
         return missing_plugin("tui", "hmz-tui", "tui")
 
-    from . import _prepare_textual_terminal, opens
+    from . import opens, prepare_textual_terminal
 
-    _prepare_textual_terminal()
+    prepare_textual_terminal()
     try:
         if hasattr(mod, "Humanize"):
             return opens(mod.Humanize)

@@ -214,7 +214,11 @@ def test_a_flowverse_that_is_none_says_why(
 @pytest.mark.parametrize(
     ("line", "change", "given"),
     [
-        (["flow", "source", "add", "git+https://x/f"], "add", ("git+https://x/f", None)),
+        (
+            ["flow", "source", "add", "git+https://x/f"],
+            "add",
+            ("git+https://x/f", None),
+        ),
         (
             ["flow", "source", "add", "/srv/f.zip", "--name", "team"],
             "add",

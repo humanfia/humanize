@@ -198,7 +198,11 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
     async with world.tui(size=(108, 34)) as (app, pilot):
         await shows(pilot, MODEL)
         # Set up as its `/flow @local/review_parts` page would leave it: an agent, a budget.
-        app.settings.remember(
+        from pathlib import Path
+
+        from hmz.runtime.settings import Settings
+
+        Settings(Path.cwd()).remember(
             "@local/review_parts",
             {"reviewer": Runs(AGENT)},
             {},

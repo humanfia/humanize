@@ -70,7 +70,9 @@ def test_bash_is_told_what_follows_each_command_and_which_options_take_a_value()
 def test_what_follows_hmz_help_is_what_follows_hmz_and_the_shells() -> None:
     script = completions.script("bash")
 
-    asked = "options='--all --json --no-color -q --quiet -v --verbose -h --help'; valued=''"
+    asked = (
+        "options='--all --json --no-color -q --quiet -v --verbose -h --help'; valued=''"
+    )
     assert f"        help) under='old greet help completions'; {asked} ;;\n" in script
     assert f"        'help greet') under=say; {asked} ;;\n" in script
     # Only the words of a command follow: what it takes by place is not asked about.

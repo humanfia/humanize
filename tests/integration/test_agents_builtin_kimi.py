@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-import hmz
+import hmz.harnessdrivers
 from hmz.flows import HookKind
 from hmz.harnessdrivers import (
     CanAccount,
@@ -44,7 +44,8 @@ def _alone(
 
 
 #: Where the package is, as Humanize ships it.
-PACKAGE = Path(hmz.__file__).parent / "harnessdrivers" / "builtin" / "kimi"
+assert hmz.harnessdrivers.__file__ is not None
+PACKAGE = Path(hmz.harnessdrivers.__file__).parent / "builtin" / "kimi"
 
 
 def test_its_manifest_says_what_kimi_code_always_could_do() -> None:

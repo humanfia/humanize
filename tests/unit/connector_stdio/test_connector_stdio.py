@@ -58,9 +58,7 @@ def test_trusted_route_uses_secured_without_reading_secret(
     monkeypatch.setattr(hmz.reach, "splice", splice)
 
     assert main(["--route", "unix:/tmp/other.sock"]) == 0
-    secured.assert_called_once_with(
-        hmz.reach.Route("unix", path="/tmp/other.sock"), ""
-    )
+    secured.assert_called_once_with(hmz.reach.Route("unix", path="/tmp/other.sock"), "")
     here.sendall.assert_called_once_with(hmz.reach.SYNC)
     splice.assert_called_once_with(here, pipe)
 

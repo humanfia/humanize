@@ -278,4 +278,3 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
         [],
     ]
     assert said["ran"] == asked_the_manager
-

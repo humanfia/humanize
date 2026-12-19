@@ -50,7 +50,18 @@ def test_a_later_question_names_its_side_conversation_and_is_told_nothing_more(
 ) -> None:
     btw.ask.return_value = _answer()
 
-    line = ["chat", "aside", "ask", "again?", "--to", "Ada/1", "--aside", "a1", "-w", "/w"]
+    line = [
+        "chat",
+        "aside",
+        "ask",
+        "again?",
+        "--to",
+        "Ada/1",
+        "--aside",
+        "a1",
+        "-w",
+        "/w",
+    ]
     assert main([*line, "--epic", "e1", "--json"]) == 0
 
     said = capsys.readouterr()
@@ -84,7 +95,9 @@ def test_a_chat_is_asked_of_the_last_session_it_opened(btw: mock.Mock) -> None:
     btw.sessions.return_value = [mock.Mock(key="Ada/1"), mock.Mock(key="Ada/2")]
     btw.ask.return_value = _answer()
 
-    assert main(["chat", "aside", "ask", "why?", "--chat", "c1", "-w", "~/project"]) == 0
+    assert (
+        main(["chat", "aside", "ask", "why?", "--chat", "c1", "-w", "~/project"]) == 0
+    )
 
     btw.sessions.assert_called_once_with(chat="c1")
     # `~` is the daemon's to expand.
@@ -166,7 +179,8 @@ def test_side_conversations_are_listed_and_one_is_shown(
 
     assert main(["chat", "aside", "show", "a2"]) == 1
     assert (
-        capsys.readouterr().err == "hmz chat aside show: There is no side conversation a2.\n"
+        capsys.readouterr().err
+        == "hmz chat aside show: There is no side conversation a2.\n"
     )
 
 

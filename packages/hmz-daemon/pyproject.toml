@@ -2,6 +2,7 @@
 name = "hmz-daemon"
 version = "0.0.0"
 description = "Local Unix-socket control plane daemon, flow runtime, and built-in drivers for Humanize."
+readme = { text = "Local Unix-socket control plane daemon, flow runtime, and built-in drivers for Humanize.", content-type = "text/markdown" }
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
 ]

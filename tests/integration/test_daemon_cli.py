@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 
-from hmz import cli, where
+import hmz.cli as cli  # noqa: PLR0402
+from hmz import where
 from hmz.reach import local
 from hmz.reach.link import Link
 from tests.integration.doubles_daemon import hosting, project, standing, until

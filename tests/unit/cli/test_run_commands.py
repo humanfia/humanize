@@ -332,7 +332,10 @@ def test_the_only_question_waiting_is_answered_where_none_is_named(
     assert capsys.readouterr().out == "Answered\n"
     attached.answer.assert_called_once_with("q4", "yes", value=None)
 
-    assert main(["run", "answer", "--question", "q2", "--value", '{"a": 1}', "--json"]) == 0
+    assert (
+        main(["run", "answer", "--question", "q2", "--value", '{"a": 1}', "--json"])
+        == 0
+    )
     assert json.loads(capsys.readouterr().out) == {"question": "q2"}
     attached.answer.assert_called_with("q2", None, value={"a": 1})
 

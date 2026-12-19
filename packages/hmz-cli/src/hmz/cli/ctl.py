@@ -77,7 +77,9 @@ def _status(argv: list[str]) -> int:
         allow_abbrev=False,
         description="Inspect the local Unix-socket controller status.",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument("--no-color", action="store_true", help="disable colour output")
     parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
@@ -99,7 +101,9 @@ def _stop(argv: list[str]) -> int:
         allow_abbrev=False,
         description="Stop the local Unix-socket controller.",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument("--no-color", action="store_true", help="disable colour output")
     parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
@@ -171,7 +175,9 @@ def _runners(argv: list[str]) -> int:
         metavar="NAME",
         help="controller target to inspect (`local` by default)",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument("--no-color", action="store_true", help="disable colour output")
     parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")

@@ -225,7 +225,7 @@ def _spoken(
     from hmz.model.kinds import AgentSpec, EnvSpec
 
     pairs: list[tuple[str, Any]] = (
-        list(given.items())
+        list(cast("Mapping[str, Any]", given).items())
         if isinstance(given, Mapping)
         else [(one.role, one) for one in given]
     )

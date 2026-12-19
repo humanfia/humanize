@@ -199,9 +199,7 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
     except (LookupError, OSError, RuntimeError, ValueError):
         return {}, {}
 
-    swarms = frozenset(
-        str(one) for one in cast("list[Any]", said.get("swarms") or ())
-    )
+    swarms = frozenset(str(one) for one in cast("list[Any]", said.get("swarms") or ()))
 
     def models(cli: str, listed: object) -> tuple[Model, ...]:
         wide = cli in swarms

@@ -71,7 +71,9 @@ def version(argv: list[str]) -> int:
         allow_abbrev=False,
         description="Print version and build information for hmz and installed plugins.",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument(
         "--no-color", action="store_true", help="print without terminal colours"
     )

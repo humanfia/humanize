@@ -2,6 +2,7 @@
 name = "hmz-cli"
 version = "0.0.0"
 description = "Command-line interface and plugin dispatcher for Humanize."
+readme = { text = "Command-line interface and plugin dispatcher for Humanize.", content-type = "text/markdown" }
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
 ]

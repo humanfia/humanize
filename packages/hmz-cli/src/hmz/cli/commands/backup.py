@@ -131,9 +131,7 @@ def _pull(call: Call) -> None:
     key: str = call.key
     if "/" not in key:
         # A name alone: whichever one the target holds of it, where it holds only one.
-        found = [
-            one.key for one in client.backups.epics(source) if one.epic == key
-        ]
+        found = [one.key for one in client.backups.epics(source) if one.epic == key]
         if not found:
             raise Refused(
                 t(

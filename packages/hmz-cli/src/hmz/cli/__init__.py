@@ -63,7 +63,7 @@ def many(count: int | str, thing: str) -> str:
     return f"{count} {thing}" if str(count) == "1" else f"{count} {thing}s"
 
 
-def _prepare_textual_terminal(
+def prepare_textual_terminal(
     environ: MutableMapping[str, str] | None = None,
 ) -> None:
     """Keeps Textual's extended keys off a direct iTerm2 session.
@@ -475,7 +475,7 @@ def _run_dispatch(argv: list[str]) -> int:
     from . import tree
 
     run_cmd = tree.commands().get("run")
-    subcommands = {sub.name for sub in run_cmd.commands} if run_cmd else set()
+    subcommands: set[str] = {sub.name for sub in run_cmd.commands} if run_cmd else set()
     if argv and argv[0] in subcommands:
         return tree.runs(["run", *argv])
     return _run(argv)
@@ -485,9 +485,7 @@ def discovered_commands() -> dict[str, Any]:
     """Top-level commands registered via the `hmz.commands` entry-point group."""
     import importlib.metadata
 
-    return {
-        ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.commands")
-    }
+    return {ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.commands")}
 
 
 def _line(*, plain: bool = False) -> ArgumentParser:

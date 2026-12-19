@@ -256,241 +256,238 @@ _INSTALLED = (
 SOURCE = Command(
     "source",
     "list, add, sync and remove the flow sources flows are installed from",
-        says="A flowverse is a directory or archive, often a git repository, "
-        "whose hmz.toml lists flows it holds and flows it points at. "
-        "These commands list the flowverses and the flows installed "
-        "from them, show the flows and versions one lists, and add, "
-        "fetch and remove a flowverse; `hmz flow install` installs a flow out "
-        "of one. A flowverse cannot be removed while an epic is running.",
-        commands=(
-            Command(
-                "list",
-                "list the flowverses, the installed flows and their newer versions",
-                examples=(
-                    Example(
-                        "hmz flowverse list",
-                        "list the flowverses and the installed flows",
-                    ),
-                    Example(
-                        "hmz flowverse list --json "
-                        "| jq -r '.updates[] | \"\\(.flow) \\(.to)\"'",
-                        "print each installed flow that has a newer version and that "
-                        "version, with jq",
-                    ),
+    says="A flowverse is a directory or archive, often a git repository, "
+    "whose hmz.toml lists flows it holds and flows it points at. "
+    "These commands list the flowverses and the flows installed "
+    "from them, show the flows and versions one lists, and add, "
+    "fetch and remove a flowverse; `hmz flow install` installs a flow out "
+    "of one. A flowverse cannot be removed while an epic is running.",
+    commands=(
+        Command(
+            "list",
+            "list the flowverses, the installed flows and their newer versions",
+            examples=(
+                Example(
+                    "hmz flowverse list",
+                    "list the flowverses and the installed flows",
                 ),
-                prints="Under Flowverses, one line per flowverse: its name, who "
-                "named it, its URL, how many flows are installed from it; under "
-                "Installed, one line per installed flow: its name, its version, "
-                "its flowverse, and the newer version where there is one; then "
-                "the refs to flowverses passed over and why.",
-                output=_KEPT,
-                methods=("flowverses.list",),
-                see=("flowverse show", "flow install", "flow list"),
-                run=_list,
+                Example(
+                    "hmz flowverse list --json "
+                    "| jq -r '.updates[] | \"\\(.flow) \\(.to)\"'",
+                    "print each installed flow that has a newer version and that "
+                    "version, with jq",
+                ),
             ),
-            Command(
-                "show",
-                "show the flows one flowverse lists and every version of each",
-                args=(_NAME,),
-                examples=(
-                    Example(
-                        "hmz flowverse show official",
-                        "show the flows and versions the flowverse `official` lists",
-                    ),
-                    Example(
-                        "hmz flowverse show official --json "
-                        "| jq -r '.flows[] | select(.installed == \"\") | .flow'",
-                        "print the flows of `official` that are not installed, with jq",
-                    ),
-                ),
-                prints="Prints the flowverse's name, URL and who named it, or why "
-                "it lists nothing, then one line per version under each flow, the "
-                "`v<semver>` ones newest first and the rest marked `*`: the "
-                "flow as `hmz flow install` takes it, the version, "
-                "whether it is installed, and its description; then each entry "
-                "point, and what it skipped and why.",
-                output=(
-                    Field("name", "string", "the name of the flowverse"),
-                    Field(
-                        "url",
-                        "string",
-                        "where it is fetched from, without credentials; empty for a "
-                        "local one",
-                    ),
-                    Field(
-                        "source",
-                        "string",
-                        "where it comes from: `git`, `archive` or `local`; empty for "
-                        "one nothing names any more",
-                    ),
-                    Field(
-                        "origin",
-                        "string",
-                        "who named it: `builtin` for official, `workspace` for the "
-                        "workspace's refs to flowverses, `user` for any other",
-                    ),
-                    Field("fetched", "boolean", "whether it has been fetched"),
-                    Field(
-                        "fixed",
-                        "boolean",
-                        "whether it is built in and cannot be removed",
-                    ),
-                    Field(
-                        "edited",
-                        "boolean",
-                        "whether something is written into its clone, which fetching "
-                        "resets",
-                    ),
-                    Field(
-                        "error",
-                        "string",
-                        "why it lists no flow: no or no valid hmz.toml at its root; "
-                        "empty for none",
-                    ),
-                    Field("flows", "list", "the flows it lists"),
-                    Field("flows[].id", "string", "the id of the flow"),
-                    Field(
-                        "flows[].flow",
-                        "string",
-                        "the name `hmz flow install` takes for it",
-                    ),
-                    Field(
-                        "flows[].kind",
-                        "string",
-                        "`flow` for one the flowverse holds, `ref` for one it "
-                        "points at",
-                    ),
-                    Field("flows[].name", "string", "the name it is shown as"),
-                    Field("flows[].description", "string", "one line about it"),
-                    Field(
-                        "flows[].url",
-                        "string",
-                        "where it is, without credentials: the ref's URL, or the "
-                        "flowverse's",
-                    ),
-                    Field(
-                        "flows[].path",
-                        "string",
-                        "the folder of the flowverse it is in; empty for a ref to a flow",
-                    ),
-                    Field(
-                        "flows[].installed", "string", "the version installed, or empty"
-                    ),
-                    Field(
-                        "flows[].default",
-                        "string",
-                        "the version installed when none is named, or empty where one "
-                        "must be",
-                    ),
-                    Field(
-                        "flows[].versions",
-                        "list",
-                        "every version, the `v<semver>` ones newest first and the rest "
-                        "after, each `version`, `semver`, `prerelease`, `ref` and "
-                        "`commit`",
-                    ),
-                    Field(
-                        "flows[].entries",
-                        "list",
-                        "its entry points, each `key`, `name` and `description`; "
-                        "empty for a ref to a flow whose default version is not fetched yet",
-                    ),
-                    Field(
-                        "skipped",
-                        "list",
-                        "what it could not list, each `at` and `why`",
-                    ),
-                ),
-                methods=("flowverses.get",),
-                see=("flow install", "flowverse fetch", "flowverse list"),
-                run=_show,
-            ),
-            Command(
-                "add",
-                "add a flowverse by where it is",
-                args=(
-                    Arg(
-                        ("url",),
-                        "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// "
-                        "URL of an archive, or a directory or archive on this machine",
-                    ),
-                    Arg(
-                        ("--name",),
-                        "the name to keep the flowverse under; the name its URL "
-                        "ends in when not given",
-                        metavar="NAME",
-                    ),
-                ),
-                examples=(
-                    Example(
-                        "hmz flowverse add git+https://github.com/acme/flows",
-                        "add the flowverse kept in the GitHub repository `acme/flows`",
-                    ),
-                    Example(
-                        "hmz flowverse add ./team-flows.tar.gz --name team",
-                        "add a flowverse from an archive on this machine and keep it "
-                        "under the name `team`",
-                    ),
-                ),
-                prints="Prints what was done, in one line.",
-                output=_CHANGED,
-                methods=("flowverses.add",),
-                see=("flowverse show", "flow install", "flowverse rm"),
-                run=_add,
-            ),
-            Command(
-                "sync",
-                "sync a flow source again to see its new flows and versions",
-                says="Fetches the flowverse again -- a repository pulled, an "
-                "archive downloaded -- and asks its refs' repositories "
-                "for their tags again, so that `hmz flowverse list` shows "
-                "the newer versions. Fetching resets anything written into "
-                "a clone.",
-                args=(_NAME,),
-                examples=(
-                    Example(
-                        "hmz flowverse fetch official",
-                        "fetch the flowverse `official` again",
-                    ),
-                    Example(
-                        "hmz flowverse fetch official --json | jq -r '.updates[].flow'",
-                        "fetch `official` and print the flows that now have a newer "
-                        "version, with jq",
-                    ),
-                ),
-                prints="Prints what was done, in one line.",
-                output=_CHANGED,
-                methods=("flowverses.fetch",),
-                see=("flowverse list", "flow install"),
-                run=_fetch,
-            ),
-            Command(
-                "rm",
-                "remove a flowverse and every flow installed from it",
-                says="Removes the ref naming the flowverse and what "
-                "was fetched of it, and uninstalls every flow installed "
-                "from it. Asks first unless `-y` is given; any answer other than "
-                "yes changes nothing and exits with status 1. Refused while an "
-                "epic is running.",
-                args=(_NAME, YES),
-                examples=(
-                    Example(
-                        "hmz flowverse rm team",
-                        "remove the flowverse `team` after confirming",
-                    ),
-                    Example(
-                        "hmz flowverse rm team -y",
-                        "remove the flowverse `team` without asking",
-                    ),
-                ),
-                prints="Prints what was done, in one line.",
-                output=_CHANGED,
-                methods=("flowverses.remove",),
-                see=("flow source list", "flow rm"),
-                run=_remove,
-            ),
+            prints="Under Flowverses, one line per flowverse: its name, who "
+            "named it, its URL, how many flows are installed from it; under "
+            "Installed, one line per installed flow: its name, its version, "
+            "its flowverse, and the newer version where there is one; then "
+            "the refs to flowverses passed over and why.",
+            output=_KEPT,
+            methods=("flowverses.list",),
+            see=("flowverse show", "flow install", "flow list"),
+            run=_list,
         ),
-    )
+        Command(
+            "show",
+            "show the flows one flowverse lists and every version of each",
+            args=(_NAME,),
+            examples=(
+                Example(
+                    "hmz flowverse show official",
+                    "show the flows and versions the flowverse `official` lists",
+                ),
+                Example(
+                    "hmz flowverse show official --json "
+                    "| jq -r '.flows[] | select(.installed == \"\") | .flow'",
+                    "print the flows of `official` that are not installed, with jq",
+                ),
+            ),
+            prints="Prints the flowverse's name, URL and who named it, or why "
+            "it lists nothing, then one line per version under each flow, the "
+            "`v<semver>` ones newest first and the rest marked `*`: the "
+            "flow as `hmz flow install` takes it, the version, "
+            "whether it is installed, and its description; then each entry "
+            "point, and what it skipped and why.",
+            output=(
+                Field("name", "string", "the name of the flowverse"),
+                Field(
+                    "url",
+                    "string",
+                    "where it is fetched from, without credentials; empty for a "
+                    "local one",
+                ),
+                Field(
+                    "source",
+                    "string",
+                    "where it comes from: `git`, `archive` or `local`; empty for "
+                    "one nothing names any more",
+                ),
+                Field(
+                    "origin",
+                    "string",
+                    "who named it: `builtin` for official, `workspace` for the "
+                    "workspace's refs to flowverses, `user` for any other",
+                ),
+                Field("fetched", "boolean", "whether it has been fetched"),
+                Field(
+                    "fixed",
+                    "boolean",
+                    "whether it is built in and cannot be removed",
+                ),
+                Field(
+                    "edited",
+                    "boolean",
+                    "whether something is written into its clone, which fetching "
+                    "resets",
+                ),
+                Field(
+                    "error",
+                    "string",
+                    "why it lists no flow: no or no valid hmz.toml at its root; "
+                    "empty for none",
+                ),
+                Field("flows", "list", "the flows it lists"),
+                Field("flows[].id", "string", "the id of the flow"),
+                Field(
+                    "flows[].flow",
+                    "string",
+                    "the name `hmz flow install` takes for it",
+                ),
+                Field(
+                    "flows[].kind",
+                    "string",
+                    "`flow` for one the flowverse holds, `ref` for one it points at",
+                ),
+                Field("flows[].name", "string", "the name it is shown as"),
+                Field("flows[].description", "string", "one line about it"),
+                Field(
+                    "flows[].url",
+                    "string",
+                    "where it is, without credentials: the ref's URL, or the "
+                    "flowverse's",
+                ),
+                Field(
+                    "flows[].path",
+                    "string",
+                    "the folder of the flowverse it is in; empty for a ref to a flow",
+                ),
+                Field("flows[].installed", "string", "the version installed, or empty"),
+                Field(
+                    "flows[].default",
+                    "string",
+                    "the version installed when none is named, or empty where one "
+                    "must be",
+                ),
+                Field(
+                    "flows[].versions",
+                    "list",
+                    "every version, the `v<semver>` ones newest first and the rest "
+                    "after, each `version`, `semver`, `prerelease`, `ref` and "
+                    "`commit`",
+                ),
+                Field(
+                    "flows[].entries",
+                    "list",
+                    "its entry points, each `key`, `name` and `description`; "
+                    "empty for a ref to a flow whose default version is not fetched yet",
+                ),
+                Field(
+                    "skipped",
+                    "list",
+                    "what it could not list, each `at` and `why`",
+                ),
+            ),
+            methods=("flowverses.get",),
+            see=("flow install", "flowverse fetch", "flowverse list"),
+            run=_show,
+        ),
+        Command(
+            "add",
+            "add a flowverse by where it is",
+            args=(
+                Arg(
+                    ("url",),
+                    "where the flowverse is: `git+URL[@REF][#DIR]`, an https:// "
+                    "URL of an archive, or a directory or archive on this machine",
+                ),
+                Arg(
+                    ("--name",),
+                    "the name to keep the flowverse under; the name its URL "
+                    "ends in when not given",
+                    metavar="NAME",
+                ),
+            ),
+            examples=(
+                Example(
+                    "hmz flowverse add git+https://github.com/acme/flows",
+                    "add the flowverse kept in the GitHub repository `acme/flows`",
+                ),
+                Example(
+                    "hmz flowverse add ./team-flows.tar.gz --name team",
+                    "add a flowverse from an archive on this machine and keep it "
+                    "under the name `team`",
+                ),
+            ),
+            prints="Prints what was done, in one line.",
+            output=_CHANGED,
+            methods=("flowverses.add",),
+            see=("flowverse show", "flow install", "flowverse rm"),
+            run=_add,
+        ),
+        Command(
+            "sync",
+            "sync a flow source again to see its new flows and versions",
+            says="Fetches the flowverse again -- a repository pulled, an "
+            "archive downloaded -- and asks its refs' repositories "
+            "for their tags again, so that `hmz flowverse list` shows "
+            "the newer versions. Fetching resets anything written into "
+            "a clone.",
+            args=(_NAME,),
+            examples=(
+                Example(
+                    "hmz flowverse fetch official",
+                    "fetch the flowverse `official` again",
+                ),
+                Example(
+                    "hmz flowverse fetch official --json | jq -r '.updates[].flow'",
+                    "fetch `official` and print the flows that now have a newer "
+                    "version, with jq",
+                ),
+            ),
+            prints="Prints what was done, in one line.",
+            output=_CHANGED,
+            methods=("flowverses.fetch",),
+            see=("flowverse list", "flow install"),
+            run=_fetch,
+        ),
+        Command(
+            "rm",
+            "remove a flowverse and every flow installed from it",
+            says="Removes the ref naming the flowverse and what "
+            "was fetched of it, and uninstalls every flow installed "
+            "from it. Asks first unless `-y` is given; any answer other than "
+            "yes changes nothing and exits with status 1. Refused while an "
+            "epic is running.",
+            args=(_NAME, YES),
+            examples=(
+                Example(
+                    "hmz flowverse rm team",
+                    "remove the flowverse `team` after confirming",
+                ),
+                Example(
+                    "hmz flowverse rm team -y",
+                    "remove the flowverse `team` without asking",
+                ),
+            ),
+            prints="Prints what was done, in one line.",
+            output=_CHANGED,
+            methods=("flowverses.remove",),
+            see=("flow source list", "flow rm"),
+            run=_remove,
+        ),
+    ),
+)
 
 #: The commands of `hmz flow` that install a flow out of a flowverse and remove one, listed
 #: there after its own: what they answer is the flowverses, as every command here answers.

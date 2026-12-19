@@ -185,9 +185,7 @@ class TcpConnector:
         self._ingress = ingress
         self._lock = threading.Condition()
         self._closed = False
-        self._secreted = (
-            bool(self._secrets.list()) if present is None else present
-        )
+        self._secreted = bool(self._secrets.list()) if present is None else present
         self._held: list[Callable[[], object]] = []
         self._active: set[Pipe] = set()
         self._thread = threading.Thread(

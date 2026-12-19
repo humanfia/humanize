@@ -224,8 +224,8 @@ def test_connect_stdio_gives_up_on_a_daemon_silent_past_the_opening_time() -> No
             "-c",
             (
                 "import sys, hmz.reach; hmz.reach.OPENING = 1.0; "
-                "from hmz.cli.daemon import daemon; "
-                "sys.exit(daemon(['connect', '--stdio', '--route', sys.argv[1]]))"
+                "from hmz.connector_stdio import main; "
+                "sys.exit(main(['--route', sys.argv[1]]))"
             ),
             route,
         ],

@@ -28,7 +28,10 @@ def static() -> Path:
     """
     here = Path(__file__).resolve().parent
     root = here.parents[3]
-    for checkout in (root / "packages" / "hmz-web-ui" / "static", root / "web" / "static"):
+    for checkout in (
+        root / "packages" / "hmz-web-ui" / "static",
+        root / "web" / "static",
+    ):
         if (checkout / "index.html").is_file():
             return checkout
     return here / "web" / "static"

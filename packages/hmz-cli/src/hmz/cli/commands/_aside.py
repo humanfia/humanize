@@ -163,238 +163,231 @@ ASIDE = Command(
     "aside",
     "ask side questions of a session of a run or chat",
     says="Ask a read-only copy of one session about itself without affecting the run or chat.",
-        commands=(
-            Command(
-                "ask",
-                "ask a side question and print the answer",
-                says=(
-                    "Opens a side conversation on the first question and prints its name "
-                    "on stderr; pass `--aside NAME` to continue in it."
-                ),
-                args=(
-                    Arg(("question",), "the question to ask"),
-                    Arg(
-                        ("--to",),
-                        "the session to ask, written `<agent>/<n>` as `hmz aside sessions` "
-                        "prints it; with `--chat` and no `--to`, the chat's newest "
-                        "session is asked",
-                        metavar="SESSION",
-                    ),
-                    Arg(
-                        ("--aside",),
-                        "the side conversation to go on in, by its name; when not given, "
-                        "a new side conversation is opened",
-                        metavar="NAME",
-                    ),
-                    WORKSPACE,
-                    _EPIC,
-                    _CHAT,
-                ),
-                examples=(
-                    Example(
-                        'hmz aside ask "What are you changing right now?" --to Ada/1',
-                        "asks session Ada/1 of the epic in view in this folder a side "
-                        "question",
-                    ),
-                    Example(
-                        'hmz aside ask "Why did the tests fail?" '
-                        "--chat 20261117T100000-ab12cd",
-                        "asks the newest session of that chat a side question",
-                    ),
-                    Example(
-                        'hmz aside ask "And after that?" --to Ada/1 --aside 3f9c2a1b',
-                        "asks the next question in the side conversation named 3f9c2a1b",
-                    ),
-                ),
-                prints="Prints the answer on standard output, and the name of a side "
-                "conversation it opened on standard error.",
-                output=(
-                    Field(
-                        "aside",
-                        "string",
-                        "the name of the side conversation it was asked in",
-                    ),
-                    Field(
-                        "to", "string", "the session that was asked, as `<agent>/<n>`"
-                    ),
-                    Field("question", "string", "the question that was asked"),
-                    Field("answer", "string", "the answer the session's copy gave"),
-                ),
-                methods=("btw.ask", "btw.list", "chat.get"),
-                see=("aside sessions", "aside list", "aside leave"),
-                run=_ask,
+    commands=(
+        Command(
+            "ask",
+            "ask a side question and print the answer",
+            says=(
+                "Opens a side conversation on the first question and prints its name "
+                "on stderr; pass `--aside NAME` to continue in it."
             ),
-            Command(
-                "sessions",
-                "list the sessions of an epic or a chat",
-                args=(
-                    Arg(
-                        ("--epic",),
-                        "the epic whose sessions are listed, by its name",
-                        metavar="NAME",
-                    ),
-                    Arg(
-                        ("--chat",),
-                        "the chat whose sessions are listed, by its name",
-                        metavar="NAME",
-                    ),
+            args=(
+                Arg(("question",), "the question to ask"),
+                Arg(
+                    ("--to",),
+                    "the session to ask, written `<agent>/<n>` as `hmz aside sessions` "
+                    "prints it; with `--chat` and no `--to`, the chat's newest "
+                    "session is asked",
+                    metavar="SESSION",
                 ),
-                examples=(
-                    Example(
-                        "hmz aside sessions --epic 20261117T100000.000Z-ab12cd",
-                        "lists the sessions of that epic, oldest first",
-                    ),
-                    Example(
-                        "hmz aside sessions --chat 20261117T100000-ab12cd --json "
-                        "| jq -r '.sessions[-1].session'",
-                        "prints the newest session of that chat",
-                    ),
+                Arg(
+                    ("--aside",),
+                    "the side conversation to go on in, by its name; when not given, "
+                    "a new side conversation is opened",
+                    metavar="NAME",
                 ),
-                prints="Prints one line per session, oldest first: the session as `--to` "
-                "takes it, and its harness.",
-                output=(
-                    Field("sessions", "list", "the sessions, oldest first"),
-                    Field(
-                        "sessions[].session",
-                        "string",
-                        "the session as `--to` takes it, `<agent>/<n>`",
-                    ),
-                    Field(
-                        "sessions[].agent",
-                        "string",
-                        "the name of the agent whose session it is",
-                    ),
-                    Field(
-                        "sessions[].harness",
-                        "string",
-                        "the harness that ran the session",
-                    ),
-                ),
-                methods=("runs.get", "chat.get"),
-                see=("aside ask",),
-                run=_sessions,
+                WORKSPACE,
+                _EPIC,
+                _CHAT,
             ),
-            Command(
-                "list",
-                "list the side conversations open about an epic or chat",
-                args=(WORKSPACE, _EPIC, _CHAT),
-                examples=(
-                    Example(
-                        "hmz aside list",
-                        "lists the side conversations open about the epic in view in "
-                        "this folder",
-                    ),
-                    Example(
-                        "hmz aside list --chat 20261117T100000-ab12cd --json",
-                        "lists the side conversations open about that chat, as JSON",
-                    ),
+            examples=(
+                Example(
+                    'hmz aside ask "What are you changing right now?" --to Ada/1',
+                    "asks session Ada/1 of the epic in view in this folder a side "
+                    "question",
                 ),
-                prints="Prints one line per side conversation, in the order opened: its "
-                "name, the session it asks, how many questions it has answered, and the "
-                "question it is answering now.",
-                output=(
-                    Field(
-                        "asides",
-                        "list",
-                        "the side conversations open, in the order opened",
-                    ),
-                    Field(
-                        "asides[].aside", "string", "the name of the side conversation"
-                    ),
-                    Field("asides[].to", "string", "the session it asks"),
-                    Field(
-                        "asides[].question",
-                        "string",
-                        "the question it is answering now, empty when it is answering "
-                        "none",
-                    ),
-                    Field(
-                        "asides[].said",
-                        "list",
-                        "the questions it has answered, oldest first, each with "
-                        "`question` and `answer`",
-                    ),
+                Example(
+                    'hmz aside ask "Why did the tests fail?" '
+                    "--chat 20261117T100000-ab12cd",
+                    "asks the newest session of that chat a side question",
                 ),
-                methods=("btw.list",),
-                see=("aside show", "aside ask", "aside leave"),
-                run=_list,
+                Example(
+                    'hmz aside ask "And after that?" --to Ada/1 --aside 3f9c2a1b',
+                    "asks the next question in the side conversation named 3f9c2a1b",
+                ),
             ),
-            Command(
-                "show",
-                "print the questions and answers of one side conversation",
-                args=(
-                    Arg(
-                        ("aside",),
-                        "the name of the side conversation, as `hmz aside list` prints it",
-                    ),
-                    WORKSPACE,
-                    _EPIC,
-                    _CHAT,
+            prints="Prints the answer on standard output, and the name of a side "
+            "conversation it opened on standard error.",
+            output=(
+                Field(
+                    "aside",
+                    "string",
+                    "the name of the side conversation it was asked in",
                 ),
-                examples=(
-                    Example(
-                        "hmz aside show 3f9c2a1b",
-                        "prints every side question asked in side conversation 3f9c2a1b "
-                        "and its answer",
-                    ),
-                    Example(
-                        "hmz aside show 3f9c2a1b --json | jq -r '.said[-1].answer'",
-                        "prints the latest answer of side conversation 3f9c2a1b",
-                    ),
-                ),
-                prints="Prints each question on a line starting with `>`, followed by its "
-                "answer, oldest first.",
-                output=(
-                    Field("aside", "string", "the name of the side conversation"),
-                    Field("to", "string", "the session it asks"),
-                    Field(
-                        "question",
-                        "string",
-                        "the question it is answering now, empty when it is answering "
-                        "none",
-                    ),
-                    Field("said", "list", "the questions answered in it, oldest first"),
-                    *_ANSWERED,
-                ),
-                methods=("btw.list",),
-                see=("aside list", "aside ask"),
-                run=_show,
+                Field("to", "string", "the session that was asked, as `<agent>/<n>`"),
+                Field("question", "string", "the question that was asked"),
+                Field("answer", "string", "the answer the session's copy gave"),
             ),
-            Command(
-                "leave",
-                "close one side conversation, or every one in the workspace",
-                args=(
-                    Arg(
-                        ("aside",),
-                        "the name of the side conversation to close; left out with "
-                        "`--all`",
-                        default="",
-                    ),
-                    Arg(("--all",), "close every side conversation of the workspace"),
-                    WORKSPACE,
-                ),
-                examples=(
-                    Example(
-                        "hmz aside leave 3f9c2a1b",
-                        "closes the side conversation named 3f9c2a1b",
-                    ),
-                    Example(
-                        "hmz aside leave --all -w ~/project",
-                        "closes every side conversation of the workspace ~/project",
-                    ),
-                ),
-                prints="Prints that it was closed.",
-                output=(
-                    Field(
-                        "aside",
-                        "string|null",
-                        "the name of the side conversation closed, or null when every "
-                        "one was closed",
-                    ),
-                ),
-                methods=("btw.leave",),
-                see=("chat aside list",),
-                run=_leave,
-            ),
+            methods=("btw.ask", "btw.list", "chat.get"),
+            see=("aside sessions", "aside list", "aside leave"),
+            run=_ask,
         ),
-    )
+        Command(
+            "sessions",
+            "list the sessions of an epic or a chat",
+            args=(
+                Arg(
+                    ("--epic",),
+                    "the epic whose sessions are listed, by its name",
+                    metavar="NAME",
+                ),
+                Arg(
+                    ("--chat",),
+                    "the chat whose sessions are listed, by its name",
+                    metavar="NAME",
+                ),
+            ),
+            examples=(
+                Example(
+                    "hmz aside sessions --epic 20261117T100000.000Z-ab12cd",
+                    "lists the sessions of that epic, oldest first",
+                ),
+                Example(
+                    "hmz aside sessions --chat 20261117T100000-ab12cd --json "
+                    "| jq -r '.sessions[-1].session'",
+                    "prints the newest session of that chat",
+                ),
+            ),
+            prints="Prints one line per session, oldest first: the session as `--to` "
+            "takes it, and its harness.",
+            output=(
+                Field("sessions", "list", "the sessions, oldest first"),
+                Field(
+                    "sessions[].session",
+                    "string",
+                    "the session as `--to` takes it, `<agent>/<n>`",
+                ),
+                Field(
+                    "sessions[].agent",
+                    "string",
+                    "the name of the agent whose session it is",
+                ),
+                Field(
+                    "sessions[].harness",
+                    "string",
+                    "the harness that ran the session",
+                ),
+            ),
+            methods=("runs.get", "chat.get"),
+            see=("aside ask",),
+            run=_sessions,
+        ),
+        Command(
+            "list",
+            "list the side conversations open about an epic or chat",
+            args=(WORKSPACE, _EPIC, _CHAT),
+            examples=(
+                Example(
+                    "hmz aside list",
+                    "lists the side conversations open about the epic in view in "
+                    "this folder",
+                ),
+                Example(
+                    "hmz aside list --chat 20261117T100000-ab12cd --json",
+                    "lists the side conversations open about that chat, as JSON",
+                ),
+            ),
+            prints="Prints one line per side conversation, in the order opened: its "
+            "name, the session it asks, how many questions it has answered, and the "
+            "question it is answering now.",
+            output=(
+                Field(
+                    "asides",
+                    "list",
+                    "the side conversations open, in the order opened",
+                ),
+                Field("asides[].aside", "string", "the name of the side conversation"),
+                Field("asides[].to", "string", "the session it asks"),
+                Field(
+                    "asides[].question",
+                    "string",
+                    "the question it is answering now, empty when it is answering none",
+                ),
+                Field(
+                    "asides[].said",
+                    "list",
+                    "the questions it has answered, oldest first, each with "
+                    "`question` and `answer`",
+                ),
+            ),
+            methods=("btw.list",),
+            see=("aside show", "aside ask", "aside leave"),
+            run=_list,
+        ),
+        Command(
+            "show",
+            "print the questions and answers of one side conversation",
+            args=(
+                Arg(
+                    ("aside",),
+                    "the name of the side conversation, as `hmz aside list` prints it",
+                ),
+                WORKSPACE,
+                _EPIC,
+                _CHAT,
+            ),
+            examples=(
+                Example(
+                    "hmz aside show 3f9c2a1b",
+                    "prints every side question asked in side conversation 3f9c2a1b "
+                    "and its answer",
+                ),
+                Example(
+                    "hmz aside show 3f9c2a1b --json | jq -r '.said[-1].answer'",
+                    "prints the latest answer of side conversation 3f9c2a1b",
+                ),
+            ),
+            prints="Prints each question on a line starting with `>`, followed by its "
+            "answer, oldest first.",
+            output=(
+                Field("aside", "string", "the name of the side conversation"),
+                Field("to", "string", "the session it asks"),
+                Field(
+                    "question",
+                    "string",
+                    "the question it is answering now, empty when it is answering none",
+                ),
+                Field("said", "list", "the questions answered in it, oldest first"),
+                *_ANSWERED,
+            ),
+            methods=("btw.list",),
+            see=("aside list", "aside ask"),
+            run=_show,
+        ),
+        Command(
+            "leave",
+            "close one side conversation, or every one in the workspace",
+            args=(
+                Arg(
+                    ("aside",),
+                    "the name of the side conversation to close; left out with `--all`",
+                    default="",
+                ),
+                Arg(("--all",), "close every side conversation of the workspace"),
+                WORKSPACE,
+            ),
+            examples=(
+                Example(
+                    "hmz aside leave 3f9c2a1b",
+                    "closes the side conversation named 3f9c2a1b",
+                ),
+                Example(
+                    "hmz aside leave --all -w ~/project",
+                    "closes every side conversation of the workspace ~/project",
+                ),
+            ),
+            prints="Prints that it was closed.",
+            output=(
+                Field(
+                    "aside",
+                    "string|null",
+                    "the name of the side conversation closed, or null when every "
+                    "one was closed",
+                ),
+            ),
+            methods=("btw.leave",),
+            see=("chat aside list",),
+            run=_leave,
+        ),
+    ),
+)

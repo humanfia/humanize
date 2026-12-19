@@ -28,7 +28,8 @@ import sys
 import threading
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz import p2p, settings, where
+import hmz.p2p as p2p  # noqa: PLR0402
+from hmz import settings, where
 from hmz.reach import Backoff, splice
 from hmz.rpc.pipe import SocketPipe
 from hmz.trust import psk
@@ -181,9 +182,7 @@ class P2pConnector:
         self._ingress = ingress
         self._lock = threading.Condition()
         self._closed = False
-        self._secreted = (
-            bool(self._secrets.list()) if present is None else present
-        )
+        self._secreted = bool(self._secrets.list()) if present is None else present
         self._ice = _ice_servers()
         self._held: list[Callable[[], object]] = []
         self._active: set[Pipe] = set()

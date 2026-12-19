@@ -32,7 +32,9 @@ def _list(argv: list[str]) -> int:
         allow_abbrev=False,
         description="List installed transport connectors.",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument(
         "--no-color", action="store_true", help="print without terminal colours"
     )

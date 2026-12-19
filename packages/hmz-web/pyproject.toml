@@ -2,6 +2,7 @@
 name = "hmz-web"
 version = "0.0.0"
 description = "Local HTTP and WebSocket bridge serving the Humanize web interface."
+readme = { text = "Local HTTP and WebSocket bridge serving the Humanize web interface.", content-type = "text/markdown" }
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
 ]

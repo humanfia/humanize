@@ -42,7 +42,9 @@ def update(argv: list[str]) -> int:
         allow_abbrev=False,
         description="Update hmz to its newest release, preserving installed extras.",
     )
-    parser.add_argument("--json", action="store_true", help="print JSON instead of text")
+    parser.add_argument(
+        "--json", action="store_true", help="print JSON instead of text"
+    )
     parser.add_argument(
         "--no-color", action="store_true", help="print without terminal colours"
     )

@@ -31,7 +31,7 @@ from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz import settings
-from hmz.harnessdrivers.profile import (
+from hmz.coganchor.profile import (
     ALIKE,
     UNSAID,
     Bundled,

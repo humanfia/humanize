@@ -95,8 +95,7 @@ def test_a_setting_there_is_none_of_is_a_usage_error(
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err == (
-        "hmz config get: no setting named nope\n"
-        "Run `hmz config get --help` for help.\n"
+        "hmz config get: no setting named nope\nRun `hmz config get --help` for help.\n"
     )
     settings.get.assert_not_called()
 

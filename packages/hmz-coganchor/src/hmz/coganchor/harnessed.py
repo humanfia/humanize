@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.config import AgentConfig
     from hmz.coganchor.agents.skills import Skill
     from hmz.coganchor.fence import Fence
-    from hmz.harnessdrivers.profile import Profile
+    from hmz.coganchor.profile import Profile
     from hmz.model.accounts import Model, Provider
 
 __all__ = [

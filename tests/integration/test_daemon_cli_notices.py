@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz import cli, where
+import hmz.cli as cli  # noqa: PLR0402
+from hmz import where
 from hmz.coganchor.fence import BWRAP, able
 from hmz.places import config
 from hmz.reach import local

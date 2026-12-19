@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-import hmz
+import hmz.places
 from hmz import settings
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.flows import (
@@ -364,6 +364,7 @@ async def test_a_driver_is_called_in_this_process_on_a_loop_of_its_own(
     ]
     # After hmz and what it depends on, never ahead of them.
     at = sys.path.index(str(user() / "fake"))
+    assert hmz.places.__file__ is not None
     assert at > sys.path.index(str(Path(hmz.places.__file__).parents[1]))
 
 

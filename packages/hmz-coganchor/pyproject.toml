@@ -2,6 +2,7 @@
 name = "hmz-coganchor"
 version = "0.0.0"
 description = "Coganchor process-fencing controller and harness profile layer for Humanize."
+readme = { text = "Coganchor process-fencing controller and harness profile layer for Humanize.", content-type = "text/markdown" }
 authors = [
     { name = "Zijian Zhang", email = "35801754+futrime@users.noreply.github.com" },
 ]
