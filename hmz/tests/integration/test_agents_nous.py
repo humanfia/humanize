@@ -19,9 +19,11 @@ import pytest
 from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     AgentBase,
+    Allowance,
     Budget,
     Event,
     Failed,
+    Ledger,
     Moment,
     Occasion,
     Question,
@@ -64,6 +66,7 @@ from tests.integration.doubles_agents import (
     standins,
 )
 from tests.integration.test_agents_claude import CLAUDE as CLAUDE_RUN
+from tests.integration.test_agents_metering import CLAUDE as CLAUDE_SPENDING
 from tests.integration.test_agents_opencode import OPENCODE as OPENCODE_REACHING
 
 if TYPE_CHECKING:
@@ -145,6 +148,51 @@ def test_a_place_whose_turn_fails_falls_back_along_its_chain(
     assert len(places.calls("claude")) == 1
     assert kinds(said) == ["begins", "notice", "text", "result", "ends"]
     assert "carrying on as opencode/opencode/stand-in" in said[1].text
+
+
+@pytest.mark.parametrize(
+    ("fallback", "output"),
+    [("opencode/opencode/stand-in", 1), ("codex/gpt-stand-in", 7)],
+)
+def test_a_stand_in_spends_the_sessions_turn_budget_and_is_charged_once(
+    places: Standins, fallback: str, output: int
+) -> None:
+    # Opencode reports on the turn's thread. Codex reports on its shared reader.
+    places.install("codex", CODEX)
+    nous.then("claude/claude-stand-in", [fallback])
+    agent = ClaudeCodeAgent(CLAUDE)
+    agent.allowance = Ledger(Allowance(tokens=1), [agent])
+    session = agent.new()
+    session.budget = Budget(output=output, then="fail")
+
+    try:
+        with pytest.raises(Unrecoverable, match="turn cut off"):
+            session("hello")
+        stood_in = agent.stand_in(fallback)
+        assert stood_in is not None
+        assert agent.spent().output == 0
+        assert session.spent().output == stood_in.spent().output == output
+        assert agent.allowance.reads().output == output
+    finally:
+        agent.stop()
+
+
+def test_a_failed_attempt_and_its_stand_in_share_one_turn_budget(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_SPENDING)
+    nous.then("claude/model-cheap", ["claude/model-dear"])
+    agent = ClaudeCodeAgent(dataclasses.replace(CLAUDE, model="model-cheap"))
+    session = agent.new()
+    session.budget = Budget(output=10, then="fail")
+
+    try:
+        with pytest.raises(Unrecoverable, match="10 output tokens"):
+            session("go")
+        assert agent.spent().output == 6
+        assert session.spent().output == 10
+    finally:
+        agent.stop()
 
 
 def test_a_hook_is_told_of_the_tool_a_stand_in_reached_for(places: Standins) -> None:
