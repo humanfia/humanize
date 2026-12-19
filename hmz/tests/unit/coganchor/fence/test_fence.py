@@ -821,14 +821,16 @@ def test_natives_are_the_kinds_the_settings_name(said: str, named: set[str]) -> 
 )
 def test_needs_names_what_the_chosen_backend_needs(
     monkeypatch: pytest.MonkeyPatch,
+    asked: list[list[str]],
     said: str,
     net: bool,
     wanted: tuple[str, ...],
     unwanted: tuple[str, ...],
 ) -> None:
     monkeypatch.setattr("sys.platform", "linux")
-    monkeypatch.setattr(binary, "found", lambda: Path("/opt/coganchor"))
     _settings(said)
+    # A controller from before it said what each backend lacks.
+    answering(monkeypatch, asked, b'{"fs":false,"net":false}')
 
     told = needs(net=net)
 
@@ -930,7 +932,7 @@ def test_what_this_machine_can_fence_is_what_coganchor_says(
 ) -> None:
     answering(monkeypatch, asked, said)
 
-    assert able(AUTO) == held
+    assert able(AUTO)[:2] == held
     assert enforceable(net=False) is held[0]
     assert enforceable(net=True) is held[1]
     assert asked == [["able", "--sandbox=auto"]]
@@ -955,14 +957,19 @@ def test_enforceable_asks_of_the_backend_the_settings_choose_and_landlocked_of_l
 def test_a_coganchor_that_cannot_say_is_a_machine_that_cannot_fence_until_it_can(
     monkeypatch: pytest.MonkeyPatch, asked: list[list[str]], said: bytes, status: int
 ) -> None:
+    monkeypatch.setattr("sys.platform", "linux")
     answering(monkeypatch, asked, said, status)
 
     with pytest.raises(OSError, match=r"fence\.able"):
         able()
     assert not enforceable(net=False)
+    # Said as the controller that did not answer, and why, not as anything a kernel lacks.
+    assert needs(net=False) == (
+        "a coganchor controller that answers (the controller did not answer fence.able)"
+    )
     answering(monkeypatch, asked, b'{"fs":true,"net":false}')
     assert enforceable(net=False)
-    assert len(asked) == 3
+    assert len(asked) == 4
 
 
 def test_what_a_fence_carves_out_is_held_where_coganchor_says_it_is(

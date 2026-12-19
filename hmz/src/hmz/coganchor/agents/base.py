@@ -1023,18 +1023,19 @@ class AgentBase(ABC):
           fence: The fence this agent would be held to.
 
         Returns:
-          The refusal, in words; "" where the CLI holds all of it, or a backend here holds the
-          rest.
+          The refusal, in words, ending with what that backend lacks here; "" where the CLI
+          holds all of it, or a backend here holds the rest.
         """
         from hmz.coganchor.fence import enforceable, needs
 
         rest = self.natively(fence)
-        if rest.open or enforceable(net=not rest.online):
+        net = not rest.online
+        if rest.open or enforceable(net=net):
             return ""
         return (
             f"{type(self).__name__} cannot be held to its permission on this machine: "
             "it does not enforce it natively, and fencing it from outside needs "
-            f"{needs(net=not rest.online)}"
+            f"{needs(net=net)}"
         )
 
     def _abroad(self, config: AgentConfig) -> None:
@@ -1101,20 +1102,26 @@ class AgentBase(ABC):
           fence: The fence this agent would be held to.
 
         Returns:
-          The refusal, in words; "" where this machine can wall it in, or the fence is open.
+          The refusal, in words: on Linux, ending with what Landlock lacks here, whatever
+          backend fences a turn here; elsewhere, that this machine has no Landlock. "" where
+          this machine can wall it in, or the fence is open.
         """
-        from hmz.coganchor.fence import landlocked
+        from hmz.coganchor.fence import LANDLOCK, landlocked, needs
 
-        if fence.open or landlocked(net=not fence.online):
+        net = not fence.online
+        if fence.open or landlocked(net=net):
             return ""
-        return (
+        refused = (
             f"{type(self).__name__} cannot be held to its permission: it is supervised on "
-            "this machine, which has no Landlock"
-            + (
-                " ABI 3 and seccomp"
-                if fence.online
-                else " ABI 4 and seccomp to cut the network"
+            "this machine"
+        )
+        if not sys.platform.startswith("linux"):
+            return f"{refused}, which has no Landlock" + (
+                " ABI 4 and seccomp to cut the network" if net else " ABI 3 and seccomp"
             )
+        return (
+            f"{refused}, where Landlock alone walls it in, and that needs "
+            f"{needs(net=net, sandbox=LANDLOCK)}"
         )
 
     def _reached(

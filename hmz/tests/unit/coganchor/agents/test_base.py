@@ -1765,32 +1765,49 @@ def test_a_fence_open_here_alone_is_held_on_the_target(
     assert not rooted.open
 
 
-def test_a_machine_that_cannot_fence_names_what_the_controller_says_is_missing(
+@pytest.mark.parametrize(
+    ("backend", "supervised", "asked"),
+    [
+        # Here, with the backend this machine's settings choose.
+        ("", False, "auto"),
+        # Supervised for work on another machine: walled in by Landlock alone, whatever the
+        # agent names.
+        ("bwrap", True, "landlock"),
+    ],
+)
+def test_a_refusal_ends_with_what_the_backend_holding_the_agent_lacks(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    supervised: bool,
+    asked: str,
 ) -> None:
-    from hmz.coganchor import controller, fence
+    """What the controller says that backend lacks, in the answer that refused the agent."""
+    from hmz.coganchor import fence
     from hmz.coganchor.agents.config import Unfenced
 
-    why = (
-        "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network "
-        "(this kernel has Landlock ABI 3, and cutting the network needs 4), or "
-        "bubblewrap (bwrap) with a private PID namespace and a fresh /proc "
-        "mount, plus a private network namespace (bwrap is not installed)"
-    )
-
-    def enforceable(*, net: bool) -> bool:
-        return False
-
-    def fence_able(**_asked: Any) -> dict[str, Any]:
-        return {"fs": True, "net": False, "missing": {"fs": None, "net": why}}
+    def able(sandbox: str = fence.AUTO) -> fence.Able:
+        return fence.Able(fs=True, net=False, net_missing=f"what {sandbox} lacks")
 
     monkeypatch.setattr("sys.platform", "linux")
-    monkeypatch.setattr(fence, "enforceable", enforceable)
-    monkeypatch.setattr(controller.shared(), "fence_able", fence_able)
-    offline = Fence(read=("/",), write=("/w",), online=False)
+    monkeypatch.setattr(fence, "able", able)
+    offline = Fence.of(
+        rules=[("/", READ), (".", WRITE)],
+        online=False,
+        workdir=tmp_path,
+        home=tmp_path / "h",
+    )
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path))
+    config = AgentConfig(
+        model="m",
+        effort="",
+        fence=offline,
+        machine=AnchoredConfig(anchor=anchor) if supervised else None,
+        fence_backend=backend,
+    )
 
-    with pytest.raises(Unfenced, match=re.escape(why)):
-        Scripted(AgentConfig(model="m", effort="", fence=offline))
+    with pytest.raises(Unfenced, match=f"needs what {asked} lacks$"):
+        Scripted(config)
 
 
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:
