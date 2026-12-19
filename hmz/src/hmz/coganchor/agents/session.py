@@ -1881,7 +1881,7 @@ class SessionBase(ABC):
                 # A nous that names no agent that could take this turn: a harness nobody
                 # installed, a setting it cannot be told. Failed as it would have failed.
                 skipped = step.nous
-                step = walk.next(answer.fault or "missing")
+                step = walk.next(answer.fault or "missing", skipped=True)
                 continue
             if last is not None:
                 went = (

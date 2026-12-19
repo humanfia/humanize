@@ -543,6 +543,116 @@ def test_a_balance_node_carries_on_to_another_member_and_keeps_it(
     assert places.said("opencode") == ["hello", "again"]
 
 
+def test_a_balance_node_skips_unbuildable_members_without_spending_spread(
+    places: Standins,
+) -> None:
+    # The heavier member names an unknown effort, so `stand_in` returns None and skips it
+    # before running. Under `spread=1`, the balance still tries the eligible sibling.
+    nous.put(
+        Nous(
+            "pool",
+            graph=Graph(
+                "p",
+                (
+                    Node(
+                        "p",
+                        balance="least-busy",
+                        among=(
+                            ("opencode/opencode/stand-in:zzz", 2),
+                            ("opencode/opencode/stand-in", 1),
+                        ),
+                        spread=1,
+                    ),
+                ),
+            ),
+        )
+    )
+    session = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="high", nous="pool")
+    ).new()
+
+    assert session("hello") == "from opencode: hello"
+    assert session("again") == "from opencode: again"
+    assert places.said("opencode") == ["hello", "again"]
+
+
+def test_a_balance_node_with_spread_one_stops_after_a_real_failed_attempt(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_CRASHING)
+    nous.put(
+        Nous(
+            "pool",
+            graph=Graph(
+                "p",
+                (
+                    Node(
+                        "p",
+                        balance="least-busy",
+                        among=(
+                            ("claude/claude-stand-in", 2),
+                            ("opencode/opencode/stand-in", 1),
+                        ),
+                        spread=1,
+                    ),
+                ),
+            ),
+        )
+    )
+    session = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="high", nous="pool")
+    ).new()
+
+    with pytest.raises(Failed) as failed:
+        session("hello")
+
+    assert failed.value.returncode == 3
+    assert len(places.calls("claude")) == 1
+    assert places.calls("opencode") == []
+
+
+def test_an_entirely_unbuildable_balance_follows_its_missing_edge(
+    places: Standins,
+) -> None:
+    places.install(
+        "claude",
+        """
+note()
+print("401 unauthorized", file=sys.stderr, flush=True)
+sys.exit(3)
+""",
+    )
+    nous.put(
+        Nous(
+            "pool",
+            graph=Graph(
+                "entry",
+                (
+                    Node("entry", use="claude/claude-stand-in", on=(("refused", "p"),)),
+                    Node(
+                        "p",
+                        balance="least-busy",
+                        among=(
+                            ("opencode/opencode/first:zzz", 2),
+                            ("opencode/opencode/second:zzz", 1),
+                        ),
+                        spread=1,
+                        on=(("missing", "fallback"),),
+                    ),
+                    Node("fallback", use="opencode/opencode/stand-in"),
+                ),
+            ),
+        )
+    )
+    session = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="high", nous="pool")
+    ).new()
+
+    assert session("hello") == "from opencode: hello"
+    assert len(places.calls("claude")) == 1
+    assert places.said("opencode") == ["hello"]
+
+
 OPENCODE_FORKING = r"""
 said = sys.stdin.read()
 note(said)
