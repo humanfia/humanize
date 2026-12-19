@@ -313,7 +313,10 @@ class Router:
         from hmz.reach import unix
         from hmz.rpc.pipe import SocketPipe
 
-        ingress.settimeout(_TICK)
+        try:
+            ingress.settimeout(_TICK)
+        except OSError:
+            return
         while not self._done.is_set():
             try:
                 one, _ = ingress.accept()
