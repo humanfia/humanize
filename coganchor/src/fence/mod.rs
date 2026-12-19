@@ -245,10 +245,10 @@ pub(crate) fn missing(
 }
 
 /// What a fence lacks on this machine ([`missing`]), from its own probes, each run only where
-/// its backend is tried.
+/// its backend is tried, and Landlock's as deciding needs them ([`landlock::deciding`]).
 #[cfg(target_os = "linux")]
 pub(crate) fn lacking(net: bool, asked: Sandbox) -> Option<String> {
-    missing(net, asked, &|| *landlock::probes(), &probed)
+    missing(net, asked, &landlock::deciding, &probed)
 }
 
 impl Backend {
@@ -503,7 +503,6 @@ mod tests {
     #[test]
     fn landlock_names_every_probe_it_lacks() {
         let lacking = landlock::Probes {
-            filter: false,
             notify: false,
             pidfd_getfd: false,
             ptrace_scope: Some(2),
@@ -511,13 +510,23 @@ mod tests {
         };
         let told = missing(true, Sandbox::Landlock, &|| lacking, &unprobed).unwrap();
         for want in [
-            "a seccomp filter cannot be installed here",
             "seccomp user notification is not available",
             "pidfd_getfd is not available",
             "ptrace_scope is 2, and a supervisor needs it below 2",
         ] {
             assert!(told.contains(want), "{told}");
         }
+        // Without the process filter no Landlock fence holds, and the filter is named alone:
+        // what the network needs besides is not asked there (`landlock::deciding`).
+        let unfiltered = landlock::Probes {
+            filter: false,
+            ..lacking
+        };
+        let told = missing(true, Sandbox::Landlock, &|| unfiltered, &unprobed).unwrap();
+        assert!(
+            told.ends_with("(a seccomp filter cannot be installed here)"),
+            "{told}"
+        );
         // Each alone refuses a fence that cuts the network, naming itself alone, and only the
         // filter refuses paths too: `landlock::able` decides by these same reasons.
         let fine = landlocking();

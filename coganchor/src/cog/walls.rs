@@ -88,7 +88,7 @@ impl Walls {
     /// fence was drawn path by path; what [`walled`] (a carve-out that cannot be held),
     /// [`Fence::ready`] and [`Proxy::start`] fail with.
     pub fn ready(fence: &Fence) -> io::Result<Walls> {
-        if let Some(needs) = landlock::lacks(landlock::probes(), !fence.online) {
+        if let Some(needs) = landlock::lacks(&landlock::deciding(), !fence.online) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("this machine cannot fence the agent: it needs {needs}"),

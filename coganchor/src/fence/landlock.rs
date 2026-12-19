@@ -169,7 +169,8 @@ pub(crate) fn probes() -> &'static Probes {
 /// machine lacks of it; None where it holds the fence. Paths need ABI 3 and the process filter;
 /// the network also needs ABI 4, user notification and a supervisor able to take a tracee's
 /// descriptor: `pidfd_getfd`, and a `ptrace_scope` below [`loopback::ADMIN_ONLY`] where Yama
-/// says one.
+/// says one. Without the process filter nothing more is named for the network: no Landlock
+/// fence holds without it, and [`deciding`] does not ask the probes those would come from.
 pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
     let need = if net { NET_ABI } else { FS_ABI };
     let mut wanting: Vec<String> = Vec::new();
@@ -189,7 +190,7 @@ pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
     if !probes.filter {
         wanting.push("a seccomp filter cannot be installed here".to_owned());
     }
-    if net {
+    if net && probes.filter {
         if !probes.notify {
             wanting.push("seccomp user notification is not available".to_owned());
         }
@@ -219,18 +220,32 @@ pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
     Some(format!("{needs} ({})", wanting.join("; ")))
 }
 
-/// What this machine can fence with Landlock: what it lacks nothing for ([`lacks`]), as it
-/// answered once ([`probes`]). Nothing where the process filter cannot be installed, which every
-/// Landlock fence needs: decided before the probes asked in a child, which a process that may
-/// not start one would not survive though it fences nothing, such as an anchor serving files.
-pub fn able() -> Able {
-    if !netfilter::filterable() {
-        return Able::default();
+/// Landlock's probes as deciding and refusing a fence need them: as answered once ([`probes`])
+/// where the process filter can be installed. Where it cannot, Landlock holds nothing whatever
+/// else answers, and [`lacks`] names the ABI and the filter alone, so the probes asked in a child
+/// are not asked, and their answers are given as no: a process that may not start a child
+/// decides and refuses rather than ends, such as an anchor saying hello, or asked to check a
+/// fence for a target. Only `fence.able`'s report asks them all.
+pub(crate) fn deciding() -> Probes {
+    if netfilter::filterable() {
+        return *probes();
     }
-    let probes = probes();
+    Probes {
+        abi: abi(),
+        filter: false,
+        notify: false,
+        pidfd_getfd: false,
+        ptrace_scope: None,
+    }
+}
+
+/// What this machine can fence with Landlock: what it lacks nothing for ([`lacks`]), as its
+/// probes answered once ([`deciding`]).
+pub fn able() -> Able {
+    let probes = deciding();
     Able {
-        fs: lacks(probes, false).is_none(),
-        net: lacks(probes, true).is_none(),
+        fs: lacks(&probes, false).is_none(),
+        net: lacks(&probes, true).is_none(),
     }
 }
 
