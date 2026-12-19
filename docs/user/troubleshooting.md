@@ -131,20 +131,24 @@ Each `codex` process runs in a temporary home of its own, and Codex records each
 ### What the refusal says is missing {#what-the-refusal-says-is-missing}
 
 A refusal that says what fencing the agent needs also names, in parentheses after each backend
-it tried, what that backend needs and why this machine lacks it.
+it tried, what that backend needs and why this machine lacks it. Where the agent's CLI runs on
+this machine and its work on another, Landlock alone fences the CLI here, whatever
+`sandbox.backend` says: the refusal names Landlock only, and only a fix that makes Landlock
+available helps, not bubblewrap. Humanize asks the kernel once in each of its processes, so a
+setting changed with `sysctl` applies once they restart.
 
 | The refusal says | Cause | Fix |
 | --- | --- | --- |
-| `this kernel has no Landlock` | The kernel was not booted with Landlock enabled (its `lsm=` list does not hold it), or predates Linux 5.13. | Boot the kernel with Landlock in `lsm=` (most distributions do), or use bubblewrap. See [The sandbox](sandbox.md). |
+| `this kernel has no Landlock` | Landlock is not available here, or could not be detected: the kernel was not booted with Landlock enabled (its `lsm=` list does not hold it), predates Linux 5.13, or a container's seccomp profile refuses the Landlock calls. | Boot the kernel with Landlock in `lsm=` (most distributions do), allow the Landlock calls in the container's seccomp profile, or use bubblewrap. See [The sandbox](sandbox.md). |
 | `this kernel has Landlock ABI 1, and paths need 3` (ABI 2 likewise) | The kernel is older than Linux 6.2, whose Landlock ABI 3 can keep a read-only file from being truncated. | Use Linux 6.2 or later, or use bubblewrap. See [The sandbox](sandbox.md). |
 | `this kernel has Landlock ABI 3, and cutting the network needs 4` | The kernel is older than Linux 6.7, whose Landlock ABI 4 governs TCP ports. | Use Linux 6.7 or later, or install `bwrap` where it can create a private network namespace. See [The sandbox](sandbox.md). |
 | `a seccomp filter cannot be installed here` | The kernel or a container's seccomp profile does not let a process install the seccomp filter every Landlock fence needs. | Allow `seccomp` in the container's profile, run the agent where the filter can be installed, or use bubblewrap. |
 | `seccomp user notification is not available` | The kernel predates seccomp user notification or does not offer the notification sizes this build needs, or a seccomp profile blocks the call. | Use Linux 5.0 or later, allow `seccomp` in the container's profile, or use bubblewrap. |
-| `pidfd_getfd is not available` | The kernel predates Linux 5.6, or a seccomp profile or process-tracing restriction refuses `pidfd_getfd`, which Landlock needs to answer a fenced program's listens. | Use Linux 5.6 or later and allow `pidfd_getfd` in the container's seccomp profile, or use bubblewrap; for a process-tracing restriction see `ptrace_scope` below. |
-| `ptrace_scope is 2, and a supervisor needs it below 2` (3 likewise) | Yama's `/proc/sys/kernel/yama/ptrace_scope` confines process tracing, and a Landlock fence that cuts the network needs a supervisor that can take a descriptor of the fenced tree. | Set `kernel.yama.ptrace_scope` to 1 (or 0) with `sysctl`, or use bubblewrap. See [The sandbox](sandbox.md). |
+| `pidfd_getfd is not available` | The kernel predates Linux 5.6, or a seccomp profile refuses `pidfd_open` or `pidfd_getfd`, which Landlock needs to answer a fenced program's listens. | Use Linux 5.6 or later and allow both calls in the container's seccomp profile, or use bubblewrap. |
+| `ptrace_scope is 2, and a supervisor needs it below 2` (3 likewise) | Yama's `/proc/sys/kernel/yama/ptrace_scope` confines process tracing, and a Landlock fence that cuts the network needs a supervisor that can take a descriptor of the fenced tree. | Use bubblewrap, or follow the machine administrator's policy. Lowering `kernel.yama.ptrace_scope` with `sysctl` loosens process tracing for the whole machine, and 3 cannot be lowered until the machine restarts. See [The sandbox](sandbox.md). |
 | `bwrap is not installed` | No `bwrap` that your user may run was found on `PATH` or at `/usr/bin/bwrap`, `/usr/local/bin/bwrap`, `/bin/bwrap`. | Install bubblewrap 0.5.0 or later as a system package. See the row above on where Humanize runs `bwrap`. |
 | `bwrap's startup probe failed` | `bwrap` is installed, but its probe, which creates a private PID namespace and mounts a fresh `/proc`, failed: the machine or a container may refuse unprivileged user namespaces or block the calls in its seccomp profile. | Allow unprivileged user namespaces and `bwrap` in the container's seccomp profile, or use Landlock. See [The sandbox](sandbox.md). |
-| `bwrap's startup probe with a private network namespace failed` | The same probe with `--unshare-net` failed: the machine does not let an unprivileged process create a network namespace. | Allow user and network namespaces, or use Landlock (kernel 6.7 or later to cut the network). See [The sandbox](sandbox.md). |
+| `bwrap's startup probe with a private network namespace failed` | The same probe with `--unshare-net` failed as a whole: the machine may not let an unprivileged process create a network namespace, or the probe may fail without one too, for a cause in the row above. | Allow user and network namespaces, or use Landlock (kernel 6.7 or later to cut the network). See [The sandbox](sandbox.md). |
 
 ## Fix an unresponsive remote runtime
 
