@@ -981,9 +981,9 @@ class SessionBase(ABC):
         """Notes what one request of this conversation cost, as its backend says.
 
         Told as the turn goes rather than once it is over: a turn is minutes long, and what a
-        flow steering by a rate needs is the rate while the turn is still running. Both meters
-        are told, so that an agent whose sessions a loop drops one a turn still has the run,
-        and so is the attempt it belongs to (:meth:`bills`).
+        flow steering by a rate needs is the rate while the turn is still running. The agent
+        keeps its own meter, so that a loop dropping its sessions one a turn still has the run.
+        The attempt it belongs to is told too (:meth:`bills`).
 
         Args:
           usage: What that request cost, by kind.
@@ -1002,7 +1002,7 @@ class SessionBase(ABC):
         self._metered(usage, turn=turn, checks=checks)
 
     def _metered(self, usage: Usage, *, turn: bool = True, checks: bool = True) -> None:
-        """Notes what crossed the wire on both meters, and reads the turn's budget against it.
+        """Notes what crossed the wire and reads the turn's budget against it.
 
         What :meth:`_spends` does besides charging the attempt; on its own, for what a backend
         settles up beyond what it reported, which the turn's end states to the attempt itself
@@ -1015,6 +1015,9 @@ class SessionBase(ABC):
         """
         self._meter.spend(usage, turn=turn)
         self._agent._meter.spend(usage, turn=turn)
+        if self._standing_for is not None:
+            # The turn is the owner's. The run's allowance already counts this agent.
+            self._standing_for._meter.spend(usage, turn=turn)
         if checks:
             # Read where it is written, which is why a budget is worth having at all: the
             # meter moves as each request to the model comes back, so a turn that has written
@@ -1143,6 +1146,18 @@ class SessionBase(ABC):
         if proc is not None:
             _ended(proc)
 
+    def _budget_spent(self) -> bool:
+        """Checks deferred spending without interrupting an attempt that already failed.
+
+        The turn's clock handles the time limit. A shared reader reports output
+        without checking it, so read the owner's meter before trying again.
+        """
+        owner = self._standing_for or self
+        budget = owner._capped
+        return budget is not None and bool(
+            budget.over(output=owner._meter.spent().output - owner._paid)
+        )
+
     def _checks(self, *, landed: bool = False, turn: int | None = None) -> None:
         """Sees whether the turn now running has spent what it was given, and acts if it has.
 
@@ -1164,6 +1179,10 @@ class SessionBase(ABC):
             reads and writes what that turn is held to; the thread reading the turn is the
             turn, and is not held, since a backend's own reader may be what a cut-off waits on.
         """
+        # A driver with a shared reader checks here on the turn's thread, separately
+        # from reporting what it spent. The clock already runs on the owner's session.
+        if turn is None and self._standing_for is not None:
+            self._standing_for._checks(landed=landed)
         with self._turn_guard if turn is not None else contextlib.nullcontext():
             budget = self._capped
             if (
@@ -1304,7 +1323,12 @@ class SessionBase(ABC):
 
     def _cutting(self) -> str:
         """Why the turn now running is to stop short, or "" while it is not."""
-        return self._over or self._cut
+        owner = self._standing_for
+        return (
+            self._over
+            or self._cut
+            or (owner._cutting() if owner is not None and owner._working else "")
+        )
 
     def _short(self, why: str, said: str) -> None:
         """Says a turn was cut off, and fails it where that is what its budget asked for.
@@ -1868,6 +1892,8 @@ class SessionBase(ABC):
         while step is not None:
             if self._agent._stopped:
                 raise Stopped(f"{self._agent.id} was stopped")
+            if last is not None and (self._cutting() or self._budget_spent()):
+                raise last
             if isinstance(step, nous.Wait):
                 self._narrates(step.about)
                 if self._sits(step.seconds) and self._cut and last is not None:
@@ -2064,7 +2090,7 @@ class SessionBase(ABC):
                 last = self._nothing_ran(gone)
                 answer = self._trouble(last, within=time.time() - started)
             except subprocess.CalledProcessError as failed:
-                if self._cutting():
+                if self._cutting() or self._budget_spent():
                     # A turn cut off is not a turn to take again, here or anywhere else:
                     # the budget would be spent again on the same words, and a watchdog
                     # that ended a wedged turn did not ask for another one.

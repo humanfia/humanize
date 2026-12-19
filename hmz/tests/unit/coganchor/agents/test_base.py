@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 import pytest
 from pydantic import BaseModel
 
+from hmz.coganchor import nous
 from hmz.coganchor.agents import AcpAgentConfig
 from hmz.coganchor.agents.allowance import Allowance, Ledger
 from hmz.coganchor.agents.base import (
@@ -74,6 +75,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
     from pathlib import Path
 
+    from hmz.coganchor.agents.metering import Charge
     from hmz.coganchor.controller import Turn
     from hmz.coganchor.launch import Launch
 
@@ -624,6 +626,154 @@ def test_a_budget_is_per_turn() -> None:
     session("one")
     session("two")
     assert [one for one in said if one.kind == "notice"] == []
+
+
+@pytest.fixture
+def moved(monkeypatch: pytest.MonkeyPatch) -> tuple[Scripted, Scripted]:
+    """An agent whose turns are all taken by a stand-in."""
+    agent, stand_in = Scripted(), Scripted(backend="other")
+
+    def elsewhere(_: str) -> Scripted:
+        return stand_in
+
+    monkeypatch.setattr(agent, "stand_in", elsewhere)
+    return agent, stand_in
+
+
+def test_a_stand_in_spends_one_turn_budget_across_a_refused_stop(
+    moved: tuple[Scripted, Scripted],
+) -> None:
+    agent, stand_in = moved
+    stand_in.script = _said(Event("result", "a", spent=Usage(output=3)))
+    agent.hooks.on(
+        Moment.STOP,
+        lambda occasion: Verdict(refused=not occasion.again, because="more"),
+    )
+    session = agent.new()
+    session.budget = Budget(output=5, then="fail")
+
+    with pytest.raises(Unrecoverable, match="5 output tokens"):
+        session("go")
+    assert session.spent().output == 6
+
+
+def test_a_stand_ins_reader_and_settlement_count_without_cutting_off_a_response(
+    moved: tuple[Scripted, Scripted],
+) -> None:
+    agent, stand_in = moved
+    said = heard(agent)
+
+    def script(there: Turns, prompt: str) -> Iterable[Event]:
+        there.reports(Usage(output=5), checks=False)
+        there.reports(Usage(output=2), turn=False)
+        assert not any(one.kind == "notice" for one in said)
+        yield Event("result", prompt)
+
+    stand_in.script = script
+    session = agent.new()
+    session.budget = Budget(output=5, then="fail")
+
+    with pytest.raises(Unrecoverable, match="5 output tokens"):
+        session("go")
+    assert session.spent().output == session.juice() == 7
+
+
+@pytest.mark.parametrize("checks", [True, False], ids=["settlement", "deferred"])
+@pytest.mark.parametrize("retry", [True, False], ids=["retry", "fallback"])
+def test_a_failed_stand_in_that_spent_the_budget_gets_no_more_attempts(
+    monkeypatch: pytest.MonkeyPatch, checks: bool, retry: bool
+) -> None:
+    attempts: list[AgentBase] = []
+    failure = Failed(1, ["codex"], stderr="failed after spending")
+
+    def opened(place: AgentBase) -> Charge:
+        attempts.append(place)
+        return lambda _models, _counting, _billing: None
+
+    def original(there: Turns, prompt: str) -> Iterable[Event]:
+        del there, prompt
+        raise Failed(1, ["claude"], fault="refused")
+
+    def first(there: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        there.reports(Usage(output=5), turn=False, checks=checks)
+        raise failure
+
+    agent = Scripted(backend="claude", script=original)
+    one = Scripted(backend="codex", script=first)
+    two = Scripted(backend="kimi")
+    places = {place.spec: place for place in (agent, one, two)}
+    monkeypatch.setattr(agent, "stand_in", places.get)
+    nous.then(agent.spec, [one.spec] if retry else [one.spec, two.spec])
+    if retry:
+        nous.retrying(one.spec, 1, "none", 0)
+    session = agent.new()
+    session.bills(opened)
+    session.budget = Budget(output=5)
+
+    with pytest.raises(Failed) as raised:
+        session("go")
+    assert raised.value is failure
+    assert attempts == [agent, one]
+    assert session.spent().output == one.spent().output == 5
+
+
+def test_a_failed_attempts_deferred_spending_prevents_retry_without_a_cut() -> None:
+    failure = Failed(1, ["codex"])
+
+    def fails(there: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        try:
+            raise failure
+        finally:
+            there.reports(Usage(output=6), turn=False, checks=False)
+
+    agent = Scripted(backend="codex", script=fails)
+    nous.retrying(agent.spec, 1, "none", 0)
+    session = agent.new()
+    session.budget = Budget(output=5, when="immediately")
+
+    with pytest.raises(Failed) as raised:
+        session("go")
+    assert raised.value is failure
+    assert session.told == ["go"]
+    assert session.spent().output == 6
+
+
+def test_a_stand_in_cut_off_mid_turn_keeps_its_words_and_conversation(
+    moved: tuple[Scripted, Scripted],
+) -> None:
+    agent, stand_in = moved
+
+    def script(there: Turns, prompt: str) -> Iterable[Event]:
+        del prompt
+        there.tells("s1")
+        yield Event("text", "so far")
+        there.reports(Usage(output=5))
+        if there.interrupted:
+            raise Failed(-15, ["other"])
+        pytest.fail("the stand-in began another request")
+
+    stand_in.script = script
+    session = agent.new()
+    session.budget = Budget(output=5)
+
+    assert session("go") == "so far"
+    assert session.id == "s1"
+    assert session.spent().output == 5
+
+
+def test_a_stand_in_starts_the_next_turn_with_a_fresh_budget(
+    moved: tuple[Scripted, Scripted],
+) -> None:
+    agent, stand_in = moved
+    stand_in.script = _said(Event("result", "a", spent=Usage(output=4)))
+    session = agent.new()
+    session.budget = Budget(output=5, then="fail")
+
+    assert session("one") == "a"
+    assert session("two") == "a"
+    assert session.spent().output == 8
 
 
 def test_interrupting_a_session_with_no_turn_running_does_nothing() -> None:
