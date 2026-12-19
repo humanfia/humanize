@@ -805,13 +805,21 @@ class Walk:
         self._memo = memo if memo is not None else {}
         self._clock = clock
         self._prices = prices
+        self._attempts = 0
+        self._last: Run | Wait | None = None
         self._picks: list[tuple[str, str]] = []
         self._rules = book() if rules is None else rules
         self._steps = self._nous(reads(root) or root, (), None)
         self._begun = False
 
-    def next(self, fault: str = "") -> Run | Wait | None:
+    def next(self, fault: str = "", *, skipped: bool = False) -> Run | Wait | None:
         """The next step, given the fault the last one failed with.
+
+        Args:
+          fault: The fault the last step failed with, or "" for none.
+          skipped: Whether the last `Run` step was skipped before taking a turn;
+            a skipped step spends no attempt of a balance node's `spread` and does
+            not cool the member.
 
         Returns:
           A turn to take, a wait to sit out, or None where the walk has nowhere left.
@@ -819,10 +827,16 @@ class Walk:
         try:
             if not self._begun:
                 self._begun = True
-                return next(self._steps)
-            return self._steps.send(fault)
+                step = next(self._steps)
+            else:
+                if isinstance(self._last, Run) and not skipped:
+                    self._attempts += 1
+                step = self._steps.send(fault)
         except StopIteration:
+            self._last = None
             return None
+        self._last = step
+        return step
 
     def picks(self) -> tuple[str, ...]:
         """The members the balance nodes walked into are now at, outermost first."""
@@ -838,22 +852,26 @@ class Walk:
         above: tuple[str, ...],
         deadline: float | None,
         before: str = "",
-    ) -> Generator[Run | Wait, str, str]:
-        """Walks one nous: its body under its envelope, then its `then`; answers its fault.
+    ) -> Generator[Run | Wait, str, tuple[str, bool]]:
+        """Walks one nous: its body under its envelope, then its `then`.
 
-        `before` is the fault of the failure before it, which is what a nous the deadline
-        leaves no time to begin fails with.
+        Answers `(fault, expired)`: the fault it failed with, and whether its terminal
+        outcome stopped at a deadline. `before` is the fault of the failure before it,
+        which is what a nous the deadline leaves no time to begin fails with.
         """
         if name in above or len(above) >= _DEEPEST:
-            return "missing"
+            return "missing", False
         own = ruled(self._rules, name)
         if "/" not in name and own.graph is None:
-            return "missing"  # a virtual nous nobody wrote down, or one taken away
+            return (
+                "missing",
+                False,
+            )  # a virtual nous nobody wrote down, or one taken away
         inside = (*above, name)
-        fault = before
+        fault, expired = before, False
         if own.graph is None:
             if deadline is not None and self._clock() >= deadline:
-                return fault
+                return fault, True
             fault = yield Run(name, own, deadline)
         else:
             since, attempt = self._clock(), 0
@@ -876,34 +894,42 @@ class Walk:
                     )
                 ends = since + own.timeout if own.timeout else None
                 inner = ends if deadline is None else min(deadline, ends or deadline)
-                fault = yield from self._graph(own.graph, inside, inner, fault)
+                fault, expired = yield from self._graph(own.graph, inside, inner, fault)
         if own.then is not None:
-            fault = yield from self._graph(own.then, inside, deadline, fault)
-        return fault
+            fault, expired = yield from self._graph(own.then, inside, deadline, fault)
+        return fault, expired
 
     def _graph(
         self, graph: Graph, above: tuple[str, ...], deadline: float | None, before: str
-    ) -> Generator[Run | Wait, str, str]:
-        """Walks one graph from its start; answers the fault it failed with."""
-        fault, at, been = before, graph.node(graph.start), 0
+    ) -> Generator[Run | Wait, str, tuple[str, bool]]:
+        """Walks one graph from its start; answers its fault and whether a deadline stopped it."""
+        fault, expired, at, been = before, False, graph.node(graph.start), 0
         while at is not None and been <= len(graph.nodes):
             been += 1
             if at.use:
-                fault = yield from self._nous(at.use, above, deadline, fault)
+                fault, expired = yield from self._nous(at.use, above, deadline, fault)
             else:
-                fault = yield from self._balance(at, above, deadline, fault)
+                fault, expired = yield from self._balance(at, above, deadline, fault)
             at = graph.node(at.after(fault))
-        return fault
+        return fault, expired
 
     def _balance(
         self, node: Node, above: tuple[str, ...], deadline: float | None, before: str
-    ) -> Generator[Run | Wait, str, str]:
+    ) -> Generator[Run | Wait, str, tuple[str, bool]]:
         """Tries the members of a balance node, picked by its strategy, until one answers."""
         key = ">".join((*above, node.id))
         left: list[tuple[str, int]] = list(node.among)
         fault = before
-        for _ in range(node.spread or len(left)):
-            if not left or (deadline is not None and self._clock() >= deadline):
+        if not left:
+            if deadline is not None and self._clock() >= deadline:
+                return fault, True
+            return "missing", False
+        limit = node.spread or len(left)
+        tried = 0
+        expired = False
+        while left and tried < limit:
+            if deadline is not None and self._clock() >= deadline:
+                expired = True
                 break  # no member is begun past the deadline, so none is picked or cooled
             members = _members(left, self._prices)
             # Cooling members only once no other is left: a rate limit a minute ago is the
@@ -916,15 +942,28 @@ class Walk:
                 else _pick(node.balance, key, warm)
             )
             left = [one for one in left if one[0] != pick]
+            attempts = self._attempts
             self._picks.append((key, pick))
             try:
-                fault = yield from self._nous(pick, above, deadline, fault)
+                got, hit = yield from self._nous(pick, above, deadline, fault)
             finally:
                 self._picks.pop()
+            if self._attempts == attempts:
+                if hit:
+                    expired = True
+                    if not tried:
+                        fault = got
+                continue
+            fault = got
+            tried += 1
             if fault in ("throttled", "spent"):
                 with _SEEN.lock:
                     _SEEN.cooling[pick] = time.monotonic() + _LATELY
-        return fault
+        if tried:
+            return fault, False
+        if expired:
+            return fault, True
+        return "missing", False
 
 
 def walk(

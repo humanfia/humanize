@@ -27,7 +27,7 @@ from hmz.model.nous import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 def test_every_fault_has_exactly_one_answer() -> None:
@@ -414,29 +414,70 @@ def test_jitter_waits_anywhere_up_to_the_exponential(
 
 
 class _Clock:
-    def __init__(self) -> None:
-        self.now = 0.0
+    def __init__(self, ticks: Sequence[float] = ()) -> None:
+        self.now = ticks[-1] if ticks else 0.0
+        self._ticks = iter(ticks)
 
     def __call__(self) -> float:
-        return self.now
+        return next(self._ticks, self.now)
+
+
+def _rules(*written: Nous) -> dict[str, Nous]:
+    """A reading of the nous book as a hand might write one, by name."""
+    return {one.name: one for one in written}
+
+
+def _pool(
+    name: str,
+    members: Sequence[str],
+    *,
+    spread: int = 0,
+    balance: str = "cost",
+    on: tuple[tuple[str, str], ...] = (),
+    extra: tuple[Node, ...] = (),
+) -> Nous:
+    node = Node(
+        "p",
+        balance=balance,
+        among=tuple((one, 1) for one in members),
+        spread=spread,
+        on=on,
+    )
+    return Nous(name, graph=Graph("p", (node, *extra)))
+
+
+_UNPRICED = prices.Listing({})
 
 
 def _walked(
-    root: str, faults: dict[str, str], *, memo: dict[str, str] | None = None
+    root: str,
+    faults: dict[str, str],
+    *,
+    memo: dict[str, str] | None = None,
+    rules: Mapping[str, Nous] | None = None,
+    skips: set[str] | dict[str, str] | None = None,
+    clock: Callable[[], float] | None = None,
+    listing: prices.Listing | None = None,
 ) -> list[str]:
     """Every step a walk takes, each concrete nous failing with the fault given for it."""
-    clock = _Clock()
-    walk = nous.Walk(root, memo=memo, clock=clock)
+    tick = _Clock() if clock is None else clock
+    priced = _UNPRICED if listing is None and rules is not None else listing
+    walk = nous.Walk(root, memo=memo, clock=tick, rules=rules, prices=priced)
     steps: list[str] = []
     step = walk.next()
     while step is not None:
         if isinstance(step, Wait):
-            clock.now += step.seconds
+            if isinstance(tick, _Clock):
+                tick.now += step.seconds
             steps.append(f"wait {step.seconds:.0f}")
             step = walk.next()
             continue
         assert isinstance(step, Run)
         steps.append(step.nous)
+        if skips is not None and step.nous in skips:
+            fault = "missing" if isinstance(skips, set) else skips[step.nous]
+            step = walk.next(fault, skipped=True)
+            continue
         if step.nous not in faults:
             walk.landed()
             break
@@ -491,6 +532,474 @@ def test_a_balance_node_tries_spread_members_and_keeps_what_answered() -> None:
     assert memo == {"pool>p": landed[0]}
     for _ in range(3):
         assert _walked("pool", {}, memo=memo) == landed
+
+
+def test_a_skipped_balance_member_spends_no_spread_and_is_not_cooled() -> None:
+    skip, good = "kimi/skip-spread-a", "opencode/skip-spread-b"
+    rules = _rules(_pool("pool", (skip, good), spread=1))
+    # Skipping `skip` -- even when carrying a retryable/cooling fault -- spends 0 spread,
+    # tries `good`, and leaves `skip` uncooled.
+    assert _walked("pool", {}, rules=rules, skips={skip: "throttled"}) == [skip, good]
+    assert _walked("pool", {}, rules=rules) == [skip]
+
+
+def test_attempted_balance_failures_spend_spread_and_cool_members() -> None:
+    skip1, fail1 = "kimi/spread-count-skip1", "opencode/spread-count-fail1"
+    skip2, fail2 = "grok/spread-count-skip2", "claude/spread-count-fail2"
+    unreached = "codex/spread-count-unreached"
+    rules = _rules(
+        _pool("pool", (skip1, fail1, skip2, fail2, unreached), spread=2),
+        _pool("cool-check", (fail1, skip1)),
+    )
+    assert _walked(
+        "pool",
+        {fail1: "throttled", fail2: "dropped"},
+        rules=rules,
+        skips={skip1, skip2},
+    ) == [skip1, fail1, skip2, fail2]
+    # `fail1` was cooled by its real throttled failure, while `skip1` stayed warm.
+    assert _walked("cool-check", {}, rules=rules) == [skip1]
+
+    # A skipped trailing candidate does not overwrite the real fault of an attempted member.
+    real_fail, trail_skip = "kimi/spread-keep-fault-a", "opencode/spread-keep-fault-b"
+    on_throttled, on_missing = "grok/spread-keep-fault-t", "claude/spread-keep-fault-m"
+    preserved = _rules(
+        _pool(
+            "fault-preserved",
+            (real_fail, trail_skip),
+            spread=2,
+            on=(("throttled", "t"), ("missing", "m")),
+            extra=(Node("t", use=on_throttled), Node("m", use=on_missing)),
+        )
+    )
+    assert _walked(
+        "fault-preserved",
+        {real_fail: "throttled"},
+        rules=preserved,
+        skips={trail_skip: "missing"},
+    ) == [real_fail, trail_skip, on_throttled]
+
+
+@pytest.mark.parametrize(
+    (
+        "inner_name",
+        "inner_members",
+        "second",
+        "inner_spread",
+        "outer_spread",
+        "faults",
+        "skips",
+        "first_walk",
+        "next_walk",
+    ),
+    [
+        # `inner-two` runs two nodes but spends only one unit of `outer`'s spread.
+        (
+            "inner-two",
+            ("kimi/ns-a", "opencode/ns-b"),
+            "grok/ns-c",
+            2,
+            2,
+            {
+                "kimi/ns-a": "dropped",
+                "opencode/ns-b": "dropped",
+                "grok/ns-c": "dropped",
+            },
+            {},
+            ["kimi/ns-a", "opencode/ns-b", "grok/ns-c"],
+            None,
+        ),
+        # An all-skipped inner subtree spends 0 outer spread and stays uncooled.
+        (
+            "inner-skip",
+            ("kimi/ns-skip-a", "opencode/ns-skip-b"),
+            "grok/ns-skip-c",
+            1,
+            1,
+            {},
+            {"kimi/ns-skip-a": "throttled", "opencode/ns-skip-b": "throttled"},
+            ["kimi/ns-skip-a", "opencode/ns-skip-b", "grok/ns-skip-c"],
+            ["kimi/ns-skip-a"],
+        ),
+        # An inner subtree with one skip and one throttled failure spends 1 spread and cools.
+        (
+            "inner-mix",
+            ("kimi/ns-mix-a", "opencode/ns-mix-b"),
+            "grok/ns-mix-c",
+            1,
+            1,
+            {"opencode/ns-mix-b": "throttled"},
+            {"kimi/ns-mix-a": "missing"},
+            ["kimi/ns-mix-a", "opencode/ns-mix-b"],
+            ["grok/ns-mix-c"],
+        ),
+    ],
+)
+def test_a_nested_balance_member_counts_at_most_once_toward_outer_spread(
+    inner_name: str,
+    inner_members: tuple[str, str],
+    second: str,
+    inner_spread: int,
+    outer_spread: int,
+    faults: dict[str, str],
+    skips: dict[str, str],
+    first_walk: list[str],
+    next_walk: list[str] | None,
+) -> None:
+    rules = _rules(
+        _pool(inner_name, inner_members, spread=inner_spread),
+        _pool("outer", (inner_name, second, "claude/ns-third"), spread=outer_spread),
+    )
+    assert _walked("outer", faults, rules=rules, skips=skips) == first_walk
+    if next_walk is not None:
+        assert _walked("outer", {}, rules=rules) == next_walk
+
+
+def test_advancing_past_wait_does_not_spend_balance_spread() -> None:
+    skip, good = "kimi/wait-skip-a", "opencode/wait-skip-b"
+    rules = _rules(
+        Nous(
+            "retrying-skip",
+            tries=1,
+            policy="constant",
+            graph=Graph("n", (Node("n", use=skip),)),
+        ),
+        _pool("pool-wait-skip", ("retrying-skip", good), spread=1),
+    )
+    clock = _Clock()
+    walk = nous.Walk("pool-wait-skip", clock=clock, rules=rules, prices=_UNPRICED)
+    step = walk.next()
+    assert isinstance(step, Run)
+    assert step.nous == skip
+    waiting = walk.next("throttled", skipped=True)
+    assert isinstance(waiting, Wait)
+    clock.now += waiting.seconds
+    # Advancing past Wait is not a new member attempt and must neither spend spread nor cool.
+    retry = walk.next("throttled")
+    assert isinstance(retry, Run)
+    assert retry.nous == skip
+    nxt = walk.next("throttled", skipped=True)
+    assert isinstance(nxt, Run)
+    assert nxt.nous == good
+    # `retrying-skip` stayed warm because it never attempted a real Run.
+    assert _walked("pool-wait-skip", {}, rules=rules) == [skip]
+
+    # Real retries separated by Wait still consume at most one unit of spread.
+    flaky, second, third = (
+        "kimi/wait-real-a",
+        "opencode/wait-real-b",
+        "grok/wait-real-c",
+    )
+    real_rules = _rules(
+        Nous(
+            "retrying-real",
+            tries=1,
+            policy="constant",
+            graph=Graph("n", (Node("n", use=flaky),)),
+        ),
+        _pool("pool-wait-real", ("retrying-real", second, third), spread=2),
+    )
+    assert _walked(
+        "pool-wait-real", {flaky: "dropped", second: "dropped"}, rules=real_rules
+    ) == [flaky, "wait 1", flaky, second]
+
+
+def test_an_entirely_skipped_balance_ends_as_missing() -> None:
+    s1, s2, fallback = (
+        "kimi/all-skip-1",
+        "opencode/all-skip-2",
+        "grok/all-skip-fallback",
+    )
+    # Even if skipped with the default empty fault, exhausting all candidates ends as `missing`.
+    direct = _rules(
+        _pool(
+            "all-skipped",
+            (s1, s2),
+            spread=1,
+            on=(("missing", "fb"),),
+            extra=(Node("fb", use=fallback),),
+        )
+    )
+    assert _walked("all-skipped", {}, rules=direct, skips={s1: "", s2: ""}) == [
+        s1,
+        s2,
+        fallback,
+    ]
+
+    # Even when entered after another fault, an entirely skipped balance ends as `missing`.
+    first, wrong = "claude/all-skip-before", "codex/all-skip-wrong"
+    after = _rules(
+        Nous(
+            "after-fault",
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use=first, on=(("throttled", "p"),)),
+                    Node(
+                        "p",
+                        balance="cost",
+                        among=((s1, 1), (s2, 1)),
+                        spread=1,
+                        on=(("missing", "fb"), ("throttled", "bad")),
+                    ),
+                    Node("fb", use=fallback),
+                    Node("bad", use=wrong),
+                ),
+            ),
+        )
+    )
+    assert _walked(
+        "after-fault",
+        {first: "throttled"},
+        rules=after,
+        skips={s1: "throttled", s2: "throttled"},
+    ) == [first, s1, s2, fallback]
+
+
+def test_unlimited_spread_and_sticky_picks_with_skips() -> None:
+    s1, f1 = "kimi/unlim-skip1", "opencode/unlim-fail1"
+    s2, good = "grok/unlim-skip2", "claude/unlim-good"
+    rules = _rules(
+        _pool("unlimited", (s1, f1, s2, good), spread=0),
+        _pool("sticky-skip", (s1, good), spread=1),
+    )
+    memo: dict[str, str] = {}
+    assert _walked(
+        "unlimited", {f1: "dropped"}, memo=memo, rules=rules, skips={s1, s2}
+    ) == [s1, f1, s2, good]
+    assert memo == {"unlimited>p": good}
+    assert _walked("unlimited", {}, memo=memo, rules=rules, skips={s1, s2}) == [good]
+
+    # When a sticky remembered pick becomes skipped under spread=1, the balance moves on and
+    # updates the sticky pick once the sibling answers.
+    sticky_memo = {"sticky-skip>p": s1}
+    assert _walked("sticky-skip", {}, memo=sticky_memo, rules=rules, skips={s1}) == [
+        s1,
+        good,
+    ]
+    assert sticky_memo == {"sticky-skip>p": good}
+    assert _walked("sticky-skip", {}, memo=sticky_memo, rules=rules) == [good]
+
+
+@pytest.mark.parametrize(
+    ("members", "skips", "ticks", "expected"),
+    [
+        # 1-member pool: deadline expires between _balance and _nous checks.
+        (
+            ("claude/dl-b",),
+            {},
+            (0.0, 0.0, 0.0, 9.9, 10.0),
+            ["claude/dl-a", "codex/dl-t"],
+        ),
+        # 2-member pool: same deadline expiry during selection preserves fault too.
+        (
+            ("claude/dl-b", "claude/dl-c"),
+            {},
+            (0.0, 0.0, 0.0, 9.9, 10.0),
+            ["claude/dl-a", "codex/dl-t"],
+        ),
+        # Multi-member pool: 1st skipped, deadline expires before picking 2nd.
+        (
+            ("kimi/dl-skip", "claude/dl-b"),
+            {"kimi/dl-skip": "throttled"},
+            (0.0, 0.0, 0.0, 5.0, 5.0, 10.0),
+            ["claude/dl-a", "kimi/dl-skip", "codex/dl-t"],
+        ),
+        # Multi-member pool: 1st skipped, deadline expires during selection of 2nd.
+        (
+            ("kimi/dl-skip", "claude/dl-b"),
+            {"kimi/dl-skip": "throttled"},
+            (0.0, 0.0, 0.0, 5.0, 5.0, 9.9, 10.0),
+            ["claude/dl-a", "kimi/dl-skip", "codex/dl-t"],
+        ),
+        # All members skipped with time left: genuinely missing.
+        (
+            ("kimi/dl-s1", "opencode/dl-s2"),
+            {"kimi/dl-s1": "throttled", "opencode/dl-s2": "throttled"},
+            (0.0, 0.0, 0.0, 5.0),
+            ["claude/dl-a", "kimi/dl-s1", "opencode/dl-s2", "grok/dl-m"],
+        ),
+        # Empty pool with time left vs deadline already expired.
+        ((), {}, (0.0, 0.0, 0.0, 5.0), ["claude/dl-a", "grok/dl-m"]),
+        ((), {}, (0.0, 0.0, 0.0, 10.0), ["claude/dl-a", "codex/dl-t"]),
+    ],
+)
+def test_a_balance_deadline_expiry_preserves_the_preceding_fault(
+    members: tuple[str, ...],
+    skips: dict[str, str],
+    ticks: tuple[float, ...],
+    expected: list[str],
+) -> None:
+    rules = _rules(
+        Nous(
+            "outer",
+            graph=Graph(
+                "x",
+                (
+                    Node("x", use="v", on=(("throttled", "t"), ("missing", "m"))),
+                    Node("t", use="codex/dl-t"),
+                    Node("m", use="grok/dl-m"),
+                ),
+            ),
+        ),
+        Nous(
+            "v",
+            timeout=10.0,
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use="claude/dl-a", on=(("throttled", "p"),)),
+                    Node(
+                        "p",
+                        balance="cost",
+                        among=tuple((one, 1) for one in members),
+                        spread=1,
+                    ),
+                ),
+            ),
+        ),
+    )
+    assert (
+        _walked(
+            "outer",
+            {"claude/dl-a": "throttled"},
+            rules=rules,
+            skips=skips,
+            clock=_Clock(ticks),
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("then", "skips", "expected"),
+    [
+        # Inner timeout alone stops at the deadline and preserves the preceding fault.
+        (None, {}, ["claude/dl-a", "codex/dl-t"]),
+        # Inner timeout followed by an all-skipped `then` balance finishes as `missing`.
+        (
+            Graph("q", (Node("q", balance="cost", among=(("kimi/dl-then-skip", 1),)),)),
+            {"kimi/dl-then-skip": "throttled"},
+            ["claude/dl-a", "kimi/dl-then-skip", "grok/dl-m"],
+        ),
+        # Inner timeout followed by a missing `then` finishes as `missing`, matching `reachable`.
+        (
+            Graph("q", (Node("q", use="ghost"),)),
+            {},
+            ["claude/dl-a", "grok/dl-m"],
+        ),
+    ],
+)
+def test_a_virtual_balance_member_timeout_respects_its_terminal_outcome(
+    then: Graph | None,
+    skips: dict[str, str],
+    expected: list[str],
+) -> None:
+    rules = _rules(
+        Nous(
+            "outer",
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use="claude/dl-a", on=(("throttled", "p"),)),
+                    Node(
+                        "p",
+                        balance="cost",
+                        among=(("dl-inner", 1),),
+                        on=(("throttled", "t"), ("missing", "m")),
+                    ),
+                    Node("t", use="codex/dl-t"),
+                    Node("m", use="grok/dl-m"),
+                ),
+            ),
+        ),
+        Nous(
+            "dl-inner",
+            timeout=5.0,
+            graph=Graph("i", (Node("i", use="claude/dl-b"),)),
+            then=then,
+        ),
+    )
+    walked = _walked(
+        "outer",
+        {"claude/dl-a": "throttled"},
+        rules=rules,
+        skips=skips,
+        clock=_Clock((0.0, 0.0, 5.0)),
+    )
+    assert walked == expected
+    assert set(walked) <= set(nous.reachable("outer", rules))
+
+
+@pytest.mark.parametrize(
+    ("first", "skips", "ticks", "expected"),
+    [
+        # Inner all-skipped balance establishes `missing` before a later deadline expiry.
+        (
+            "kimi/dl-before-late",
+            {"kimi/dl-before-late": "throttled"},
+            (0.0, 0.0, 0.0, 0.0, 5.0),
+            ["claude/dl-a", "kimi/dl-before-late", "grok/dl-m"],
+        ),
+        # Inner missing balance establishes `missing` before a later deadline expiry.
+        (
+            "ghost",
+            {},
+            (0.0, 0.0, 0.0, 5.0),
+            ["claude/dl-a", "grok/dl-m"],
+        ),
+    ],
+)
+def test_a_nested_missing_outcome_before_timeout_is_preserved_by_outer_balance(
+    first: str,
+    skips: dict[str, str],
+    ticks: tuple[float, ...],
+    expected: list[str],
+) -> None:
+    rules = _rules(
+        Nous(
+            "outer",
+            graph=Graph(
+                "a",
+                (
+                    Node("a", use="claude/dl-a", on=(("throttled", "p"),)),
+                    Node(
+                        "p",
+                        balance="cost",
+                        among=(("dl-inner-late", 1),),
+                        on=(("throttled", "t"), ("missing", "m")),
+                    ),
+                    Node("t", use="codex/dl-t"),
+                    Node("m", use="grok/dl-m"),
+                ),
+            ),
+        ),
+        Nous(
+            "dl-inner-late",
+            timeout=5.0,
+            graph=Graph(
+                "q",
+                (
+                    Node(
+                        "q",
+                        balance="cost",
+                        among=((first, 1),),
+                        on=(("missing", "late"),),
+                    ),
+                    Node("late", use="claude/dl-late"),
+                ),
+            ),
+        ),
+    )
+    walked = _walked(
+        "outer",
+        {"claude/dl-a": "throttled"},
+        rules=rules,
+        skips=skips,
+        clock=_Clock(ticks),
+    )
+    assert walked == expected
+    assert set(walked) <= set(nous.reachable("outer", rules))
 
 
 def test_a_virtual_nous_is_walked_again_as_its_envelope_says() -> None:
@@ -673,11 +1182,6 @@ def test_a_member_that_was_rate_limited_through_and_through_is_picked_last() -> 
 def test_a_strategy_of_ones_own_cannot_take_a_built_in_name() -> None:
     with pytest.raises(ValueError, match="cannot name"):
         nous.strategy("shuffle", "", _last)
-
-
-def _rules(*written: Nous) -> dict[str, Nous]:
-    """A reading of the nous book as a hand might write one, by name."""
-    return {one.name: one for one in written}
 
 
 def test_reachable_names_every_route_in_the_order_a_walk_comes_to_it() -> None:
