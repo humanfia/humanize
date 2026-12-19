@@ -57,9 +57,9 @@ def fences_hold(monkeypatch: pytest.MonkeyPatch) -> None:
     machine that cannot fence says so itself.
     """
 
-    def able(sandbox: str = "auto") -> tuple[bool, bool]:
+    def able(sandbox: str = "auto") -> fence.Able:
         del sandbox
-        return True, True
+        return fence.Able(fs=True, net=True)
 
     monkeypatch.setattr(fence, "able", able)
 

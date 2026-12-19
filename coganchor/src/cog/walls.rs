@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::fence::landlock::{Devpts, Ruleset};
+use crate::fence::landlock::{self, Devpts, Ruleset};
 use crate::fence::proxy::Proxy;
 use crate::fence::wrap::{Expansion, walled};
 use crate::fence::{Fence, Outside, Terminals};
@@ -88,19 +88,10 @@ impl Walls {
     /// fence was drawn path by path; what [`walled`] (a carve-out that cannot be held),
     /// [`Fence::ready`] and [`Proxy::start`] fail with.
     pub fn ready(fence: &Fence) -> io::Result<Walls> {
-        let able = crate::fence::landlock::able();
-        let landlocked = if fence.online { able.fs } else { able.net };
-        if !landlocked {
+        if let Some(needs) = landlock::lacks(&landlock::deciding(), !fence.online) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                format!(
-                    "this machine cannot fence the agent: it needs Landlock {}",
-                    if fence.online {
-                        "ABI 3 and seccomp"
-                    } else {
-                        "ABI 4 and seccomp"
-                    }
-                ),
+                format!("this machine cannot fence the agent: it needs {needs}"),
             ));
         }
         let fence = fence.landlocked()?;

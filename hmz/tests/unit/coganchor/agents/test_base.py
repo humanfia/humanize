@@ -1765,6 +1765,51 @@ def test_a_fence_open_here_alone_is_held_on_the_target(
     assert not rooted.open
 
 
+@pytest.mark.parametrize(
+    ("backend", "supervised", "asked"),
+    [
+        # Here, with the backend this machine's settings choose.
+        ("", False, "auto"),
+        # Supervised for work on another machine: walled in by Landlock alone, whatever the
+        # agent names.
+        ("bwrap", True, "landlock"),
+    ],
+)
+def test_a_refusal_ends_with_what_the_backend_holding_the_agent_lacks(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    supervised: bool,
+    asked: str,
+) -> None:
+    """What the controller says that backend lacks, in the answer that refused the agent."""
+    from hmz.coganchor import fence
+    from hmz.coganchor.agents.config import Unfenced
+
+    def able(sandbox: str = fence.AUTO) -> fence.Able:
+        return fence.Able(fs=True, net=False, net_missing=f"what {sandbox} lacks")
+
+    monkeypatch.setattr("sys.platform", "linux")
+    monkeypatch.setattr(fence, "able", able)
+    offline = Fence.of(
+        rules=[("/", READ), (".", WRITE)],
+        online=False,
+        workdir=tmp_path,
+        home=tmp_path / "h",
+    )
+    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path))
+    config = AgentConfig(
+        model="m",
+        effort="",
+        fence=offline,
+        machine=AnchoredConfig(anchor=anchor) if supervised else None,
+        fence_backend=backend,
+    )
+
+    with pytest.raises(Unfenced, match=f"needs what {asked} lacks$"):
+        Scripted(config)
+
+
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     agent = Scripted()
     was = agent.config

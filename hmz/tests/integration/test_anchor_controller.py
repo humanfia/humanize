@@ -20,9 +20,13 @@ import stat
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from jsonschema import Draft7Validator
+from referencing import Registry
+from referencing.jsonschema import DRAFT7
 
 import hmz.places
 from hmz.coganchor import binary, controller
@@ -42,13 +46,15 @@ from tests.integration.doubles_anchor import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: The directory a client names, which the anchor answers from a real one.
 VIRTUAL = "/project"
 
 #: How long anything here may take before it is a hang.
 PATIENCE = 60
+
+#: The controller's methods, as prot states them.
+DOCUMENT = Path(__file__).resolve().parents[3] / "prot" / "coganchor" / "openrpc.json"
 
 #: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored
 #: session needs a Linux harness machine; elsewhere a cog drives the target's own program.
@@ -132,6 +138,62 @@ def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     assert control.greeted["protocol"] == controller.PROTOCOL
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "supervised"),
+    [("auto", False), ("landlock", False), ("bwrap", False), ("bwrap", True)],
+)
+def test_what_this_machine_can_fence_is_answered_as_the_protocol_states(
+    control: Controlled, sandbox: str, supervised: bool
+) -> None:
+    """`fence.able` on this machine, held to the result its document states.
+
+    On Linux, also what that result promises of itself: each backend's probes only where
+    `sandbox` tries it -- Landlock's unless bubblewrap is pinned, bubblewrap's where pinned and,
+    under `auto`, for each fence Landlock cannot hold, never for a supervised agent's wall -- and
+    a cause in `missing` exactly where a capability is not there. On a Mac, none of those.
+    """
+    document = json.loads(DOCUMENT.read_text("utf-8"))
+    at = next(
+        i for i, one in enumerate(document["methods"]) if one["name"] == "fence.able"
+    )
+    registry: Registry[Any] = Registry[Any]().with_resource(
+        "urn:hmz:coganchor", DRAFT7.create_resource(document)
+    )
+    schema: Any = Draft7Validator(
+        {"$ref": f"urn:hmz:coganchor#/methods/{at}/result/schema"}, registry=registry
+    )
+
+    said = control.call("fence.able", sandbox=sandbox, supervised=supervised)
+
+    assert [one.message for one in schema.iter_errors(said)] == [], said
+    landlock = ("landlock", "seccomp", "loopback")
+    if sys.platform != "linux":
+        assert not [
+            one for one in (*landlock, "bubblewrap", "missing") if one in said
+        ], said
+        return
+    landlocked = sandbox != "bwrap" or supervised
+    reported = [one for one in landlock if one in said]
+    assert reported == (list(landlock) if landlocked else []), said
+    for capability in ("fs", "net"):
+        why = said["missing"][capability]
+        assert (why is None) is said[capability], said
+        assert why is None or why.strip(), said
+    tried: list[str]
+    if supervised or sandbox == "landlock":
+        tried = []
+    elif sandbox == "bwrap":
+        tried = ["fs", "net"]
+    else:
+        alone = control.call("fence.able", sandbox="landlock", supervised=False)
+        tried = [one for one in ("fs", "net") if not alone[one]]
+    # Where bubblewrap is tried for a capability, its probe is what decides it.
+    if tried:
+        assert said["bubblewrap"] == {one: said[one] for one in tried}, said
+    else:
+        assert "bubblewrap" not in said, said
 
 
 # --- programs on this machine ---------------------------------------------------------------

@@ -56,7 +56,7 @@ import sys
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Self, cast
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Self, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -78,6 +78,7 @@ __all__ = [
     "SYSTEM",
     "TEMPORARY",
     "WRITE",
+    "Able",
     "Fence",
     "Holder",
     "able",
@@ -1269,10 +1270,10 @@ def enforceable(*, net: bool) -> bool:
       for this machine, or it could not say.
     """
     try:
-        fs, cuts = able(chosen())
+        held = able(chosen())
     except OSError:
         return False
-    return cuts if net else fs
+    return held.net if net else held.fs
 
 
 def landlocked(*, net: bool) -> bool:
@@ -1290,31 +1291,60 @@ def landlocked(*, net: bool) -> bool:
     if not sys.platform.startswith("linux"):
         return False
     try:
-        fs, cuts = able(LANDLOCK)
+        held = able(LANDLOCK)
     except OSError:
         return False
-    return cuts if net else fs
+    return held.net if net else held.fs
+
+
+class Able(NamedTuple):
+    """What this machine can fence with a backend, as the controller says it (`fence.able`).
+
+    Indexed as whether it can fence the filesystem, then the network as well.
+
+    Attributes:
+      fs: Whether it can fence the filesystem.
+      net: Whether it can cut the network as well.
+      fs_missing: Why it cannot fence the filesystem, as the controller says it (`missing`):
+        what each backend it tries needs and what this machine lacks of it; "" where it can,
+        or the controller does not say, as one from before it said so does not.
+      net_missing: The same, for cutting the network as well.
+    """
+
+    fs: bool
+    net: bool
+    fs_missing: str = ""
+    net_missing: str = ""
 
 
 @functools.cache
-def able(sandbox: str = AUTO) -> tuple[bool, bool]:
-    """What this machine can fence, as the controller (`fence.able`) says it.
+def able(sandbox: str = AUTO) -> Able:
+    """What this machine can fence, as the controller (`fence.able`) says it of no policy.
 
     Asked once per process and backend where it was answered: a kernel's Landlock does not
-    come or go while a process runs. Where it could not be asked, it is asked again the next
-    time, since a build made since or a machine less loaded may answer.
+    come or go while a process runs, and what a refusal says this machine lacks is read off
+    the same answer as whether it refuses (:func:`needs`). Where it could not be asked, it is
+    asked again the next time, since a build made since or a machine less loaded may answer.
 
     Args:
       sandbox: The backend asked about, as :func:`chosen` says one.
 
     Returns:
-      Whether it can fence the filesystem, and whether it can cut the network as well.
+      Whether it can fence the filesystem, and the network as well, and why not where not.
 
     Raises:
       OSError: If there is no `coganchor` for this machine, or it could not say.
     """
     said = _asked(sandbox=sandbox)
-    return said.get("fs") is True, said.get("net") is True
+    missing = said.get("missing")
+    told = cast("dict[str, Any]", missing) if isinstance(missing, dict) else {}
+    fs_missing, net_missing = told.get("fs"), told.get("net")
+    return Able(
+        fs=said.get("fs") is True,
+        net=said.get("net") is True,
+        fs_missing=fs_missing if isinstance(fs_missing, str) else "",
+        net_missing=net_missing if isinstance(net_missing, str) else "",
+    )
 
 
 def chosen() -> str:
@@ -1362,15 +1392,22 @@ def bubblewrap_needs(*, net: bool) -> str:
     )
 
 
-def needs(*, net: bool) -> str:
+def needs(*, net: bool, sandbox: str = "") -> str:
     """What a host that cannot put a fence up needs, as a refusal says it.
+
+    Each backend `sandbox` tries, what it needs and what this machine lacks of it, as the
+    controller says it (`missing`) in the answer that says whether it can (:func:`able`). A
+    controller from before it said so is answered with what each backend needs alone.
 
     Args:
       net: Whether the fence cuts the network as well as the filesystem.
+      sandbox: The backend it is put up with, :data:`LANDLOCK` or :data:`BWRAP`; "" for the
+        one this machine's settings choose (:func:`chosen`).
 
     Returns:
-      The facility this machine lacks, given what `sandbox.backend` asks for: `coganchor`
-      itself where there is none here, which is what every fence is put up by.
+      The facility this machine lacks: `coganchor` itself where there is none here, which is
+      what every fence is put up by; a controller that answers, where it did not, and what
+      failed; and on a Mac, Seatbelt.
     """
     from hmz.coganchor import binary
 
@@ -1381,6 +1418,14 @@ def needs(*, net: bool) -> str:
         )
     if sys.platform == "darwin":
         return "Seatbelt, which a process already inside a sandbox cannot apply"
+    asked = sandbox or chosen()
+    try:
+        held = able(asked)
+    except OSError as why:
+        return f"a coganchor controller that answers ({why})"
+    missing = held.net_missing if net else held.fs_missing
+    if missing:
+        return missing
     landlock = (
         "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
         if net
@@ -1390,7 +1435,7 @@ def needs(*, net: bool) -> str:
         )
     )
     bwrap = bubblewrap_needs(net=net)
-    return {LANDLOCK: landlock, BWRAP: bwrap}.get(chosen(), f"{landlock}, or {bwrap}")
+    return {LANDLOCK: landlock, BWRAP: bwrap}.get(asked, f"{landlock}, or {bwrap}")
 
 
 def unheld(fence: Fence) -> str | None:

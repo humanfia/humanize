@@ -49,7 +49,7 @@ const FS_FILE: u64 = FS_EXECUTE | FS_WRITE_FILE | FS_READ_FILE | FS_TRUNCATE | F
 const FS_READ: u64 = FS_EXECUTE | FS_READ_FILE | FS_READ_DIR;
 /// The first ABI that can govern truncating a file. Before it, a file that may only be read
 /// can still be emptied through its path, so no fence on paths is held with less.
-const FS_ABI: u32 = 3;
+pub const FS_ABI: u32 = 3;
 
 // `LANDLOCK_ACCESS_NET_*`, ABI 4.
 const NET_BIND_TCP: u64 = 1 << 0;
@@ -60,7 +60,8 @@ pub const NET_ABI: u32 = 4;
 // `LANDLOCK_SCOPE_*`, ABI 6.
 const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
 const SCOPE_SIGNAL: u64 = 1 << 1;
-const SCOPE_ABI: u32 = 6;
+/// The first ABI that confines signals and abstract Unix sockets to the ruleset.
+pub const SCOPE_ABI: u32 = 6;
 
 /// Why a path is left out of a ruleset rather than failing it (`_UNREACHABLE`).
 const UNREACHABLE: [i32; 4] = [libc::ENOENT, libc::ENOTDIR, libc::EACCES, libc::ELOOP];
@@ -124,18 +125,128 @@ pub fn available(net: bool) -> bool {
     abi() >= if net { NET_ABI } else { FS_ABI }
 }
 
-/// What this machine can fence: ABI 3 and a seccomp filter for paths, the filter every wall
-/// holds ([`netfilter::process_program`]); ABI 4, the socket filter and loopback supervision
-/// for the network too.
-pub fn able() -> Able {
-    static ABLE: OnceLock<Able> = OnceLock::new();
-    *ABLE.get_or_init(|| {
-        let filtered = netfilter::filterable();
-        Able {
-            fs: available(false) && filtered,
-            net: available(true) && filtered && netfilter::notifiable() && loopback::supervisable(),
-        }
+/// Whether this kernel can confine signals and abstract Unix sockets to the ruleset.
+pub fn scopes_sockets() -> bool {
+    abi() >= SCOPE_ABI
+}
+
+/// What this machine answers of each thing a Landlock fence needs: what [`able`] is decided
+/// from, and what a refusal names ([`lacks`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Probes {
+    /// The ABI this kernel speaks, 0 where it has none or does not say ([`abi`]).
+    pub abi: u32,
+    /// Whether the process filter every wall holds can be installed here
+    /// ([`netfilter::filterable`]).
+    pub filter: bool,
+    /// Whether seccomp user notification is available, which stops every `bind` and `listen`
+    /// inside a fence that cuts the network ([`netfilter::notifiable`]).
+    pub notify: bool,
+    /// Whether `pidfd_getfd` works here, which the supervisor answering those takes the
+    /// caller's socket with ([`loopback::pidfd_getfd`]).
+    pub pidfd_getfd: bool,
+    /// Yama's `ptrace_scope`, where this kernel has Yama and it reads
+    /// ([`loopback::ptrace_scope`]).
+    pub ptrace_scope: Option<i64>,
+}
+
+/// What this machine answers, asked once per process, so that what is decided and what a
+/// refusal says are read off the same answer: a `ptrace_scope` changed since is seen once the
+/// process starts again.
+pub(crate) fn probes() -> &'static Probes {
+    static PROBES: OnceLock<Probes> = OnceLock::new();
+    PROBES.get_or_init(|| Probes {
+        abi: abi(),
+        filter: netfilter::filterable(),
+        notify: netfilter::notifiable(),
+        pidfd_getfd: loopback::pidfd_getfd(),
+        ptrace_scope: loopback::ptrace_scope(),
     })
+}
+
+/// Why Landlock cannot hold a fence on a machine whose probes answer `probes`, cutting the
+/// network too where `net`, as a refusal says it: what such a fence needs, then each thing the
+/// machine lacks of it; None where it holds the fence. Paths need ABI 3 and the process filter;
+/// the network also needs ABI 4, user notification and a supervisor able to take a tracee's
+/// descriptor: `pidfd_getfd`, and a `ptrace_scope` below [`loopback::ADMIN_ONLY`] where Yama
+/// says one. Without the process filter nothing more is named for the network: no Landlock
+/// fence holds without it, and [`deciding`] does not ask the probes those would come from.
+pub(crate) fn lacks(probes: &Probes, net: bool) -> Option<String> {
+    let need = if net { NET_ABI } else { FS_ABI };
+    let mut wanting: Vec<String> = Vec::new();
+    if probes.abi == 0 {
+        wanting.push("this kernel has no Landlock".to_owned());
+    } else if probes.abi < need {
+        let what = if net {
+            "cutting the network needs"
+        } else {
+            "paths need"
+        };
+        wanting.push(format!(
+            "this kernel has Landlock ABI {}, and {what} {need}",
+            probes.abi
+        ));
+    }
+    if !probes.filter {
+        wanting.push("a seccomp filter cannot be installed here".to_owned());
+    }
+    if net && probes.filter {
+        if !probes.notify {
+            wanting.push("seccomp user notification is not available".to_owned());
+        }
+        if !probes.pidfd_getfd {
+            wanting.push("pidfd_getfd is not available".to_owned());
+        }
+        if let Some(scope) = probes
+            .ptrace_scope
+            .filter(|scope| *scope >= loopback::ADMIN_ONLY)
+        {
+            wanting.push(format!(
+                "ptrace_scope is {scope}, and a supervisor needs it below {}",
+                loopback::ADMIN_ONLY
+            ));
+        }
+    }
+    if wanting.is_empty() {
+        return None;
+    }
+    let needs = if net {
+        format!("Landlock ABI {NET_ABI} (Linux 6.7 or later) and seccomp to cut the network")
+    } else {
+        format!(
+            "Landlock ABI {FS_ABI} (Linux 6.2 or later, with landlock in its lsm= list) and seccomp"
+        )
+    };
+    Some(format!("{needs} ({})", wanting.join("; ")))
+}
+
+/// Landlock's probes as deciding and refusing a fence need them: as answered once ([`probes`])
+/// where the process filter can be installed. Where it cannot, Landlock holds nothing whatever
+/// else answers, and [`lacks`] names the ABI and the filter alone, so the probes of user
+/// notification and `pidfd_getfd`, which run in a child, are not asked: both are given as no,
+/// and Yama's setting as unread. `fence.able`'s report still asks every probe where Landlock is
+/// tried.
+pub(crate) fn deciding() -> Probes {
+    if netfilter::filterable() {
+        return *probes();
+    }
+    Probes {
+        abi: abi(),
+        filter: false,
+        notify: false,
+        pidfd_getfd: false,
+        ptrace_scope: None,
+    }
+}
+
+/// What this machine can fence with Landlock: what it lacks nothing for ([`lacks`]), as its
+/// probes answered once ([`deciding`]).
+pub fn able() -> Able {
+    let probes = deciding();
+    Able {
+        fs: lacks(&probes, false).is_none(),
+        net: lacks(&probes, true).is_none(),
+    }
 }
 
 /// What this machine can give a Landlock fence of pseudo-terminals, asked once:
