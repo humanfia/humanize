@@ -274,7 +274,7 @@
             },
             "landlock": {
               "type": "object",
-              "description": "Present on Linux where `sandbox` tries Landlock (`auto`, `landlock`, or `supervised`), the only answers its probes run for; absent otherwise. The Landlock probe: `abi` is the ABI this kernel speaks, 0 where it has none or does not say; `network` says whether that ABI can govern TCP ports (ABI 4 or later); `scope` whether it can confine signals and abstract Unix sockets to the ruleset (ABI 6 or later).",
+              "description": "Present on Linux where Landlock is tried (`sandbox` `auto` or `landlock`, or `supervised`), the only answers its probes run for; absent otherwise. The Landlock probe: `abi` is the ABI this kernel speaks, 0 where it has none or does not say; `network` says whether that ABI can govern TCP ports (ABI 4 or later); `scope` whether it can confine signals and abstract Unix sockets to the ruleset (ABI 6 or later).",
               "required": [
                 "abi",
                 "network",
