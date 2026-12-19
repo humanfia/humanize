@@ -182,14 +182,12 @@ pub(crate) enum Probed {
 /// What the Linux probes answer, as `coganchor internal able` reports them and from which
 /// [`missing`] says what each backend lacks.
 #[cfg(target_os = "linux")]
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
     /// What Landlock's probes answered, which [`landlock::able`] is decided from.
     pub landlock: landlock::Probes,
-    /// Whether bubblewrap's startup probe holds a fence: the filesystem alone, and cutting the
-    /// network in a private network namespace too.
-    pub fs: Probed,
-    pub net: Probed,
+    /// What bubblewrap's startup probe comes to for a fence, cutting the network too where
+    /// asked: run only where bubblewrap is tried, as [`backend`] tries it.
+    pub bubblewrap: fn(bool) -> Probed,
 }
 
 /// What the probes answer on this machine, as `coganchor internal able` reports them.
@@ -197,8 +195,7 @@ pub(crate) struct Facts {
 pub(crate) fn facts() -> Facts {
     Facts {
         landlock: *landlock::probes(),
-        fs: probed(false),
-        net: probed(true),
+        bubblewrap: probed,
     }
 }
 
@@ -240,8 +237,7 @@ fn bubblewrap_lacks(probe: &Probed, net: bool) -> Option<String> {
 pub(crate) fn missing(net: bool, asked: Sandbox, facts: &Facts) -> Option<String> {
     let landlock = || landlock::lacks(&facts.landlock, net);
     let bwrap = || {
-        let probe = if net { &facts.net } else { &facts.fs };
-        bubblewrap_lacks(probe, net).map(|lacks| {
+        bubblewrap_lacks(&(facts.bubblewrap)(net), net).map(|lacks| {
             let needs = "bubblewrap (bwrap) with a private PID namespace and a fresh /proc mount";
             let needs = if net {
                 format!("{needs}, plus a private network namespace")
@@ -254,11 +250,9 @@ pub(crate) fn missing(net: bool, asked: Sandbox, facts: &Facts) -> Option<String
     match asked {
         Sandbox::Landlock => landlock(),
         Sandbox::Bwrap => bwrap(),
-        Sandbox::Auto => match (landlock(), bwrap()) {
-            (Some(one), Some(other)) => Some(format!("{one}, or {other}")),
-            // One of the two holds the fence, so nothing is missing.
-            _ => None,
-        },
+        // Bubblewrap is tried only where Landlock cannot hold the fence, as [`backend`] tries
+        // it, and either holding it leaves nothing missing.
+        Sandbox::Auto => Some(format!("{}, or {}", landlock()?, bwrap()?)),
     }
 }
 
@@ -282,6 +276,7 @@ impl Backend {
 /// Selecting a backend may make missing private stores -- bubblewrap's mount points, and under
 /// Seatbelt each a fenced program could make -- and test the mounts, and asks a child whether a
 /// user and mount namespace can be made ([`landlock::offered`]).
+/// Bubblewrap is probed, and reported, only where `asked` tries it.
 pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_json::Value {
     // A supervised agent's wall is Landlock's alone, on Linux, whatever was asked.
     let asked = if supervised && cfg!(target_os = "linux") {
@@ -307,10 +302,14 @@ pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_jso
             "pidfd_getfd": probed.landlock.pidfd_getfd,
             "ptrace_scope": probed.landlock.ptrace_scope,
         });
-        said["bubblewrap"] = serde_json::json!({
-            "fs": probed.fs == Probed::Holds,
-            "net": probed.net == Probed::Holds,
-        });
+        // Bubblewrap is probed only where `asked` tries it: never where Landlock alone puts
+        // the fence up, pinned or walling in a supervised agent.
+        if asked != Sandbox::Landlock {
+            said["bubblewrap"] = serde_json::json!({
+                "fs": bubblewrap::available(false),
+                "net": bubblewrap::available(true),
+            });
+        }
         said["missing"] = serde_json::json!({
             "fs": missing(false, asked, &probed),
             "net": missing(true, asked, &probed),
@@ -445,8 +444,7 @@ mod tests {
     fn whole() -> Facts {
         Facts {
             landlock: landlocking(),
-            fs: Probed::Holds,
-            net: Probed::Holds,
+            bubblewrap: |_| Probed::Holds,
         }
     }
 
@@ -521,16 +519,14 @@ mod tests {
     #[test]
     fn bubblewrap_names_what_its_probe_came_to() {
         let absent = Facts {
-            fs: Probed::Missing,
-            net: Probed::Missing,
+            bubblewrap: |_| Probed::Missing,
             ..whole()
         };
         let told = missing(false, Sandbox::Bwrap, &absent).unwrap();
         assert!(told.contains("bwrap is not installed"), "{told}");
 
         let failed = Facts {
-            fs: Probed::Failed(None),
-            net: Probed::Failed(None),
+            bubblewrap: |_| Probed::Failed(None),
             ..whole()
         };
         let told = missing(false, Sandbox::Bwrap, &failed).unwrap();
@@ -542,8 +538,7 @@ mod tests {
         );
 
         let refused = Facts {
-            fs: Probed::Failed(Some("bwrap is ignored".to_owned())),
-            net: Probed::Failed(Some("bwrap is ignored".to_owned())),
+            bubblewrap: |_| Probed::Failed(Some("bwrap is ignored".to_owned())),
             ..whole()
         };
         let told = missing(true, Sandbox::Bwrap, &refused).unwrap();
@@ -553,8 +548,7 @@ mod tests {
     #[test]
     fn a_pinned_backend_names_only_itself() {
         let facts = Facts {
-            fs: Probed::Missing,
-            net: Probed::Missing,
+            bubblewrap: |_| Probed::Missing,
             ..at(3)
         };
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
@@ -568,8 +562,7 @@ mod tests {
     #[test]
     fn auto_names_each_backend_it_tried() {
         let facts = Facts {
-            fs: Probed::Missing,
-            net: Probed::Missing,
+            bubblewrap: |_| Probed::Missing,
             ..at(3)
         };
         let told = missing(true, Sandbox::Auto, &facts).unwrap();

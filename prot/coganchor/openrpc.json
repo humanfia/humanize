@@ -329,7 +329,7 @@
             },
             "bubblewrap": {
               "type": "object",
-              "description": "Linux only; absent on macOS. Whether bubblewrap's startup probe holds a fence: the filesystem alone (`fs`), and cutting the network in a private network namespace too (`net`).",
+              "description": "Present on Linux where `sandbox` tries bubblewrap (`auto` or `bwrap`, not `supervised`), the only answers its startup probe runs for; absent otherwise. Whether bubblewrap's startup probe holds a fence: the filesystem alone (`fs`), and cutting the network in a private network namespace too (`net`).",
               "required": [
                 "fs",
                 "net"
@@ -425,7 +425,7 @@
           "$ref": "#/components/errors/Refused"
         }
       ],
-      "description": "Reports filesystem (`fs`) and network (`net`) support under `sandbox`. On Linux it also reports the probes behind them (`landlock`, `seccomp`, `loopback`, `bubblewrap`) and `missing`, what each backend that `sandbox` tries lacks where it cannot put the fence up; on macOS those fields are absent. With `policy`, `unheld` gives the error or null on success. An open policy needs no backend and is returned unchanged after normalization. A prepared non-open fence returns its `backend`, effective `policy`, any `readonly` withdrawals, and `terminals` where it writes `/dev/pts` and Landlock, holding it, withholds its pseudo-terminals; one Landlock would hold only by withdrawing the write of a temporary directory the fence grants is refused (`unheld`) instead, naming no other backend where `supervised`. This check may list grant ancestors, make missing private stores (bubblewrap's mount points, and under Seatbelt each one a fenced program could make), probe bubblewrap with the proposed mounts and, on Linux, try in a child process the user and mount namespace a Landlock fence's pseudo-terminals are mounted in. It never runs the requested program."
+      "description": "Reports filesystem (`fs`) and network (`net`) support under `sandbox`. On Linux it also reports the probes behind them (`landlock`, `seccomp`, `loopback`, and `bubblewrap` where `sandbox` tries it) and `missing`, what each backend that `sandbox` tries lacks where it cannot put the fence up; on macOS those fields are absent. With `policy`, `unheld` gives the error or null on success. An open policy needs no backend and is returned unchanged after normalization. A prepared non-open fence returns its `backend`, effective `policy`, any `readonly` withdrawals, and `terminals` where it writes `/dev/pts` and Landlock, holding it, withholds its pseudo-terminals; one Landlock would hold only by withdrawing the write of a temporary directory the fence grants is refused (`unheld`) instead, naming no other backend where `supervised`. This check may list grant ancestors, make missing private stores (bubblewrap's mount points, and under Seatbelt each one a fenced program could make), probe bubblewrap with the proposed mounts and, on Linux, try in a child process the user and mount namespace a Landlock fence's pseudo-terminals are mounted in. It never runs the requested program."
     },
     {
       "name": "procs.run",
