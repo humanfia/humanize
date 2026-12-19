@@ -2,7 +2,7 @@ hmz-remote(1)
 
 # NAME
 
-hmz-remote - list, add, inspect, ping and remove remote controller targets
+hmz-remote - list, add and remove the daemons of other machines
 
 # SYNOPSIS
 

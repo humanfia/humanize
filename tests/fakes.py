@@ -13,7 +13,7 @@ import math
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pydantic
 
@@ -148,7 +148,7 @@ def _spoken(
     keep: Callable[[object], str],
 ) -> dict[str, str]:
     pairs: list[tuple[str, Any]] = (
-        list(given.items())
+        list(cast("Mapping[str, Any]", given).items())
         if isinstance(given, Mapping)
         else [(one.role, one) for one in given]
     )
@@ -295,7 +295,7 @@ def run_fake(
         here: object,
     ) -> _FakeRun:
         fakes = Fakes()
-        fakes.local = here
+        fakes.local = cast("Any", here)
         fakes.journal = None if journal is None else (journal, resume)
         runner = _checked_fake(
             str(Path.cwd()),

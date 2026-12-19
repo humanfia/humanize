@@ -193,7 +193,7 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
     assert _said(capsys, "remote", "list") == {
         "daemons": [{"name": "local", "routes": ["unix:"], "secret": False}]
     }
-    assert cli.main(["runtime", "list", "--daemon", "lab"]) == 1
+    assert cli.main(["runtime", "list", "--target", "lab"]) == 1
     assert capsys.readouterr().err == (
         "hmz runtime list: No daemon is kept under the name lab.\n"
     )
@@ -218,11 +218,11 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
 
     # What is written there is written there alone.
     line = ["runtime", "add", "ssh", "far-box", "host=10.0.0.9"]
-    assert cli.main([*line, "--daemon", "lab"]) == 0
+    assert cli.main([*line, "--target", "lab"]) == 0
     capsys.readouterr()
     assert [
         one["name"]
-        for one in _said(capsys, "runtime", "list", "--daemon", "lab")["runtimes"]
+        for one in _said(capsys, "runtime", "list", "--target", "lab")["runtimes"]
     ] == ["far-box"]
     assert _said(capsys, "runtime", "list")["runtimes"] == []
 
@@ -237,21 +237,21 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
         Client.named("nowhere")
 
     # Its secrets are managed over its socket alone, never over the route of one.
-    assert cli.main(["secret", "list", "--daemon", "lab", "--json"]) == 1
+    assert cli.main(["secret", "list", "--target", "lab", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == {
         "error": {"code": 403, "message": "Secrets are managed over a trusted route."}
     }
 
     # Revoked there, the secret lets nobody in.
     assert served.secrets("revoke", "laptop").returncode == 0
-    assert cli.main(["runtime", "list", "--daemon", "lab"]) != 0
+    assert cli.main(["runtime", "list", "--target", "lab"]) != 0
     capsys.readouterr()
 
     # A name taken is kept as it is; removed, it names nothing.
     assert cli.main(["remote", "add", "lab", "ssh://elsewhere"]) == 1
     assert capsys.readouterr().err == "hmz remote add: There is already a daemon lab.\n"
     assert _said(capsys, "remote", "rm", "lab") == {"name": "lab"}
-    assert cli.main(["runtime", "list", "--daemon", "lab"]) == 1
+    assert cli.main(["runtime", "list", "--target", "lab"]) == 1
     capsys.readouterr()
 
 
@@ -263,7 +263,7 @@ def test_a_daemon_added_by_a_route_that_reaches_nothing_cannot_be_reached(
     assert cli.main(["remote", "add", "far", "tcp://127.0.0.1:1"]) == 0
     assert capsys.readouterr().out == "Added\n"
 
-    assert cli.main(["runtime", "list", "--daemon", "far", "--json"]) == 3
+    assert cli.main(["runtime", "list", "--target", "far", "--json"]) == 3
     said = capsys.readouterr()
     assert json.loads(said.out)["error"]["code"] == 503
     assert said.err == ""

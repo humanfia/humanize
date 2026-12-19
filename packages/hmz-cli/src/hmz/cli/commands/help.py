@@ -35,7 +35,10 @@ USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
 #: the one place a command is put in a group; one named in none is listed under `REST`, so
 #: that a command nobody has placed is still a command anybody can find.
 GROUPS: Final = (
-    ("Meta and launcher", ("help", "version", "doctor", "update", "serve", "service")),
+    (
+        "Meta and launcher",
+        ("help", "version", "doctor", "update", "migrate", "serve", "service"),
+    ),
     ("Interactive frontends", ("tui", "web")),
     ("Control plane and connectors", ("ctl", "connector")),
     (
@@ -254,9 +257,11 @@ def _reads(name: str) -> Callable[[list[str]], int] | None:
     """What reads the line of a command that reads its own; None for a declared one."""
     from hmz import cli
 
+    declared = tree.commands()
+    if name in declared:
+        return None
     if name in cli.COMMANDS:
         return cli.COMMANDS[name][0]
-    declared = tree.commands()
     if name in declared:
         return declared[name].passes
     ep = cli.discovered_commands().get(name)

@@ -222,6 +222,7 @@ COMMANDS = (
         says="The daemons of other machines this machine can reach, "
         "each kept under a name with its routes. Give a name to "
         "`--daemon` on any command to ask that daemon.",
+        local=True,
         commands=(
             Command(
                 "list",
@@ -257,6 +258,7 @@ COMMANDS = (
                     ),
                 ),
                 see=("remote add", "remote show"),
+                local=True,
                 run=_list,
             ),
             Command(
@@ -303,6 +305,7 @@ COMMANDS = (
                 prints="The one word `Added`, or `Saved` with `--replace`.",
                 output=_DAEMON,
                 see=("remote show",),
+                local=True,
                 run=_add,
             ),
             Command(
@@ -321,6 +324,7 @@ COMMANDS = (
                     Field("name", "string", "the name of the daemon that was removed"),
                 ),
                 see=("remote list",),
+                local=True,
                 run=_remove,
             ),
             Command(
@@ -363,6 +367,7 @@ COMMANDS = (
                     ),
                 ),
                 see=("remote list",),
+                local=True,
                 run=_show,
             ),
             Command(
@@ -383,6 +388,7 @@ COMMANDS = (
                     Field("latency_ms", "number", "round-trip connect latency in ms"),
                 ),
                 see=("remote list", "remote show"),
+                local=True,
                 run=_ping,
             ),
         ),

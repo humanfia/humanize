@@ -74,13 +74,12 @@ ALLOWED: dict[str, set[str]] = {
     # a route is (`reach.ssh`); and what a harness is, which a harness driver says as Humanize's
     # own harnesses do.
     "hmz.coganchor": {
-        "hmz.harnessdrivers.profile",
         "hmz.reach.ssh",
         "hmz.reach.unix",
         "hmz.rpc",
     },
-    # What is true of one coding agent CLI: facts, under every layer that reads one.
-    "hmz.harnessdrivers.profile": set(),
+    # What is true of one coding agent CLI: re-exported from coganchor for harness drivers.
+    "hmz.harnessdrivers.profile": {"hmz.coganchor"},
     # The harness driver interface, declared in coganchor and handed out here with the engine
     # a driver is written with, and the session readers a trace is made of.
     "hmz.harnessdrivers": {"hmz.coganchor", "hmz.runtime.tracing"},
@@ -276,14 +275,12 @@ SPLIT: dict[str, tuple[str, ...]] = {
         "hmz.trust",
         "hmz.words",
     ),
-    "coganchor": (
-        "hmz.coganchor",
-        "hmz.harnessdrivers.profile",
-    ),
+    "coganchor": ("hmz.coganchor",),
     "daemon": (
         "hmz.daemon",
         "hmz.envdrivers",
         "hmz.harnessdrivers",
+        "hmz.harnessdrivers.profile",
         "hmz.runtime",
     ),
     "connector-stdio": ("hmz.connector_stdio",),

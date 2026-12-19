@@ -2,7 +2,7 @@ hmz-driver(1)
 
 # NAME
 
-hmz-driver - list, inspect, install and remove env drivers and harness drivers
+hmz-driver - list, install and remove env drivers and harness drivers
 
 # SYNOPSIS
 

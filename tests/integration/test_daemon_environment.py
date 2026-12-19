@@ -135,7 +135,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
         },
     }
     served = subprocess.Popen(
-        [sys.executable, "-Pm", "hmz", "daemon", "serve"],
+        [sys.executable, "-Pm", "hmz", "ctl", "run"],
         env=bare,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

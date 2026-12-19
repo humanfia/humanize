@@ -2,7 +2,7 @@ hmz-config(1)
 
 # NAME
 
-hmz-config - read and write configuration settings kept by a controller
+hmz-config - read and write the settings this controller keeps
 
 # SYNOPSIS
 

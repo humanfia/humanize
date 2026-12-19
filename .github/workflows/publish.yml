@@ -258,7 +258,7 @@ jobs:
           done
           for whl in dist/*.whl; do
             [[ "$whl" == dist/hmz_coganchor-*.whl ]] && continue
-            ! unzip -Z1 "$whl" | grep -q '^hmz/coganchor/bin/'
+            if unzip -Z1 "$whl" | grep -q '^hmz/coganchor/bin/'; then exit 1; fi
           done
 
       - name: The web wheel carries the page, and no other wheel does
@@ -269,7 +269,7 @@ jobs:
           done
           for whl in dist/*.whl; do
             [[ "$whl" == dist/hmz_web-*.whl ]] && continue
-            ! unzip -Z1 "$whl" | grep -q '^hmz/web/static/'
+            if unzip -Z1 "$whl" | grep -q '^hmz/web/static/'; then exit 1; fi
           done
 
       - name: The core wheel carries the daemon's OpenRPC document

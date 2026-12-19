@@ -9,6 +9,7 @@ import pytest
 
 import hmz.reach
 import hmz.reach.daemons
+import hmz.reach.local
 from hmz.connector_stdio import main
 
 
@@ -67,7 +68,11 @@ def test_untrusted_route_reads_secret_from_stdin_and_dials_tls_psk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     raw = iter([bytes([b]) for b in b'{"secret":"abcd-efgh"}\n'])
-    monkeypatch.setattr("os.read", lambda _fd, _n: next(raw, b""))
+
+    def _read(_fd: int, _n: int) -> bytes:
+        return next(raw, b"")
+
+    monkeypatch.setattr("os.read", _read)
     pipe = mock.Mock()
     here = mock.Mock()
     secured = mock.Mock(return_value=pipe)
@@ -88,7 +93,11 @@ def test_untrusted_route_rejects_malformed_secret_line(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     raw = iter([bytes([b]) for b in b"not-json\n"])
-    monkeypatch.setattr("os.read", lambda _fd, _n: next(raw, b""))
+
+    def _read(_fd: int, _n: int) -> bytes:
+        return next(raw, b"")
+
+    monkeypatch.setattr("os.read", _read)
 
     assert main(["--route", "tcp://box:7443"]) == 1
     out = capsys.readouterr()

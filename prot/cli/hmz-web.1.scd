@@ -2,7 +2,7 @@ hmz-web(1)
 
 # NAME
 
-hmz-web - serve the web interface of hmz on loopback
+hmz-web - serve the browser web interface on loopback
 
 # SYNOPSIS
 

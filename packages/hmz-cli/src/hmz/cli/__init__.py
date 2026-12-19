@@ -440,6 +440,12 @@ def _update(argv: list[str]) -> int:
     return update(argv)
 
 
+def _migrate(argv: list[str]) -> int:
+    from .migrate import migrate
+
+    return migrate(argv)
+
+
 def _serve(argv: list[str]) -> int:
     from .serve import serve
 
@@ -557,6 +563,10 @@ COMMANDS = {
         "diagnose local installation, sockets, connectors, and controller",
     ),
     "update": (_update, "update hmz to its newest release"),
+    "migrate": (
+        _migrate,
+        "copy data from earlier Humanize releases and report migration status",
+    ),
     "serve": (
         _serve,
         "run the local controller and configured connectors in the foreground",

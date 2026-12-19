@@ -124,7 +124,7 @@ def test_an_untrusted_route_without_a_secret_is_refused_before_it_opens(
 def connects(route: str, said: bytes) -> subprocess.Popen[bytes]:
     """`hmz daemon connect --stdio --route <route>`, told `said` on standard input."""
     child = subprocess.Popen(
-        [sys.executable, "-m", "hmz", "daemon", "connect", "--stdio", "--route", route],
+        [sys.executable, "-m", "hmz", "connector", "stdio", "--route", route],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

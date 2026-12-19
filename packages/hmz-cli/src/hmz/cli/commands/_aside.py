@@ -175,7 +175,7 @@ ASIDE = Command(
                 Arg(("question",), "the question to ask"),
                 Arg(
                     ("--to",),
-                    "the session to ask, written `<agent>/<n>` as `hmz aside sessions` "
+                    "the session to ask, written `<agent>/<n>` as `hmz chat aside sessions` "
                     "prints it; with `--chat` and no `--to`, the chat's newest "
                     "session is asked",
                     metavar="SESSION",
@@ -192,17 +192,17 @@ ASIDE = Command(
             ),
             examples=(
                 Example(
-                    'hmz aside ask "What are you changing right now?" --to Ada/1',
+                    'hmz chat aside ask "What are you changing right now?" --to Ada/1',
                     "asks session Ada/1 of the epic in view in this folder a side "
                     "question",
                 ),
                 Example(
-                    'hmz aside ask "Why did the tests fail?" '
+                    'hmz chat aside ask "Why did the tests fail?" '
                     "--chat 20261117T100000-ab12cd",
                     "asks the newest session of that chat a side question",
                 ),
                 Example(
-                    'hmz aside ask "And after that?" --to Ada/1 --aside 3f9c2a1b',
+                    'hmz chat aside ask "And after that?" --to Ada/1 --aside 3f9c2a1b',
                     "asks the next question in the side conversation named 3f9c2a1b",
                 ),
             ),
@@ -219,7 +219,7 @@ ASIDE = Command(
                 Field("answer", "string", "the answer the session's copy gave"),
             ),
             methods=("btw.ask", "btw.list", "chat.get"),
-            see=("aside sessions", "aside list", "aside leave"),
+            see=("chat aside sessions", "chat aside list", "chat aside leave"),
             run=_ask,
         ),
         Command(
@@ -239,11 +239,11 @@ ASIDE = Command(
             ),
             examples=(
                 Example(
-                    "hmz aside sessions --epic 20261117T100000.000Z-ab12cd",
+                    "hmz chat aside sessions --epic 20261117T100000.000Z-ab12cd",
                     "lists the sessions of that epic, oldest first",
                 ),
                 Example(
-                    "hmz aside sessions --chat 20261117T100000-ab12cd --json "
+                    "hmz chat aside sessions --chat 20261117T100000-ab12cd --json "
                     "| jq -r '.sessions[-1].session'",
                     "prints the newest session of that chat",
                 ),
@@ -269,7 +269,7 @@ ASIDE = Command(
                 ),
             ),
             methods=("runs.get", "chat.get"),
-            see=("aside ask",),
+            see=("chat aside ask",),
             run=_sessions,
         ),
         Command(
@@ -278,12 +278,12 @@ ASIDE = Command(
             args=(WORKSPACE, _EPIC, _CHAT),
             examples=(
                 Example(
-                    "hmz aside list",
+                    "hmz chat aside list",
                     "lists the side conversations open about the epic in view in "
                     "this folder",
                 ),
                 Example(
-                    "hmz aside list --chat 20261117T100000-ab12cd --json",
+                    "hmz chat aside list --chat 20261117T100000-ab12cd --json",
                     "lists the side conversations open about that chat, as JSON",
                 ),
             ),
@@ -311,7 +311,7 @@ ASIDE = Command(
                 ),
             ),
             methods=("btw.list",),
-            see=("aside show", "aside ask", "aside leave"),
+            see=("chat aside show", "chat aside ask", "chat aside leave"),
             run=_list,
         ),
         Command(
@@ -320,7 +320,7 @@ ASIDE = Command(
             args=(
                 Arg(
                     ("aside",),
-                    "the name of the side conversation, as `hmz aside list` prints it",
+                    "the name of the side conversation, as `hmz chat aside list` prints it",
                 ),
                 WORKSPACE,
                 _EPIC,
@@ -328,12 +328,12 @@ ASIDE = Command(
             ),
             examples=(
                 Example(
-                    "hmz aside show 3f9c2a1b",
+                    "hmz chat aside show 3f9c2a1b",
                     "prints every side question asked in side conversation 3f9c2a1b "
                     "and its answer",
                 ),
                 Example(
-                    "hmz aside show 3f9c2a1b --json | jq -r '.said[-1].answer'",
+                    "hmz chat aside show 3f9c2a1b --json | jq -r '.said[-1].answer'",
                     "prints the latest answer of side conversation 3f9c2a1b",
                 ),
             ),
@@ -351,7 +351,7 @@ ASIDE = Command(
                 *_ANSWERED,
             ),
             methods=("btw.list",),
-            see=("aside list", "aside ask"),
+            see=("chat aside list", "chat aside ask"),
             run=_show,
         ),
         Command(
@@ -368,11 +368,11 @@ ASIDE = Command(
             ),
             examples=(
                 Example(
-                    "hmz aside leave 3f9c2a1b",
+                    "hmz chat aside leave 3f9c2a1b",
                     "closes the side conversation named 3f9c2a1b",
                 ),
                 Example(
-                    "hmz aside leave --all -w ~/project",
+                    "hmz chat aside leave --all -w ~/project",
                     "closes every side conversation of the workspace ~/project",
                 ),
             ),

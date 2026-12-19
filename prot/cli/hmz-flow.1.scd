@@ -2,7 +2,7 @@ hmz-flow(1)
 
 # NAME
 
-hmz-flow - list, inspect, check, set up, install flows and manage flow sources
+hmz-flow - list flows, show what one declares, check and set up an epic, and install flows
 
 # SYNOPSIS
 

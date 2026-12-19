@@ -959,7 +959,7 @@ COMMANDS = (
                         "open, with jq",
                     ),
                     Example(
-                        "hmz chat list --archived -q parser",
+                        "hmz chat list --archived --search parser",
                         "find archived chats by a word in their title",
                     ),
                 ),

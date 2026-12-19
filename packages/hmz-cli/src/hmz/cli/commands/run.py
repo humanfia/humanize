@@ -58,7 +58,7 @@ _TICK: Final = 0.2
 #: Where one `-a` or `-e` item ends and the next begins: a comma before a role and `=`.
 _ITEMS: Final = re.compile(r",(?=\s*[^\W\d][\w-]*=)")
 
-#: The keys of a host's status, as `hmz epic status --json` writes them.
+#: The keys of a host's status, as `hmz run status --json` writes them.
 _STATUS: Final = (
     "workspace",
     "slot",
@@ -583,10 +583,10 @@ COMMANDS = (
                 says="Starts a flow as a new epic held by the daemon, and returns as "
                 "soon as it has started; the epic runs on without this command. Roles, "
                 "environments, params and the budget are written as `hmz run` takes "
-                "them. Questions the epic asks wait for `hmz epic answer`, unless "
+                "them. Questions the epic asks wait for `hmz run answer`, unless "
                 "`--away` is given. `--slot exec:` gives it a host of its own, beside "
                 "any other epic of the workspace. `--follow` stays and writes the epic "
-                "as `hmz epic attach` does, and exits with status 1 where the epic "
+                "as `hmz run attach` does, and exits with status 1 where the epic "
                 "failed.",
                 args=(
                     Arg(
@@ -623,7 +623,7 @@ COMMANDS = (
                     ),
                     Arg(
                         ("--resume-from",),
-                        "pick up this epic, named as `hmz epic list` prints it",
+                        "pick up this epic, named as `hmz run list` prints it",
                         metavar="EPIC",
                     ),
                     Arg(
@@ -660,24 +660,24 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz epic start goal 'fix the failing test' -a "
+                        "hmz run start goal 'fix the failing test' -a "
                         "worker=claude/claude-haiku-4-5:low -p budget.cost=2",
                         "start the flow `goal` in the current directory and return",
                     ),
                     Example(
-                        "hmz epic start goal 'fix it' -p budget.cost=2 --slot exec: "
+                        "hmz run start goal 'fix it' -p budget.cost=2 --slot exec: "
                         "--away --follow --json",
                         "start it on a new slot beside other epics, with nobody to "
                         "ask, and write its messages as JSON lines until it ends",
                     ),
                     Example(
-                        "hmz epic start stateful_ralph --resume -p budget.duration=1h",
+                        "hmz run start stateful_ralph --resume -p budget.duration=1h",
                         "resume `stateful_ralph` here as `hmz run --resume` would, with "
                         "an hour more",
                     ),
                 ),
                 prints="One line naming the epic's number, workspace and slot. With "
-                "`--follow`, that line and then what `hmz epic attach` prints.",
+                "`--follow`, that line and then what `hmz run attach` prints.",
                 output=(
                     Field("run", "integer", "the epic's number on its host"),
                     Field(
@@ -693,7 +693,7 @@ COMMANDS = (
                 ),
                 exits=_FOLLOWED,
                 methods=("epic.attach", "epic.afk", "epic.start", "epic.detach"),
-                see=("epic attach", "epic answer", "epic stop", "host list"),
+                see=("run attach", "run answer", "run stop"),
                 run=_start,
             ),
             Command(
@@ -706,9 +706,9 @@ COMMANDS = (
                 "told apart by its `type`.",
                 args=(_REPLAY, *_HOST),
                 examples=(
-                    Example("hmz epic attach", "follow the epic of this directory"),
+                    Example("hmz run attach", "follow the epic of this directory"),
                     Example(
-                        "hmz epic attach --slot exec:1f2e --no-replay --json | jq -c "
+                        "hmz run attach --slot exec:1f2e --no-replay --json | jq -c "
                         "'select(.type == \"asked\")'",
                         "print each question an epic on another slot asks from now on",
                     ),
@@ -733,7 +733,7 @@ COMMANDS = (
                     Field(
                         "question",
                         "string",
-                        "of `asked`, the id to answer it by with `hmz epic answer`",
+                        "of `asked`, the id to answer it by with `hmz run answer`",
                     ),
                     Field(
                         "how",
@@ -744,7 +744,7 @@ COMMANDS = (
                 ),
                 exits=_FOLLOWED,
                 methods=("hosts.status", "epic.attach", "epic.detach"),
-                see=("epic status", "epic answer", "epic say"),
+                see=("run status", "run answer", "run say"),
                 run=_attach,
             ),
             Command(
@@ -766,11 +766,11 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz epic say 'use the staging database'",
+                        "hmz run say 'use the staging database'",
                         "say a line to the agent working now",
                     ),
                     Example(
-                        "hmz epic say --to NeiKos 'skip the migration'",
+                        "hmz run say --to NeiKos 'skip the migration'",
                         "say a line to the agent named NeiKos",
                     ),
                 ),
@@ -780,7 +780,7 @@ COMMANDS = (
                     Field("to", "string", "who it was said to, or empty"),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.say", "epic.detach"),
-                see=("epic attach", "epic answer"),
+                see=("run attach", "run answer"),
                 run=_say,
             ),
             Command(
@@ -807,9 +807,9 @@ COMMANDS = (
                     *_HOST,
                 ),
                 examples=(
-                    Example("hmz epic answer yes", "answer the only question waiting"),
+                    Example("hmz run answer yes", "answer the only question waiting"),
                     Example(
-                        'hmz epic answer -q q3 --value \'{"verdict": "approve"}\'',
+                        'hmz run answer -q q3 --value \'{"verdict": "approve"}\'',
                         "answer question q3 with a value of its schema",
                     ),
                 ),
@@ -824,7 +824,7 @@ COMMANDS = (
                     "epic.answer",
                     "epic.detach",
                 ),
-                see=("epic status", "epic claim", "epic afk"),
+                see=("run status", "run claim", "run afk"),
                 run=_answer,
             ),
             Command(
@@ -838,17 +838,17 @@ COMMANDS = (
                 args=(
                     Arg(
                         ("question",),
-                        "the id of a waiting question, as `hmz epic status` prints it",
+                        "the id of a waiting question, as `hmz run status` prints it",
                     ),
                     *_HOST,
                 ),
                 examples=(
                     Example(
-                        "hmz epic face q3 > face.html",
+                        "hmz run face q3 > face.html",
                         "save the face of question q3 to a file to open in a browser",
                     ),
                     Example(
-                        "hmz epic face q3 --json | jq -r .title",
+                        "hmz run face q3 --json | jq -r .title",
                         "print the title of the face of question q3",
                     ),
                 ),
@@ -865,7 +865,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.face", "epic.detach"),
-                see=("epic status", "epic answer"),
+                see=("run status", "run answer"),
                 run=_face,
             ),
             Command(
@@ -882,9 +882,9 @@ COMMANDS = (
                     *_HOST,
                 ),
                 examples=(
-                    Example("hmz epic stop", "stop the epic of this folder"),
+                    Example("hmz run stop", "stop the epic of this folder"),
                     Example(
-                        "hmz epic stop --force --slot exec:1f2e",
+                        "hmz run stop --force --slot exec:1f2e",
                         "force an epic on another slot that is still stopping",
                     ),
                 ),
@@ -900,7 +900,7 @@ COMMANDS = (
                     "epic.force",
                     "epic.detach",
                 ),
-                see=("epic status", "epic quit", "host stop"),
+                see=("run status", "run quit"),
                 run=_stop,
             ),
             Command(
@@ -911,14 +911,14 @@ COMMANDS = (
                 "be said, stops every epic it runs, lets every frontend go and closes "
                 "every side question; its process exits within 15 seconds. The epic's "
                 "record is kept. `hmz host stop` does the same without attaching; "
-                "`hmz epic stop` stops the epic and keeps the host.",
+                "`hmz run stop` stops the epic and keeps the host.",
                 args=_HOST,
                 examples=(
                     Example(
-                        "hmz epic quit", "close the host of the epic of this folder"
+                        "hmz run quit", "close the host of the epic of this folder"
                     ),
                     Example(
-                        "hmz epic quit -w ~/work/app --slot exec:1f2e",
+                        "hmz run quit -w ~/work/app --slot exec:1f2e",
                         "close the host of one epic of another workspace",
                     ),
                 ),
@@ -928,7 +928,7 @@ COMMANDS = (
                     Field("slot", "string", "the slot of the host closed"),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.quit", "epic.detach"),
-                see=("epic stop", "host stop"),
+                see=("run stop",),
                 run=_quit,
             ),
             Command(
@@ -945,12 +945,12 @@ COMMANDS = (
                     *_HOST,
                 ),
                 examples=(
-                    Example("hmz epic board", "print the board"),
+                    Example("hmz run board", "print the board"),
                     Example(
-                        "hmz epic board deadline 'ship by Friday'",
+                        "hmz run board deadline 'ship by Friday'",
                         "write the line `deadline`",
                     ),
-                    Example("hmz epic board deadline --remove", "remove that line"),
+                    Example("hmz run board deadline --remove", "remove that line"),
                 ),
                 prints="One line per board line: key, value, whose it is and who "
                 "wrote it. After writing or removing, one line saying so.",
@@ -983,7 +983,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.board", "epic.detach"),
-                see=("epic status", "epic attach"),
+                see=("run status", "run attach"),
                 run=_board,
             ),
             Command(
@@ -991,7 +991,7 @@ COMMANDS = (
                 "claim roles and answer their questions from standard input",
                 says="Claims one or more roles for as long as this command runs, so "
                 "that no other frontend answers for them, and follows the epic as "
-                "`hmz epic attach` does. Each line typed on standard input answers "
+                "`hmz run attach` does. Each line typed on standard input answers "
                 "the oldest question waiting on those roles. The roles are released "
                 "when the command ends.",
                 args=(
@@ -1005,21 +1005,21 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz epic claim reviewer",
+                        "hmz run claim reviewer",
                         "answer for `reviewer` from this terminal until the epic ends",
                     ),
                     Example(
-                        "printf 'approve\\n' | hmz epic claim reviewer --take --json",
+                        "printf 'approve\\n' | hmz run claim reviewer --take --json",
                         "take `reviewer`, answer its next question with `approve`, "
                         "and write the epic's messages as JSON lines",
                     ),
                 ),
-                prints="What `hmz epic attach` prints.",
+                prints="What `hmz run attach` prints.",
                 output=(
                     Field(
                         "type",
                         "string",
-                        "what the message is, as `hmz epic attach --json` writes it",
+                        "what the message is, as `hmz run attach --json` writes it",
                     ),
                 ),
                 exits=_FOLLOWED,
@@ -1030,7 +1030,7 @@ COMMANDS = (
                     "epic.answer",
                     "epic.detach",
                 ),
-                see=("epic attach", "epic release", "epic answer"),
+                see=("run attach", "run release", "run answer"),
                 run=_claim,
             ),
             Command(
@@ -1041,7 +1041,7 @@ COMMANDS = (
                 args=(Arg(("role",), "the role to release"), *_HOST),
                 examples=(
                     Example(
-                        "hmz epic release reviewer",
+                        "hmz run release reviewer",
                         "free `reviewer` from a window that was left open",
                     ),
                 ),
@@ -1054,7 +1054,7 @@ COMMANDS = (
                     "epic.release",
                     "epic.detach",
                 ),
-                see=("epic claim", "epic afk"),
+                see=("run claim", "run afk"),
                 run=_release,
             ),
             Command(
@@ -1069,8 +1069,8 @@ COMMANDS = (
                     *_HOST,
                 ),
                 examples=(
-                    Example("hmz epic afk", "set every role away"),
-                    Example("hmz epic afk reviewer --back", "set `reviewer` back"),
+                    Example("hmz run afk", "set every role away"),
+                    Example("hmz run afk reviewer --back", "set `reviewer` back"),
                 ),
                 prints="One line: away or back.",
                 output=(
@@ -1078,7 +1078,7 @@ COMMANDS = (
                     Field("role", "string", "the role, or empty for every role"),
                 ),
                 methods=("hosts.status", "epic.attach", "epic.afk", "epic.detach"),
-                see=("epic answer", "epic claim"),
+                see=("run answer", "run claim"),
                 run=_afk,
             ),
             Command(
@@ -1089,9 +1089,9 @@ COMMANDS = (
                 "question waiting on a person.",
                 args=_HOST,
                 examples=(
-                    Example("hmz epic status", "show the epic of this folder"),
+                    Example("hmz run status", "show the epic of this folder"),
                     Example(
-                        "hmz epic status --json | jq -r '.pending[].question'",
+                        "hmz run status --json | jq -r '.pending[].question'",
                         "print the ids of the questions waiting",
                     ),
                 ),
@@ -1187,7 +1187,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("hosts.status",),
-                see=("epic attach", "host list"),
+                see=("run attach",),
                 run=_status,
             ),
             *KEPT,

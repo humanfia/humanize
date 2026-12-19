@@ -565,7 +565,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("accounts.models", "nous.list"),
-                see=("account list", "nous scan"),
+                see=("account list", "agent scan"),
                 run=_models,
             ),
             Command(

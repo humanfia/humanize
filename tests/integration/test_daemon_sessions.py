@@ -82,7 +82,7 @@ def opens(port: int) -> bool:
 @contextlib.contextmanager
 def served(under: Path) -> Generator[subprocess.Popen[str]]:
     """`hmz daemon serve` (foreground Unix-only controller), until stopped by `SIGTERM`."""
-    argv = [sys.executable, "-m", "hmz", "daemon", "serve"]
+    argv = [sys.executable, "-m", "hmz", "ctl", "run"]
     serving = subprocess.Popen(
         argv,
         env={**os.environ, "SHELL": login_shell(under / "login")},

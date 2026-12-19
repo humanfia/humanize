@@ -146,12 +146,12 @@ def test_declining_the_automatic_offer_gives_one_hint(
         stderr = Terminal()
         patch.setattr(sys, "stdin", Terminal("n\n"))
         patch.setattr(sys, "stderr", stderr)
-        assert main([]) == 0
+        assert main(["tui"]) == 0
         assert stderr.getvalue().count("Run `hmz migrate`") == 1
         assert receipt() == "declined"
         stderr.seek(0)
         stderr.truncate()
-        assert main([]) == 0
+        assert main(["tui"]) == 0
         assert stderr.getvalue() == ""
     assert old.is_file()
     assert not (config() / "settings.toml").exists()
@@ -298,7 +298,7 @@ def test_migrate_with_nobody_to_ask_cannot_go_on_while_another_holds_the_lock(
         assert main(["migrate"]) == 1
         assert capsys.readouterr().err == "Another Humanize migration is running.\n"
         # The notice before the interface says nothing of it, and keeps out of the way.
-        assert main([]) == 0
+        assert main(["tui"]) == 0
         assert "Another Humanize migration" not in capsys.readouterr().err
     # Once a check has been written down, status is still not read past the lock, nor is a
     # receipt that cannot be read.
@@ -335,7 +335,7 @@ def test_migrate_with_nobody_to_ask_that_cannot_take_the_lock_says_so(
     assert told.startswith("hmz migrate: ")
     assert told.endswith("Run `hmz migrate` to continue later.\n")
     # Nothing is asked of the lock before the interface where the check is written down.
-    assert main([]) == 0
+    assert main(["tui"]) == 0
     assert capsys.readouterr().err == ""
 
 
@@ -356,7 +356,7 @@ def test_paths_the_plan_keeps_do_not_trigger_migration(
     monkeypatch.setattr(sys, "stderr", tty)
     monkeypatch.setattr("hmz.cli.opens", _opens)
 
-    assert main([] if terminal else ["migrate"]) == 0
+    assert main(["tui"] if terminal else ["migrate"]) == 0
 
     assert tty.getvalue() == ("" if terminal else "Migration record: pending.\n")
     assert not json.loads((state() / "migration.json").read_text()).get("found", False)
@@ -397,7 +397,7 @@ def test_no_earlier_paths_are_checked_once(
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\n"))
         patch.setattr(sys, "stderr", tty)
-        assert main([]) == 0
+        assert main(["tui"]) == 0
         assert tty.getvalue() == ""
     assert not (config() / "settings.toml").exists()
 
@@ -431,7 +431,7 @@ def test_a_new_humanize_home_reopens_the_automatic_check(
         tty = Terminal()
         patch.setattr(sys, "stdin", Terminal("yes\nno\n"))
         patch.setattr(sys, "stderr", tty)
-        assert main([]) == 0
+        assert main(["tui"]) == 0
 
     assert str(old / "providers") in tty.getvalue()
     assert "Migrate now?" in tty.getvalue()

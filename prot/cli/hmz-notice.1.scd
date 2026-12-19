@@ -2,7 +2,7 @@ hmz-notice(1)
 
 # NAME
 
-hmz-notice - list and watch notices about epics and chats
+hmz-notice - list and follow what this daemon tells you about your epics and chats
 
 # SYNOPSIS
 

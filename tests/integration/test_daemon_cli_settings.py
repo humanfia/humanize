@@ -61,18 +61,18 @@ def hmz(capsys: pytest.CaptureFixture[str]) -> Line:
 def test_each_setting_written_is_the_setting_read_back(
     hmz: Line, workspace: Path
 ) -> None:
-    assert hmz.json("settings", "get", "details") == {"details": False}
+    assert hmz.json("config", "get", "details") == {"details": False}
     # Every test home starts with reports turned off (`tests.homes.QUIET`).
-    assert hmz("settings", "get", "reports") == "false\n"
+    assert hmz("config", "get", "reports") == "false\n"
 
-    assert hmz("settings", "set", "details", "on") == "Saved.\n"
-    assert hmz("settings", "set", "reports", "off") == "Saved.\n"
-    assert hmz("settings", "set", "harness_sessions", "on") == "Saved.\n"
-    assert hmz("settings", "set", "prefer", "flow") == "Saved.\n"
-    chat = ["settings", "set", "chat", "claude/opus", "-w", str(workspace)]
+    assert hmz("config", "set", "details", "on") == "Saved.\n"
+    assert hmz("config", "set", "reports", "off") == "Saved.\n"
+    assert hmz("config", "set", "harness_sessions", "on") == "Saved.\n"
+    assert hmz("config", "set", "prefer", "flow") == "Saved.\n"
+    chat = ["config", "set", "chat", "claude/opus", "-w", str(workspace)]
     assert hmz(*chat) == "Saved.\n"
 
-    said = hmz.json("settings", "get", "-w", str(workspace))
+    said = hmz.json("config", "get", "-w", str(workspace))
     assert (said["details"], said["reports"], said["harness_sessions"]) == (
         True,
         False,
@@ -82,48 +82,48 @@ def test_each_setting_written_is_the_setting_read_back(
     assert said["chat"].startswith("claude/opus")
     assert said["workspace"] == str(workspace.resolve())
     # The chat agent is the workspace's, and the rest the machine's.
-    assert hmz("settings", "get", "chat") == "\n"
-    assert hmz("settings", "get", "details") == "true\n"
+    assert hmz("config", "get", "chat") == "\n"
+    assert hmz("config", "get", "details") == "true\n"
 
 
 def test_a_value_the_daemon_refuses_is_refused_in_its_words_and_not_written(
     hmz: Line,
 ) -> None:
-    refused = hmz("settings", "set", "listen", "bogus", status=1)
-    assert refused == "hmz settings set listen: bogus is not a listener.\n"
-    assert hmz.json("settings", "get", "listen") == {"listen": []}
+    refused = hmz("config", "set", "listen", "bogus", status=1)
+    assert refused == "hmz config set listen: bogus is not a listener.\n"
+    assert hmz.json("config", "get", "listen") == {"listen": []}
 
-    assert hmz("settings", "set", "chat", "nobody//x", "--json", status=1) == ""
-    assert hmz.json("settings", "get", "chat") == {"chat": ""}
+    assert hmz("config", "set", "chat", "nobody//x", "--json", status=1) == ""
+    assert hmz.json("config", "get", "chat") == {"chat": ""}
 
 
 def test_listeners_and_ice_servers_are_written_whole_and_no_credential_comes_back(
     hmz: Line, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert hmz("settings", "set", "listen", "tcp://127.0.0.1:0") == "Saved.\n"
-    assert hmz("settings", "get", "listen") == '["tcp://127.0.0.1:0"]\n'
-    assert hmz("settings", "set", "listen") == "Saved.\n"
-    assert hmz("settings", "get", "listen") == "[]\n"
+    assert hmz("config", "set", "listen", "tcp://127.0.0.1:0") == "Saved.\n"
+    assert hmz("config", "get", "listen") == '["tcp://127.0.0.1:0"]\n'
+    assert hmz("config", "set", "listen") == "Saved.\n"
+    assert hmz("config", "get", "listen") == "[]\n"
 
     turn = {"urls": "turn:turn.example.org:3478", "username": "u"}
     monkeypatch.setattr(
         "sys.stdin", io.StringIO(json.dumps([turn | {"credential": SECRET}]))
     )
-    assert hmz("settings", "set", "ice_servers", "-") == "Saved.\n"
+    assert hmz("config", "set", "ice_servers", "-") == "Saved.\n"
     shown = turn | {"credential": True}
-    assert hmz.json("settings", "get", "ice_servers") == {"ice_servers": [shown]}
+    assert hmz.json("config", "get", "ice_servers") == {"ice_servers": [shown]}
 
     # Sent back as it was shown, the credential written is the one kept.
     stun = "stun:stun.example.org:3478"
-    assert hmz("settings", "set", "ice_servers", json.dumps(shown), stun)
-    assert hmz.json("settings", "get", "ice_servers") == {
+    assert hmz("config", "set", "ice_servers", json.dumps(shown), stun)
+    assert hmz.json("config", "get", "ice_servers") == {
         "ice_servers": [shown, {"urls": stun}]
     }
     assert SECRET not in hmz.printed
 
 
 def test_backup_targets_are_added_changed_and_removed_one_at_a_time(hmz: Line) -> None:
-    target = ["settings", "set", "backup.target"]
+    target = ["config", "set", "backup.target"]
     url = f"https://me:{SECRET}@example.org/epics.git"
     hmz(*target, "lab", "--url", url, "--policy", "session", "--default")
     hmz(*target, "home", "--url", "git@example.org:me/home.git", "--branch", "epics")
@@ -137,7 +137,7 @@ def test_backup_targets_are_added_changed_and_removed_one_at_a_time(hmz: Line) -
         "policies": [],
         "every": 30,
     }
-    assert hmz.json("settings", "get", "backup") == {
+    assert hmz.json("config", "get", "backup") == {
         "backup": {
             "targets": [lab | {"policies": ["session"]}, home],
             "defaults": ["lab"],
@@ -146,26 +146,26 @@ def test_backup_targets_are_added_changed_and_removed_one_at_a_time(hmz: Line) -
 
     # The URL goes back struck, as it was shown, and the daemon keeps the one written.
     hmz(*target, "lab", "--policy", "interval", "--policy", "end", "--every", "5")
-    hmz("settings", "set", "backup.defaults", "home", "lab")
+    hmz("config", "set", "backup.defaults", "home", "lab")
     hmz(*target, "home", "--remove")
-    assert hmz.json("settings", "get", "backup") == {
+    assert hmz.json("config", "get", "backup") == {
         "backup": {
             "targets": [lab | {"policies": ["interval", "end"], "every": 5}],
             "defaults": ["lab"],
         }
     }
 
-    hmz("settings", "set", "backup", '{"targets": [], "defaults": []}')
-    assert hmz("settings", "get", "backup") == '{"targets": [], "defaults": []}\n'
+    hmz("config", "set", "backup", '{"targets": [], "defaults": []}')
+    assert hmz("config", "get", "backup") == '{"targets": [], "defaults": []}\n'
     assert SECRET not in hmz.printed
 
 
 def test_a_workspace_with_nothing_set_up_has_nothing_to_forget(
     hmz: Line, workspace: Path
 ) -> None:
-    assert hmz("settings", "forget", "-w", str(workspace)) == "Nothing to forget.\n"
+    assert hmz("config", "forget", "-w", str(workspace)) == "Nothing to forget.\n"
 
-    said = hmz.json("settings", "forget", "-w", "elsewhere")
+    said = hmz.json("config", "forget", "-w", "elsewhere")
     assert said["forgot"] is False
     assert said["workspace"] == str((workspace / "elsewhere").resolve())
 
@@ -253,41 +253,43 @@ def test_an_account_is_corrected_copied_and_removed(
 
 
 def test_a_nous_is_written_listed_renamed_and_cleared(hmz: Line) -> None:
-    assert hmz("nous", "list") == ""
+    assert hmz("agent", "list") == ""
     # No coding agent is installed here: only what Humanize brings with it answers, or fails.
-    assert re.fullmatch(r"\d+ concrete nous of \d+ harnesses\.\n", hmz("nous", "scan"))
-    assert isinstance(hmz.json("nous", "scan")["failed"], list)
+    assert re.fullmatch(r"\d+ concrete nous of \d+ harnesses\.\n", hmz("agent", "scan"))
+    assert isinstance(hmz.json("agent", "scan")["failed"], list)
 
     opus, sol = "claude/claude-opus-4-1", "codex/gpt-6-sol"
     haiku = "claude/claude-haiku-4-5"
-    assert hmz("nous", "set", opus, "--tries", "3", "--timeout", "600") == "Saved.\n"
-    hmz("nous", "set", "careful", "--graph", opus, "--graph", sol, "--tries", "1")
-    hmz("nous", "set", "claude/claude-haiku-4-5", "--then", "careful")
+    assert hmz("agent", "set", opus, "--tries", "3", "--timeout", "600") == "Saved.\n"
+    hmz("agent", "set", "careful", "--graph", opus, "--graph", sol, "--tries", "1")
+    hmz("agent", "set", "claude/claude-haiku-4-5", "--then", "careful")
     # What is not said again stays: the graph is still the chain it was written as.
-    hmz("nous", "set", "careful", "--policy", "constant")
+    hmz("agent", "set", "careful", "--policy", "constant")
 
     # In the order they were last written, which is not what is held to here.
-    listed = sorted(" ".join(line.split()) for line in hmz("nous", "list").splitlines())
+    listed = sorted(
+        " ".join(line.split()) for line in hmz("agent", "list").splitlines()
+    )
     assert listed == [
         f"careful Virtual 1 more go, constant no limit {opus},{sol} nowhere",
         f"{haiku} Concrete 0 more goes, exponential-jitter no limit - careful",
         f"{opus} Concrete 3 more goes, exponential-jitter at most 600s - nowhere",
     ]
 
-    looped = hmz("nous", "set", opus, "--then", "careful", status=1)
-    assert looped.startswith("hmz nous set: ")
-    unknown = hmz("nous", "set", opus, "--policy", "nonsense", status=1)
-    assert unknown == "hmz nous set: nonsense is no way of waiting.\n"
+    looped = hmz("agent", "set", opus, "--then", "careful", status=1)
+    assert looped.startswith("hmz agent set: ")
+    unknown = hmz("agent", "set", opus, "--policy", "nonsense", status=1)
+    assert unknown == "hmz agent set: nonsense is no way of waiting.\n"
 
-    assert hmz("nous", "rename", "careful", "slow") == "Renamed\n"
-    names = [one["name"] for one in hmz.json("nous", "list")["nous"]]
+    assert hmz("agent", "rename", "careful", "slow") == "Renamed\n"
+    names = [one["name"] for one in hmz.json("agent", "list")["nous"]]
     assert sorted(names) == sorted([opus, "slow", "claude/claude-haiku-4-5"])
-    named = hmz("nous", "rm", "slow", status=1)
-    assert named.startswith("hmz nous rm: ")
-    hmz("nous", "set", "claude/claude-haiku-4-5", "--no-then")
-    assert hmz("nous", "rm", "slow") == "Removed\n"
-    nothing = hmz("nous", "rm", "slow", status=1)
-    assert nothing == "hmz nous rm: Nothing is written down against slow.\n"
+    named = hmz("agent", "rm", "slow", status=1)
+    assert named.startswith("hmz agent rm: ")
+    hmz("agent", "set", "claude/claude-haiku-4-5", "--no-then")
+    assert hmz("agent", "rm", "slow") == "Removed\n"
+    nothing = hmz("agent", "rm", "slow", status=1)
+    assert nothing == "hmz agent rm: Nothing is written down against slow.\n"
 
 
 def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:

@@ -167,7 +167,7 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
         login_check = '[ "$LOGIN_READ" = yes ] || exit 65\n'
     there.write_text(
         f"#!/bin/sh\n"
-        f'[ "$*" = "daemon connect --stdio" ] || exit 64\n'
+        f'[ "$*" = "connector stdio" ] || exit 64\n'
         f"{login_check}"
         f"echo 'Welcome to box'\n"
         f"exec {sys.executable} -c "

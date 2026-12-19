@@ -29,32 +29,31 @@ ROOT = Path(__file__).resolve().parents[2]
 #: What is written to the rule that every text is one of `hmz.words`: the commands that are
 #: declarations, and the shell of the terminal interface with its views.
 SAID_THROUGH_T = (
-    "hmz/src/hmz/cli/tree.py",
-    "hmz/src/hmz/cli/spellings.py",
-    "hmz/src/hmz/cli/commands",
-    "hmz/src/hmz/tui/shell.py",
-    "hmz/src/hmz/tui/views",
-    "hmz/src/hmz/tui/settings.py",
-    "hmz/src/hmz/tui/usage.py",
-    "hmz/src/hmz/tui/flows",
-    "hmz/src/hmz/tui/stored.py",
-    "hmz/src/hmz/tui/dropdown.py",
-    "hmz/src/hmz/tui/selecting.py",
-    "hmz/src/hmz/tui/chats.py",
-    "hmz/src/hmz/tui/complete.py",
-    "hmz/src/hmz/tui/asking.py",
-    "hmz/src/hmz/tui/epic.py",
-    "hmz/src/hmz/tui/app.py",
-    "hmz/src/hmz/tui/interface",
-    "hmz/src/hmz/tui/pick",
-    "hmz/src/hmz/tui/envs",
-    "hmz/src/hmz/tui/monitoring",
-    "hmz/src/hmz/tui/exomyth",
+    "packages/hmz-cli/src/hmz/cli/tree.py",
+    "packages/hmz-cli/src/hmz/cli/commands",
+    "packages/hmz-tui/src/hmz/tui/shell.py",
+    "packages/hmz-tui/src/hmz/tui/views",
+    "packages/hmz-tui/src/hmz/tui/settings.py",
+    "packages/hmz-tui/src/hmz/tui/usage.py",
+    "packages/hmz-tui/src/hmz/tui/flows",
+    "packages/hmz-tui/src/hmz/tui/stored.py",
+    "packages/hmz-tui/src/hmz/tui/dropdown.py",
+    "packages/hmz-tui/src/hmz/tui/selecting.py",
+    "packages/hmz-tui/src/hmz/tui/chats.py",
+    "packages/hmz-tui/src/hmz/tui/complete.py",
+    "packages/hmz-tui/src/hmz/tui/asking.py",
+    "packages/hmz-tui/src/hmz/tui/epic.py",
+    "packages/hmz-tui/src/hmz/tui/app.py",
+    "packages/hmz-tui/src/hmz/tui/interface",
+    "packages/hmz-tui/src/hmz/tui/pick",
+    "packages/hmz-tui/src/hmz/tui/envs",
+    "packages/hmz-tui/src/hmz/tui/monitoring",
+    "packages/hmz-tui/src/hmz/tui/exomyth",
 )
 
 #: What is held to more than that: no literal text reaches the screen of these but through
 #: `t`. A file is added here once every text of it is said so.
-WRITTEN_NOWHERE = ("hmz/src/hmz/tui/pick",)
+WRITTEN_NOWHERE = ("packages/hmz-tui/src/hmz/tui/pick",)
 
 #: The literals that are data and no text: a command's name, the prefix a failure is told
 #: with, the start of a name made of an id.
@@ -278,10 +277,10 @@ def test_every_text_of_the_page_is_said_in_each_of_its_languages(language: str) 
 #: The part of the terminal interface every text of which is said in each language: the
 #: runtimes and env drivers of `/settings`, drawn from each driver's schema.
 _SAID_IN_EVERY_LANGUAGE = (
-    "hmz/src/hmz/tui/pick/runtimes.py",
-    "hmz/src/hmz/tui/pick/placing.py",
-    "hmz/src/hmz/tui/pick/envdrivers.py",
-    "hmz/src/hmz/tui/pick/machines.py",
+    "packages/hmz-tui/src/hmz/tui/pick/runtimes.py",
+    "packages/hmz-tui/src/hmz/tui/pick/placing.py",
+    "packages/hmz-tui/src/hmz/tui/pick/envdrivers.py",
+    "packages/hmz-tui/src/hmz/tui/pick/machines.py",
 )
 
 #: The languages besides English, as an area's text carries each beside it.
@@ -293,7 +292,9 @@ def _areas() -> dict[str, dict[str, str]]:
 
     return {
         entry["text"]: entry
-        for held in sorted((ROOT / "hmz/src/hmz/words/argon").glob("*.json"))
+        for held in sorted(
+            (ROOT / "packages/hmz-core/src/hmz/words/argon").glob("*.json")
+        )
         for entry in json.loads(held.read_text(encoding="utf-8"))["entries"]
     }
 
@@ -313,7 +314,9 @@ def test_every_text_of_the_runtimes_pages_is_said_in_each_language() -> None:
 
     page = {
         lang: json.loads(
-            (ROOT / "web/static/i18n" / f"{lang}.json").read_text(encoding="utf-8")
+            (ROOT / "packages/hmz-web-ui/static/i18n" / f"{lang}.json").read_text(
+                encoding="utf-8"
+            )
         )
         for lang in _OTHERS
     }

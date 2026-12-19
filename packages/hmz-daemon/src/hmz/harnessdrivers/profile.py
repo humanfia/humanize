@@ -12,6 +12,7 @@ from hmz.coganchor.profile import (
     Sign,
     alike,
 )
+from hmz.model.accounts import Way  # noqa: F401
 
 __all__ = [
     "ALIKE",

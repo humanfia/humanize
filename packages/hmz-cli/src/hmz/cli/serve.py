@@ -9,6 +9,7 @@ import importlib.util
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from typing import cast
@@ -91,6 +92,24 @@ def _terminate_children(children: list[_Child]) -> None:
                     child.proc.kill()
 
 
+def _forward_announced(proc: subprocess.Popen[bytes]) -> None:
+    """Forwards route announcements from a connector child as `hmz serve: listening on ...`."""
+    stream = proc.stdout
+    if stream is None:
+        return
+    try:
+        for raw in stream:
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            with contextlib.suppress(OSError, ValueError):
+                sys.stdout.write(f"hmz serve: listening on {line}\n")
+                sys.stdout.flush()
+    finally:
+        with contextlib.suppress(OSError):
+            stream.close()
+
+
 def serve(argv: list[str]) -> int:
     """Runs ``hmz serve [--listen SPEC...]``."""
     parser = argparse.ArgumentParser(
@@ -166,8 +185,8 @@ def serve(argv: list[str]) -> int:
     for spec in active_specs:
         kind = _connector_kind(spec)
         cmd = [sys.executable, "-m", "hmz", "connector", kind]
-        if kind == "tcp" or spec != "p2p":
-            cmd.extend(["--listen", spec])
+        if kind == "tcp":
+            cmd.append(spec.removeprefix("tcp://"))
         children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
     stopping = False
@@ -189,7 +208,17 @@ def serve(argv: list[str]) -> int:
                 if child.proc is None:
                     if now >= child.next_start:
                         try:
-                            child.proc = subprocess.Popen(child.argv)
+                            is_connector = child.name.startswith("connector-")
+                            child.proc = subprocess.Popen(
+                                child.argv,
+                                stdout=subprocess.PIPE if is_connector else None,
+                            )
+                            if is_connector:
+                                threading.Thread(
+                                    target=_forward_announced,
+                                    args=(child.proc,),
+                                    daemon=True,
+                                ).start()
                         except OSError as why:
                             print(
                                 f"hmz serve: failed to start {child.name}: {why}",

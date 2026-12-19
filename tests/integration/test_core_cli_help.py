@@ -200,8 +200,7 @@ def test_no_two_arguments_share_a_flag_or_a_name(name: str) -> None:
 def test_the_top_lists_every_command_there_is_once(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    with pytest.raises(SystemExit):
-        cli.main(["--help"])
+    assert cli.main(["--help"]) == 0
     out = capsys.readouterr().out
 
     listed = [name for _, held in helping.grouped() for name, _ in held]
@@ -238,6 +237,8 @@ def test_all_is_every_help_in_one_stream(capsys: pytest.CaptureFixture[str]) -> 
     for name, (path, command) in EVERY.items():
         assert tree.helps(path, command) in out, name
     for name in cli.COMMANDS:
+        if name in tree.commands():
+            continue
         assert f"usage: hmz {name}" in out, name
 
 
@@ -263,7 +264,13 @@ def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     script = completions.script("bash")
 
     assert _completed(script, "hmz", "remote") == ["remote"]
-    assert _completed(script, "hmz", "remote", "") == ["list", "add", "rm", "show"]
+    assert _completed(script, "hmz", "remote", "") == [
+        "list",
+        "add",
+        "rm",
+        "show",
+        "ping",
+    ]
     assert _completed(script, "hmz", "runtime", "discover", "--s") == ["--source"]
     # The value of an option is not a command: what follows it is still under `import`.
     assert _completed(

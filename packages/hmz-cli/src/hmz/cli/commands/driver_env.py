@@ -268,7 +268,7 @@ ENV: Final = Command(
                 *_KEPT,
             ),
             methods=("envdrivers.install",),
-            see=("driver env list", "driver env rm", "flowverse show"),
+            see=("driver env list", "driver env rm", "flow source show"),
             run=_install,
         ),
         Command(

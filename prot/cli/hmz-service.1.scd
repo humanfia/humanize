@@ -2,7 +2,7 @@ hmz-service(1)
 
 # NAME
 
-hmz-service - install, uninstall and inspect the login service running hmz serve
+hmz-service - install, uninstall, or inspect the OS login service
 
 # SYNOPSIS
 

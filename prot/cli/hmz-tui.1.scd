@@ -2,7 +2,7 @@ hmz-tui(1)
 
 # NAME
 
-hmz-tui - open the interactive terminal interface of hmz
+hmz-tui - open the interactive terminal interface
 
 # SYNOPSIS
 

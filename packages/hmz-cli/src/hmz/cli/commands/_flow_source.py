@@ -160,7 +160,7 @@ def _uninstalled(call: Call) -> None:
     _changed(call, call.client.flowverses.uninstall(call.flow, workspace=whole(".")))
 
 
-_NAME = Arg(("name",), "the name of the flowverse, as `hmz flowverse list` prints it")
+_NAME = Arg(("name",), "the name of the flowverse, as `hmz flow source list` prints it")
 
 #: What `flowverses.list` answers, which every change answers too.
 _KEPT = (
@@ -268,11 +268,11 @@ SOURCE = Command(
             "list the flowverses, the installed flows and their newer versions",
             examples=(
                 Example(
-                    "hmz flowverse list",
+                    "hmz flow source list",
                     "list the flowverses and the installed flows",
                 ),
                 Example(
-                    "hmz flowverse list --json "
+                    "hmz flow source list --json "
                     "| jq -r '.updates[] | \"\\(.flow) \\(.to)\"'",
                     "print each installed flow that has a newer version and that "
                     "version, with jq",
@@ -285,7 +285,7 @@ SOURCE = Command(
             "the refs to flowverses passed over and why.",
             output=_KEPT,
             methods=("flowverses.list",),
-            see=("flowverse show", "flow install", "flow list"),
+            see=("flow source show", "flow install", "flow list"),
             run=_list,
         ),
         Command(
@@ -294,11 +294,11 @@ SOURCE = Command(
             args=(_NAME,),
             examples=(
                 Example(
-                    "hmz flowverse show official",
+                    "hmz flow source show official",
                     "show the flows and versions the flowverse `official` lists",
                 ),
                 Example(
-                    "hmz flowverse show official --json "
+                    "hmz flow source show official --json "
                     "| jq -r '.flows[] | select(.installed == \"\") | .flow'",
                     "print the flows of `official` that are not installed, with jq",
                 ),
@@ -399,7 +399,7 @@ SOURCE = Command(
                 ),
             ),
             methods=("flowverses.get",),
-            see=("flow install", "flowverse fetch", "flowverse list"),
+            see=("flow install", "flow source sync", "flow source list"),
             run=_show,
         ),
         Command(
@@ -420,11 +420,11 @@ SOURCE = Command(
             ),
             examples=(
                 Example(
-                    "hmz flowverse add git+https://github.com/acme/flows",
+                    "hmz flow source add git+https://github.com/acme/flows",
                     "add the flowverse kept in the GitHub repository `acme/flows`",
                 ),
                 Example(
-                    "hmz flowverse add ./team-flows.tar.gz --name team",
+                    "hmz flow source add ./team-flows.tar.gz --name team",
                     "add a flowverse from an archive on this machine and keep it "
                     "under the name `team`",
                 ),
@@ -432,7 +432,7 @@ SOURCE = Command(
             prints="Prints what was done, in one line.",
             output=_CHANGED,
             methods=("flowverses.add",),
-            see=("flowverse show", "flow install", "flowverse rm"),
+            see=("flow source show", "flow install", "flow source rm"),
             run=_add,
         ),
         Command(
@@ -440,17 +440,17 @@ SOURCE = Command(
             "sync a flow source again to see its new flows and versions",
             says="Fetches the flowverse again -- a repository pulled, an "
             "archive downloaded -- and asks its refs' repositories "
-            "for their tags again, so that `hmz flowverse list` shows "
+            "for their tags again, so that `hmz flow source list` shows "
             "the newer versions. Fetching resets anything written into "
             "a clone.",
             args=(_NAME,),
             examples=(
                 Example(
-                    "hmz flowverse fetch official",
+                    "hmz flow source sync official",
                     "fetch the flowverse `official` again",
                 ),
                 Example(
-                    "hmz flowverse fetch official --json | jq -r '.updates[].flow'",
+                    "hmz flow source sync official --json | jq -r '.updates[].flow'",
                     "fetch `official` and print the flows that now have a newer "
                     "version, with jq",
                 ),
@@ -458,7 +458,7 @@ SOURCE = Command(
             prints="Prints what was done, in one line.",
             output=_CHANGED,
             methods=("flowverses.fetch",),
-            see=("flowverse list", "flow install"),
+            see=("flow source list", "flow install"),
             run=_fetch,
         ),
         Command(
@@ -472,11 +472,11 @@ SOURCE = Command(
             args=(_NAME, YES),
             examples=(
                 Example(
-                    "hmz flowverse rm team",
+                    "hmz flow source rm team",
                     "remove the flowverse `team` after confirming",
                 ),
                 Example(
-                    "hmz flowverse rm team -y",
+                    "hmz flow source rm team -y",
                     "remove the flowverse `team` without asking",
                 ),
             ),
@@ -503,7 +503,7 @@ INSTALLING: Final = (
         args=(
             Arg(
                 ("flow",),
-                "the flow, as `hmz flowverse show` prints it: bare for the "
+                "the flow, as `hmz flow source show` prints it: bare for the "
                 "official flowverse, `@FLOWVERSE/FLOW` for another",
             ),
             Arg(
@@ -526,7 +526,7 @@ INSTALLING: Final = (
         prints="Prints what was done, in one line.",
         output=_INSTALLED,
         methods=("flowverses.install",),
-        see=("flowverse show", "flowverse list", "flow show"),
+        see=("flow source show", "flow source list", "flow show"),
         run=_install,
     ),
     Command(
@@ -538,7 +538,7 @@ INSTALLING: Final = (
         args=(
             Arg(
                 ("flow",),
-                "the installed flow, as `hmz flowverse list` prints it",
+                "the installed flow, as `hmz flow source list` prints it",
             ),
             YES,
         ),
@@ -555,7 +555,7 @@ INSTALLING: Final = (
         prints="Prints what was done, in one line.",
         output=_CHANGED,
         methods=("flowverses.uninstall",),
-        see=("flowverse list", "flow install"),
+        see=("flow source list", "flow install"),
         run=_uninstalled,
     ),
 )

@@ -1,4 +1,4 @@
-"""`hmz epic list` to `usage`: the epics a daemon keeps, read back, exported, imported and totalled.
+"""`hmz run list` to `usage`: the epics a daemon keeps, read back, exported, imported and totalled.
 
 What the web page's search, its Exomyth view, its Export and Import and its usage settings
 read, for a line: each command is one method of `runs.*`, or two where a file crosses the
@@ -249,7 +249,7 @@ def _usage(call: Call) -> None:
     call.answers(said, table(rows))
 
 
-_NAME: Final = Arg(("name",), "the epic's name, as `hmz epic list` prints it")
+_NAME: Final = Arg(("name",), "the epic's name, as `hmz run list` prints it")
 
 #: The fields of an epic row, which a listing holds many of and one epic read back is.
 _ROW: Final = (
@@ -362,13 +362,13 @@ KEPT: Final = (
             ),
         ),
         examples=(
-            Example("hmz epic list", "lists the newest 50 epics of every workspace"),
+            Example("hmz run list", "lists the newest 50 epics of every workspace"),
             Example(
-                "hmz epic list --status failed --flow ralph_loop -q parser",
+                "hmz run list --status failed --flow ralph_loop --search parser",
                 "lists the failed epics of the flow ralph_loop whose task mentions parser",
             ),
             Example(
-                "hmz epic list --json | jq -r '.runs[].name'",
+                "hmz run list --json | jq -r '.runs[].name'",
                 "lists the epics as JSON and prints their names with jq",
             ),
         ),
@@ -389,7 +389,7 @@ KEPT: Final = (
             Field("flows", "list", "the name of every flow an epic ran, sorted"),
         ),
         methods=("runs.list",),
-        see=("epic show", "epic usage", "backup list"),
+        see=("run show", "run usage", "backup list"),
         run=_list,
     ),
     Command(
@@ -398,11 +398,11 @@ KEPT: Final = (
         args=(_NAME,),
         examples=(
             Example(
-                "hmz epic show 20261012T091500.123Z-1a2b3c",
+                "hmz run show 20261012T091500.123Z-1a2b3c",
                 "prints what was written down of that epic",
             ),
             Example(
-                "hmz epic show NAME --json | jq .backed",
+                "hmz run show NAME --json | jq .backed",
                 "prints how the last backup of the epic to each target went",
             ),
         ),
@@ -492,7 +492,7 @@ KEPT: Final = (
             ),
         ),
         methods=("runs.get",),
-        see=("epic list", "epic trace", "epic timeline", "backup run"),
+        see=("run list", "run trace", "run timeline", "backup run"),
         run=_show,
     ),
     Command(
@@ -504,11 +504,11 @@ KEPT: Final = (
         args=(_NAME,),
         examples=(
             Example(
-                "hmz epic trace NAME",
+                "hmz run trace NAME",
                 "prints every session of the epic and its actions in order",
             ),
             Example(
-                "hmz epic trace NAME --json | jq -r '.sessions[].actions[] | "
+                "hmz run trace NAME --json | jq -r '.sessions[].actions[] | "
                 'select(.category == "tool") | .name\'',
                 "prints the name of every tool call of the epic",
             ),
@@ -561,7 +561,7 @@ KEPT: Final = (
             ),
         ),
         methods=("runs.trace",),
-        see=("epic timeline", "epic show"),
+        see=("run timeline", "run show"),
         run=_trace,
     ),
     Command(
@@ -578,19 +578,19 @@ KEPT: Final = (
         ),
         examples=(
             Example(
-                "hmz epic timeline NAME",
+                "hmz run timeline NAME",
                 "prints the processes and tracks of the epic's timeline",
             ),
             Example(
-                "hmz epic timeline NAME --spans",
-                "also prints every span with the id `hmz epic span` takes",
+                "hmz run timeline NAME --spans",
+                "also prints every span with the id `hmz run span` takes",
             ),
             Example(
-                "hmz epic timeline NAME --json | jq .summary",
+                "hmz run timeline NAME --json | jq .summary",
                 "prints the counts and time of the timeline by category",
             ),
         ),
-        prints="`hmz epic timeline` prints a line per process, and under it a line per "
+        prints="`hmz run timeline` prints a line per process, and under it a line per "
         "track; with `--spans`, it prints each span too.",
         output=(
             Field("version", "integer", "the version of the timeline document, 1"),
@@ -638,7 +638,7 @@ KEPT: Final = (
             ),
         ),
         methods=("runs.timeline",),
-        see=("epic span", "epic trace"),
+        see=("run span", "run trace"),
         run=_timeline,
     ),
     Command(
@@ -651,7 +651,7 @@ KEPT: Final = (
             _NAME,
             Arg(
                 ("id",),
-                "the span's id, as `hmz epic timeline --spans` prints it",
+                "the span's id, as `hmz run timeline --spans` prints it",
                 kind=int,
             ),
             Arg(
@@ -663,11 +663,11 @@ KEPT: Final = (
         ),
         examples=(
             Example(
-                "hmz epic span NAME 42",
+                "hmz run span NAME 42",
                 "prints span 42 of the epic's timeline as it is laid out now",
             ),
             Example(
-                "hmz epic span NAME 42 --layout a1ed23f784909965 --json",
+                "hmz run span NAME 42 --layout a1ed23f784909965 --json",
                 "prints span 42 as JSON, only if the timeline is still laid out as when "
                 "the id was read",
             ),
@@ -699,14 +699,14 @@ KEPT: Final = (
             ),
         ),
         methods=("runs.timeline", "runs.span"),
-        see=("epic timeline",),
+        see=("run timeline",),
         run=_span,
     ),
     Command(
         "export",
         "export one epic to a `.hmzepic` file on this machine",
         says="The daemon packs the epic into one `.hmzepic` archive, credentials struck "
-        "out, written on the machine this command runs on. `hmz epic import` reads it "
+        "out, written on the machine this command runs on. `hmz run import` reads it "
         "back.",
         args=(
             _NAME,
@@ -719,11 +719,11 @@ KEPT: Final = (
         ),
         examples=(
             Example(
-                "hmz epic export NAME",
+                "hmz run export NAME",
                 "writes NAME.hmzepic in the current directory",
             ),
             Example(
-                "hmz epic export NAME -o ~/epics/",
+                "hmz run export NAME -o ~/epics/",
                 "writes the archive into the directory ~/epics",
             ),
         ),
@@ -738,7 +738,7 @@ KEPT: Final = (
             Field("size", "integer", "the archive's size in bytes"),
         ),
         methods=("runs.bundle", "files.read", "files.close"),
-        see=("epic import", "backup run"),
+        see=("run import", "backup run"),
         run=_export,
     ),
     Command(
@@ -760,11 +760,11 @@ KEPT: Final = (
         ),
         examples=(
             Example(
-                "hmz epic import NAME.hmzepic",
+                "hmz run import NAME.hmzepic",
                 "sends the file to the daemon and imports the epic",
             ),
             Example(
-                "hmz epic import /srv/epics/NAME.hmzepic --there --daemon lab",
+                "hmz run import /srv/epics/NAME.hmzepic --there -t lab",
                 "has the daemon `lab` import a file already on its own machine",
             ),
         ),
@@ -789,7 +789,7 @@ KEPT: Final = (
             ),
         ),
         methods=("files.create", "files.write", "files.close", "runs.import"),
-        see=("epic export", "backup pull"),
+        see=("run export", "backup pull"),
         run=_import,
     ),
     Command(
@@ -811,11 +811,11 @@ KEPT: Final = (
         ),
         examples=(
             Example(
-                "hmz epic usage",
+                "hmz run usage",
                 "totals what the last 30 days of chats and epics spent",
             ),
             Example(
-                "hmz epic usage --days 7 --workspace . --json | jq .whole.cost",
+                "hmz run usage --days 7 --workspace . --json | jq .whole.cost",
                 "prints the dollars this workspace spent in the last seven days",
             ),
         ),
@@ -880,7 +880,7 @@ KEPT: Final = (
             ),
         ),
         methods=("runs.usage",),
-        see=("epic list",),
+        see=("run list",),
         run=_usage,
     ),
 )

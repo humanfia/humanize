@@ -123,10 +123,11 @@ def test_ctl_run_status_stop_and_runners(
 
     # ctl run delegates to hmz.daemon.serving.serve when installed.
     fake_serving = types.ModuleType("hmz.daemon.serving")
-    fake_serving.serve = mock.Mock(return_value=0)  # type: ignore[attr-defined]
+    serve_mock = mock.Mock(return_value=0)
+    fake_serving.__dict__["serve"] = serve_mock
     monkeypatch.setitem(sys.modules, "hmz.daemon.serving", fake_serving)
     assert main(["ctl", "run"]) == 0
-    fake_serving.serve.assert_called_once_with()
+    serve_mock.assert_called_once_with()
 
     # ctl run exits 4 when hmz.daemon.serving is absent.
     monkeypatch.setitem(sys.modules, "hmz.daemon.serving", None)
@@ -135,7 +136,11 @@ def test_ctl_run_status_stop_and_runners(
 
     # ctl status reports not running with exit 3.
     monkeypatch.setattr(hmz.where, "at", lambda: tmp_path / "daemon.sock")
-    monkeypatch.setattr(hmz.where, "held", lambda _at: {})
+
+    def _no_held(_at: object) -> dict[str, object]:
+        return {}
+
+    monkeypatch.setattr(hmz.where, "held", _no_held)
     assert main(["ctl", "status", "--json"]) == 3
     status = json.loads(capsys.readouterr().out)
     assert status["running"] is False
@@ -166,7 +171,10 @@ def test_ctl_run_status_stop_and_runners(
 def test_serve_missing_connector_for_explicit_listen_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda *, group="": [])
+    def _no_eps(*, group: str = "") -> list[object]:
+        return []
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", _no_eps)
     assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 4
     err = capsys.readouterr().err
     assert "hmz-connector-tcp is not installed" in err

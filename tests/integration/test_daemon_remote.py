@@ -110,7 +110,7 @@ def test_a_daemon_over_ssh_is_reached_and_attached(host: Host) -> None:
         client.call("hosts.stop", {"workspace": str(project)})
         told = host.told()
         assert any("Compression=yes" in one for one in told[-1])
-        assert "hmz daemon connect --stdio" in told[-1][-1]
+        assert "hmz connector stdio" in told[-1][-1]
         pids = host.pids()
     finally:
         remotes.close()
@@ -371,7 +371,7 @@ def test_a_latest_release_with_no_daemon_command_is_removed_again(host: Host) ->
         remotes.connect("box")
         said = _stands(remotes, "box", "failed")
         assert said["detail"] == (
-            "The latest release of hmz is too old to be reached: it has no daemon command."
+            "The latest release of hmz is too old to be reached: it has no connector command."
         )
         assert host.installed().splitlines()[-1] == "tool uninstall hmz"
         assert not (host.home / ".hmz-version").exists()
@@ -587,7 +587,7 @@ def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
     served: _Served,
 ) -> None:
     connected = subprocess.Popen(
-        [sys.executable, "-m", "hmz", "daemon", "connect", "--stdio"],
+        [sys.executable, "-m", "hmz", "connector", "stdio"],
         env=served.env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

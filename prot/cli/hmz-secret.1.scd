@@ -2,7 +2,7 @@ hmz-secret(1)
 
 # NAME
 
-hmz-secret - list, create, rotate and revoke peer secrets for network connectors
+hmz-secret - list, create, rotate and revoke the secrets that admit clients
 
 # SYNOPSIS
 

@@ -2,7 +2,7 @@ hmz-chat(1)
 
 # NAME
 
-hmz-chat - start chats with an agent, send messages, ask side questions, and manage chats
+hmz-chat - start chats with an agent, send messages, and manage them
 
 # SYNOPSIS
 

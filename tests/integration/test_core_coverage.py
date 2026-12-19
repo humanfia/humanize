@@ -67,10 +67,20 @@ UNTYPED = {
         "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
         "list --json` says where it can be copied"
     ),
-    "accounts.login": (
-        "hands back the command a harness's own sign-in runs, for a frontend holding a "
-        "terminal to run: `/settings` in hmz runs it, and `hmz account add` makes an "
-        "account out of answers alone"
+    "hosts.list": (
+        "listed by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+    ),
+    "hosts.running": (
+        "queried by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+    ),
+    "hosts.open": (
+        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+    ),
+    "hosts.stop": (
+        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+    ),
+    "hosts.detach": (
+        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
     ),
     "nous.check": (
         "checks a nous on the terminal interface's form before `/settings` is saved; from a "

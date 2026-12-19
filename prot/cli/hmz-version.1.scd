@@ -2,7 +2,7 @@ hmz-version(1)
 
 # NAME
 
-hmz-version - print the version of hmz and its installed packages
+hmz-version - print version and installed plugin information
 
 # SYNOPSIS
 

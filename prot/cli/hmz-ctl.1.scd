@@ -2,7 +2,7 @@ hmz-ctl(1)
 
 # NAME
 
-hmz-ctl - run and inspect this machine's Unix-only control plane
+hmz-ctl - run or inspect the local Unix-socket controller and runners
 
 # SYNOPSIS
 
@@ -39,6 +39,12 @@ exits 4.
 	flow runners survive a normal controller restart unless explicitly stopped.
 
 # OPTIONS
+
+*--running*
+	*runners*: list only currently running detached flow runners.
+
+*-t*, *--target* _NAME_
+	*runners*: target controller to query (`local` by default).
 
 *--json*
 	*status*, *stop*: write the result as one JSON document.

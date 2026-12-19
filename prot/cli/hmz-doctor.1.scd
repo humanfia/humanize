@@ -2,7 +2,7 @@ hmz-doctor(1)
 
 # NAME
 
-hmz-doctor - diagnose local hmz installation, plugins, controller and environment health
+hmz-doctor - diagnose local installation, sockets, connectors, and controller
 
 # SYNOPSIS
 

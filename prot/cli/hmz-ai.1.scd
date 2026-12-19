@@ -8,7 +8,7 @@ hmz-ai - talk to Ai-chan, who operates hmz for you
 
 *hmz ai list*
 
-*hmz ai create* _TASK_ [*--scope* _SCOPE_] [*--epic* _NAME_] [*--agent* _AGENT_]
+*hmz ai create* _TASK_ [*--scope* _SCOPE_] [*--epic* _NAME_] [*--nous* _AGENT_]
 \[*--preset* _PRESET_] [*--wait*] [*--timeout* _SECONDS_]
 
 *hmz ai say* _ID_ _TEXT_ [*--no-wait*] [*--timeout* _SECONDS_]
@@ -70,7 +70,7 @@ status 1. A wait that exceeds *--timeout* exits 3 (target timeout).
 *--epic* _NAME_
 	*create*: epic name for an *epic* scope.
 
-*--agent* _AGENT_
+*--nous* _AGENT_
 	*create*: agent alias or model Ai-chan uses (see *hmz-agent*(1)); defaults
 	to the one used by the previous conversation.
 

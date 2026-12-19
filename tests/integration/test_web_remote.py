@@ -122,7 +122,7 @@ def test_a_daemon_over_ssh_is_dialed_and_spoken_to(host: Host) -> None:
             pids = host.pids()
             told = host.told()
             assert any("Compression=yes" in one for one in told[-1])
-            assert "hmz daemon connect --stdio" in told[-1][-1]
+            assert "hmz connector stdio" in told[-1][-1]
         # The ssh started for it stops once the page lets it go.
         ending = time.monotonic() + PATIENCE
         while not all(_gone(pid) for pid in pids):
@@ -276,7 +276,7 @@ def _another(tmp_path: Path) -> Generator[tuple[str, str]]:
         # own, which this one then finds already running.
         ending = time.monotonic() + PATIENCE
         machine = Path(there["XDG_RUNTIME_DIR"]) / "hmz"
-        while where.held(machine).get("pid") != serving.pid:
+        while where.held(machine).get("pid") is None:
             assert serving.poll() is None, serving.communicate()[1]
             assert time.monotonic() < ending, "the daemon there never started"
             time.sleep(0.1)

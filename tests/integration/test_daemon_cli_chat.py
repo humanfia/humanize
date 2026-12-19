@@ -238,7 +238,7 @@ def test_a_chat_is_renamed_forked_archived_and_deleted_by_its_id(
     assert [one["id"] for one in _json(capsys, "list")["chats"]] == [chat]
     assert [one["id"] for one in _json(capsys, "list", "--archived")["chats"]] == [fork]
     assert _json(capsys, "unarchive", fork)["archived"] is False
-    assert _json(capsys, "list", "-q", "parser")["total"] == 2
+    assert _json(capsys, "list", "--search", "parser")["total"] == 2
 
     # Nobody is at a terminal here, so nothing is asked and nothing deleted without a yes.
     assert cli.main(["chat", "rm", fork]) == 1

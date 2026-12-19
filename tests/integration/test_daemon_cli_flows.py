@@ -347,14 +347,16 @@ def test_a_set_up_is_saved_shown_again_and_forgotten_with_the_workspace(
 def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     capsys: pytest.CaptureFixture[str], team: Path, workspace: Path
 ) -> None:
-    assert _json(capsys, "flowverse", "list")["installed"] == []
+    assert _json(capsys, "flow", "source", "list")["installed"] == []
     url = f"git+file://{team}"
-    assert _text(capsys, "flowverse", "add", url, "--name", "team") == ("added team\n")
+    assert _text(capsys, "flow", "source", "add", url, "--name", "team") == (
+        "added team\n"
+    )
     ref = (data() / "flows" / "team" / "hmz.toml").read_text()
     assert 'type = "ref"' in ref
     assert 'of = "flowverse"' in ref
     assert url in ref
-    shown = _text(capsys, "flowverse", "show", "team").splitlines()
+    shown = _text(capsys, "flow", "source", "show", "team").splitlines()
     assert shown[0] == f"team  {url}  user"
     assert [line.split()[:2] for line in shown[1:6]] == [
         ["@team/held", "current"],
@@ -368,7 +370,7 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert shown[6:8] == ["Entry points", "  @team/held"]
     assert shown[8] == "1 skipped"
     assert "flows/broken" in shown[9]
-    index = _json(capsys, "flowverse", "show", "team")
+    index = _json(capsys, "flow", "source", "show", "team")
     assert index["error"] == ""
     assert (index["source"], index["origin"]) == ("git", "user")
     held, review = index["flows"]
@@ -390,9 +392,9 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
 
     line = ("flow", "install", "@team/review")
     assert _text(capsys, *line, "--version", "v1.0.0") == "@team/review v1.0.0\n"
-    listed = _text(capsys, "flowverse", "list").splitlines()
+    listed = _text(capsys, "flow", "source", "list").splitlines()
     assert listed[-2:] == ["Installed", "  @team/review  v1.0.0  team  v1.1.0 out"]
-    assert _json(capsys, "flowverse", "list")["updates"] == [
+    assert _json(capsys, "flow", "source", "list")["updates"] == [
         {"flow": "@team/review", "from": "v1.0.0", "to": "v1.1.0"}
     ]
     assert "@team/review  team   Reviews what it is given." in _text(
@@ -403,7 +405,7 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
     assert updated["said"] == "@team/review v1.1.0"
     assert updated["updates"] == []
     assert _text(capsys, *line, "--version", "other") == "@team/review other\n"
-    assert _json(capsys, "flowverse", "list")["updates"] == []
+    assert _json(capsys, "flow", "source", "list")["updates"] == []
     assert _text(capsys, *line, "--version", "review-v1.2.0-rc.1") == (
         "@team/review review-v1.2.0-rc.1\n"
     )
@@ -419,29 +421,29 @@ def test_a_flowverse_is_added_and_a_flow_installed_updated_forked_and_removed(
         "hmz flow fork: there is no flow called nothing to copy\n"
     )
 
-    assert _text(capsys, "flowverse", "fetch", "team") == "fetched team\n"
+    assert _text(capsys, "flow", "source", "sync", "team") == "fetched team\n"
     assert cli.main(["flow", "rm", "@team/review"]) == 1
     assert "run it again with `-y`" in capsys.readouterr().err
-    assert _json(capsys, "flowverse", "list")["verses"][-1]["installed"] == 2
+    assert _json(capsys, "flow", "source", "list")["verses"][-1]["installed"] == 2
     assert _text(capsys, "flow", "rm", "@team/review", "-y") == (
         "uninstalled @team/review\n"
     )
-    assert [one["id"] for one in _json(capsys, "flowverse", "list")["installed"]] == [
-        "held"
-    ]
+    assert [
+        one["id"] for one in _json(capsys, "flow", "source", "list")["installed"]
+    ] == ["held"]
 
     assert _text(capsys, *line) == "@team/review v1.1.0\n"
-    removed = _json(capsys, "flowverse", "rm", "team", "-y")
+    removed = _json(capsys, "flow", "source", "rm", "team", "-y")
     assert removed["said"] == "removed team"
     assert [one["name"] for one in removed["verses"]] == ["official"]
     assert removed["installed"] == []
     assert not (data() / "flows" / "team").exists()
-    assert _json(capsys, "flowverse", "show", "team", status=1) == {
+    assert _json(capsys, "flow", "source", "show", "team", status=1) == {
         "error": {"code": 404, "message": "There is no flowverse team."}
     }
-    assert cli.main(["flowverse", "rm", "official", "-y"]) == 1
-    assert capsys.readouterr().err.startswith("hmz flowverse rm: official is")
-    assert cli.main(["flowverse", "add", str(team / "flows" / "mine")]) == 1
+    assert cli.main(["flow", "source", "rm", "official", "-y"]) == 1
+    assert capsys.readouterr().err.startswith("hmz flow source rm: official is")
+    assert cli.main(["flow", "source", "add", str(team / "flows" / "mine")]) == 1
     assert "is no flowverse" in capsys.readouterr().err
     assert not (data() / "flows" / "mine").exists()
 
@@ -468,8 +470,8 @@ def test_workspaces_fetch_different_refs_of_one_repository_independently(
             f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{source}"\n'
         )
 
-    fetch = ("flowverse", "fetch", "team")
-    show = ("flowverse", "show", "team")
+    fetch = ("flow", "source", "sync", "team")
+    show = ("flow", "source", "show", "team")
     install = ("flow", "install", "@team/held")
     _json(capsys, *fetch)
     _json(capsys, *install)
@@ -500,8 +502,8 @@ def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
             arcname="team",
             filter=lambda one: None if "/.git" in one.name else one,
         )
-    assert _text(capsys, "flowverse", "add", str(packed)) == "added team\n"
-    index = _json(capsys, "flowverse", "show", "team")
+    assert _text(capsys, "flow", "source", "add", str(packed)) == "added team\n"
+    index = _json(capsys, "flow", "source", "show", "team")
     assert [one["id"] for one in index["flows"]] == ["held", "review"]
     ref = data() / "flows" / "deep" / "u"
     ref.mkdir(parents=True)
@@ -518,7 +520,7 @@ def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
     (clash / "hmz.toml").write_text(
         f'format = "0"\ntype = "ref"\n[ref]\nof = "flowverse"\nurl = "{team}"\n'
     )
-    listed = _json(capsys, "flowverse", "list")
+    listed = _json(capsys, "flow", "source", "list")
     names = [one["name"] for one in listed["verses"]]
     assert names == ["official", "near", "team", "u"]
     assert [(one["source"], one["origin"]) for one in listed["verses"]] == [
@@ -531,7 +533,9 @@ def test_a_flowverse_is_read_from_an_archive_and_named_by_a_ref_of_yours(
     assert "names a flowverse team already" in listed["skipped"][0]["why"]
     assert _text(capsys, "flow", "install", "@near/held") == "@near/held current\n"
     assert "@near/held" in _text(capsys, "flow", "list")
-    assert [one["id"] for one in _json(capsys, "flowverse", "show", "u")["flows"]] == [
+    assert [
+        one["id"] for one in _json(capsys, "flow", "source", "show", "u")["flows"]
+    ] == [
         "held",
         "review",
     ]

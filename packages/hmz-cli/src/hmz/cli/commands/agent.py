@@ -195,7 +195,7 @@ NOUS = (
     Field("scanning", "boolean", "whether a scan of the harnesses is going on"),
 )
 
-_NAME = Arg(("name",), "the nous, as `hmz nous list` prints it")
+_NAME = Arg(("name",), "the nous, as `hmz agent list` prints it")
 
 COMMANDS = (
     Command(
@@ -219,15 +219,15 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz nous list",
+                        "hmz agent list",
                         "list every nous that has tries, a limit or a graph written",
                     ),
                     Example(
-                        "hmz nous list --concrete",
+                        "hmz agent list --concrete",
                         "list every model an agent can be given",
                     ),
                     Example(
-                        "hmz nous list --json | jq -r '.policies[].name'",
+                        "hmz agent list --json | jq -r '.policies[].name'",
                         "print the names of the ways of waiting with jq",
                     ),
                 ),
@@ -238,7 +238,7 @@ COMMANDS = (
                 "other as JSON.",
                 output=NOUS,
                 methods=("nous.list",),
-                see=("nous scan", "nous set"),
+                see=("agent scan", "agent set"),
                 run=_list,
             ),
             Command(
@@ -251,12 +251,12 @@ COMMANDS = (
                 "does not fail the command.",
                 examples=(
                     Example(
-                        "hmz nous scan",
+                        "hmz agent scan",
                         "ask every harness what it runs and print how many "
                         "concrete nous were found",
                     ),
                     Example(
-                        "hmz nous scan --json | jq '.failed'",
+                        "hmz agent scan --json | jq '.failed'",
                         "print the harnesses that would not answer, with jq",
                     ),
                 ),
@@ -276,7 +276,7 @@ COMMANDS = (
                     Field("failed[].why", "string", "why it would not answer"),
                 ),
                 methods=("nous.scan",),
-                see=("nous list", "account models"),
+                see=("agent list", "account models"),
                 run=_scan,
             ),
             Command(
@@ -286,7 +286,7 @@ COMMANDS = (
                 "as it was written. A name with no `/` is a virtual nous "
                 "and needs `--graph`. A graph is one or more nous tried "
                 "in turn, or one JSON object of `start` and `nodes` as "
-                "`hmz nous list --json` prints one.",
+                "`hmz agent list --json` prints one.",
                 args=(
                     Arg(
                         ("name",),
@@ -302,7 +302,7 @@ COMMANDS = (
                     Arg(
                         ("--policy",),
                         "how long is waited between tries: one of the "
-                        "`policies` of `hmz nous list --json`, such as "
+                        "`policies` of `hmz agent list --json`, such as "
                         "`exponential-jitter` or `constant`",
                         metavar="POLICY",
                     ),
@@ -336,22 +336,22 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz nous set claude/claude-opus-4-1 --tries 3 --timeout 600",
+                        "hmz agent set claude/claude-opus-4-1 --tries 3 --timeout 600",
                         "give turns on that model three more goes and ten minutes each",
                     ),
                     Example(
-                        "hmz nous set careful --graph claude/claude-opus-4-1 "
+                        "hmz agent set careful --graph claude/claude-opus-4-1 "
                         "--graph codex/gpt-6-sol --tries 1",
                         "make the virtual nous `careful`, which tries one "
                         "model and then the other",
                     ),
                     Example(
-                        "hmz nous set claude/claude-haiku-4-5 --then careful",
+                        "hmz agent set claude/claude-haiku-4-5 --then careful",
                         "send a turn to `careful` once its tries on that "
                         "model are spent",
                     ),
                     Example(
-                        'hmz nous set fast --graph \'{"start": "a", '
+                        'hmz agent set fast --graph \'{"start": "a", '
                         '"nodes": [{"id": "a", "balance": '
                         '"round-robin", "among": [{"nous": '
                         '"claude/claude-haiku-4-5", "weight": 1}, '
@@ -363,7 +363,7 @@ COMMANDS = (
                 prints="The line `Saved.`.",
                 output=NOUS,
                 methods=("nous.list", "nous.set"),
-                see=("nous list", "nous rm"),
+                see=("agent list", "agent rm"),
                 run=_set,
                 several=True,
             ),
@@ -378,14 +378,14 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz nous rename careful slow",
+                        "hmz agent rename careful slow",
                         "rename the virtual nous `careful` to `slow`",
                     ),
                 ),
                 prints="The line `Renamed`.",
                 output=NOUS,
                 methods=("nous.rename",),
-                see=("nous list",),
+                see=("agent list",),
                 run=_rename,
             ),
             Command(
@@ -396,12 +396,14 @@ COMMANDS = (
                 "names in its graph is refused.",
                 args=(_NAME,),
                 examples=(
-                    Example("hmz nous rm careful", "remove the virtual nous `careful`"),
+                    Example(
+                        "hmz agent rm careful", "remove the virtual nous `careful`"
+                    ),
                 ),
                 prints="The line `Removed`.",
                 output=NOUS,
                 methods=("nous.clear",),
-                see=("nous list",),
+                see=("agent list",),
                 run=_clear,
             ),
         ),

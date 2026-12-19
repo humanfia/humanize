@@ -223,7 +223,6 @@ def serve_tcp(
             sys.executable,
             "-m",
             "hmz",
-            "daemon",
             "serve",
             "--listen",
             "tcp://127.0.0.1:0",

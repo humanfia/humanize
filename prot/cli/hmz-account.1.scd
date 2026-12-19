@@ -2,7 +2,7 @@ hmz-account(1)
 
 # NAME
 
-hmz-account - list, add, log in and remove the accounts agents run as
+hmz-account - list, add and remove the accounts agents run as
 
 # SYNOPSIS
 

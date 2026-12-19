@@ -133,42 +133,53 @@ def test_a_chat_is_asked_a_side_question_which_is_listed_shown_and_left(
 ) -> None:
     link, chat, key = _chatted(workspace)
     try:
-        assert _said(capsys, "aside", "sessions", "--chat", chat)["sessions"] == [
-            {"session": key, "agent": key.partition("/")[0], "harness": "claude"}
-        ]
-        assert _said(capsys, "aside", "list", "--chat", chat) == {"asides": []}
+        assert _said(capsys, "chat", "aside", "sessions", "--chat", chat)[
+            "sessions"
+        ] == [{"session": key, "agent": key.partition("/")[0], "harness": "claude"}]
+        assert _said(capsys, "chat", "aside", "list", "--chat", chat) == {"asides": []}
 
         # Of the chat's newest session, with no `--to`; its side conversation is named.
-        assert cli.main(["aside", "ask", "the word?", "--chat", chat]) == 0
+        assert cli.main(["chat", "aside", "ask", "the word?", "--chat", chat]) == 0
         first = capsys.readouterr()
         assert "the word?" in first.out
-        (aside,) = _said(capsys, "aside", "list", "--chat", chat)["asides"]
+        (aside,) = _said(capsys, "chat", "aside", "list", "--chat", chat)["asides"]
         assert (aside["to"], aside["question"]) == (key, "")
         assert f"Side conversation {aside['aside']}: " in first.err
 
         again = _said(
-            capsys, "aside", "ask", "again?", "--chat", chat, "--aside", aside["aside"]
+            capsys,
+            "chat",
+            "aside",
+            "ask",
+            "again?",
+            "--chat",
+            chat,
+            "--aside",
+            aside["aside"],
         )
         assert (again["aside"], again["to"]) == (aside["aside"], key)
         assert "again?" in again["answer"]
 
-        shown = _said(capsys, "aside", "show", aside["aside"], "--chat", chat)
+        shown = _said(capsys, "chat", "aside", "show", aside["aside"], "--chat", chat)
         assert [one["question"] for one in shown["said"]] == ["the word?", "again?"]
-        assert cli.main(["aside", "list", "--chat", chat]) == 0
+        assert cli.main(["chat", "aside", "list", "--chat", chat]) == 0
         assert capsys.readouterr().out == f"{aside['aside']}  {key}  2\n"
 
         # Refused in the daemon's words, and in the command's own.
-        assert cli.main(["aside", "ask", "who?", "--to", "nobody", "--chat", chat]) == 1
+        assert (
+            cli.main(["chat", "aside", "ask", "who?", "--to", "nobody", "--chat", chat])
+            == 1
+        )
         assert "<agent>/<n>" in capsys.readouterr().err
-        assert cli.main(["aside", "show", "none", "--chat", chat]) == 1
+        assert cli.main(["chat", "aside", "show", "none", "--chat", chat]) == 1
         assert capsys.readouterr().err == (
-            "hmz aside show: There is no side conversation none.\n"
+            "hmz chat aside show: There is no side conversation none.\n"
         )
 
-        assert _said(capsys, "aside", "leave", aside["aside"]) == {
+        assert _said(capsys, "chat", "aside", "leave", aside["aside"]) == {
             "aside": aside["aside"]
         }
-        assert _said(capsys, "aside", "list", "--chat", chat) == {"asides": []}
+        assert _said(capsys, "chat", "aside", "list", "--chat", chat) == {"asides": []}
 
         with Client.local() as client:
             here = str(workspace)

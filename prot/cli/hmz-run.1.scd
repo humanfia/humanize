@@ -2,7 +2,7 @@ hmz-run(1)
 
 # NAME
 
-hmz-run - run agent flows and manage epics
+hmz-run - run, follow, and manage flows
 
 # SYNOPSIS
 
@@ -72,7 +72,7 @@ followed, after optional white space, by _KEY_*=* or *budget.*_KEY_*=*; the
 items of every occurrence of one option form one list. An empty item is a
 usage error.
 
-### Grammar
+## Grammar
 
 ```
 ref      = name [":" key] / path [":" key] / vcs
@@ -110,7 +110,7 @@ limit    = "duration" / "cost" / "output_tokens"
   *cost* and *output_tokens* is a usage error, and a run with no budget is
   refused.
 
-### Output and signals
+## Output and signals
 
 Without *--json*, the answer of each turn is written to standard output and
 progress to standard error. With *--json*, standard output receives an NDJSON
@@ -180,8 +180,8 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 *--backup* _TARGET_, *--no-backup*
 	Backup targets for the epic (repeatable), or disable backups.
 
-*--detach*
-	Start the epic and return immediately without streaming events.
+*--force*, *--follow*
+	*stop*: force-stop the epic; *start*: follow events until the epic ends.
 
 *--remember*, *--scratch*, *--away*
 	Remember setup for the workspace; start in a folderless scratch workspace;
@@ -211,7 +211,7 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 *--no-replay*, *--to* _WHO_, *--question* _ID_, *--value* _JSON_, *--remove*, *--take*, *--back*, *--spans*, *--layout* _LAYOUT_, *--days* _N_
 	Subcommand-specific options for steering and inspection.
 
-*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *-y*, *--yes*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+*-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
 
 *-h*, *--help*

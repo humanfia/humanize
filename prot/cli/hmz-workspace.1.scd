@@ -2,7 +2,7 @@ hmz-workspace(1)
 
 # NAME
 
-hmz-workspace - list, add and forget workspaces, and browse the controller's folders
+hmz-workspace - list, add and forget workspaces, and browse the daemon's folders
 
 # SYNOPSIS
 

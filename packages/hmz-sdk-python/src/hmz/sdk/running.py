@@ -315,10 +315,11 @@ def _located_flow(flow: object) -> str:
         or not hasattr(flow, "expected_agents")
     ):
         raise Refused(f"{flow!r} is not a flow")
+    globals_map = cast("Mapping[str, object]", globals_)
     if (
         locals_ is not globals_
-        or globals_.get("__name__") == "__main__"
-        or not isinstance(globals_.get("__file__"), str)
+        or globals_map.get("__name__") == "__main__"
+        or not isinstance(globals_map.get("__file__"), str)
     ):
         raise Refused(f"{ref} is not imported from a file a daemon can load")
     home = getattr(flow, "home", None)
@@ -330,7 +331,7 @@ def _located_flow(flow: object) -> str:
             for key, entry in home.manifest.entries.items()
         }
     else:
-        found = imported_from(cast("Mapping[str, object]", globals_))
+        found = imported_from(globals_map)
         if found is None:
             raise Refused(f"{ref} is not imported from a file a daemon can load")
         where = found

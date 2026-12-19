@@ -2,7 +2,7 @@ hmz-serve(1)
 
 # NAME
 
-hmz-serve - supervise the local controller and configured connectors in the foreground
+hmz-serve - run the local controller and configured connectors in the foreground
 
 # SYNOPSIS
 

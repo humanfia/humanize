@@ -219,7 +219,7 @@ COMMANDS = (
                     ),
                 ),
                 methods=("runs.backup", "runs.get"),
-                see=("backup list", "epic show"),
+                see=("backup list", "run show"),
                 run=_run,
             ),
             Command(
@@ -355,7 +355,7 @@ COMMANDS = (
                     Field("name", "string", "name of the epic or chat downloaded"),
                 ),
                 methods=("backups.epics", "backups.pull"),
-                see=("backup list", "epic import"),
+                see=("backup list", "run import"),
                 run=_pull,
             ),
         ),

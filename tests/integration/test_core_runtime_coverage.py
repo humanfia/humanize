@@ -26,9 +26,11 @@ PROT = ROOT / "prot"
 #: The sources of every program hmz ships, as source files of each language they are in, each
 #: with the units of `prot/` that program is.
 PROGRAMS = {
-    ROOT / "hmz" / "src" / "hmz": (
+    ROOT / "packages" / "hmz-core" / "src" / "hmz": (
         "daemon",
-        "connector",
+        "connector-stdio",
+        "connector-tcp",
+        "connector-p2p",
         "cli",
         "tui",
         "web",
@@ -37,16 +39,32 @@ PROGRAMS = {
         "envdriver",
         "harnessdriver",
     ),
+    ROOT / "packages" / "hmz-daemon" / "src" / "hmz": (
+        "daemon",
+        "envdriver",
+        "harnessdriver",
+    ),
+    ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
+    ROOT / "packages" / "hmz-connector-stdio" / "src" / "hmz": ("connector-stdio",),
+    ROOT / "packages" / "hmz-connector-tcp" / "src" / "hmz": ("connector-tcp",),
+    ROOT / "packages" / "hmz-connector-p2p" / "src" / "hmz": ("connector-p2p",),
+    ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon"),
+    ROOT / "packages" / "hmz-tui" / "src" / "hmz": ("tui", "web"),
+    ROOT / "packages" / "hmz-sdk-python" / "src" / "hmz": ("sdk",),
+    ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web",),
     # The page `hmz web` serves, a unit of its own beside the package.
-    ROOT / "web" / "static": ("web",),
-    ROOT / "coganchor" / "src": ("coganchor",),
-    ROOT / "desktop" / "src-tauri" / "src": ("desktop",),
+    ROOT / "packages" / "hmz-web-ui" / "static": ("web",),
+    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
+    ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)
 SUFFIXES = {".py", ".rs", ".cjs", ".js"}
 
 #: What is not a program's code: libraries vendored as they are.
-SKIPPED = (ROOT / "web" / "static" / "vendor",)
+SKIPPED = (
+    ROOT / "packages" / "hmz-web-ui" / "static" / "vendor",
+    ROOT / "packages" / "hmz-web" / "src" / "hmz" / "web" / "static",
+)
 
 #: The six surfaces every manifest states, each with the keys it holds.
 SURFACES = {
@@ -71,7 +89,7 @@ TESTS_ONLY = {
 
 #: The sources whose URL literals are held to their manifests: hmz's, its page's and
 #: `coganchor`'s. The desktop application's destinations are stated in its manifest by hand.
-CONNECTING = SOURCES[:3]
+CONNECTING = SOURCES[:-1]
 
 #: The host of a URL literal: after any user information, a name of at least two labels.
 HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)")

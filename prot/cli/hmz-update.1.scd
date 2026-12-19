@@ -2,7 +2,7 @@ hmz-update(1)
 
 # NAME
 
-hmz-update - update hmz and its installed extras to the newest release
+hmz-update - update hmz to its newest release
 
 # SYNOPSIS
 

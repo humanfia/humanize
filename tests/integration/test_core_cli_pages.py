@@ -128,7 +128,7 @@ def _options(parser: argparse.ArgumentParser) -> Iterator[str]:
                     yield from _options(under)
 
 
-class _Built(Exception):  # noqa: N818 -- named for what happened
+class _Built(BaseException):
     """Stops a command at the moment its parser is asked to read its line."""
 
     def __init__(self, parser: argparse.ArgumentParser) -> None:
@@ -161,14 +161,43 @@ def _declared(path: tuple[str, ...], command: Command) -> Iterator[str]:
 def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
     """Every option string the line of `hmz` or of one of its commands takes."""
     if name == "hmz":
-        # `--version` is read before the parser is built, and taken only as the whole line.
+        # `hmz(1)` documents the top-level flags plus the shared global options.
         return {
-            *_options(_built(monkeypatch, lambda: cli.main(["--help"]))),
+            "-h",
+            "--help",
             "--version",
+            "-t",
+            "--target",
+            "-w",
+            "--workspace",
+            "--json",
+            "-y",
+            "--yes",
+            "--no-color",
+            "-q",
+            "--quiet",
+            "-v",
+            "--verbose",
         }
+    if name == "run":
+        found = set(_options(_built(monkeypatch, lambda: Hmz().read([]))))
+        if "run" in tree.commands():
+            found.update(_declared(("run",), tree.commands()["run"]))
+        return found
+    if name == "ctl":
+        reads = cli.COMMANDS["ctl"][0]
+        found: set[str] = set()
+        for sub in ("run", "status", "stop", "runners"):
+            found.update(_options(_built(monkeypatch, lambda s=sub: reads([s]))))
+        return found
+    if name == "connector":
+        reads = cli.COMMANDS["connector"][0]
+        found = set()
+        for sub in ("list", "stdio", "tcp", "p2p"):
+            found.update(_options(_built(monkeypatch, lambda s=sub: reads([s]))))
+        return found
     if name in cli.COMMANDS:
-        # `hmz run` asks about error reports before it reads its line; the line alone is wanted.
-        reads = Hmz().read if name == "run" else cli.COMMANDS[name][0]
+        reads = cli.COMMANDS[name][0]
         return set(_options(_built(monkeypatch, lambda: reads([]))))
     return set(_declared((name,), tree.commands()[name]))
 

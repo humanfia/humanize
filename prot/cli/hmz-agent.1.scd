@@ -2,7 +2,7 @@ hmz-agent(1)
 
 # NAME
 
-hmz-agent - list, scan and configure named agent aliases, retries and fallbacks
+hmz-agent - list, scan and write agents (nous): models, tries and fallbacks
 
 # SYNOPSIS
 

@@ -296,14 +296,14 @@ _PRINTS_SAVED = "The line `Saved.`."
 
 
 def _set(name: str, summary: str, **more: Any) -> Command:
-    """One setting written: a command of `hmz settings set`, answering the settings after."""
+    """One setting written: a command of `hmz config set`, answering the settings after."""
     return Command(
         name,
         summary,
         prints=_PRINTS_SAVED,
         output=FIELDS,
         methods=more.pop("methods", ("settings.set",)),
-        see=("settings get",),
+        see=("config get",),
         several=True,
         **more,
     )
@@ -333,16 +333,15 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz settings get",
+                        "hmz config get",
                         "print every setting of this machine and of the home folder",
                     ),
                     Example(
-                        "hmz settings get chat -w ~/project",
+                        "hmz config get chat -w ~/project",
                         "print the chat agent remembered for the workspace `~/project`",
                     ),
                     Example(
-                        "hmz settings get backup --json | jq -r "
-                        "'.backup.targets[].name'",
+                        "hmz config get backup --json | jq -r '.backup.targets[].name'",
                         "print the names of the backup targets with jq",
                     ),
                 ),
@@ -350,7 +349,7 @@ COMMANDS = (
                 "is and anything else as JSON. With KEY, the value alone.",
                 output=FIELDS,
                 methods=("settings.get",),
-                see=("settings set", "settings forget"),
+                see=("config set", "config forget"),
                 run=_get,
             ),
             Command(
@@ -358,7 +357,7 @@ COMMANDS = (
                 "write one setting",
                 says="Writes one setting and prints `Saved.`; with `--json`, "
                 "prints every setting as it is afterwards. Each setting "
-                "is a command of its own: run `hmz settings set COMMAND "
+                "is a command of its own: run `hmz config set COMMAND "
                 "--help` for the values it takes.",
                 commands=(
                     _set(
@@ -367,7 +366,7 @@ COMMANDS = (
                         args=(_SWITCHED,),
                         examples=(
                             Example(
-                                "hmz settings set details on",
+                                "hmz config set details on",
                                 "show tool calls and thinking",
                             ),
                         ),
@@ -382,7 +381,7 @@ COMMANDS = (
                         args=(_SWITCHED,),
                         examples=(
                             Example(
-                                "hmz settings set reports off",
+                                "hmz config set reports off",
                                 "stop Humanize reporting its own failures",
                             ),
                         ),
@@ -399,7 +398,7 @@ COMMANDS = (
                         args=(_SWITCHED,),
                         examples=(
                             Example(
-                                "hmz settings set harness_sessions on",
+                                "hmz config set harness_sessions on",
                                 "list harness sessions after the chats of a folder",
                             ),
                         ),
@@ -419,12 +418,12 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set chat claude/claude-opus-4-1",
+                                "hmz config set chat claude/claude-opus-4-1",
                                 "make new chats in the home folder start with "
                                 "that agent",
                             ),
                             Example(
-                                "hmz settings set chat "
+                                "hmz config set chat "
                                 "codex@work/gpt-6-sol:high -w ~/project",
                                 "set the chat agent of the workspace "
                                 "`~/project`, with an account and an effort",
@@ -450,7 +449,7 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set prefer flow",
+                                "hmz config set prefer flow",
                                 "make `$NAME` in a chat run the flow "
                                 "where a skill has the same name",
                             ),
@@ -474,10 +473,10 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set listen tcp://0.0.0.0:7000 p2p",
+                                "hmz config set listen tcp://0.0.0.0:7000 p2p",
                                 "listen on a TCP port and peer to peer",
                             ),
-                            Example("hmz settings set listen", "close every listener"),
+                            Example("hmz config set listen", "close every listener"),
                         ),
                         run=_listen,
                     ),
@@ -503,12 +502,11 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set ice_servers "
-                                "stun:stun.example.org:3478",
+                                "hmz config set ice_servers stun:stun.example.org:3478",
                                 "use one STUN server",
                             ),
                             Example(
-                                "hmz settings set ice_servers - < servers.json",
+                                "hmz config set ice_servers - < servers.json",
                                 "read the servers, credentials included, from "
                                 "a JSON file",
                             ),
@@ -520,26 +518,26 @@ COMMANDS = (
                         "write every backup target and the defaults from JSON",
                         says="Writes the whole `backup` setting, replacing "
                         "every target and the defaults. A target whose "
-                        "`url` is the one `hmz settings get backup` "
+                        "`url` is the one `hmz config get backup` "
                         "printed keeps the URL written, credentials "
                         "included.",
                         args=(
                             Arg(
                                 ("value",),
                                 "a JSON object of `targets` and `defaults`, "
-                                "as `hmz settings get backup --json` prints "
+                                "as `hmz config get backup --json` prints "
                                 "under `backup`; `-` reads it from standard "
                                 "input",
                             ),
                         ),
                         examples=(
                             Example(
-                                'hmz settings set backup \'{"targets": [], '
+                                'hmz config set backup \'{"targets": [], '
                                 '"defaults": []}\'',
                                 "remove every backup target",
                             ),
                             Example(
-                                "hmz settings set backup - < backup.json",
+                                "hmz config set backup - < backup.json",
                                 "write the backup targets from a JSON file",
                             ),
                         ),
@@ -591,19 +589,19 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set backup.target lab --url "
+                                "hmz config set backup.target lab --url "
                                 "git@github.com:you/epics.git --policy "
                                 "session --policy end --default",
                                 "add the target `lab`, backed up to on "
                                 "session close and on epic end, as a default",
                             ),
                             Example(
-                                "hmz settings set backup.target lab --policy "
+                                "hmz config set backup.target lab --policy "
                                 "interval --every 30",
                                 "back `lab` up every 30 minutes instead",
                             ),
                             Example(
-                                "hmz settings set backup.target lab --remove",
+                                "hmz config set backup.target lab --remove",
                                 "remove the target `lab`",
                             ),
                         ),
@@ -623,11 +621,11 @@ COMMANDS = (
                         ),
                         examples=(
                             Example(
-                                "hmz settings set backup.defaults lab",
+                                "hmz config set backup.defaults lab",
                                 "back new epics up to the target `lab`",
                             ),
                             Example(
-                                "hmz settings set backup.defaults",
+                                "hmz config set backup.defaults",
                                 "back new epics up to no target by default",
                             ),
                         ),
@@ -652,7 +650,7 @@ COMMANDS = (
                 ),
                 examples=(
                     Example(
-                        "hmz settings forget -w ~/project",
+                        "hmz config forget -w ~/project",
                         "forget how the flows of `~/project` were set up",
                     ),
                 ),
@@ -663,7 +661,7 @@ COMMANDS = (
                     *FIELDS,
                 ),
                 methods=("settings.forget",),
-                see=("settings get",),
+                see=("config get",),
                 run=_forget,
                 several=True,
             ),

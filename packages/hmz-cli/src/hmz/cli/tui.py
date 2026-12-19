@@ -79,8 +79,11 @@ def tui(argv: list[str]) -> int:
         return missing_plugin("tui", "hmz-tui", "tui")
 
     from . import opens, prepare_textual_terminal
+    from .migrate import INTERRUPTED, offer
 
     prepare_textual_terminal()
+    if offer() == INTERRUPTED:
+        return INTERRUPTED
     try:
         if hasattr(mod, "Humanize"):
             return opens(mod.Humanize)

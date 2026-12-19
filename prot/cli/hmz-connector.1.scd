@@ -2,7 +2,7 @@ hmz-connector(1)
 
 # NAME
 
-hmz-connector - run standalone transport connectors for the hmz control plane
+hmz-connector - run or list transport connectors (stdio, tcp, p2p)
 
 # SYNOPSIS
 
@@ -60,10 +60,6 @@ to standard error and exits 4.
 *--route* _ROUTE_
 	*stdio*: remote controller route to dial instead of this machine's
 	controller.
-
-*--listen* _SPEC_
-	*tcp*: TCP listener specification (for example *tcp://0.0.0.0:7443*).
-	Repeatable.
 
 *--json*
 	*list*: write connector availability as one JSON document.

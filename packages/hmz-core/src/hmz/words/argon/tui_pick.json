@@ -2694,6 +2694,16 @@
    "text": "Not installed",
    "zh-Hans": "未安装",
    "zh-Hant": "未安裝"
+  },
+  {
+   "wants": "error when an added CLI has no command",
+   "where": "validation error in pick/providers",
+   "text": "an added CLI needs a command to start it with"
+  },
+  {
+   "wants": "error when an added CLI shadows a built-in harness backend",
+   "where": "validation error in pick/providers",
+   "text": "{runs} is already a backend Humanize drives"
   }
  ]
 }

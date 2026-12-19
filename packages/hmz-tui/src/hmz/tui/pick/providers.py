@@ -55,7 +55,7 @@ def _remember_cli(command: Sequence[str]) -> str:
 
     argv = [str(one) for one in command if str(one).strip()]
     if not argv:
-        raise ValueError("an added CLI needs a command to start it with")
+        raise ValueError(t("an added CLI needs a command to start it with"))
     runs = PurePath(argv[0]).name
     held_clis = settings.read().get(settings.CLIS)
     added: set[str] = (
@@ -76,7 +76,7 @@ def _remember_cli(command: Sequence[str]) -> str:
     except _UNREACHED:
         pass
     if runs in claimed:
-        raise ValueError(f"{runs} is already a backend Humanize drives")
+        raise ValueError(t("{runs} is already a backend Humanize drives", runs=runs))
 
     def change(settled: dict[str, Any]) -> None:
         held = settled.get(settings.CLIS)

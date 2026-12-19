@@ -2,7 +2,7 @@ hmz-help(1)
 
 # NAME
 
-hmz-help - show the help of hmz or of one command, and generate shell completions
+hmz-help - show the help of hmz or of one command
 
 # SYNOPSIS
 
