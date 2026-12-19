@@ -131,13 +131,12 @@ Each `codex` process runs in a temporary home of its own, and Codex records each
 ### What the refusal says is missing {#what-the-refusal-says-is-missing}
 
 A refusal that says what fencing the agent needs on this machine also names, in parentheses
-after each backend it tried, what that backend needs and why this machine lacks it; one about
-another machine says what fencing needs there, without the cause. Where the agent's CLI runs on
-this machine and its work on another, Landlock alone fences the CLI here, whatever
-`sandbox.backend` says: the refusal names Landlock only, and only a fix that makes Landlock
-available helps, not bubblewrap. Humanize asks the kernel once in each of its processes, so it
-sees a setting changed with `sysctl` only once they restart: the `coganchor controller` stops
-ten minutes after its last use, or when you stop it as
+after each backend it tried, what that backend needs and why this machine lacks it. Where the
+agent's CLI runs on this machine and its work on another, Landlock alone fences the CLI here,
+whatever `sandbox.backend` says: the refusal names Landlock only, and only a fix that makes
+Landlock available helps, not bubblewrap. Humanize asks the kernel once in each of its
+processes, so one that has asked sees a setting changed with `sysctl` only once it restarts: the
+`coganchor controller` stops ten minutes after its last session ends, or when you stop it as
 [The daemon](daemon.md#update-while-a-daemon-is-running) shows.
 
 | The refusal says | Cause | Fix |
