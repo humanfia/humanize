@@ -404,7 +404,10 @@ fn own_terminals_are_allowed_after_the_deny_rule_and_deduplicated() {
         .filter(|(name, _)| name.starts_with('T'))
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    assert_eq!(tty_params, vec![("T0", "/dev/ttys003"), ("T1", "/dev/ttys007")]);
+    assert_eq!(
+        tty_params,
+        vec![("T0", "/dev/ttys003"), ("T1", "/dev/ttys007")]
+    );
 }
 
 #[test]
@@ -421,7 +424,13 @@ fn granting_dev_or_writing_root_keeps_machine_terminals() {
             "read={read:?} write={write:?} unexpectedly denied terminals:\n{profile}"
         );
     }
-    let (profile, _) = rules(&strings(&["/"]), &strings(&["/w", "/dev/ptmx"]), &[], &[], None);
+    let (profile, _) = rules(
+        &strings(&["/"]),
+        &strings(&["/w", "/dev/ptmx"]),
+        &[],
+        &[],
+        None,
+    );
     assert!(profile.contains(TERMINAL_DENY), "{profile}");
 }
 
