@@ -179,8 +179,8 @@ pub(crate) enum Probed {
     Failed(Option<String>),
 }
 
-/// What the Linux probes answer, as `coganchor internal able` reports them and from which
-/// [`missing`] says what each backend lacks.
+/// What [`missing`] says each backend lacks from: Landlock's probes, as they answered, and
+/// bubblewrap's startup probe, run only where bubblewrap is tried. A test gives both.
 #[cfg(target_os = "linux")]
 pub(crate) struct Facts {
     /// What Landlock's probes answered, which [`landlock::able`] is decided from.
