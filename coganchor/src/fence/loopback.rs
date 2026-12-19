@@ -27,6 +27,9 @@ const INET6: usize = 24;
 /// `PIDFD_THREAD`, which is `O_EXCL`.
 const PIDFD_THREAD: libc::c_uint = libc::O_EXCL as libc::c_uint;
 const YAMA: &str = "/proc/sys/kernel/yama/ptrace_scope";
+/// The `ptrace_scope` from which Yama lets only a process holding `CAP_SYS_PTRACE` attach (3
+/// lets none): the supervisor can then take no descriptor of the tree it answers.
+pub(crate) const ADMIN_ONLY: i64 = 2;
 
 /// Whether a socket address is on loopback (`Some(true)`), an internet address off it or
 /// `AF_UNSPEC` (`Some(false)`), or of another family this does not judge (`None`).
@@ -85,19 +88,14 @@ pub fn ptrace_scope() -> Option<i64> {
     std::fs::read_to_string(YAMA).ok()?.trim().parse().ok()
 }
 
-/// Whether this process can take another's descriptor with `pidfd_getfd`, as the supervisor
-/// answering a fenced tree's binds does.
+/// Whether `pidfd_open` and `pidfd_getfd` work here, as the supervisor answering a fenced
+/// tree's binds takes a descriptor with them: asked of this process's own, which Yama never
+/// refuses, so whether it refuses another's is [`ptrace_scope`]'s to say.
 pub fn pidfd_getfd() -> bool {
     let Ok(pidfd) = pidfd_open(std::process::id() as libc::pid_t, 0) else {
         return false;
     };
     getfd(&pidfd, pidfd.as_raw_fd()).is_ok()
-}
-
-/// Whether this machine lets a supervisor take a tracee's descriptor (`ptrace_scope` < 2 and a
-/// working `pidfd_getfd`).
-pub fn supervisable() -> bool {
-    ptrace_scope().is_none_or(|scope| scope < 2) && pidfd_getfd()
 }
 
 /// A pidfd on a thread whose descriptors are the ones it names: the thread itself where the
@@ -310,16 +308,5 @@ mod tests {
         );
         assert_eq!(loopback(&(libc::AF_UNIX as u16).to_ne_bytes()), None);
         assert_eq!(loopback(&[1]), None);
-    }
-
-    #[test]
-    fn probes_agree_with_supervision() {
-        assert_eq!(
-            supervisable(),
-            ptrace_scope().is_none_or(|scope| scope < 2) && pidfd_getfd()
-        );
-        if let Some(scope) = ptrace_scope() {
-            assert!(scope >= 0, "ptrace_scope is {scope}");
-        }
     }
 }

@@ -184,18 +184,8 @@ pub(crate) enum Probed {
 #[cfg(target_os = "linux")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
-    /// The Landlock ABI this kernel speaks, 0 where it has none.
-    pub abi: u32,
-    /// Whether a seccomp process filter can be installed here: Landlock holds no fence
-    /// without one.
-    pub filter: bool,
-    /// Whether seccomp user notification is available: a fence that cuts the network needs it.
-    pub notify: bool,
-    /// Whether `pidfd_getfd` works here: a fence that cuts the network needs a supervisor
-    /// able to take a descriptor with it.
-    pub pidfd_getfd: bool,
-    /// `/proc/sys/kernel/yama/ptrace_scope`, where this kernel has Yama and it reads.
-    pub ptrace_scope: Option<i64>,
+    /// What Landlock's probes answered, which [`landlock::able`] is decided from.
+    pub landlock: landlock::Probes,
     /// Whether bubblewrap's startup probe holds a fence: the filesystem alone, and cutting the
     /// network in a private network namespace too.
     pub fs: Probed,
@@ -206,11 +196,7 @@ pub(crate) struct Facts {
 #[cfg(target_os = "linux")]
 pub(crate) fn facts() -> Facts {
     Facts {
-        abi: landlock::abi(),
-        filter: netfilter::filterable(),
-        notify: netfilter::notifiable(),
-        pidfd_getfd: loopback::pidfd_getfd(),
-        ptrace_scope: loopback::ptrace_scope(),
+        landlock: *landlock::probes(),
         fs: probed(false),
         net: probed(true),
     }
@@ -232,48 +218,6 @@ fn probed(net: bool) -> Probed {
     }
 }
 
-/// Why Landlock lacks a fence cutting the network too where `net`, from the facts: None where
-/// [`landlock::able`] holds it.
-#[cfg(target_os = "linux")]
-fn landlock_lacks(facts: &Facts, net: bool) -> Option<String> {
-    let need = if net {
-        landlock::NET_ABI
-    } else {
-        landlock::FS_ABI
-    };
-    let mut lacks: Vec<String> = Vec::new();
-    if facts.abi == 0 {
-        lacks.push("this kernel has no Landlock".to_owned());
-    } else if facts.abi < need {
-        let wants = if net {
-            "cutting the network needs"
-        } else {
-            "paths need"
-        };
-        lacks.push(format!(
-            "this kernel has Landlock ABI {}, and {wants} {need}",
-            facts.abi
-        ));
-    }
-    if !facts.filter {
-        lacks.push("a seccomp filter cannot be installed here".to_owned());
-    }
-    if net {
-        if !facts.notify {
-            lacks.push("seccomp user notification is not available".to_owned());
-        }
-        if !facts.pidfd_getfd {
-            lacks.push("pidfd_getfd is not available".to_owned());
-        }
-        if let Some(scope) = facts.ptrace_scope.filter(|one| *one >= 2) {
-            lacks.push(format!(
-                "ptrace_scope is {scope}, and a supervisor needs it below 2"
-            ));
-        }
-    }
-    (!lacks.is_empty()).then(|| lacks.join("; "))
-}
-
 /// Why bubblewrap lacks a fence cutting the network too where `net`, from what its startup
 /// probe came to: None where [`bubblewrap::available`] holds it.
 #[cfg(target_os = "linux")]
@@ -291,19 +235,10 @@ fn bubblewrap_lacks(probe: &Probed, net: bool) -> Option<String> {
 
 /// What a fence lacks on this machine, cutting the network too where `net`, as `asked`
 /// chooses: what each backend it tries needs and why this machine does not have it; None
-/// where [`backend`] can put it up.
+/// where [`backend`] can put it up, by the same rule over the same answers.
 #[cfg(target_os = "linux")]
 pub(crate) fn missing(net: bool, asked: Sandbox, facts: &Facts) -> Option<String> {
-    let landlock = || {
-        landlock_lacks(facts, net).map(|lacks| {
-            let needs = if net {
-                "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network"
-            } else {
-                "Landlock ABI 3 (Linux 6.2 or later, with landlock in its lsm= list) and seccomp"
-            };
-            format!("{needs} ({lacks})")
-        })
-    };
+    let landlock = || landlock::lacks(&facts.landlock, net);
     let bwrap = || {
         let probe = if net { &facts.net } else { &facts.fs };
         bubblewrap_lacks(probe, net).map(|lacks| {
@@ -360,17 +295,17 @@ pub fn said(policy: Option<&str>, asked: Sandbox, supervised: bool) -> serde_jso
     {
         let probed = facts();
         said["landlock"] = serde_json::json!({
-            "abi": probed.abi,
+            "abi": probed.landlock.abi,
             "network": landlock::available(true),
             "scope": landlock::scopes_sockets(),
         });
         said["seccomp"] = serde_json::json!({
-            "filter": probed.filter,
-            "notify": probed.notify,
+            "filter": probed.landlock.filter,
+            "notify": probed.landlock.notify,
         });
         said["loopback"] = serde_json::json!({
-            "pidfd_getfd": probed.pidfd_getfd,
-            "ptrace_scope": probed.ptrace_scope,
+            "pidfd_getfd": probed.landlock.pidfd_getfd,
+            "ptrace_scope": probed.landlock.ptrace_scope,
         });
         said["bubblewrap"] = serde_json::json!({
             "fs": probed.fs == Probed::Holds,
@@ -493,17 +428,36 @@ pub fn main(args: FenceArgs) -> i32 {
 mod tests {
     use super::*;
 
-    /// The facts of a machine that holds every fence: ABI 6, every probe answering, and
-    /// bubblewrap's probe holding both fences.
-    fn whole() -> Facts {
-        Facts {
+    /// What Landlock's probes answer on a machine that lacks nothing: ABI 6, and every probe
+    /// answering.
+    fn landlocking() -> landlock::Probes {
+        landlock::Probes {
             abi: 6,
             filter: true,
             notify: true,
             pidfd_getfd: true,
             ptrace_scope: Some(1),
+        }
+    }
+
+    /// The facts of a machine that holds every fence: Landlock lacking nothing, and
+    /// bubblewrap's probe holding both fences.
+    fn whole() -> Facts {
+        Facts {
+            landlock: landlocking(),
             fs: Probed::Holds,
             net: Probed::Holds,
+        }
+    }
+
+    /// The facts of a machine whose kernel speaks Landlock `abi`, lacking nothing else.
+    fn at(abi: u32) -> Facts {
+        Facts {
+            landlock: landlock::Probes {
+                abi,
+                ..landlocking()
+            },
+            ..whole()
         }
     }
 
@@ -517,12 +471,7 @@ mod tests {
 
     #[test]
     fn landlock_names_the_abi_it_has_and_the_one_it_needs() {
-        let facts = Facts {
-            abi: 3,
-            fs: Probed::Missing,
-            net: Probed::Missing,
-            ..whole()
-        };
+        let facts = at(3);
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
         assert!(
             told.contains("this kernel has Landlock ABI 3, and cutting the network needs 4"),
@@ -531,12 +480,10 @@ mod tests {
         assert!(told.contains("Landlock ABI 4"), "{told}");
         assert_eq!(missing(false, Sandbox::Landlock, &facts), None);
 
-        let none = Facts { abi: 0, ..whole() };
-        let told = missing(false, Sandbox::Landlock, &none).unwrap();
+        let told = missing(false, Sandbox::Landlock, &at(0)).unwrap();
         assert!(told.contains("this kernel has no Landlock"), "{told}");
 
-        let old = Facts { abi: 1, ..whole() };
-        let told = missing(false, Sandbox::Landlock, &old).unwrap();
+        let told = missing(false, Sandbox::Landlock, &at(1)).unwrap();
         assert!(
             told.contains("this kernel has Landlock ABI 1, and paths need 3"),
             "{told}"
@@ -546,10 +493,13 @@ mod tests {
     #[test]
     fn landlock_names_every_probe_it_lacks() {
         let facts = Facts {
-            filter: false,
-            notify: false,
-            pidfd_getfd: false,
-            ptrace_scope: Some(2),
+            landlock: landlock::Probes {
+                filter: false,
+                notify: false,
+                pidfd_getfd: false,
+                ptrace_scope: Some(2),
+                ..landlocking()
+            },
             ..whole()
         };
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
@@ -603,10 +553,9 @@ mod tests {
     #[test]
     fn a_pinned_backend_names_only_itself() {
         let facts = Facts {
-            abi: 3,
             fs: Probed::Missing,
             net: Probed::Missing,
-            ..whole()
+            ..at(3)
         };
         let told = missing(true, Sandbox::Landlock, &facts).unwrap();
         assert!(told.contains("Landlock"), "{told}");
@@ -619,10 +568,9 @@ mod tests {
     #[test]
     fn auto_names_each_backend_it_tried() {
         let facts = Facts {
-            abi: 3,
             fs: Probed::Missing,
             net: Probed::Missing,
-            ..whole()
+            ..at(3)
         };
         let told = missing(true, Sandbox::Auto, &facts).unwrap();
         assert!(told.contains("Landlock ABI 3"), "{told}");
