@@ -4498,8 +4498,6 @@ List this machine's daemon and the daemons of other machines.
 hmz remote list
 ```
 
-Asks no daemon to do anything, and takes no `--target`, `-t`.
-
 | Example | What it does |
 | --- | --- |
 | `hmz remote list` | List the daemons. |
@@ -4528,8 +4526,6 @@ hmz remote add NAME [ROUTE...] [options]
 | `ROUTE` | A route, tried in the order given: `ssh://[user@]host[:port]`, `wsl[:distro]`, `tcp://host:port`, `p2p` or `unix:[path]`. |
 | `--replace` | Write over the daemon already kept under this name. |
 
-Asks no daemon to do anything, and takes no `--target`, `-t`.
-
 | Example | What it does |
 | --- | --- |
 | `hmz remote add gpu ssh://gpu-box` | Add the host `gpu-box` of your SSH config as the daemon `gpu`. |
@@ -4557,8 +4553,6 @@ hmz remote rm NAME
 | --- | --- |
 | `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
 
-Asks no daemon to do anything, and takes no `--target`, `-t`.
-
 | Example | What it does |
 | --- | --- |
 | `hmz remote rm gpu` | Remove the daemon `gpu` from the list; nothing on its machine changes. |
@@ -4581,8 +4575,6 @@ hmz remote show NAME [options]
 | --- | --- |
 | `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
 | `--connect` | Reach the daemon over its routes and print its state and hmz version; exits with status 3 where it cannot be reached. |
-
-Asks no daemon to do anything, and takes no `--target`, `-t`.
 
 | Example | What it does |
 | --- | --- |
@@ -4610,8 +4602,6 @@ hmz remote ping NAME
 | Argument or option | What it is |
 | --- | --- |
 | `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
-
-Asks no daemon to do anything, and takes no `--target`, `-t`.
 
 | Example | What it does |
 | --- | --- |

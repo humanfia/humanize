@@ -259,11 +259,9 @@ def _reads(name: str) -> Callable[[list[str]], int] | None:
 
     declared = tree.commands()
     if name in declared:
-        return None
+        return declared[name].passes
     if name in cli.COMMANDS:
         return cli.COMMANDS[name][0]
-    if name in declared:
-        return declared[name].passes
     ep = cli.discovered_commands().get(name)
     if ep is not None:
         return ep.load()

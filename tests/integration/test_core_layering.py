@@ -250,7 +250,7 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.words",
     },
     # The command line: a client of the controller through the SDK and core reachability.
-    "hmz.cli": {"hmz.reach", "hmz.sdk", "hmz.words"},
+    "hmz.cli": {"hmz.migration", "hmz.reach", "hmz.sdk", "hmz.words"},
     # What the command line and the terminal interface say: texts, and nothing that runs.
     "hmz.words": set(),
     # A client of a daemon: its socket and JSON-RPC, and the flow API's budget and kinds.

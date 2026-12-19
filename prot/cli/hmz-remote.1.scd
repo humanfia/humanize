@@ -66,7 +66,7 @@ registry (refused with *404* if unknown).
 *--connect*
 	*show*: also dial the target and report status and version.
 
-*--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
 
 *-h*, *--help*

@@ -334,10 +334,10 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
         "done",
     )
     assert held.workspace == before.workspace
-    assert main(["backup", "list", "--target", "t"]) == 0
+    assert main(["backup", "list", "--from", "t"]) == 0
     assert held.key in capsys.readouterr().out
 
-    assert main(["backup", "pull", first, "--target", "t"]) == 0
+    assert main(["backup", "pull", first, "--from", "t"]) == 0
     (back,) = epics.all()
 
     assert capsys.readouterr().out == f"{back}\n"
@@ -360,7 +360,7 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
     assert epics.foreign(back) == ""
     with pytest.raises(ValueError, match="already here"):
         Hmz().backups.pulled("t", held.key)
-    assert main(["backup", "pull", held.key, "--target", "t"]) == 1
+    assert main(["backup", "pull", held.key, "--from", "t"]) == 1
     assert "already here" in capsys.readouterr().err
 
     project.rename(tmp_path / "moved")
