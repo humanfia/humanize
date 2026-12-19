@@ -19,7 +19,8 @@
     {"if": {"properties": {"event": {"const": "spending"}}}, "then": {"$ref": "#/$defs/usage"}},
     {"if": {"properties": {"event": {"const": "ended"}}}, "then": {"$ref": "#/$defs/ended"}},
     {"if": {"properties": {"event": {"const": "backed"}}}, "then": {"$ref": "#/$defs/backed"}},
-    {"if": {"properties": {"event": {"const": "imported"}}}, "then": {"$ref": "#/$defs/imported"}}
+    {"if": {"properties": {"event": {"const": "imported"}}}, "then": {"$ref": "#/$defs/imported"}},
+    {"if": {"properties": {"event": {"const": "artifact"}}}, "then": {"$ref": "#/$defs/artifact"}}
   ],
   "$defs": {
     "began": {
@@ -170,6 +171,15 @@
       "properties": {
         "from": {"type": "string", "description": "The archive's file name, or the backup it came from."},
         "head": {"type": "string", "description": "The workspace commit the archive states, or ``."}
+      }
+    },
+    "artifact": {
+      "description": "The flow registered a file it produced: its bytes are kept under the epic's artifacts directory, named by their SHA-256.",
+      "required": ["at", "name", "size", "digest"],
+      "properties": {
+        "name": {"type": "string", "maxLength": 255, "description": "What the flow called the file, as a reader is shown it."},
+        "size": {"type": "integer", "minimum": 0, "description": "Its size in bytes."},
+        "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Its SHA-256, hex, which is the name it is kept under."}
       }
     }
   }

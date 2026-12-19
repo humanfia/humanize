@@ -99,11 +99,14 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.runtime.kept": {"hmz.coganchor.backends"},
     "hmz.runtime.settings": {"hmz.runtime.kept"},
     "hmz.runtime.epic": {"hmz.coganchor", "hmz.runtime.tracing"},
+    # The files a flow produced: the bytes kept beside the record, and the record of each.
+    "hmz.runtime.artifacts": {"hmz.runtime.epic"},
     "hmz.runtime.tracing": {"hmz.coganchor"},
     # A run read as it happens, which every frontend draws: the same figures in each of them.
     "hmz.runtime.watching": {"hmz.coganchor"},
     "hmz.runtime.exporting": {
         "hmz.coganchor",
+        "hmz.runtime.artifacts",
         "hmz.runtime.epic",
         "hmz.runtime.tracing",
     },
@@ -129,6 +132,7 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.flows",
         # Which env drivers there are, and what each serves: their packages' `hmz.toml`;
         # and each imported into this process, which opens an `-e`'s environment.
+        "hmz.runtime.artifacts",
         "hmz.runtime.envdriving",
         "hmz.runtime.epic",
         # Whether a workspace's `.hmz` is an earlier release's home, where a flow is not copied.

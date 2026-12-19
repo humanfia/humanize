@@ -349,8 +349,15 @@ class Runs:
                 Code.NOT_FOUND, f"Epic {ran.name} has no span {ident}."
             ) from why
 
-    def bundled(self, ran: Ran) -> tuple[Path, dict[str, Any]]:
+    def bundled(
+        self, ran: Ran, *, artifacts: bool = False
+    ) -> tuple[Path, dict[str, Any]]:
         """One run as one archive, struck of credentials, in a directory of its own.
+
+        Args:
+          ran: The run.
+          artifacts: Whether to carry the bytes of the files it registered, as well as the
+            records of them.
 
         Returns:
           The archive, `<name>.hmzepic`, whose directory whoever asked removes once done;
@@ -358,7 +365,9 @@ class Runs:
         """
         scratch = files.scratch()
         try:
-            return self.hmz(ran).epics.bundled(ran.at, output=scratch)
+            return self.hmz(ran).epics.bundled(
+                ran.at, output=scratch, artifacts=artifacts
+            )
         except Exception:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
@@ -1280,7 +1289,8 @@ def _span(call: Call) -> dict[str, Any]:
 
 
 def _bundle(call: Call) -> dict[str, Any]:
-    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]))
+    artifacts = bool(call.params.get("artifacts", False))
+    at, manifest = RUNS.bundled(RUNS.named(call.params["name"]), artifacts=artifacts)
     try:
         handle = files.reading(call.peer, at)
     except Exception:

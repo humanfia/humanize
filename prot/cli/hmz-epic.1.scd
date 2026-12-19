@@ -44,7 +44,7 @@ hmz-epic - start, follow and steer epics, and list, read back, export and import
 
 *hmz epic span* _NAME_ _ID_ [*--layout* _LAYOUT_]
 
-*hmz epic export* _NAME_ [*-o* _FILE_]
+*hmz epic export* _NAME_ [*-o* _FILE_] [*--artifacts*]
 
 *hmz epic import* _FILE_ [*--there*]
 
@@ -126,11 +126,16 @@ in the words they were refused with.
 *export*
 	Has the daemon export the epic as one archive, copies it to this machine,
 	and writes its absolute path. The file is replaced atomically, and left as
-	it was where the export fails.
+	it was where the export fails. What the run's flow registered is always in
+	it as records; with *--artifacts*, the bytes of those files are carried too.
+	An archive carries only what its manifest's *artifacts.carried* says it does.
 
 *import*
 	Copies _FILE_ to the daemon and has it import the epic; an epic already
-	there is refused. Writes *Imported* _NAME_.
+	there is refused. The bytes of the files the run registered are checked
+	against the archive's manifest and records, and kept with the epic. An
+	archive whose bytes are not what it says it carries is refused; a backup
+	never carries them. Writes *Imported* _NAME_.
 
 *usage*
 	Totals what the epics and chats spent over the last *--days* days, today
@@ -255,6 +260,10 @@ A file of this machine that cannot be read or written is refused with status 1.
 	*export*: the file, or a directory (made where missing) where it exists or
 	ends in a separator, read as written with no *~* expansion. The working
 	directory and the daemon's file name by default.
+
+*--artifacts*
+	*export*: carry the bytes of the files the run registered, not only the
+	records of them; those bytes are not scrubbed.
 
 *--there*
 	*import*: import _FILE_ from the daemon's own machine, copying nothing.

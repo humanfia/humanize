@@ -6,6 +6,11 @@
    "text": "start, follow and steer epics, and list, read back, export and import them"
   },
   {
+   "wants": "what `--artifacts` says it does in the help of `hmz epic export`",
+   "where": "help of `hmz epic export --artifacts`",
+   "text": "carry the bytes of the files the run registered, not only the records of them"
+  },
+  {
    "wants": "paragraph for `hmz epic`: An epic is one run of a flow, held by the daemon on a host of its workspace. `start` to `status` act on one host, which `-w` and `--slot` name, the current directory's own without them; `list` to `usage` act on the epics the daemon wrote down. -- keep everything in backticks exactly",
    "where": "paragraph of --help",
    "text": "An epic is one run of a flow, held by the daemon on a host of its workspace. `start` to `status` act on one host, which `-w` and `--slot` name, the current directory's own without them; `list` to `usage` act on the epics the daemon wrote down."
