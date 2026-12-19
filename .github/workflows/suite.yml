@@ -258,6 +258,8 @@ jobs:
               - Cargo.lock
               # What two nodes say to each other: the crate's copy is held to it.
               - prot/coganchor/node.proto
+              # The Python peer of net_psk_python.
+              - hmz/src/hmz/trust/**
             # The app, and the page it carries.
             desktop:
               - desktop/**
@@ -690,6 +692,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coganchor-native
+
+      # net_psk_python runs the repository's Python peer through `uv run`; without uv and the
+      # interpreter it fails here rather than skip.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
 
       - name: cargo build, as the test shards build
         run: cargo build --locked -p coganchor

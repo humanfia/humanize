@@ -1,8 +1,9 @@
 //! TLS-PSK between this crate and Python's `hmz.trust.psk`, both ways round: each end's
 //! handshake must complete with the other's, under the same secret, and carry bytes after.
 //!
-//! Runs only where `uv` finds the repository's Python package `hmz`; elsewhere (the Rust CI
-//! job has no Python environment) each test says so and passes.
+//! Runs only where `uv` finds the repository's Python package `hmz`; on a developer's machine
+//! without it each test says so and passes. Under CI (`CI` set) that is a failure instead: a
+//! job that cannot run these tests must not pass by skipping them.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -22,12 +23,18 @@ async fn python(script: &str, args: &[&str]) -> Option<tokio::process::Child> {
     let probe = Command::new("uv")
         .current_dir(repository())
         .args(["run", "--frozen", "python", "-c", "import hmz.trust.psk"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
+        .output()
         .await;
-    if !probe.is_ok_and(|status| status.success()) {
-        eprintln!("skipped: uv cannot import hmz.trust.psk here");
+    if !probe.as_ref().is_ok_and(|out| out.status.success()) {
+        let why = match &probe {
+            Ok(out) => String::from_utf8_lossy(&out.stderr).into_owned(),
+            Err(err) => err.to_string(),
+        };
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "uv cannot import hmz.trust.psk in CI: these tests must run there, not skip: {why}"
+        );
+        eprintln!("skipped: uv cannot import hmz.trust.psk here: {why}");
         return None;
     }
     Some(
@@ -60,8 +67,8 @@ print(got.decode(), flush=True)
 session.close()
 "#;
 
-/// Python answers one connection with its secret named `py-name`, prints the name the client
-/// proved and echoes four bytes.
+/// Python answers one connection, prints the PSK identity the client proved and echoes four
+/// bytes.
 const ANSWERING: &str = r#"
 import socket, sys
 from hmz.trust import psk
@@ -71,11 +78,11 @@ ear = socket.create_server(("127.0.0.1", 0))
 print(ear.getsockname()[1], flush=True)
 pipe, _ = ear.accept()
 try:
-    session = psk.answer(pipe, lambda i: ("py-name", held) if i == held.identity() else None)
+    session = psk.answer(pipe, lambda i: ("peer", held) if i == held.identity() else None)
 except psk.RefusedError:
     print("refused", flush=True)
     raise SystemExit(0)
-print(session.device, flush=True)
+print(session.identity, flush=True)
 got = b""
 while len(got) < 4:
     got += session.recv(4 - len(got))
@@ -138,9 +145,9 @@ async fn rust_dials_python() {
     };
     let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     let mut session = psk::dial(tcp, &held).await.unwrap();
-    let mut name = String::new();
-    out.read_line(&mut name).await.unwrap();
-    assert_eq!(name.trim(), "py-name");
+    let mut identity = String::new();
+    out.read_line(&mut identity).await.unwrap();
+    assert_eq!(identity.trim(), held.identity());
     session.write_all(b"ping").await.unwrap();
     let mut back = [0u8; 4];
     session.read_exact(&mut back).await.unwrap();
