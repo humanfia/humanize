@@ -71,9 +71,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers.engine import (
+    BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
+)
+from hmz.harnessdrivers.engine import (
+    BACKGROUND_WAIT as _DEFAULT_BACKGROUND_WAIT,
+)
+from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     AgentBase,
     AgentConfig,
+    BackgroundWait,
     Event,
     Failed,
     Moment,
@@ -101,6 +108,11 @@ if TYPE_CHECKING:
     from websockets.sync.client import ClientConnection
 
     from hmz.harnessdrivers.engine import Fence, Home, Loaded, Virtual
+
+#: Bounded background-work wait and teardown defaults for Kimi sessions reporting
+#: `activity == "background"`.
+BACKGROUND_WAIT = _DEFAULT_BACKGROUND_WAIT
+BACKGROUND_CLEANUP = _DEFAULT_BACKGROUND_CLEANUP
 
 #: What to say when the websocket client a session is told about its own turn over is not
 #: in this Python environment. Kimi Code is an extra rather than part of every install, so
@@ -1852,149 +1864,191 @@ class KimiCodeCLISession(SessionBase):
         # different pipe. So the clock is patted by what the agent says rather than by the
         # daemon answering, and looks at the daemon's own process before believing anything
         # is wrong.
-        with Watchdog(self, riding=lambda: server._proc) as watch:
-            while True:
-                if self._cut:
-                    # Ended here rather than on the next call to a daemon that has been put
-                    # down, which is a call that fails -- or, for one that asks the agent for
-                    # its daemon, one that starts another.
-                    raise Failed(1, server._argv, "", f"cut off: {self._cut}")
-                # Whether it is still working, which is the reading a turn ends on -- and
-                # whether it has stopped to ask, which is read off the same answer.
-                held = server.call("GET", f"/sessions/{session}")
-                activity = _activity(held)
-                busy = activity == "turn"
-                if _pending(held):
-                    # A turn that has stopped waits on the answer. One refusal is a hiccup
-                    # on a daemon eight sessions are queueing on, not a turn to throw minutes
-                    # of work away over: it is carried on from and asked again on the next
-                    # round. A daemon that has refused it for a whole recovery window has
-                    # stopped answering it, and a stop nobody can answer is a turn that never
-                    # ends -- so that one is a failed turn.
-                    try:
-                        self._interact(session)
-                        refused = 0.0
-                    except subprocess.CalledProcessError:
-                        refused = refused or time.monotonic()
-                        if time.monotonic() - refused >= _RECOVERY_SECONDS:
-                            raise
-                turns = self._turns_after(server, session, since)
-                # What it has come to so far, read each second rather than once at the end: a
-                # turn is minutes long, and a rate that only moved when one ended would stand
-                # still for all of them.
-                if time.monotonic() - counted_at >= _POLL_SECONDS:
-                    counted_at = time.monotonic()
-                    costing = costing + self._counting(turns)
-                latest = turns[-1] if turns else {}
-                # Whether the prompt's own message is written down yet. Until it is, a session
-                # doing anything at all is doing what the prompt waits behind -- a compaction,
-                # or a turn queued ahead of it -- rather than being done with the prompt.
-                landed = landed or any(
-                    one.get("item_id") == mine for turn in turns for one in _items(turn)
-                )
-                busy = busy or (activity != "idle" and not landed)
-                # A turn the daemon has already lined another up behind -- a steered word,
-                # or the next turn of a goal -- is not the end of this one.
-                busy = busy or (
-                    latest.get("status") == "ended"
-                    and latest.get("continuation") == "turn"
-                )
-                if goal and not busy:
-                    # A goal runs through the quiet between its turns: Kimi starts the next
-                    # one itself, so a session that has stopped is a goal that has stopped
-                    # only when the goal is no longer being pursued.
-                    busy = updates.goal == "active"
-                stirred = (
-                    stirred
-                    or busy
-                    or landed
-                    or time.monotonic() - opened >= _RECOVERY_SECONDS
-                )
-                for item in (one for turn in turns for one in _items(turn)):
-                    ident = str(item.get("item_id") or "")
-                    if not ident or ident in shown:
-                        continue
-                    kind = str(item.get("type"))
-                    if kind == "user_message":
-                        if item.get("status") != "ended":
-                            continue
-                        shown.add(ident)
-                        # A word put into the turn: the daemon writing it down is the agent
-                        # saying it has it. The prompt's own message is not shown back.
-                        words = str(item.get("text") or "")
-                        if ident != mine and self.took(words) is not None:
-                            watch.saw()
-                            with watch.held():
-                                yield Event(kind="took", text=words)
-                        continue
-                    shows = _ITEMS.get(kind)
-                    if shows is None:
-                        shown.add(ident)
-                        continue
-                    # A message or a thought is readable while it is still being written,
-                    # so one still running is half a sentence until it ends or the turn is
-                    # over. A tool is named the moment it is there and grows no further, so a
-                    # turn that reaches for one says so as it reaches.
-                    if (
-                        shows != "tool"
-                        and item.get("status") != "ended"
-                        and not settled
-                    ):
-                        continue
-                    words = str(
-                        (item.get("name") if shows == "tool" else item.get("text"))
-                        or ""
-                    )
-                    if shows == "tool" and not words.strip() and not settled:
-                        continue  # named once its name is there
-                    shown.add(ident)
-                    if not words.strip():
-                        continue
-                    if shows == "text":
-                        answer = words
-                    if not self._agent._watchers:
-                        # On stderr, where every other backend puts its progress: a turn
-                        # nobody can watch is a flow that reads as hung for as long as the
-                        # turn takes. Something watching the agent shows the turn itself,
-                        # and would be showing it twice.
-                        say(words, sys.stderr)
-                    watch.saw()
-                    with watch.held():  # a pause of ours is not its silence
-                        yield Event(kind=shows, text=words)
-                if stirred and settled and not busy:
-                    if latest.get("outcome") == "failed":
-                        # Stopped as a turn that answered stops, and with nothing to say:
-                        # read as one, it was a loop going round on an empty turn as the work
-                        # of the turn before it.
-                        raise Failed(
-                            1, server._argv, answer, _erred(latest.get("error"))
+        def _cancel_bg() -> None:
+            with contextlib.suppress(subprocess.CalledProcessError, OSError):
+                server.call("POST", f"/sessions/{session}:cancel", {})
+
+        bg_wait = BackgroundWait(
+            self,
+            limit=BACKGROUND_WAIT,
+            cleanup=BACKGROUND_CLEANUP,
+            on_due=_cancel_bg,
+        )
+        try:
+            with Watchdog(self, riding=lambda: server._proc) as watch:
+                while True:
+                    if self._cut:
+                        # Ended here rather than on the next call to a daemon that has been put
+                        # down, which is a call that fails -- or, for one that asks the agent for
+                        # its daemon, one that starts another.
+                        raise Failed(1, server._argv, "", f"cut off: {self._cut}")
+                    if bg_wait.overdue:
+                        raise Unrecoverable(
+                            1,
+                            server._argv,
+                            answer,
+                            bg_wait.timeout_message(
+                                "kimi", "background work still active"
+                            ),
                         )
-                    # Taken note of before it is passed on: a turn that landed is a session
-                    # this agent opened, whether or not there is anywhere left to say so.
-                    self._adopt(session)
-                    if not self._agent._watchers:
-                        # Where the CLI would have put the response. Something watching the
-                        # agent has had it already, as the turn said it.
-                        say(answer, sys.stdout)
-                    # What the turn cost: the rise across the session, added up as the turn
-                    # went, and read once more here off the turns as they stand.
-                    costing = costing + self._counting(turns)
-                    spent = (
-                        {self._agent.config.model: int(costing.total)}
-                        if costing.total > 0
-                        else {}
+                    # Whether it is still working, which is the reading a turn ends on -- and
+                    # whether it has stopped to ask, which is read off the same answer.
+                    held = server.call("GET", f"/sessions/{session}")
+                    activity = _activity(held)
+                    busy = activity == "turn"
+                    if _pending(held):
+                        # A turn that has stopped waits on the answer. One refusal is a hiccup
+                        # on a daemon eight sessions are queueing on, not a turn to throw minutes
+                        # of work away over: it is carried on from and asked again on the next
+                        # round. A daemon that has refused it for a whole recovery window has
+                        # stopped answering it, and a stop nobody can answer is a turn that never
+                        # ends -- so that one is a failed turn.
+                        try:
+                            self._interact(session)
+                            refused = 0.0
+                        except subprocess.CalledProcessError:
+                            refused = refused or time.monotonic()
+                            if time.monotonic() - refused >= _RECOVERY_SECONDS:
+                                raise
+                    turns = self._turns_after(server, session, since)
+                    # What it has come to so far, read each second rather than once at the end: a
+                    # turn is minutes long, and a rate that only moved when one ended would stand
+                    # still for all of them.
+                    if time.monotonic() - counted_at >= _POLL_SECONDS:
+                        counted_at = time.monotonic()
+                        costing = costing + self._counting(turns)
+                    latest = turns[-1] if turns else {}
+                    # Whether the prompt's own message is written down yet. Until it is, a session
+                    # doing anything at all is doing what the prompt waits behind -- a compaction,
+                    # or a turn queued ahead of it -- rather than being done with the prompt.
+                    landed = landed or any(
+                        one.get("item_id") == mine
+                        for turn in turns
+                        for one in _items(turn)
                     )
-                    yield Event(
-                        kind="result", text=answer.strip(), tokens=spent, spent=costing
+                    busy = busy or (activity != "idle" and not landed)
+                    # A session reporting `activity == "background"` after the prompt has
+                    # landed holds the turn under the shared bounded wait controller so
+                    # turn-owned background work finishes without tripping the watchdog.
+                    if (
+                        not busy
+                        and landed
+                        and activity == "background"
+                        and latest.get("outcome") != "failed"
+                    ):
+                        bg_wait.arm(waiting=True)
+                        bg_wait.suspend_watchdog()
+                        busy = True
+                    elif bg_wait.armed and activity == "turn":
+                        bg_wait.resume_watchdog()
+                    # A turn the daemon has already lined another up behind -- a steered word,
+                    # or the next turn of a goal -- is not the end of this one.
+                    busy = busy or (
+                        latest.get("status") == "ended"
+                        and latest.get("continuation") == "turn"
                     )
-                    return
-                # A session says it has stopped before the last thing it said can be read
-                # back, so what it said is read once more after it stops rather than at the
-                # moment it does -- otherwise a turn returns everything but its answer. It
-                # takes two of them, a wait apart, and a turn that has stirred, for what is
-                # read back to be this turn rather than the moment before it.
-                settled = not busy
-                updates.wait(settled=settled)
+                    if goal and not busy:
+                        # A goal runs through the quiet between its turns: Kimi starts the next
+                        # one itself, so a session that has stopped is a goal that has stopped
+                        # only when the goal is no longer being pursued.
+                        busy = updates.goal == "active"
+                    stirred = (
+                        stirred
+                        or busy
+                        or landed
+                        or time.monotonic() - opened >= _RECOVERY_SECONDS
+                    )
+                    for item in (one for turn in turns for one in _items(turn)):
+                        ident = str(item.get("item_id") or "")
+                        if not ident or ident in shown:
+                            continue
+                        kind = str(item.get("type"))
+                        if kind == "user_message":
+                            if item.get("status") != "ended":
+                                continue
+                            shown.add(ident)
+                            # A word put into the turn: the daemon writing it down is the agent
+                            # saying it has it. The prompt's own message is not shown back.
+                            words = str(item.get("text") or "")
+                            if ident != mine and self.took(words) is not None:
+                                watch.saw()
+                                with watch.held():
+                                    yield Event(kind="took", text=words)
+                            continue
+                        shows = _ITEMS.get(kind)
+                        if shows is None:
+                            shown.add(ident)
+                            continue
+                        # A message or a thought is readable while it is still being written,
+                        # so one still running is half a sentence until it ends or the turn is
+                        # over. A tool is named the moment it is there and grows no further, so a
+                        # turn that reaches for one says so as it reaches.
+                        if (
+                            shows != "tool"
+                            and item.get("status") != "ended"
+                            and not settled
+                        ):
+                            continue
+                        words = str(
+                            (item.get("name") if shows == "tool" else item.get("text"))
+                            or ""
+                        )
+                        if shows == "tool" and not words.strip() and not settled:
+                            continue  # named once its name is there
+                        shown.add(ident)
+                        if not words.strip():
+                            continue
+                        if shows == "text":
+                            answer = words
+                        if not self._agent._watchers:
+                            # On stderr, where every other backend puts its progress: a turn
+                            # nobody can watch is a flow that reads as hung for as long as the
+                            # turn takes. Something watching the agent shows the turn itself,
+                            # and would be showing it twice.
+                            say(words, sys.stderr)
+                        watch.saw()
+                        with watch.held():  # a pause of ours is not its silence
+                            yield Event(kind=shows, text=words)
+                    if stirred and settled and not busy:
+                        bg_wait.settle(outstanding=False)
+                        if latest.get("outcome") == "failed":
+                            # Stopped as a turn that answered stops, and with nothing to say:
+                            # read as one, it was a loop going round on an empty turn as the work
+                            # of the turn before it.
+                            raise Failed(
+                                1, server._argv, answer, _erred(latest.get("error"))
+                            )
+                        # Taken note of before it is passed on: a turn that landed is a session
+                        # this agent opened, whether or not there is anywhere left to say so.
+                        self._adopt(session)
+                        if not self._agent._watchers:
+                            # Where the CLI would have put the response. Something watching the
+                            # agent has had it already, as the turn said it.
+                            say(answer, sys.stdout)
+                        # What the turn cost: the rise across the session, added up as the turn
+                        # went, and read once more here off the turns as they stand.
+                        costing = costing + self._counting(turns)
+                        spent = (
+                            {self._agent.config.model: int(costing.total)}
+                            if costing.total > 0
+                            else {}
+                        )
+                        yield Event(
+                            kind="result",
+                            text=answer.strip(),
+                            tokens=spent,
+                            spent=costing,
+                        )
+                        return
+                    # A session says it has stopped before the last thing it said can be read
+                    # back, so what it said is read once more after it stops rather than at the
+                    # moment it does -- otherwise a turn returns everything but its answer. It
+                    # takes two of them, a wait apart, and a turn that has stirred, for what is
+                    # read back to be this turn rather than the moment before it.
+                    settled = not busy
+                    updates.wait(settled=settled)
+        finally:
+            bg_wait.finish()
 
 
 def _activity(said: object) -> str:

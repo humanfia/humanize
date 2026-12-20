@@ -15,6 +15,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers.engine import (
+    BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
+)
+from hmz.harnessdrivers.engine import (
+    BACKGROUND_WAIT as _DEFAULT_BACKGROUND_WAIT,
+)
+from hmz.harnessdrivers.engine import (
     AgentBase,
     Event,
     Failed,
@@ -47,8 +53,8 @@ _FLEET = ("Task", "Agent")
 
 #: One fixed limit across successive replies and tasks, from the first held
 #: answer. A stop request can succeed without causing Claude to reply.
-BACKGROUND_WAIT = 7800.0
-BACKGROUND_CLEANUP = 15.0
+BACKGROUND_WAIT = _DEFAULT_BACKGROUND_WAIT
+BACKGROUND_CLEANUP = _DEFAULT_BACKGROUND_CLEANUP
 
 #: Reasons that leave an answer unfinished even when a broken intermediary labels the result
 #: `success`. Claude normally keeps its own agent loop going for these rather than returning
@@ -140,6 +146,9 @@ def _result_failure(said: dict[str, Any]) -> str | None:
 
 class Reading(Accounting):
     """What each process of a session says, read as it says it."""
+
+    #: Claude Code tracks background tasks via its native structured stream protocol.
+    background_children = False
 
     def __init__(
         self, agent: AgentBase, cwd: str | os.PathLike[str] | None = None

@@ -19,6 +19,11 @@ if TYPE_CHECKING:
         Reading,
         blinded,
     )
+    from hmz.coganchor.agents.background import (
+        BACKGROUND_CLEANUP,
+        BACKGROUND_WAIT,
+        BackgroundWait,
+    )
     from hmz.coganchor.agents.base import (
         KEEPING,
         WINDOW,
@@ -109,6 +114,8 @@ def driver(
 
 __all__ = [
     "ANYONE",
+    "BACKGROUND_CLEANUP",
+    "BACKGROUND_WAIT",
     "CUTOFFS",
     "EVERYWHERE",
     "FLOW",
@@ -128,6 +135,7 @@ __all__ = [
     "AgentBase",
     "AgentConfig",
     "Allowance",
+    "BackgroundWait",
     "BetweenTurns",
     "Board",
     "Budget",
@@ -176,6 +184,9 @@ _WRITTEN = {
     "AgentBase": "hmz.coganchor.agents.base",
     "AgentConfig": "hmz.coganchor.agents.config",
     "Allowance": "hmz.coganchor.agents.allowance",
+    "BACKGROUND_CLEANUP": "hmz.coganchor.agents.background",
+    "BACKGROUND_WAIT": "hmz.coganchor.agents.background",
+    "BackgroundWait": "hmz.coganchor.agents.background",
     "BetweenTurns": "hmz.coganchor.agents.event",
     "Board": "hmz.coganchor.agents.board",
     "Budget": "hmz.coganchor.agents.config",

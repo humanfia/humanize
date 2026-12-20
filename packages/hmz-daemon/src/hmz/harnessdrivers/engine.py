@@ -72,6 +72,11 @@ from hmz.coganchor.agents.acp import (
 from hmz.coganchor.agents.acp import (
     _bridged as acp_bridged,  # pyright: ignore[reportPrivateUsage]
 )
+from hmz.coganchor.agents.background import (
+    BACKGROUND_CLEANUP,
+    BACKGROUND_WAIT,
+    BackgroundWait,
+)
 from hmz.coganchor.agents.base import (
     DRAIN_SECONDS,
     KEEPING,
@@ -170,6 +175,8 @@ __all__ = [
     "ACP_GRANTS",
     "ACP_SAYS",
     "ACP_VERSION",
+    "BACKGROUND_CLEANUP",
+    "BACKGROUND_WAIT",
     "CUTOFFS",
     "DRAIN_SECONDS",
     "EVERYWHERE",
@@ -191,6 +198,7 @@ __all__ = [
     "AnchorConfig",
     "AnchoredConfig",
     "Attempt",
+    "BackgroundWait",
     "Budget",
     "CommandSessionBase",
     "Counting",

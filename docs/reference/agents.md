@@ -132,6 +132,24 @@ Three mixins name sets often needed together, and declaring one declares its par
 - One server: all conversations on an agent share one server process; restarting it ends the agent's other active turns.
 - An ACP CLI forks only if it implements `session/fork`.
 
+## Background-work waiting {#background-work-waiting}
+
+When a turn finishes its initial reply while turn-owned background work is still running, Humanize holds the turn open under one shared bounded wait controller instead of returning early or leaving orphaned background processes behind.
+
+- **Single total wait deadline:** 2 hours and 10 minutes (`7800 s`) from when the turn first holds its answer. Heartbeats, new tasks, and Stop hooks that send the agent on do not extend the deadline, and it applies even when the watchdog is disabled.
+- **Watchdog independence:** while idling on own background work, Humanize suspends the watchdog silence clock so silence is not falsely flagged as a hang. When a follow-up reply actively streams, the watchdog resumes.
+- **No unsolicited prompts:** Humanize never sends synthetic follow-up prompts that bill the flow behind its back.
+- **Clean teardown:** on `interrupt()`, cancellation, hard budget, `close()`, or deadline expiry, Humanize requests cancellation and tears down remaining background work within a bounded 15-second cleanup window (`SIGTERM` then `SIGKILL` for subprocess trees). Deadline expiry raises an unrecoverable failure so the prompt is not retried with duplicate side effects.
+
+| Category | Harnesses | Mechanism |
+| --- | --- | --- |
+| Native structured background-task protocol | `claude` | Opt-in via `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0` (Claude Code 2.1.339+). Tracks `background_tasks_changed`, `task_started`, `task_notification`, `waiting_task_ids`, and stops remaining tasks via `control_request: stop_task`. See [Claude background tasks](#claude-background-tasks). |
+| Native structured background-task protocol | `codex` | Tracks yielded/in-progress `commandExecution` (`exec_command`), `collabAgentToolCall` (`spawn_agent`), `subAgentActivity`, and follow-up turns on the app-server thread; cancels on expiry/interrupt via `turn/interrupt`. |
+| Native structured background-task protocol | `kimi` | Tracks daemon `activity == "background"` after the turn's prompt has landed; cancels on expiry/interrupt via `POST /sessions/{id}:cancel`. |
+| Subprocess / CLI child process-group wait | `opencode`, `mimo`, `cursor-agent`, `mcode` | Runs each turn in its own POSIX process group (`CommandSessionBase`); waits for any surviving background processes in that group after the CLI exits and tears down the group on interrupt, close, failure, or expiry. |
+| Subprocess / CLI descendant-process wait | `agy`, `devin`, `grok`, `pi`, `omp`, `qwen`, `acp`, `dsh` | Snapshots baseline descendant processes before each turn (`StreamSessionBase`, `AcpSession`, and `DshSession` when a local runtime process is exposed); waits for new turn-owned child processes after turn output settles and tears them down on interrupt, close, or expiry. Persistent pre-turn helper processes (such as MCP servers) are untouched. |
+| Pure stateless API (not applicable) | `litellm` | Direct in-process HTTP chat completions (`litellm.completion()`); no CLI, shell, or subprocesses, so it cannot spawn background work. |
+
 ## Effort ladders
 
 Rungs are listed hardest first, using each harness's own names. Each model supports a subset of its harness's ladder. See [Effort and swarm mode](../user/efforts.md).

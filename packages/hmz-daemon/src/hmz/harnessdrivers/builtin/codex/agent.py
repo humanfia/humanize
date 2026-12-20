@@ -639,6 +639,7 @@ class CodexSession(SessionBase):
                 # rather than to whichever the agent hands out by the time somebody types.
                 self._running.on = server
                 self._running.thread = thread
+                self._running.session = self
                 self._running.strictly_capped = self.strictly_capped
                 included = self._included = self._signs(server)
                 if server.ledger is not None and (
@@ -1158,6 +1159,22 @@ class CodexSession(SessionBase):
             f"codex: this machine's requirements will not run an agent at {was}, so it runs"
             f" at {now}{asked}"
         )
+
+    def close(self) -> None:
+        """Interrupt a holding background wait when closing the session."""
+        if self._running.holding and not self._cutting() and not self._agent.stopped:
+            self.interrupt(why="the session was closed")
+        super().close()
+
+    def _cuts(self) -> None:
+        """Wakes a holding background wait and asks Codex to interrupt the turn."""
+        running = self._running
+        if running.holding:
+            if running.on is not None and running.thread and running.turn:
+                running.on.interrupt_turn(running.thread, running.turn)
+            if running.wake is not None:
+                running.wake("cut")
+        super()._cuts()
 
     def _lets_go(self) -> None:
         """Takes down the app server, which is what a wedged turn here is waiting on.
