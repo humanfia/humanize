@@ -23,8 +23,9 @@
 // the daemon's word.
 
 import { asides, board, outworlders, queuedLines, question, saying } from '../acting.js'
+import { artifactList } from '../artifacts.js'
 import { settle } from '../asking/card.js'
-import { call, daemon, given, hash, idOf, refresh } from '../api.js'
+import { artifactBytes, artifacts as fetchArtifacts, call, daemon, downloadArtifact, given, hash, idOf, refresh } from '../api.js'
 import { go, renamed } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, ago, badge, flowName, pathText, empty, fill, h, headline, icon, lasting, patched, problem, progressOf, secondsOf, when } from '../dom.js'
@@ -142,6 +143,8 @@ export function mount(root, { parts, query }) {
   let traceStamp = 0
   let tracing = false
   let traceError = null
+  /** Registered artifacts of this epic, loaded from `runs.artifacts`. */
+  let epicArtifacts = { key: '', items: [] }
   let tab = 'epic'
   const drawn = {}
 
@@ -915,8 +918,9 @@ export function mount(root, { parts, query }) {
     })
     const pane = panel.body.querySelector('.panel-pane')
     if (tab === 'epic') {
+      if (!chat) ensureArtifacts(detail.name, going)
       const figures = held() && held().figures
-      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, Math.floor(Date.now() / 1000)], () =>
+      region('panel-run', [model.agents, model.handovers, focus, going, detail, run && run.ended, figures && figures.tally, figures && figures.lasting, standing.usage, standing.calls, run && run.offset, epicArtifacts.items, Math.floor(Date.now() / 1000)], () =>
         fill(pane, overview(detail, run, model, focus, going, figures, standing, chat)),
       )
     } else if (tab === 'aside') {
@@ -1092,8 +1096,36 @@ export function mount(root, { parts, query }) {
     } else if (!chat && detail.calls.length) {
       parts.push(section(t('Called flows'), tree(detail.calls)))
     }
+    if (!chat && epicArtifacts.items.length) {
+      const useHttp = on === 'local' && !(typeof window !== 'undefined' && window.__TAURI_INTERNALS__)
+      parts.push(
+        section(
+          t('Artifacts'),
+          artifactList({
+            epic: detail.name,
+            entries: epicArtifacts.items,
+            useHttp,
+            loadBytes: (epicName, digest) => artifactBytes(epicName, digest, { on }),
+            downloadArtifact: (epicName, entry) => downloadArtifact(epicName, entry, { on }),
+          }),
+        ),
+      )
+    }
     parts.push(section(chat ? t('About this chat') : t('Setup'), facts(detail, chat)))
     return parts
+  }
+
+  function ensureArtifacts(epicName, going) {
+    const key = `${epicName}:${going ? 'live' : 'done'}`
+    if (epicArtifacts.key === key) return
+    epicArtifacts = { key, items: epicArtifacts.key.startsWith(`${epicName}:`) ? epicArtifacts.items : [] }
+    fetchArtifacts(epicName, { on })
+      .then((items) => {
+        if (left || epicArtifacts.key !== key) return
+        epicArtifacts = { key, items }
+        draw()
+      })
+      .catch(() => {})
   }
 
   // ------------------------------------------------------------------ following it

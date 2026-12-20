@@ -1934,5 +1934,11 @@
   "GiB, or 512 MiB": "GiB, or 512 MiB",
   "What a runtime and an environment may be of": "What a runtime and an environment may be of",
   "Queued lines": "Queued lines",
-  "Withdraw": "Withdraw"
+  "Withdraw": "Withdraw",
+  "Artifacts": "Artifacts",
+  "Bytes omitted from archive": "Bytes omitted from archive",
+  "Bytes omitted ({reason})": "Bytes omitted ({reason})",
+  "Bytes missing": "Bytes missing",
+  "Bytes damaged": "Bytes damaged",
+  "Could not load preview.": "Could not load preview."
 }

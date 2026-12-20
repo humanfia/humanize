@@ -20,7 +20,7 @@ hmz-run - run, follow, and manage flows
 
 *hmz run force* [_NAME_] [*--slot* _SLOT_]
 
-*hmz run export* _NAME_ [*-o* _FILE_]
+*hmz run export* _NAME_ [*-o* _FILE_] [*--artifacts*]
 
 *hmz run import* _FILE_ [*--there*]
 
@@ -135,11 +135,17 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
 *export*
 	Exports the epic as a *.hmzepic* archive, copies it to this machine
-	atomically (mode 0600), and writes its absolute path.
+	atomically (mode 0600), and writes its absolute path. What the run's flow
+	registered is always in it as records; with *--artifacts*, the bytes of
+	those files are carried too. An archive carries only what its manifest's
+	*artifacts.carried* says it does.
 
 *import*
 	Copies _FILE_ to the controller (or reads it directly on the controller with
-	*--there*) and imports the epic. Refused if an epic of that name already
+	*--there*) and imports the epic. The bytes of the files the run registered
+	are checked against the archive's manifest and records, and kept with the
+	epic; an archive whose bytes are not what it says it carries is refused,
+	and a backup never carries them. Refused if an epic of that name already
 	exists.
 
 *rm*
@@ -204,6 +210,10 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
 *-o*, *--output* _FILE_
 	*export*: destination file or directory.
+
+*--artifacts*
+	*export*: carry the bytes of the files the run registered, not only the
+	records of them; those bytes are not scrubbed.
 
 *--there*
 	*import*: read _FILE_ from the controller's own filesystem.

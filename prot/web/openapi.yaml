@@ -19,7 +19,7 @@ info:
     2. when `--allow-host` is given, a `Host` header that does not match an allowed host: 403
        `This Host header is not allowed by hmz web.`;
     3. `GET /?key=`: 303 or 403, as that operation states;
-    4. `/here`, `/rpc` and `/dial` alone: security scheme `admission`, 401 or 403;
+    4. `/here`, `/rpc`, `/dial`, and `/artifacts/{name}/{digest}` alone: security scheme `admission`, 401 or 403;
     5. any method but `GET`, on any path: 405 `Only the page's own files are here.`;
     6. `/rpc` and `/dial` alone: not a WebSocket upgrade, 400 `Open this as a WebSocket.`
 
@@ -158,6 +158,76 @@ paths:
         "400": { $ref: "#/components/responses/NotAWebSocket" }
         "401": { $ref: "#/components/responses/NotAdmitted" }
         "403": { $ref: "#/components/responses/NotFromThePage" }
+        default: { $ref: "#/components/responses/Refused" }
+  /artifacts/{name}/{digest}:
+    get:
+      operationId: artifact
+      summary: Stream one verified artifact blob of an epic from this machine's daemon.
+      description: |
+        Streams the verified bytes of a registered artifact from this machine's daemon via
+        `runs.artifact` and bounded `files.read` chunks. Safe image types and plain text
+        (`image/png`, `image/jpeg`, `image/webp`, `image/gif`, `text/plain; charset=utf-8`)
+        are served `inline` unless `download=1` is passed; every other type is served as
+        `application/octet-stream` with `Content-Disposition: attachment`. Always served
+        with `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, and
+        `Content-Security-Policy: default-src 'none'; sandbox`.
+      security: [{ admission: [] }]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: The epic's name.
+          schema: { type: string }
+        - name: digest
+          in: path
+          required: true
+          description: The 64-character lowercase hex SHA-256 digest of the artifact.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: download
+          in: query
+          required: false
+          description: 'When `"1"` or `"true"`, forces `Content-Disposition: attachment`.'
+          schema: { type: string }
+        - name: filename
+          in: query
+          required: false
+          description: Optional display name for `Content-Disposition` (must match one of the artifact's registered names, else the primary registered name is used).
+          schema: { type: string }
+      responses:
+        "200":
+          description: The verified artifact bytes.
+          headers:
+            Content-Disposition:
+              required: true
+              schema: { type: string }
+            Cache-Control: { required: true, schema: { const: no-store } }
+            Content-Security-Policy:
+              required: true
+              schema: { const: "default-src 'none'; sandbox" }
+            X-Content-Type-Options: { $ref: "#/components/headers/XContentTypeOptions" }
+            Referrer-Policy: { $ref: "#/components/headers/ReferrerPolicy" }
+            X-Frame-Options: { $ref: "#/components/headers/XFrameOptions" }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { contentMediaType: image/png }
+            image/jpeg:
+              schema: { contentMediaType: image/jpeg }
+            image/webp:
+              schema: { contentMediaType: image/webp }
+            image/gif:
+              schema: { contentMediaType: image/gif }
+            text/plain; charset=utf-8:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Refused" }
+        "401": { $ref: "#/components/responses/NotAdmitted" }
+        "403": { $ref: "#/components/responses/NotFromThePage" }
+        "404": { $ref: "#/components/responses/Refused" }
+        "409": { $ref: "#/components/responses/Refused" }
+        "503": { $ref: "#/components/responses/Refused" }
         default: { $ref: "#/components/responses/Refused" }
   /{path}:
     get:

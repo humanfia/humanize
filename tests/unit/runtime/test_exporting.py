@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import platform
@@ -16,7 +17,7 @@ import pytest
 
 from hmz.coganchor import backends, providers
 from hmz.model.epics import Drove
-from hmz.runtime import exporting
+from hmz.runtime import artifacts, exporting
 from hmz.runtime.epic import (
     JOURNAL,
     RESUME,
@@ -775,3 +776,252 @@ def test_an_epic_laid_out_with_a_link_in_it_is_refused(tmp_path: Path) -> None:
     (held / MANIFEST).unlink()
     with pytest.raises(ValueError, match=r"no manifest\.json"):
         placed(held, "there")
+
+
+def test_a_plain_bundle_lists_the_files_a_run_registered(
+    ran: Path, tmp_path: Path
+) -> None:
+    kept = artifacts.stored(ran, "a.bin", b"the bytes")
+    note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+
+    landed, manifest = bundle(ran, tmp_path / "without.hmzepic")
+
+    assert manifest["artifacts"]["records"] == [
+        {"name": "a.bin", "size": len(b"the bytes"), "digest": kept.digest}
+    ]
+    assert manifest["artifacts"]["carried"] == []
+    assert manifest["artifacts"]["omitted"] == []
+    with tarfile.open(landed, "r:gz") as reading:
+        assert all(not one.name.endswith(kept.digest) for one in reading.getmembers())
+
+
+def test_artifact_bytes_are_carried_only_when_asked(ran: Path, tmp_path: Path) -> None:
+    kept = artifacts.stored(ran, "a.bin", b"the bytes")
+    note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+
+    landed, manifest = bundle(ran, tmp_path / "with.hmzepic", artifacts=True)
+
+    assert manifest["artifacts"]["carried"] == [
+        {"digest": kept.digest, "size": len(b"the bytes"), "names": ["a.bin"]}
+    ]
+    assert manifest["artifacts"]["omitted"] == []
+    held = _members(landed)
+    assert held[f"{ran.name}/artifacts/{kept.digest}"] == b"the bytes"
+
+
+def test_bytes_registered_twice_are_carried_once(ran: Path, tmp_path: Path) -> None:
+    one = artifacts.stored(ran, "chart.png", b"same bytes")
+    two = artifacts.stored(ran, "chart-copy.png", b"same bytes")
+    for kept in (one, two):
+        note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+
+    landed, manifest = bundle(ran, tmp_path / "twice.hmzepic", artifacts=True)
+
+    assert one.digest == two.digest
+    assert manifest["artifacts"]["carried"] == [
+        {
+            "digest": one.digest,
+            "size": len(b"same bytes"),
+            "names": ["chart.png", "chart-copy.png"],
+        }
+    ]
+    held = _members(landed)
+    assert [name for name in held if name.endswith(one.digest)] == [
+        f"{ran.name}/artifacts/{one.digest}"
+    ]
+
+
+def test_a_file_registered_inside_a_called_flow_is_carried(
+    ran: Path, tmp_path: Path
+) -> None:
+    kept = artifacts.stored(ran, "inner.bin", b"the call's bytes")
+    child = ran / "epic.inner_ab12.jsonl"
+    child.write_text(
+        json.dumps({"event": "began", "at": "2026-01-01T00:00:00Z", "flow": "inner"})
+        + "\n"
+        + json.dumps(
+            {
+                "event": "artifact",
+                "at": "2026-01-01T00:00:01Z",
+                "name": kept.name,
+                "size": kept.size,
+                "digest": kept.digest,
+            }
+        )
+        + "\n"
+    )
+
+    landed, manifest = bundle(ran, tmp_path / "inner.hmzepic", artifacts=True)
+
+    assert {"name": "inner.bin", "size": kept.size, "digest": kept.digest} in (
+        manifest["artifacts"]["records"]
+    )
+    assert manifest["artifacts"]["carried"] == [
+        {"digest": kept.digest, "size": kept.size, "names": ["inner.bin"]}
+    ]
+    assert (
+        _members(landed)[f"{ran.name}/artifacts/{kept.digest}"] == b"the call's bytes"
+    )
+
+
+def test_a_damaged_blob_is_reported_and_left_out(ran: Path, tmp_path: Path) -> None:
+    kept = artifacts.stored(ran, "a.bin", b"the bytes")
+    note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+    (ran / "artifacts" / kept.digest).write_bytes(b"not the bytes")
+
+    landed, manifest = bundle(ran, tmp_path / "damaged.hmzepic", artifacts=True)
+
+    assert manifest["artifacts"]["carried"] == []
+    assert manifest["artifacts"]["omitted"] == [
+        {"digest": kept.digest, "reason": "damaged", "names": ["a.bin"]}
+    ]
+    shutil.rmtree(ran)
+    back = unbundle(landed)
+    assert [kept.name for kept in artifacts.listed(back)] == ["a.bin"]
+    assert not (back / "artifacts" / kept.digest).exists()
+
+
+def test_a_missing_blob_is_reported_and_left_out(ran: Path, tmp_path: Path) -> None:
+    kept = artifacts.stored(ran, "a.bin", b"the bytes")
+    note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+    (ran / "artifacts" / kept.digest).unlink()
+
+    landed, manifest = bundle(ran, tmp_path / "missing.hmzepic", artifacts=True)
+
+    assert manifest["artifacts"]["carried"] == []
+    assert manifest["artifacts"]["omitted"] == [
+        {"digest": kept.digest, "reason": "missing", "names": ["a.bin"]}
+    ]
+    shutil.rmtree(ran)
+    assert unbundle(landed).is_dir()
+
+
+def test_a_bundle_with_bytes_reads_back_in_with_them(ran: Path, tmp_path: Path) -> None:
+    one = artifacts.stored(ran, "chart.png", b"same bytes")
+    two = artifacts.stored(ran, "chart-copy.png", b"same bytes")
+    for kept in (one, two):
+        note(ran, "artifact", name=kept.name, size=kept.size, digest=kept.digest)
+
+    landed, _ = bundle(ran, tmp_path / "carried.hmzepic", artifacts=True)
+    shutil.rmtree(ran)
+    back = unbundle(landed)
+
+    assert [kept.name for kept in artifacts.listed(back)] == [
+        "chart.png",
+        "chart-copy.png",
+    ]
+    assert (back / "artifacts" / one.digest).read_bytes() == b"same bytes"
+
+
+def _bad_bundle(
+    tmp_path: Path,
+    *,
+    members: list[tuple[str, bytes]],
+    records: list[dict[str, Any]] | None = None,
+    carried: list[dict[str, Any]] | None = None,
+    omitted: list[dict[str, Any]] | None = None,
+    artifacts_field: object = "dict",
+) -> Path:
+    manifest: dict[str, Any] = {
+        "workspace": {"path": str(tmp_path / "ws"), "head": ""},
+    }
+    if artifacts_field == "list":
+        manifest["artifacts"] = []
+    else:
+        manifest["artifacts"] = {
+            "records": records or [],
+            "carried": carried or [],
+            "omitted": omitted or [],
+        }
+    at = tmp_path / "e.hmzepic"
+    with tarfile.open(at, "w:gz") as writing:
+
+        def put(name: str, data: bytes) -> None:
+            held = tarfile.TarInfo(name)
+            held.size = len(data)
+            writing.addfile(held, io.BytesIO(data))
+
+        put("e/manifest.json", json.dumps(manifest).encode())
+        put("e/epic.jsonl", _BEGAN)
+        for name, data in members:
+            put(name, data)
+    return at
+
+
+def test_a_member_the_manifest_does_not_list_is_refused(tmp_path: Path) -> None:
+    other = hashlib.sha256(b"other bytes").hexdigest()
+    at = _bad_bundle(tmp_path, members=[(f"e/artifacts/{other}", b"other bytes")])
+    with pytest.raises(ValueError, match="does not list"):
+        unbundle(at)
+
+
+def test_a_member_is_judged_by_where_it_lands_not_by_its_spelling(
+    tmp_path: Path,
+) -> None:
+    other = hashlib.sha256(b"other bytes").hexdigest()
+    at = _bad_bundle(tmp_path, members=[(f"e/./artifacts/{other}", b"other bytes")])
+    with pytest.raises(ValueError, match="does not list"):
+        unbundle(at)
+
+
+def test_the_same_blob_twice_is_refused(tmp_path: Path) -> None:
+    blob = b"same bytes"
+    digest = hashlib.sha256(blob).hexdigest()
+    at = _bad_bundle(
+        tmp_path,
+        members=[
+            (f"e/artifacts/{digest}", blob),
+            (f"e/./artifacts/{digest}", blob),
+        ],
+        records=[{"name": "a.bin", "size": len(blob), "digest": digest}],
+        carried=[{"digest": digest, "size": len(blob), "names": ["a.bin"]}],
+    )
+    with pytest.raises(ValueError, match="twice"):
+        unbundle(at)
+
+
+def test_a_bundle_that_says_it_carries_bytes_it_has_not_is_refused(
+    tmp_path: Path,
+) -> None:
+    blob = b"same bytes"
+    digest = hashlib.sha256(blob).hexdigest()
+    at = _bad_bundle(
+        tmp_path,
+        members=[],
+        records=[{"name": "a.bin", "size": len(blob), "digest": digest}],
+        carried=[{"digest": digest, "size": len(blob), "names": ["a.bin"]}],
+    )
+    with pytest.raises(ValueError, match="says it carries"):
+        unbundle(at)
+
+
+def test_bytes_that_are_not_what_was_recorded_are_refused(tmp_path: Path) -> None:
+    blob = b"same bytes"
+    digest = hashlib.sha256(blob).hexdigest()
+    at = _bad_bundle(
+        tmp_path,
+        members=[(f"e/artifacts/{digest}", b"same bytez")],
+        records=[{"name": "a.bin", "size": len(blob), "digest": digest}],
+        carried=[{"digest": digest, "size": len(blob), "names": ["a.bin"]}],
+    )
+    with pytest.raises(ValueError, match="not the bytes"):
+        unbundle(at)
+
+
+def test_a_malformed_manifest_is_a_bad_bundle_not_a_crash(tmp_path: Path) -> None:
+    at = _bad_bundle(tmp_path, members=[], artifacts_field="list")
+    with pytest.raises(ValueError, match="artifacts"):
+        unbundle(at)
+
+
+def test_a_backup_holding_artifact_bytes_is_refused(tmp_path: Path) -> None:
+    blob = b"same bytes"
+    digest = hashlib.sha256(blob).hexdigest()
+    epic = tmp_path / "epic-1"
+    (epic / "artifacts").mkdir(parents=True)
+    (epic / "epic.jsonl").write_text(_BEGAN.decode())
+    (epic / "manifest.json").write_text("{}")
+    (epic / "artifacts" / digest).write_bytes(blob)
+
+    with pytest.raises(ValueError, match="backup never carries"):
+        placed(epic, "somewhere")

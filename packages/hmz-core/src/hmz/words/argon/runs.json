@@ -577,6 +577,11 @@
    "text": "the file to write, or a directory to write it into; `<name>.hmzepic` in the current directory when not given; an existing file is replaced"
   },
   {
+   "wants": "what `--artifacts` says it does in the help of `hmz run export`",
+   "where": "argument or option description in --help, lower case start, no full stop",
+   "text": "carry the bytes of the files the run registered, not only the records of them"
+  },
+  {
    "wants": "what `hmz epic export NAME` does: writes NAME.hmzepic in the current directory",
    "where": "what an example line of --help does, lower case start, no full stop, under 20 words",
    "text": "writes NAME.hmzepic in the current directory"

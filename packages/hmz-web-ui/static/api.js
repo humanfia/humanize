@@ -400,14 +400,77 @@ function admitted() {
 const CHUNK = 1 << 20
 
 /**
- * Downloads an epic as one archive (`runs.bundle` then `files.read`), saving it as the daemon names
- * it.
+ * Lists the files registered for an epic (`runs.artifacts`), with verified availability status.
  *
  * @param {string} name The epic.
  * @param {{on?: string}} [options]
  */
-export async function exported(name, { on = daemon() } = {}) {
-  const { handle, filename, type } = await call('runs.bundle', { name }, { on })
+export async function artifacts(name, { on = daemon() } = {}) {
+  const said = await call('runs.artifacts', { name }, { on })
+  return Array.isArray(said?.artifacts) ? said.artifacts : []
+}
+
+/**
+ * Reads one verified artifact blob over RPC (`runs.artifact` + chunked `files.read`).
+ *
+ * @param {string} name The epic.
+ * @param {string} digest The 64-char hex SHA-256 digest.
+ * @param {{on?: string}} [options]
+ */
+export async function artifactBytes(name, digest, { on = daemon() } = {}) {
+  const { handle, size, type } = await call('runs.artifact', { name, digest }, { on })
+  const parts = []
+  let total = 0
+  try {
+    for (let offset = 0; offset < size; ) {
+      const { data, eof } = await call('files.read', { handle, offset, length: CHUNK }, { on })
+      const chunk = fromBase64(data)
+      if (!chunk.length) break
+      parts.push(chunk)
+      offset += chunk.length
+      total += chunk.length
+      if (eof) break
+    }
+  } finally {
+    await call('files.close', { handle }, { on }).catch(() => {})
+  }
+  const bytes = new Uint8Array(total)
+  let pos = 0
+  for (const chunk of parts) {
+    bytes.set(chunk, pos)
+    pos += chunk.length
+  }
+  return { bytes, size: total, type: type || 'application/octet-stream' }
+}
+
+/**
+ * Downloads one verified artifact blob over RPC and triggers a browser file save.
+ *
+ * @param {string} name The epic.
+ * @param {{name: string, digest: string, type?: string}} entry
+ * @param {{on?: string}} [options]
+ */
+export async function downloadArtifact(name, entry, { on = daemon() } = {}) {
+  const { bytes, type } = await artifactBytes(name, entry.digest, { on })
+  const filename = (entry.name || entry.digest).split('/').pop() || entry.digest
+  const url = URL.createObjectURL(new Blob([bytes], { type }))
+  const link = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
+/**
+ * Downloads an epic as one archive (`runs.bundle` then `files.read`), saving it as the daemon names
+ * it.
+ *
+ * @param {string} name The epic.
+ * @param {{on?: string, artifacts?: boolean}} [options]
+ */
+export async function exported(name, { on = daemon(), artifacts: carry = false } = {}) {
+  const params = carry ? { name, artifacts: true } : { name }
+  const { handle, filename, type } = await call('runs.bundle', params, { on })
   const parts = []
   try {
     for (let offset = 0; ; ) {

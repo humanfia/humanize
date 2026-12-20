@@ -60,6 +60,15 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz import telemetry
 from hmz.coganchor import backends, beneath
 from hmz.model.epics import BUNDLE
+from hmz.runtime.artifacts import (
+    MAX_BYTES as ARTIFACT_BYTES,
+)
+from hmz.runtime.artifacts import (
+    MAX_COUNT as ARTIFACT_COUNT,
+)
+from hmz.runtime.artifacts import (
+    MAX_TOTAL as ARTIFACT_TOTAL,
+)
 from hmz.runtime.epic import (
     CHATTED,
     JOURNAL,
@@ -151,6 +160,7 @@ def bundle(
     at: str | os.PathLike[str],
     *,
     transcript: str | None = None,
+    artifacts: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
     """Writes one whole run as one archive, credentials struck out of every byte of it.
 
@@ -168,6 +178,9 @@ def bundle(
       transcript: A screen that went with this run, as it was written rather than as it was
         drawn, or None -- which is what everything Humanize itself asks for a bundle with
         hands in, the run being one read back rather than one being watched.
+      artifacts: Whether to carry the bytes of the files the run registered as well as the
+        records of them. Records go in either way; where this is False the bytes are left
+        behind and the manifest says which.
 
     Returns:
       Where it was written, and the manifest as it was written there -- so that whatever
@@ -203,6 +216,7 @@ def bundle(
                     writing, f"{epic.name}/{name}", source, struck, landed.parent
                 ),
                 lambda name, data: _puts(writing, f"{epic.name}/{name}", data),
+                artifacts=artifacts,
             )
         beside.replace(landed)
     finally:
@@ -271,6 +285,8 @@ def _writes(
     transcript: str | None,
     copies: Callable[[str, Path, Sequence[str]], bool],
     puts: Callable[[str, bytes], None],
+    *,
+    artifacts: bool = False,
 ) -> str:
     """Hands over everything a bundle of one run holds, file by file, and its manifest.
 
@@ -281,6 +297,8 @@ def _writes(
       copies: What puts a file of the run's in, by the name it goes under, scrubbed of the
         values given as well as the patterns; it says whether it went in.
       puts: What puts something this made itself in, by name.
+      artifacts: Whether to carry the bytes of the files the run registered, as well as
+        their records.
 
     Returns:
       The manifest, as it was written.
@@ -293,9 +311,23 @@ def _writes(
     behind = logged(epic)
     found = {one.name: dict(behind.get(one.name, {})) for one in ran.sessions}
     held: list[str] = []
+    # Each record is read once and those same bytes are put in, so that what the manifest
+    # says the run registered is what the records the bundle carries say -- not what the
+    # run's record says a second time, after it may have taken another registration.
+    recorded: list[str] = []
     for name, source in _files(epic):
-        if copies(name, source, struck):
-            held.append(name)
+        if name == RESUME:
+            if copies(name, source, struck):
+                held.append(name)
+            continue
+        try:
+            text = _text(source)
+        except OSError:
+            continue
+        written = plain(text, struck)
+        puts(name, written.encode("utf-8"))
+        held.append(name)
+        recorded.append(written)
     for one in ran.sessions:
         kept: dict[str, Path] = {}
         for name, source in found[one.name].items():
@@ -304,22 +336,308 @@ def _writes(
                 kept[name] = source
                 held.append(under)
         found[one.name] = kept
+    registered = _registered(recorded)
+    carried: list[dict[str, Any]] = []
+    omitted: list[dict[str, Any]] = []
+    if artifacts:
+        names_of: dict[str, list[str]] = {}
+        size_of: dict[str, int] = {}
+        for one, size, digest in registered:
+            names_of.setdefault(digest, []).append(one)
+            size_of[digest] = size
+        for digest, names in names_of.items():
+            source = epic / _ARTIFACTS / digest
+            try:
+                opened = beneath.opened(source)
+            except FileNotFoundError:
+                omitted.append({"digest": digest, "reason": "missing", "names": names})
+                continue
+            except OSError:
+                omitted.append({"digest": digest, "reason": "damaged", "names": names})
+                continue
+            with os.fdopen(opened, "rb") as reading:
+                blob = reading.read()
+            if (
+                len(blob) != size_of[digest]
+                or hashlib.sha256(blob).hexdigest() != digest
+            ):
+                omitted.append({"digest": digest, "reason": "damaged", "names": names})
+                continue
+            # Carried as it is: the one thing in a bundle that is not scrubbed, because
+            # what a flow handed over is what whoever opens the bundle is meant to read.
+            puts(f"{_ARTIFACTS}/{digest}", blob)
+            held.append(f"{_ARTIFACTS}/{digest}")
+            carried.append({"digest": digest, "size": size_of[digest], "names": names})
     if transcript is not None:
         puts(TRANSCRIPT, plain(transcript, struck).encode("utf-8"))
         held.append(TRANSCRIPT)
     # Through the same scrubbing as everything else. It holds what the run was asked to do,
     # which is a line somebody typed and may hold whatever they had in hand -- and it is the
     # file whoever opens the bundle reads first.
-    said = plain(
-        json.dumps(
-            _manifest(epic, ran, _sessions(ran, found), held),
-            ensure_ascii=False,
-            indent=2,
-        ),
-        struck,
-    )
+    told = _manifest(epic, ran, _sessions(ran, found), held)
+    told["artifacts"] = {
+        "records": [
+            {"name": name, "size": size, "digest": digest}
+            for name, size, digest in registered
+        ],
+        "carried": carried,
+        "omitted": omitted,
+    }
+    said = plain(json.dumps(told, ensure_ascii=False, indent=2), struck)
     puts(MANIFEST, said.encode("utf-8"))
     return said
+
+
+#: Where a bundle keeps the bytes of the files a run registered.
+_ARTIFACTS = "artifacts"
+
+#: The shortest member that can name an artifact: `<epic>/artifacts`.
+_SHORTEST_MEMBER = 2
+
+#: The parts a member naming an artifact has: epic, artifacts, and the digest.
+_MEMBER_PARTS = 3
+
+
+_DIGEST_LENGTH = 64
+
+
+def _text(source: Path) -> str:
+    """One record's bytes, read through no link, as text."""
+    with os.fdopen(
+        beneath.opened(source), "r", encoding="utf-8", errors="replace"
+    ) as reading:
+        return reading.read()
+
+
+def _registered(texts: Sequence[str]) -> list[tuple[str, int, str]]:
+    """The artifact lines the records in a bundle hold, in the order they were written.
+
+    Args:
+      texts: The records, as they were put in the bundle, the run's own first.
+
+    Returns:
+      One entry per registration line: the name it was given, its size, and its digest.
+    """
+    kept: list[tuple[str, int, str]] = []
+    for text in texts:
+        for line in text.splitlines():
+            try:
+                told: object = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(told, dict):
+                continue
+            said = cast("dict[str, Any]", told)
+            if said.get("event") != "artifact":
+                continue
+            name = said.get("name")
+            size = said.get("size")
+            digest = said.get("digest")
+            if (
+                isinstance(name, str)
+                and isinstance(size, int)
+                and not isinstance(size, bool)
+                and isinstance(digest, str)
+            ):
+                kept.append((name, size, digest))
+    return kept
+
+
+def _digest_of(one: object, where: str) -> str:
+    """A digest a manifest lists, checked."""
+    if (
+        not isinstance(one, str)
+        or len(one) != _DIGEST_LENGTH
+        or any(low not in "0123456789abcdef" for low in one)
+    ):
+        raise ValueError(f"the manifest's {where} says no digest")
+    return one
+
+
+def _artifact_records(
+    manifest: bytes | None,
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """What a bundle's manifest says about the files the run registered.
+
+    Args:
+      manifest: The manifest, as written, or None for none.
+
+    Returns:
+      The records, in the order the run wrote them; the blobs the bundle carries, by digest,
+      each with its size and the names that registered it; and the blobs the export tried and
+      could not carry, by digest, with why and the names.
+
+    Raises:
+      ValueError: If the manifest cannot be read, or its artifacts are not what a manifest
+        says they are. A malformed manifest is a bad bundle, not an internal error.
+    """
+    if manifest is None:
+        return [], {}, {}
+    try:
+        read: object = json.loads(manifest)
+    except ValueError as why:
+        raise ValueError(f"the manifest cannot be read ({why})") from why
+    if not isinstance(read, dict):
+        raise ValueError("the manifest is no manifest")  # noqa: TRY004
+    said = cast("dict[str, Any]", read)
+    told = said.get("artifacts")
+    if told is None:
+        return [], {}, {}
+    if not isinstance(told, dict):
+        raise ValueError("the manifest's artifacts are no object")  # noqa: TRY004
+    said_artifacts = cast("dict[str, Any]", told)
+    records = said_artifacts.get("records")
+    if not isinstance(records, list):
+        raise ValueError("the manifest's artifacts hold no records")  # noqa: TRY004
+    listed_records = cast("list[object]", records)
+    if len(listed_records) > ARTIFACT_COUNT:
+        raise ValueError(
+            f"the bundle holds more registrations than a run may take "
+            f"({len(listed_records)})"
+        )
+    kept: list[dict[str, Any]] = []
+    sizes: dict[str, int] = {}
+    for raw in listed_records:
+        if not isinstance(raw, dict):
+            raise ValueError("an artifact record is no record")  # noqa: TRY004
+        one = cast("dict[str, Any]", raw)
+        name = one.get("name")
+        size = one.get("size")
+        if (
+            not isinstance(name, str)
+            or not isinstance(size, int)
+            or isinstance(size, bool)
+            or size < 0
+        ):
+            raise ValueError("an artifact record is not a name and a size")
+        if size > ARTIFACT_BYTES:
+            raise ValueError(f"the artifact {name} is larger than a run may keep")
+        digest = _digest_of(one.get("digest"), f"artifact {name}")
+        if digest in sizes and sizes[digest] != size:
+            raise ValueError(f"the bundle records the artifact {digest} at two sizes")
+        sizes[digest] = size
+        kept.append({"name": name, "size": size, "digest": digest})
+    if sum(sizes.values()) > ARTIFACT_TOTAL:
+        raise ValueError("the bundle records more artifact bytes than a run may keep")
+    carried: dict[str, dict[str, Any]] = {}
+    for raw in _listed(said_artifacts.get("carried"), "carried"):
+        one = cast("dict[str, Any]", raw)
+        digest = _digest_of(one.get("digest"), "carried artifact")
+        size = one.get("size")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+            raise ValueError("a carried artifact is not a size")
+        if digest in carried:
+            raise ValueError(f"the bundle carries {digest} twice")
+        if digest not in sizes or sizes[digest] != size:
+            raise ValueError(
+                f"the bundle carries {digest}, which its records do not say it registered"
+            )
+        carried[digest] = {
+            "size": size,
+            "names": _names(one.get("names")),
+        }
+    omitted: dict[str, dict[str, Any]] = {}
+    for raw in _listed(said_artifacts.get("omitted"), "omitted"):
+        one = cast("dict[str, Any]", raw)
+        digest = _digest_of(one.get("digest"), "omitted artifact")
+        reason = one.get("reason")
+        if not isinstance(reason, str) or not reason:
+            raise ValueError("an omitted artifact is not a reason")
+        if digest in carried:
+            raise ValueError(f"the bundle carries {digest} and says it could not")
+        omitted[digest] = {"reason": reason, "names": _names(one.get("names"))}
+    return kept, carried, omitted
+
+
+def _listed(one: object, where: str) -> list[object]:
+    """A list a manifest carries, or none."""
+    if one is None:
+        return []
+    if not isinstance(one, list):
+        raise ValueError(f"the manifest's {where} artifacts are no list")  # noqa: TRY004
+    return cast("list[object]", one)
+
+
+def _names(one: object) -> list[str]:
+    """The names an entry of the manifest's account carries."""
+    if one is None:
+        return []
+    if not isinstance(one, list):
+        raise ValueError("an artifact's names are no list")  # noqa: TRY004
+    held = cast("list[object]", one)
+    if not all(isinstance(name, str) for name in held):
+        raise ValueError("an artifact's names are not names")
+    return cast("list[str]", one)
+
+
+def _artifact_member(name: str, member: str) -> str | None:
+    """The digest a member would be placed under, or None for a member that is no artifact.
+
+    Where it will be placed is what decides, not how its name is spelled: a member written
+    `epic/./artifacts/x`, `epic//artifacts/x` or `epic/ARTIFACTS/x` lands under the epic's
+    artifacts directory all the same, and is read as one there.
+    """
+    parts = [part for part in member.split("/") if part not in ("", ".")]
+    if len(parts) < _SHORTEST_MEMBER or parts[0] != name:
+        return None
+    if parts[1].casefold() != _ARTIFACTS:
+        return None
+    if len(parts) != _MEMBER_PARTS or not parts[2]:
+        raise ValueError(f"{member} is no artifact a bundle carries")
+    return parts[2]
+
+
+def _checked_artifacts(
+    name: str,
+    manifest: bytes | None,
+    reading: tarfile.TarFile,
+    members: Sequence[tarfile.TarInfo],
+) -> None:
+    """Checks the artifact bytes a bundle carries against what its manifest says.
+
+    Runs before anything is written where the epic goes, so that a bundle whose bytes are not
+    the bytes it says it carries is refused whole. The members that will land under the epic's
+    artifacts directory must be exactly the blobs the manifest says it carries, once each, at
+    the size and digest both its manifest and its records give them.
+
+    Args:
+      name: The epic's name, as the archive calls it.
+      manifest: Its manifest, as written.
+      reading: The archive.
+      members: Everything in it, by what it is.
+
+    Raises:
+      ValueError: For a file that lands under `artifacts/` and is not one the manifest says it
+        carries, for a carried blob that is missing or twice, and for bytes whose size or
+        SHA-256 is not what the manifest and the records say.
+    """
+    _, carried, _ = _artifact_records(manifest)
+    found: set[str] = set()
+    for one in members:
+        if not one.isfile():
+            continue
+        digest = _artifact_member(name, one.name)
+        if digest is None:
+            continue
+        if digest in found:
+            raise ValueError(f"{name} carries the artifact {digest} twice")
+        if digest not in carried:
+            raise ValueError(
+                f"{name} carries a file its manifest does not list: {one.name}"
+            )
+        told = carried[digest]
+        if one.size != told["size"]:
+            raise ValueError(f"{name}'s artifact {digest} is not the size it recorded")
+        held = reading.extractfile(one.name)
+        blob = b"" if held is None else held.read()
+        if hashlib.sha256(blob).hexdigest() != digest:
+            raise ValueError(f"{name}'s artifact {digest} is not the bytes it recorded")
+        found.add(digest)
+    missing = set(carried) - found
+    if missing:
+        raise ValueError(
+            f"{name} says it carries artifacts it does not: {sorted(missing)}"
+        )
 
 
 def unbundle(archive: str | os.PathLike[str]) -> Path:
@@ -360,9 +678,11 @@ def unbundle(archive: str | os.PathLike[str]) -> Path:
                 held = reading.extractfile(f"{name}/{under}")
                 return held.read() if held is not None else None
 
+            manifest = said(MANIFEST)
+            _checked_artifacts(name, manifest, reading, members)
             return _places(
                 name,
-                said(MANIFEST),
+                manifest,
                 said(JOURNAL),
                 source.name,
                 lambda beside: reading.extractall(
@@ -418,6 +738,14 @@ def placed(epic: Path, origin: str) -> Path:
             ],
             record,
         )
+        for one in (epic, *epic.rglob("*")):
+            parts = [
+                part for part in one.relative_to(epic).parts if part not in ("", ".")
+            ]
+            if parts and parts[0].casefold() == _ARTIFACTS:
+                raise ValueError(
+                    f"{epic.name} holds artifact bytes, which a backup never carries"
+                )
         return _places(
             name,
             (epic / MANIFEST).read_bytes(),

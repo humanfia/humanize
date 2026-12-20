@@ -320,6 +320,7 @@ class Epics:
         *,
         output: str | os.PathLike[str],
         transcript: str | None = None,
+        artifacts: bool = False,
     ) -> tuple[Path, dict[str, Any]]:
         """Packages one whole run up as one archive, to send to somebody who was not there.
 
@@ -333,6 +334,9 @@ class Epics:
           transcript: A screen that went with this run, for a caller that has one, or None
             -- which is what a run exported out of the list of them goes in as, that run not
             being the one on the screen.
+          artifacts: Whether to carry the bytes of the files the run registered, as well as
+            the records of them. Records go in either way; the bytes are carried only where
+            this is True, and the manifest says which of them it holds.
 
         Returns:
           Where it was written, and the manifest as it was written there -- which is what
@@ -340,7 +344,21 @@ class Epics:
         """
         from hmz.runtime.exporting import bundle
 
-        return bundle(epic, output, transcript=transcript)
+        if not artifacts:
+            return bundle(epic, output, transcript=transcript)
+        return bundle(epic, output, transcript=transcript, artifacts=True)
+
+    def artifacts(self, epic: Path) -> list[dict[str, Any]]:
+        """Lists the files registered for one epic, with verified availability status."""
+        from hmz.runtime.artifacts import catalog
+
+        return [entry.as_dict() for entry in catalog(epic)]
+
+    def artifact(self, epic: Path, digest: str) -> tuple[Path, int, list[str]]:
+        """Verifies and returns `(path, size, names)` for one artifact blob of an epic."""
+        from hmz.runtime.artifacts import verified
+
+        return verified(epic, digest)
 
     def imported(self, archive: str | os.PathLike[str]) -> Path:
         """Reads one bundle back in, as an epic of the workspace it says it ran in.
