@@ -5,7 +5,7 @@ description: Look up the routes, listeners, named secrets and NDJSON lines of th
 
 # Daemon and wire
 
-Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`prot/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/prot/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`prot/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/prot/daemon/asyncapi.yaml). From Python, use the [SDK](sdk.md) instead. To write a client in another language, see [Write a client in another language](../tutorials/custom-client.md).
+Every Humanize client connects to a daemon. This page lists the route syntax, listeners, named secrets, and lines of the daemon. Inside the lines travel JSON-RPC 2.0 calls and notifications. Their methods are stated in [`protocol/daemon/openrpc.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/openrpc.json), which a daemon also answers to `rpc.discover`, and the session around them in [`protocol/daemon/asyncapi.yaml`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/asyncapi.yaml). From Python, use the [SDK](sdk.md) instead. To write a client in another language, see [Write a client in another language](../tutorials/custom-client.md).
 
 ![A session in layers: a carrier, its security layer, then NDJSON lines that carry JSON-RPC](/diagrams/reference-daemon-1.svg)
 

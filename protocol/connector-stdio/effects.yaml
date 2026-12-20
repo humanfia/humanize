@@ -1,0 +1,80 @@
+# The stdio connector (`hmz connector stdio [--route ROUTE]`): bridges standard input and standard
+# output to an hmz daemon's JSON-RPC 2.0 NDJSON session (protocol/daemon/asyncapi.yaml).
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
+# {source:name} is a value known only at run time: {route:unix} an explicit `unix:<abs-path>`
+# route; {route:host} and {route:port} the destination of a `tcp://` or `ssh://` route;
+# {python:variable} what the Python interpreter and its standard library read of their own.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: connector-stdio
+
+filesystem:
+  read:
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json  # presence and protocol version check for the local daemon
+    - ${TMPDIR}/hmz-{uid}/daemon.json
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml
+    - ${XDG_DATA_HOME}/hmz/**
+    - ${HOME}/.ssh/config  # when `--route ssh://...` is given
+  write:
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # held while starting the local daemon on demand
+    - ${TMPDIR}/hmz-{uid}/daemon.lock
+    - ${SSLKEYLOGFILE}  # where set, on an untrusted `--route`
+  create:
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    - ${SSLKEYLOGFILE}
+  delete: []
+  tmpdir: false
+
+network:
+  outbound:
+    - tcp://{route:host}:{route:port}  # when `--route tcp://<host>:<port>`
+    - ssh://{route:host}:*  # when `--route ssh://...`
+  listen: []
+
+env:
+  read:
+    - HUMANIZE_HOME
+    - XDG_CONFIG_HOME
+    - XDG_DATA_HOME
+    - XDG_STATE_HOME
+    - XDG_CACHE_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - PATH
+    - SHELL
+    - WSL_DISTRO_NAME
+    - SSLKEYLOGFILE
+    - PYTHONHOME
+    - PYTHONPATH
+    - PYTHONUTF8
+    - PYTHONUNBUFFERED
+  write: []
+
+subprocess:
+  exec:
+    - "{python}"  # starting this machine's daemon (`hmz ctl`) on demand when no `--route` is given
+    - ssh  # when `--route ssh://...`
+    - wsl.exe  # when `--route wsl[:<distro>]`
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock
+    - unix://{route:unix}
+    - pipe://ssh
+    - pipe://wsl.exe
+    - signal://SIGINT  # handled: exits 130 at once
+    - signal://SIGTERM  # handled: closes both sides and exits
+
+system:
+  clock: true  # 30 s carrier open timeout and 10 s local daemon start wait
+  random: true  # client-side TLS 1.3 External PSK on an untrusted `--route`
+  hardware: []
+
+observability:
+  stdout: false  # stdout is the Inbound/Outbound NDJSON session stream, never logs
+  stderr: true  # refusal and transport diagnostics
+  endpoints: []

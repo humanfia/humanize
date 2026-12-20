@@ -21,13 +21,13 @@ edit of its title or its base: its check `release-line` takes only fixes picked 
 | Job | Runs | In `pr-check.yml` when the change touched |
 | --- | --- | --- |
 | `plan` | decides what the rest runs | always |
-| `static` | every pre-commit hook, the specs of `prot/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, then the 11 Python wheels and sdists built as a release builds them and checked with `twine`, plus isolated-install verification (`hmz-sdk` without `hmz-daemon`/`hmz-coganchor`, default `hmz` without optional extras) | always |
 | `coganchor-debug (<os>)` | builds the debug `coganchor` once per system and writes its cache before any non-unit test shard starts | whenever a non-unit shard of `tests` runs |
 | `tests (<os>, <suites>)` | a shard: its suites one by one, `unit` a package at a time (`packages/<pkg>/tests/unit`), `pkg-<pkg>` (`packages/<pkg>/tests/integration`), and cross-package topics (`tests/integration/test_<topic>_*.py`). Four shards on Linux and two on macOS, which `.github/test-shards.yml` lays out by the time of each suite | that package, or what that suite's tests import; or, for every shard, `.github/actions/coganchor-debug/` |
-| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web-ui/`, `packages/hmz-sdk-javascript/`, or `prot/daemon/openrpc.json` |
+| `js` | the web page and JS SDK modules, by `node --test` | `packages/hmz-web-ui/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `vendor` | `packages/hmz-web-ui/static/vendor/` is what `packages/hmz-web-ui/vendor/` builds, byte for byte | either, `packages/hmz-web-ui/package.json`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or the workspace's `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` |
-| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `prot/coganchor/node.proto` |
+| `coganchor (<os>)` | `cargo fmt`, `clippy`, `test`; in a full run also on macOS, and a static musl build on Linux | `packages/hmz-coganchor/`, the workspace's `Cargo.toml` or `Cargo.lock`, or `protocol/coganchor/node.proto` |
 | `landlock (<kernel>)` | the real Landlock ABI in QEMU: on Linux 5.15 that a fence on paths is refused; on 6.8, 6.10, 6.12 and 7.1 its path (truncation included), TCP, signal and abstract Unix socket behaviour | never: full runs only |
 | `desktop`, `desktop-windows` | `cargo fmt`, `clippy`, `test` and an unoptimised build of the app (`packages/hmz-desktop/`) | never: full runs only |
 
@@ -89,7 +89,7 @@ built from, and a run that hits a cache writes nothing:
 | uv's (`setup-uv`) | `uv.lock` and the system |
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
-| the npm packages that validate `prot/` | their versions, in `static`'s `env` |
+| the npm packages that validate `protocol/` | their versions, in `static`'s `env` |
 | the debug `coganchor` the integration tests run | the system, the workspace's Cargo files and the crate's sources; `suite.yml`'s `coganchor-debug` job builds it once per system before the test shards restore it |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | each Landlock kernel | its version, `ci/kernel.config` and the script that builds it |

@@ -196,7 +196,7 @@ jobs:
 
       # Where hmz.rpc reads the daemon's methods in an install, beside it as `openrpc.json`.
       - name: Stage the daemon's OpenRPC document
-        run: cp prot/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
+        run: cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/openrpc.json
 
       # Stamp lockstep versions across all 11 Python packages and pin first-party subpackage
       # dependencies to `==<PEP440>`, then build every wheel and sdist.

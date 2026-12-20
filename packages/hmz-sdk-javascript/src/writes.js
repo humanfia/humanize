@@ -1,4 +1,4 @@
-// The writes of prot/daemon/openrpc.json: the methods whose
+// The writes of protocol/daemon/openrpc.json: the methods whose
 // parameters include `idem`. web/tests checks this list against that document.
 
 /** Every write, by its method. */

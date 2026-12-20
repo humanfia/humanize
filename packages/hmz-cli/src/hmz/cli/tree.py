@@ -221,7 +221,7 @@ class Command:
     """What it prints without `--json`, in one text of :mod:`hmz.words`."""
     exits: tuple[Exit, ...] = ()
     methods: tuple[str, ...] = ()
-    """The daemon methods it calls, as `prot/daemon/openrpc.json` names them."""
+    """The daemon methods it calls, as `protocol/daemon/openrpc.json` names them."""
     see: tuple[str, ...] = ()
     """Other commands worth reading beside it, each as its path (`chat list`)."""
     run: Callable[[Call], int | None] | None = None

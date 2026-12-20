@@ -4,7 +4,7 @@ Three protocols carry a version that a client and a server compare as they meet:
 (`session.hello`), the coganchor controller's (its own `session.hello`) and the coganchor node
 channel's (`node.hello`). Each version is said once, by the implementation that answers to it
 -- its owner -- and stated again wherever a reader looks for it: the protocol's documents in
-`prot/`, a client that speaks it, the docs. Those copies are written here from the owner
+`protocol/`, a client that speaks it, the docs. Those copies are written here from the owner
 rather than beside it, so that moving a protocol to another version is its owner's one line,
 and then this:
 
@@ -74,19 +74,20 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
         ),
         (
             Stated(
-                "prot/daemon/openrpc.json",
+                "protocol/daemon/openrpc.json",
                 _around('"title": "Humanize daemon",\n    "version": "', '"'),
             ),
             Stated(
-                "prot/daemon/asyncapi.yaml",
+                "protocol/daemon/asyncapi.yaml",
                 _around("title: Humanize daemon session\n  version: ", "\n"),
             ),
             Stated(
-                "prot/daemon/asyncapi.yaml",
+                "protocol/daemon/asyncapi.yaml",
                 _around("the protocol this document defines is ", ")"),
             ),
             Stated(
-                "prot/web/openapi.yaml", _around("title: hmz web\n  version: ", "\n")
+                "protocol/web/openapi.yaml",
+                _around("title: hmz web\n  version: ", "\n"),
             ),
             Stated(
                 "packages/hmz-sdk-javascript/src/client.js",
@@ -114,7 +115,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
                 _around('PROTOCOL = "', '"', line=True),
             ),
             Stated(
-                "prot/coganchor/openrpc.json",
+                "protocol/coganchor/openrpc.json",
                 _around('"title": "coganchor controller",\n    "version": "', '"'),
             ),
         ),
@@ -126,7 +127,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
         ),
         (
             Stated(
-                "prot/coganchor/control.openrpc.json",
+                "protocol/coganchor/control.openrpc.json",
                 _around(
                     '"title": "coganchor node control channel",\n    "version": "', '"'
                 ),

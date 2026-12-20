@@ -194,9 +194,9 @@ def test_hmz_web_refuses_an_origin_that_is_not_one_as_a_usage_error(
 
 
 def _policy() -> str:
-    """The Content-Security-Policy `prot/web/openapi.yaml` serves a page with."""
+    """The Content-Security-Policy `protocol/web/openapi.yaml` serves a page with."""
     spec = yaml.safe_load(
-        (Path(__file__).parents[2] / "prot" / "web" / "openapi.yaml").read_text()
+        (Path(__file__).parents[2] / "protocol" / "web" / "openapi.yaml").read_text()
     )
     return spec["components"]["schemas"]["PagePolicy"]["const"]
 

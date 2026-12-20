@@ -7,8 +7,8 @@ terminates TLS 1.3 External PSK itself over the `hmz` binary data channel agains
 `secrets.json`, connects to `hmz ctl`'s local mode-0600 `ingress.sock` (verifying peer UID
 before sending any bytes), writes the first-line JSON downgrade preamble
 `{"trusted":false,"device":"<secret_name>"}` followed by LF, and splices NDJSON bytes
-bidirectionally until either side closes (`prot/connector-p2p/asyncapi.yaml`,
-`prot/connector-p2p/hmz-connector-p2p.1.scd`).
+bidirectionally until either side closes (`protocol/connector-p2p/asyncapi.yaml`,
+`protocol/connector-p2p/hmz-connector-p2p.1.scd`).
 
 Never writes `secrets.json`, never starts `hmz ctl`, and survives `hmz ctl` restarts.
 """

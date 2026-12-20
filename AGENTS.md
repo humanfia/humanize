@@ -18,13 +18,13 @@ For tests:
 - JavaScript tests live in `packages/hmz-web-ui/tests/` (`node --test 'packages/hmz-web-ui/tests/*.test.mjs'`) and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
 - `uv run pytest` runs all package-local unit/integration suites and root cross-package integration suites (everything CI runs), leaving `tests/e2e/` out.
 
-For `prot/`:
+For `protocol/`:
 
-ALL design, implementation, and verification tasks MUST load and strictly enforce the `prot-coding` skill against `prot/`; any undeclared interface behavior or unwhitelisted effect is a hard failure.
+ALL design, implementation, and verification tasks MUST load and strictly enforce the `protocol-coding` skill against `protocol/` (Inbound interface specs, `protocol/behavior.md`, and `protocol/effects.yaml`); validate `protocol/` before coding, write black-box failing tests from `protocol/` first, and treat any undeclared interface behavior, unwhitelisted effect, or unapproved `protocol/` edit as a hard failure.
 
-- `prot/` holds one directory per independently working unit (`daemon`, `connector`, `coganchor`, `cli`, `tui`, `web`, `desktop`, `flow`, `sdk`, `envdriver`, `harnessdriver`); each is that unit's `prot/` in the sense of the skill, with its own `effects.yaml`.
+- `protocol/` holds one directory per independently working unit (`daemon`, `coganchor`, `cli`, `web`, `connector-stdio`, `connector-tcp`, `connector-p2p`, `tui`, `desktop`, `flow`, `sdk`, `sdk-js`, `envdriver`, `harnessdriver`); each is that unit's `protocol/` in the sense of the skill, with its own Inbound specs, `behavior.md`, and `effects.yaml`.
 - A path in `effects.yaml` MAY name an environment variable, as `${XDG_STATE_HOME}/hmz/**`.
-- Everything a user only looks at (screens, layout, keys, menus, texts) is inside the black box: `prot/` states none of it.
+- Everything a user only looks at (screens, layout, keys, menus, texts) is inside the black box: `protocol/` states none of it.
 
 For version control:
 

@@ -1,6 +1,6 @@
 """The OpenRPC document the daemon serves is the one prot publishes.
 
-`prot/daemon/openrpc.json` states every method of the daemon, and is the only copy in the
+`protocol/daemon/openrpc.json` states every method of the daemon, and is the only copy in the
 repository: a checkout's `hmz.rpc` reads it there, and a release stages it into the wheel.
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 from hmz.rpc import document
 
-PUBLISHED = Path(__file__).resolve().parents[4] / "prot" / "daemon" / "openrpc.json"
+PUBLISHED = Path(__file__).resolve().parents[4] / "protocol" / "daemon" / "openrpc.json"
 
 
 def test_the_served_document_is_the_published_one() -> None:

@@ -140,7 +140,7 @@ Pull requests are welcome: the organization's [contributing
 guide](https://github.com/humanfia/.github/blob/main/CONTRIBUTING.md) says how to propose one,
 and the [Maintainer Guide](https://humanfia.ai/humanize/maintainer/) how to set
 up a checkout and run the checks. The code follows
-[`prot/`](https://github.com/humanfia/humanize/tree/main/prot), which states every interface of
+[`protocol/`](https://github.com/humanfia/humanize/tree/main/prot), which states every interface of
 each part of Humanize in the standard spec of its kind, and what each part touches outside
 itself in `effects.yaml`. Report a bug or request a feature through the [issue
 forms](https://github.com/humanfia/humanize/issues/new/choose), and report a vulnerability

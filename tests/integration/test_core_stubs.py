@@ -1,7 +1,7 @@
-"""`hmz.flows`, `hmz.sdk`, `hmz.envdrivers`, and `hmz.harnessdrivers` against `prot/`.
+"""`hmz.flows`, `hmz.sdk`, `hmz.envdrivers`, and `hmz.harnessdrivers` against `protocol/`.
 
-`prot/flow/`, `prot/sdk/`, `prot/envdriver/`, and `prot/harnessdriver/` each hold their
-package's stub. `hmz` itself is a PEP 420 implicit namespace package shared across all
+`protocol/flow/`, `protocol/sdk/`, `protocol/envdriver/`, and `protocol/harnessdriver/` each hold
+their package's stub. `hmz` itself is a PEP 420 implicit namespace package shared across all
 `packages/hmz-*` distributions, so it has no root `__init__.py` or `__all__`.
 
 Each package is held to its stub by mypy's stubtest: every public name the runtime has is
@@ -27,10 +27,10 @@ ROOT = Path(__file__).resolve().parents[2]
 #: Each component's stubs, as one tree of `hmz` each: the SDK's and the env driver API's
 #: import the flow API's.
 STUBS = (
-    ROOT / "prot" / "flow",
-    ROOT / "prot" / "sdk",
-    ROOT / "prot" / "envdriver",
-    ROOT / "prot" / "harnessdriver",
+    ROOT / "protocol" / "flow" / "sdk",
+    ROOT / "protocol" / "sdk" / "sdk",
+    ROOT / "protocol" / "envdriver" / "sdk",
+    ROOT / "protocol" / "harnessdriver" / "sdk",
 )
 
 

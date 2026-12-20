@@ -467,7 +467,7 @@ The flow API's names for them -- `HarnessKind.CLAUDE` and the rest, and the prot
 `HarnessKind` is a built-in driver, each driver one, and each protocol serves exactly the
 `agent-mixins` its driver's `hmz.toml` names. Adding a harness to hmz is adding its directory
 under `builtin/`, its constant and its protocol, and its effects to
-`prot/harnessdriver/effects.yaml`.
+`protocol/harnessdriver/effects.yaml`.
 
 ## Next
 

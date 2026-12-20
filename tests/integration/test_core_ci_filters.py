@@ -64,10 +64,10 @@ PKG_INTEGRATION = tuple(
 #: A `/` between two parts of a path: inside one string, or between two strings Python joins.
 _JOIN = r"""(?:["']\s*/\s*["']|/)"""
 
-#: A document of `prot/` named as a path a test opens, in a directory of it or not: the
+#: A document of `protocol/` named as a path a test opens, in a directory of it or not: the
 #: parts as strings a `/` joins in Python, one string of all of them in the page's tests.
 #: Prose that names a document closes no quote after it.
-READ = re.compile(rf"""(?<![\w.-])prot{_JOIN}((?:[\w.-]+{_JOIN})*[\w.-]+)["']""")
+READ = re.compile(rf"""(?<![\w.-])protocol{_JOIN}((?:[\w.-]+{_JOIN})*[\w.-]+)["']""")
 
 
 def _pattern(glob: str) -> re.Pattern[str]:
@@ -198,13 +198,15 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
 
 
 def _unheld(files: set[Path], filters: list[re.Pattern[str]]) -> list[str]:
-    """The documents of `prot/` that `files` read and `filters` leave out."""
+    """The documents of `protocol/` that `files` read and `filters` leave out."""
     named = {
         re.sub(_JOIN, "/", name)
         for file in files
         for name in READ.findall(file.read_text())
     }
-    read = {f"prot/{name}" for name in named if (ROOT / "prot" / name).is_file()}
+    read = {
+        f"protocol/{name}" for name in named if (ROOT / "protocol" / name).is_file()
+    }
     return sorted(path for path in read if not any(f.fullmatch(path) for f in filters))
 
 

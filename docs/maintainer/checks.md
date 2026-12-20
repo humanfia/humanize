@@ -23,7 +23,7 @@ changed:
 | `packages/hmz-web-ui/` | `node --test 'packages/hmz-web-ui/tests/*.test.mjs'`, and the files of `tests/e2e/web/` that cover it |
 | `packages/hmz-web-ui/vendor/` or `packages/hmz-web-ui/package.json` | in `packages/hmz-web-ui/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web-ui/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
-| packaging or `README.md` | `cp prot/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/ && uv build --all-packages --no-sources && uvx twine check --strict dist/*`, as a release stages the daemon's methods into `hmz-core` |
+| packaging or `README.md` | `cp protocol/daemon/openrpc.json packages/hmz-core/src/hmz/rpc/ && uv build --all-packages --no-sources && uvx twine check --strict dist/*`, as a release stages the daemon's methods into `hmz-core` |
 | a path an end-to-end test covers | that one file, such as `uv run pytest tests/e2e/test_flows_ralph.py` |
 
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From a Mac, or any

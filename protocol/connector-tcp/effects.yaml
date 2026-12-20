@@ -1,0 +1,63 @@
+# The standalone TCP + TLS 1.3 External PSK connector (`hmz connector tcp <addr:port>`): listens on
+# TCP while `secrets.json` holds a secret, terminates TLS 1.3 External PSK itself against read-only
+# `secrets.json`, and forwards each authenticated peer to `hmz ctl`'s `0600` `ingress.sock` with the
+# first-line downgrade preamble `{"trusted": false, "device": "<secret_name>"}`
+# (protocol/connector-tcp/asyncapi.yaml, protocol/daemon/asyncapi.yaml). Starts no daemon and survives
+# `hmz ctl` restarts.
+# ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
+# ($HOME/.local/share; /tmp) where unset.
+# {source:name} is a value known only at run time: {listen:tcp} the `<addr>:<port>` argument;
+# {python:variable} what the Python interpreter and its standard library read of their own.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+version: 1
+unit: connector-tcp
+
+filesystem:
+  read:
+    - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: whether a secret exists and TLS 1.3 PSK verification; read afresh per handshake, never written
+  write:
+    - ${SSLKEYLOGFILE}  # where set: TLS key material appended by Python's ssl
+  create:
+    - ${SSLKEYLOGFILE}
+  delete: []
+  tmpdir: false
+
+network:
+  outbound: []
+  listen:
+    - tcp://{listen:tcp}  # bound only while secrets.json holds at least one secret
+
+env:
+  read:
+    - HUMANIZE_HOME
+    - XDG_DATA_HOME
+    - XDG_RUNTIME_DIR
+    - TMPDIR
+    - TEMP
+    - TMP
+    - HOME
+    - SSLKEYLOGFILE
+    - PYTHONHOME
+    - PYTHONPATH
+    - PYTHONUTF8
+    - PYTHONUNBUFFERED
+  write: []
+
+subprocess:
+  exec: []
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # hmz ctl's ingress socket, never daemon.sock
+    - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+    - signal://SIGHUP  # ignored
+    - signal://SIGINT  # handled: graceful shutdown
+    - signal://SIGTERM  # handled: graceful shutdown
+
+system:
+  clock: true  # handshake timeouts, secrets.json watch/poll interval, and bind retry backoff
+  random: true  # TLS 1.3 External PSK handshakes
+  hardware: []
+
+observability:
+  stdout: false  # stdout announces only the bound listener route (`tcp://<addr>:<port>`), never logs
+  stderr: true  # why a listener is not open and per-client refusal or splice errors
+  endpoints: []

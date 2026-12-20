@@ -16,7 +16,7 @@ from hmz.runtime.envdriving import Driver, Found, Installed
 from hmz.runtime.flowing.manifest import EnvDriver, Skipped
 
 #: The OpenRPC document the family is served against.
-OPENRPC = Path(__file__).resolve().parents[5] / "prot" / "daemon" / "openrpc.json"
+OPENRPC = Path(__file__).resolve().parents[5] / "protocol" / "daemon" / "openrpc.json"
 
 TOY = EnvDriver.model_validate(
     {

@@ -4,8 +4,8 @@ Listens on TCP while `<data>/secrets.json` holds at least one valid secret, term
 External PSK itself against read-only `secrets.json`, connects to `hmz ctl`'s local mode-0600
 `ingress.sock` (verifying peer UID before sending any bytes), writes the first-line JSON
 downgrade preamble `{"trusted":false,"device":"<secret_name>"}` followed by LF, and splices
-NDJSON bytes bidirectionally until either side closes (`prot/connector-tcp/asyncapi.yaml`,
-`prot/connector-tcp/hmz-connector-tcp.1.scd`).
+NDJSON bytes bidirectionally until either side closes (`protocol/connector-tcp/asyncapi.yaml`,
+`protocol/connector-tcp/hmz-connector-tcp.1.scd`).
 
 Never writes `secrets.json`, never starts `hmz ctl`, and survives `hmz ctl` restarts.
 """

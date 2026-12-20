@@ -17,7 +17,7 @@ from hmz.runtime.flowing.manifest import HarnessDriver, Skipped
 from hmz.runtime.harnessdriving import Found, Package
 
 #: The OpenRPC document the family is served against.
-OPENRPC = Path(__file__).resolve().parents[5] / "prot" / "daemon" / "openrpc.json"
+OPENRPC = Path(__file__).resolve().parents[5] / "protocol" / "daemon" / "openrpc.json"
 
 TOY = HarnessDriver.model_validate(
     {

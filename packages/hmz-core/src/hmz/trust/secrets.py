@@ -6,7 +6,7 @@ TLS-PSK and the identity it is offered under, the keys the p2p media sign and se
 the room a client and its daemon meet in for each hour.
 
 The daemon keeps its secrets by name in `<data>/secrets.json`, `0600`, as
-`{name: {secret, created, used}}` (`prot/daemon/schemas/secrets.schema.json`). It is read afresh
+`{name: {secret, created, used}}` (`protocol/daemon/schemas/secrets.schema.json`). It is read afresh
 on every call, so a file the user deleted admits nothing from then on, nor does an entry not as
 that schema states it or a secret two entries hold; and written whole and moved into place.
 """

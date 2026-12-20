@@ -1,4 +1,4 @@
-"""Every command has its man page in prot/cli/, and every page names the options its parser takes.
+"""Every command has its man page in protocol/cli/, and each names the options its parser takes.
 
 A command's page is its inbound contract, so a command with none is one the protocol says
 nothing of, and a page with no command is about something that is not there. Each page is an
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from hmz.cli.tree import Command
 
 ROOT = Path(__file__).resolve().parents[2]
-PAGES = ROOT / "prot" / "cli"
+PAGES = ROOT / "protocol" / "cli"
 SCHEMAS = PAGES / "schemas"
 
 #: scdoc, found before a test can change `PATH`; the pages are checked with it where it is.
@@ -281,7 +281,7 @@ def test_a_schema_is_json_schema(path: Path) -> None:
 @pytest.mark.parametrize("name", _paged())
 def test_a_schema_a_page_names_is_there(name: str) -> None:
     named = re.findall(
-        r"prot/cli/schemas/([\w.-]+\.schema\.json)", _page(name).read_text("utf-8")
+        r"protocol/cli/schemas/([\w.-]+\.schema\.json)", _page(name).read_text("utf-8")
     )
 
     assert all((SCHEMAS / one).is_file() for one in named), named

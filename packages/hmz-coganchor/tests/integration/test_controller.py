@@ -54,7 +54,9 @@ VIRTUAL = "/project"
 PATIENCE = 60
 
 #: The controller's methods, as prot states them.
-DOCUMENT = Path(__file__).resolve().parents[4] / "prot" / "coganchor" / "openrpc.json"
+DOCUMENT = (
+    Path(__file__).resolve().parents[4] / "protocol" / "coganchor" / "openrpc.json"
+)
 
 #: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored
 #: session needs a Linux harness machine; elsewhere a cog drives the target's own program.

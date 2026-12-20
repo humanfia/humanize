@@ -1,0 +1,44 @@
+# Behavior Specification: tui
+
+## Purpose
+
+Launch and run Humanize's interactive terminal interface (`hmz tui`) connected to the selected daemon target and workspace, exiting with documented status codes while keeping visual layout, screens, keybindings, and copy inside the black box.
+
+## Out of Scope
+
+- `OOS-001`: Specifying or testing visual screen layout, color themes, widget geometry, keybindings, or copy as protocol contracts.
+- `OOS-002`: Starting an epic automatically on launch without user action.
+- `OOS-003`: Opening network listeners or bypassing the daemon JSON-RPC session.
+
+## Requirements
+
+### Requirement: REQ-TUI-001 Target and workspace attachment on launch
+
+WHEN `hmz tui` starts with `-t <target>` and `-w <dir>`, the TUI SHALL connect to the specified daemon target (starting the local daemon on demand for `local`) and open the specified workspace without starting an epic.
+
+#### Scenario: Launching TUI against local daemon
+- **GIVEN** the `hmz-tui` package is installed and a valid workspace directory exists
+- **WHEN** `hmz tui -w <dir>` is invoked and later closed by the user
+- **THEN** the TUI attaches to the local daemon for `<dir>`, starts no epic on its own, and exits with status `0`
+
+#### Scenario: Missing hmz-tui package
+- **GIVEN** the `hmz-tui` package is not installed
+- **WHEN** `hmz tui` is invoked
+- **THEN** an actionable install hint is written to `stderr` and the process exits with status `4` without contacting any daemon
+
+### Requirement: REQ-TUI-002 Unreachable daemon exit status
+
+IF the specified daemon target cannot be reached or started, THEN the TUI SHALL write an error diagnostic to standard error and exit with status `3`.
+
+#### Scenario: Target daemon unreachable
+- **GIVEN** a remote target name whose route fails to connect
+- **WHEN** `hmz tui -t unreachable-target` is invoked
+- **THEN** the TUI writes a connection error to `stderr` and exits with status `3`
+
+## Invariants
+
+### Invariant: INV-TUI-001 Exit code contract compliance
+- **Category:** `boundary`
+- **Verification:** `contract`
+
+The TUI SHALL terminate exclusively with exit status codes documented in `protocol/tui/hmz-tui.1.scd`.
