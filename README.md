@@ -136,6 +136,8 @@ Agents run with approvals bypassed, so start in a scratch repository. The
 
 ## Contributing
 
+Join the [Discord server](https://discord.gg/sYEKA8SDZb) for questions and discussion.
+
 Pull requests are welcome: the organization's [contributing
 guide](https://github.com/humanfia/.github/blob/main/CONTRIBUTING.md) says how to propose one,
 and the [Maintainer Guide](https://humanfia.ai/humanize/maintainer/) how to set
