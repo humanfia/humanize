@@ -97,6 +97,58 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 
 After `hmz update`, a running daemon keeps its runs on the old version until it stops.
 
+### SSH connection failures {#ssh-connection-failures}
+
+SSH connections never prompt for a password and never accept an unknown host key.
+
+1. Test the host directly from a terminal with `ssh -o BatchMode=yes <host> true`.
+2. If it prompts for a password or fails authentication, add your public key to the remote machine or load it into `ssh-agent`.
+3. If it rejects an unknown host key, connect once interactively (`ssh <host>`) to verify and record the host key, then click **Connect** in **Settings → Daemons**.
+4. If the remote machine is missing `hmz`, click **Connect** and choose **Install** in the dialog, or install `hmz` manually on that host.
+5. If `hmz` on the remote machine is too old (no `daemon` command), update it there to match your local build, then click **Connect**.
+
+### TCP and Tailscale failures {#tcp-and-tailscale-failures}
+
+A `tcp://host:port` route connects directly to a daemon listener using TLS 1.3 keyed by a secret. Tailscale connections use this same `tcp://` route with the machine's MagicDNS name or `100.x.y.z` Tailscale IP.
+
+1. On the remote machine, confirm `hmz daemon serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
+2. Confirm at least one secret exists on the remote machine (`hmz secret list`); create one with `hmz secret create <name>` if the list is empty.
+3. Verify the port is reachable from this machine (for example, `nc -vz <host> <port>`).
+4. For Tailscale:
+   - Confirm Tailscale is connected on both machines (`tailscale status`).
+   - Confirm the remote daemon listens on its Tailscale address (`tailscale ip -4`) rather than only `127.0.0.1`.
+   - Confirm tailnet ACLs and the host firewall allow the TCP port.
+   - Note that on Windows, `hmz` runs inside WSL 2, which uses its own network address by default rather than the Windows host's Tailscale address.
+5. If the daemon reports it did not accept the secret, run `hmz secret list` on the remote machine, create or rotate a secret, then edit the daemon entry here and paste the new secret.
+
+See [Over Tailscale](daemons.md#over-tailscale) for setup steps.
+
+### P2P connection failures {#p2p-connection-failures}
+
+A `p2p` route locates the remote daemon through public signalling services and connects over a WebRTC data channel encrypted with the shared secret.
+
+1. On the remote machine, confirm `hmz daemon serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
+2. Confirm at least one secret exists (`hmz secret list`) and that the saved secret in **Settings → Daemons** matches it.
+3. Verify both machines have outbound access to public signalling services and allow WebRTC traffic (restrictive corporate firewalls or symmetric NATs can block direct connections).
+4. If the connection times out after 30 seconds, click **Connect** to retry or add a fallback `ssh://` or `tcp://` route under **Edit → Routes**.
+
+### WSL and local daemon failures {#wsl-and-local-daemon-failures}
+
+1. On Windows, confirm WSL is installed and has a working distribution (`wsl --list --verbose`).
+2. Confirm `hmz` is installed inside the WSL distribution and can run (`wsl hmz --version`).
+3. For the local daemon, check `daemon.log` (see [Find the logs](#find-the-logs)) for startup errors or a running daemon held by an older or newer version of Humanize.
+4. Click **Connect** in **Settings → Daemons** to retry after fixing the issue.
+
+### Copy diagnostics from Settings {#copy-diagnostics}
+
+When a daemon shows as `failed` in **Settings → Daemons**, the **State** cell displays:
+
+- A short cause and next step for the failure kind.
+- A **Troubleshooting** link pointing to the matching section on this page.
+- A **Copy diagnostics** button that copies redacted diagnostic details (time, protocol version, daemon name, route kinds, routes, state, raw error detail, cause, next step, and help URL).
+
+Saved secrets are never included in copied diagnostics. Paste this text when asking for help or filing an issue.
+
 ## Recover from a stalled run
 
 Humanize watches every turn without configuration. If a CLI says nothing for 900 seconds (360 for `dsh`), Humanize checks its process. Active processes get more time, up to four more such waits. Idle processes are asked to stop, disconnected, and killed, logging each step. The turn fails with a line like this:
