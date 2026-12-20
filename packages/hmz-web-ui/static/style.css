@@ -6956,9 +6956,25 @@ body:has(> .overlay > .dialog-workspace) {
   color: var(--ink-3);
 }
 
+.daemon-reason {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  margin-top: var(--space-4);
+}
+
 .daemon-detail {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+.daemon-help {
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.daemon-help-link {
+  font-size: var(--text-sm);
 }
 
 /* What is a daemon's own stands under its line and is read with it: no line between the two,
