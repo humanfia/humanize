@@ -902,9 +902,7 @@ class KimiCodeAgent(
 ):
     driver: ClassVar[str] = "kimi"
 
-class GrokBuildAgent(
-    HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol
-):
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol):
     """With an `mcp`-mode tool offered, some turns raise `HarnessUnrecoverable`.
 
     Those are a fork's first turn, a turn without network, and every turn of an agent set

@@ -76,9 +76,7 @@ def test_only_harnesses_with_scopable_memory_advertise_memory_mixin() -> None:
     assert MemoryAgentMixin in AGENT_CAPABILITIES
     assert AGENT_MIXINS["memory"] is MemoryAgentMixin
     advertised = {
-        kind
-        for kind, caps in HARNESS_CAPABILITIES.items()
-        if MemoryAgentMixin in caps
+        kind for kind, caps in HARNESS_CAPABILITIES.items() if MemoryAgentMixin in caps
     }
     assert advertised == MEMORY_HARNESSES
     for kind in MEMORY_HARNESSES:
@@ -323,7 +321,9 @@ def test_grok_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) ->
     under = tmp_path / "homes"
     under.mkdir()
 
-    off = GrokBuildAgent(GrokBuildAgentConfig(model="grok-code", effort="", memory=False))
+    off = GrokBuildAgent(
+        GrokBuildAgentConfig(model="grok-code", effort="", memory=False)
+    )
     assert off.environment()["GROK_MEMORY"] == "0"
 
     on = GrokBuildAgent(
@@ -361,7 +361,9 @@ def test_qwen_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) ->
     under = tmp_path / "homes"
     under.mkdir()
 
-    off = QwenCodeAgent(QwenCodeAgentConfig(model="qwen3-coder", effort="", memory=False))
+    off = QwenCodeAgent(
+        QwenCodeAgentConfig(model="qwen3-coder", effort="", memory=False)
+    )
     off_spec = off.virtual()
     assert off_spec is not None
     assert "memories" in off_spec.private
@@ -442,9 +444,7 @@ def test_non_memory_harnesses_still_disable_memory_when_memory_false(
     )
     assert agy.config.memory is False
 
-    omp = OhMyPiAgent(
-        OhMyPiAgentConfig(model="deepseek/chat", effort="", memory=False)
-    )
+    omp = OhMyPiAgent(OhMyPiAgentConfig(model="deepseek/chat", effort="", memory=False))
     assert omp.config.memory is False
 
     mcode = MiniMaxCodeAgent(

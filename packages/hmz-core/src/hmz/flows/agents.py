@@ -1025,9 +1025,7 @@ class KimiCodeAgent(
     driver: ClassVar[str] = "kimi"
 
 
-class GrokBuildAgent(
-    HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol
-):
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.

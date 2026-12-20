@@ -704,9 +704,7 @@ class FlowHarness:
             self._check_installed()
         # Its fence drawn again for the machine it was put on: around the mirror of the work
         # here, for a CLI run here in one.
-        config = self._configured(
-            permission, placement, hung, machine, memory=memory
-        )
+        config = self._configured(permission, placement, hung, machine, memory=memory)
         return await asyncio.to_thread(
             self._made, config, skills, parent, cwd, carry_on
         )
