@@ -13,7 +13,7 @@ object = "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver"
 aliases = ["grok-build", "grokbuild"]
 # What hmz.flows' GrokBuildAgent declares: a fork's first turn has no ACP equivalent where the
 # flow's own tools are offered, so a fork is cut in place.
-agent-mixins = ["fork-in-place"]
+agent-mixins = ["fork-in-place", "memory"]
 reflective = ["cli", "mcp"]
 environment = true
 order = 50

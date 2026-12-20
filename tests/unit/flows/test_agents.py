@@ -35,6 +35,7 @@ from hmz.flows import (
     KimiCodeAgent,
     LiteLLMAgent,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     MiMoCodeAgent,
     MiniMaxCodeAgent,
     OhMyPiAgent,
@@ -359,6 +360,7 @@ def test_the_temporary_directories_are_compared_as_the_workdir_grants_them(
 EVERY_MIXIN = (
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     SubagentStartHookAgentMixin,
@@ -392,7 +394,7 @@ SUBAGENTS: set[type] = {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin}
         (
             HarnessKind.QWEN,
             QwenCodeAgent,
-            IN_PLACE | {BlockingPreToolUseHookAgentMixin},
+            IN_PLACE | {BlockingPreToolUseHookAgentMixin, MemoryAgentMixin},
         ),
         (
             HarnessKind.KIMI,
@@ -405,7 +407,7 @@ SUBAGENTS: set[type] = {SubagentStartHookAgentMixin, SubagentStopHookAgentMixin}
             }
             | FORKS,
         ),
-        (HarnessKind.GROK, GrokBuildAgent, IN_PLACE),
+        (HarnessKind.GROK, GrokBuildAgent, IN_PLACE | {MemoryAgentMixin}),
         (
             HarnessKind.PI,
             PiAgent,

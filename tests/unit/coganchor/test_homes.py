@@ -1373,3 +1373,41 @@ def test_a_database_a_link_in_the_home_leads_to_is_judged_where_it_leads(
     home.drop()
 
     assert _said(store / "state_5.sqlite") == {"a": written}
+
+
+def test_scoped_entries_redirect_to_run_dir_and_never_touch_user_home(
+    tmp_path: Path,
+) -> None:
+    user = tmp_path / "user"
+    real = user / ".grok"
+    (real / "memory-v2").mkdir(parents=True)
+    (real / "memory-v2" / "global.md").write_text("user global memory\n")
+    (real / "auth.json").write_text("cred\n")
+    scoped_dir = tmp_path / "run-memory" / "memory-v2"
+    under = tmp_path / "homes"
+    under.mkdir()
+    spec = Virtual(
+        variable="GROK_HOME",
+        default=".grok",
+        rewrites=("config.toml",),
+        scoped=(("memory-v2", str(scoped_dir)),),
+    )
+
+    home = build(spec, {"HOME": str(user)}, under=under)
+
+    # Scoped entry points to scoped_dir, never to user's global home.
+    assert (home.at / "memory-v2").is_symlink()
+    assert (home.at / "memory-v2").resolve() == scoped_dir.resolve()
+    assert not (home.at / "memory-v2" / "global.md").exists()
+    (home.at / "memory-v2" / "run.md").write_text("role note\n")
+    # Other entries like auth.json still link to user's home.
+    assert (home.at / "auth.json").is_symlink()
+
+    home.drop()
+
+    # Scoped memory persists in scoped_dir; user's global memory is untouched.
+    assert (scoped_dir / "run.md").read_text() == "role note\n"
+    assert (real / "memory-v2" / "global.md").read_text() == "user global memory\n"
+    assert not (real / "memory-v2" / "run.md").exists()
+    # Virtual round-trip preserves scoped entries.
+    assert Virtual.loads(spec.dumps()) == spec

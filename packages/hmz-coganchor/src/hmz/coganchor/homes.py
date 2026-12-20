@@ -142,6 +142,7 @@ class Virtual:
     merges: tuple[tuple[str, str], ...] = ()
     records: tuple[tuple[str, str, str], ...] = ()
     keeps: str = ""
+    scoped: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         """Refuses a virtual home that would name something outside itself.
@@ -170,6 +171,13 @@ class Virtual:
             raise ValueError(
                 f"unsupported directory {self.keeps!r} to keep sessions in"
             )
+        for name, target in self.scoped:
+            if not name or "/" in name or name in (".", ".."):
+                raise ValueError(f"unsupported scoped name {name!r} in a virtual home")
+            if not os.path.isabs(target):  # noqa: PTH117
+                raise ValueError(
+                    f"unsupported scoped directory {target!r} in a virtual home"
+                )
 
     def dumps(self) -> str:
         """It, as one JSON line a command line can carry."""
@@ -189,6 +197,7 @@ class Virtual:
                 "merges": [list(one) for one in self.merges],
                 "records": [list(one) for one in self.records],
                 "keeps": self.keeps,
+                "scoped": [list(one) for one in self.scoped],
             },
             separators=(",", ":"),
         )
@@ -220,6 +229,7 @@ class Virtual:
                     for one, table, column in held.get("records", ())
                 ),
                 keeps=held.get("keeps", ""),
+                scoped=tuple((one, other) for one, other in held.get("scoped", ())),
             )
         except (KeyError, TypeError) as wrong:
             raise ValueError(f"not a virtual home: {said!r}") from wrong
@@ -762,8 +772,15 @@ def _built(
                     whence = Path(said.get("HOME") or Path.home()) / there
         _copied(Path(answered(str(whence)) or whence), at, one, readable)
     copied = {one.split("/")[0] for one in spec.rewrites}
-    for name in spec.made:
+    scoped = {name for name, _ in spec.scoped}
+    for name, target in spec.scoped:
         if name in copied or name == spec.lodges:
+            continue
+        target_path = Path(target)
+        target_path.mkdir(parents=True, exist_ok=True)
+        _link(at, name, target_path)
+    for name in spec.made:
+        if name in copied or name == spec.lodges or name in scoped:
             continue
         if "." not in name:
             (sessions / name).mkdir(parents=True, exist_ok=True)
@@ -791,7 +808,7 @@ def _built(
     if real.is_dir():
         for entry in real.iterdir():
             name = entry.name
-            if name in copied or name == spec.lodges:
+            if name in copied or name == spec.lodges or name in scoped:
                 continue
             if any(fnmatch.fnmatchcase(name, one) for one in spec.private):
                 continue

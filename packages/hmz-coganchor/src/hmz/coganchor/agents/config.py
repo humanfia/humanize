@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, ClassVar
 from hmz.model.accounts import AUTO
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     # Named for the type only: a flow that runs its agents here is the common one, and it
     # should not pay to import the half of coganchor that runs a session, nor the docker
     # client behind a container.
@@ -295,6 +297,7 @@ class AgentConfig:
     budget: Budget | None = None
     nous: str = ""
     memory: bool = True
+    memory_dir: Path | None = None
     fence_backend: str = ""
 
     def __post_init__(self) -> None:

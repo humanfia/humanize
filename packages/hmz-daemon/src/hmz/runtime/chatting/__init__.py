@@ -17,9 +17,9 @@ opened as :class:`hmz.runtime.runner.Runner` opens an agent, in the workspace a 
 its own -- or in a git worktree of it, where the chat was started in one -- and the chat is
 written down in a record of its own, as a run's epic is (:mod:`hmz.runtime.epic`), and backed
 up as a run's is -- with no engine, no budget and no journal between them. The assistant is
-given every capability its harness has and the web besides, since a person talking to a coding
-agent expects what they would get at its own prompt -- what its CLI remembers across sessions
-among it, which a flow's turns keep out (:attr:`hmz.coganchor.agents.config.AgentConfig.memory`).
+given every capability its harness has and the web besides, while keeping its CLI's own
+cross-session memory off by default, just as a flow's turns do
+(:attr:`hmz.coganchor.agents.config.AgentConfig.memory`).
 
 A chat is kept as it stands without anything being kept for it: the conversation's own files
 are in the chat's directory already, where every session a run opens keeps them in its epic,
@@ -444,7 +444,7 @@ class Chat:
         driver = agent_drivers(
             {ASSISTANT: said},
             wanted.name,
-            memory=True,
+            memory=False,
             fence_backend=role.fence_backend if role else "",
         )[ASSISTANT]
         watch = getattr(driver, "watch", None)
@@ -705,7 +705,7 @@ class Chat:
             driver = agent_drivers(
                 {ASSISTANT: said},
                 named,
-                memory=True,
+                memory=False,
                 fence_backend=spec.role.fence_backend if spec.role else "",
             )[ASSISTANT]
             for listener in self._listeners:

@@ -115,6 +115,7 @@ __all__ = [
     "KimiCodeAgent",
     "LiteLLMAgent",
     "LoopCommandAgentMixin",
+    "MemoryAgentMixin",
     "MiMoCodeAgent",
     "MiniMaxCodeAgent",
     "OhMyPiAgent",
@@ -815,6 +816,10 @@ class LoopCommandAgentMixin(Protocol):
     """Lets `run` take `/loop <interval> <task>`, the harness's own recurring task."""
 
 
+class MemoryAgentMixin(Protocol):
+    """Opts the role into its harness's cross-session memory, scoped to the run and role."""
+
+
 class SteeringAgentMixin(Protocol):
     """Lets a flow put words into a turn while it runs."""
 
@@ -930,6 +935,7 @@ class ClaudeCodeAgent(
     ForkAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     SubagentStartHookAgentMixin,
@@ -946,6 +952,7 @@ class CodexAgent(
     HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
+    MemoryAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     SubagentStartHookAgentMixin,
@@ -996,6 +1003,7 @@ class QwenCodeAgent(
     HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
+    MemoryAgentMixin,
     Protocol,
 ):
     """Qwen Code, with everything it can do."""
@@ -1017,7 +1025,7 @@ class KimiCodeAgent(
     driver: ClassVar[str] = "kimi"
 
 
-class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol):
     """Grok Build, with everything it can do.
 
     Its `mcp`-mode tools reach it over ACP, the one way grok is given a tool of the flow's.

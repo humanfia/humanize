@@ -157,6 +157,7 @@ __all__ = [
     "LoopCommandAgentMixin",
     "Machine",
     "Markdown",
+    "MemoryAgentMixin",
     "MemoryEnvMixin",
     "MemoryEnvPoolMixin",
     "MiMoCodeAgent",
@@ -762,6 +763,9 @@ class GoalCommandAgentMixin(Protocol):
 class LoopCommandAgentMixin(Protocol):
     """Grants prompts starting `/loop`, passed to the harness as written."""
 
+class MemoryAgentMixin(Protocol):
+    """Opts the role into its harness's cross-session memory, scoped to the run and role."""
+
 class SteeringAgentMixin(Protocol):
     async def steer(
         self, prompt: str, *, session: Session, queued: bool = True
@@ -835,6 +839,7 @@ class ClaudeCodeAgent(
     ForkAgentMixin,
     GoalCommandAgentMixin,
     LoopCommandAgentMixin,
+    MemoryAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     SubagentStartHookAgentMixin,
@@ -848,6 +853,7 @@ class CodexAgent(
     HarnessAgent,
     ForkAgentMixin,
     GoalCommandAgentMixin,
+    MemoryAgentMixin,
     SteeringAgentMixin,
     PermissionRequestHookAgentMixin,
     SubagentStartHookAgentMixin,
@@ -880,6 +886,7 @@ class QwenCodeAgent(
     HarnessAgent,
     BlockingPreToolUseHookAgentMixin,
     ForkInPlaceAgentMixin,
+    MemoryAgentMixin,
     Protocol,
 ):
     driver: ClassVar[str] = "qwen"
@@ -895,7 +902,7 @@ class KimiCodeAgent(
 ):
     driver: ClassVar[str] = "kimi"
 
-class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, Protocol):
+class GrokBuildAgent(HarnessAgent, ForkInPlaceAgentMixin, MemoryAgentMixin, Protocol):
     """With an `mcp`-mode tool offered, some turns raise `HarnessUnrecoverable`.
 
     Those are a fork's first turn, a turn without network, and every turn of an agent set

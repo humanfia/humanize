@@ -340,10 +340,12 @@ class FakeSession:
         carried_on: Kept | None = None,
         offered: tuple[ReflectiveTool, ...] = (),
         shelved: tuple[ReflectiveTool, ...] = (),
+        memory: Path | None = None,
     ) -> None:
         self.driver = driver
         self.offered = offered
         self.shelved = shelved
+        self.memory = memory
         self.placement = placement
         self.placements = [placement]
         self.permission = permission
@@ -842,6 +844,7 @@ class FakeAgentDriver:
         carry_on: Kept | None = None,
         tools: tuple[ReflectiveTool, ...] = (),
         clis: tuple[ReflectiveTool, ...] = (),
+        memory: Path | None = None,
     ) -> FakeSession:
         forked: FakeSession | None = None
         told = None if carry_on is None else self.recalled(carry_on, placement)
@@ -858,7 +861,16 @@ class FakeAgentDriver:
             self.carried(fork_of.placement, placement, "fork")
             forked = fork_of
         session = FakeSession(
-            self, placement, permission, skills, hooks, forked, carry_on, tools, clis
+            self,
+            placement,
+            permission,
+            skills,
+            hooks,
+            forked,
+            carry_on,
+            tools,
+            clis,
+            memory,
         )
         if told is not None:
             session.prompts = told

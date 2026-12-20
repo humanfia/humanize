@@ -15,6 +15,7 @@ agent-mixins = [
   "fork",
   "goal-command",
   "loop-command",
+  "memory",
   "steering",
   "permission-request-hook",
   "subagent-start-hook",

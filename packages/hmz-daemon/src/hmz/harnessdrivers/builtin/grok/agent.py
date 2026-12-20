@@ -81,7 +81,7 @@ import hashlib
 import json
 import os
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -119,10 +119,12 @@ from hmz.harnessdrivers.engine import ended as _ended
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     import tomlkit
     from pydantic import BaseModel
+
+    from hmz.harnessdrivers.engine import Loaded, Virtual
 
 #: What the CLI is installed as.
 _COMMAND = "grok"
@@ -1862,6 +1864,8 @@ class GrokBuildAgent(AgentBase):
         added = {**super().environment(), "GROK_FOLDER_TRUST": "0"}
         if not self.config.memory:
             added |= _FORGETTING
+        elif self.config.memory_dir is not None:
+            added["GROK_MEMORY"] = "1"
         hushed = self.hushed()
         said = {k: v for k, v in os.environ.items() if k not in hushed} | added
         key = said.get(_KEY, "")
@@ -1878,6 +1882,27 @@ class GrokBuildAgent(AgentBase):
                 {one: _routed(self.config.model, said)[0] for one in _AUXILIARY},
             )
         return added
+
+    def virtual(
+        self,
+        skills: Iterable[Loaded] | None = None,
+        merges: Iterable[tuple[str, str]] = (),
+    ) -> Virtual | None:
+        """Its virtual home, with memory directories scoped to `memory_dir` when enabled."""
+        spec = super().virtual(skills, merges)
+        if spec is None or not (
+            self.config.memory and self.config.memory_dir is not None
+        ):
+            return spec
+        memory_dir = self.config.memory_dir
+        return replace(
+            spec,
+            scoped=(
+                *spec.scoped,
+                ("memory-v2", str(memory_dir / "memory-v2")),
+                ("memory", str(memory_dir / "memory")),
+            ),
+        )
 
     def _serves(self, config: AgentConfig) -> None:
         """Refuses what the base class refuses, and a fenced agent set up to join the leader.

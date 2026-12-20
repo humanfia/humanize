@@ -241,7 +241,7 @@ env:
     - ANTHROPIC_SMALL_FAST_MODEL  # used by hmz's built-in claude driver: small requests pointed at a gateway agent's own model
     - CLAUDE_CODE_SUBAGENT_MODEL  # used by hmz's built-in claude driver: subagents pointed at a gateway agent's own model
     - CLAUDE_CODE_SUBAGENT_MODEL_FORCE  # used by hmz's built-in claude driver: subagents held to that model
-    - GROK_MEMORY  # used by hmz's built-in grok driver: 0, for a turn that keeps its memory out
+    - GROK_MEMORY  # used by hmz's built-in grok driver: 0 when memory is off, 1 when scoped memory is enabled
     - GROK_FOLDER_TRUST  # used by hmz's built-in grok driver: 0, the workspace a turn works in trusted
     - GROK_CONFIG  # used by hmz's built-in grok driver: a gateway's headers laid over the overlay exported
     - CLAUDE_CODE_USE_GATEWAY  # used by hmz's built-in claude driver: a way through a gateway
