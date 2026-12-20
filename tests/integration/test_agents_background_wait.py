@@ -362,9 +362,7 @@ def test_command_session_waits_for_background_child_and_tears_down_on_expiry(
     marker = tmp_path / "done.txt"
     pidfile = tmp_path / "child.pid"
     # 1. Short-lived background child finishes before deadline.
-    child_code = (
-        f"import pathlib, time; time.sleep(0.2); pathlib.Path({json.dumps(str(marker))}).write_text('ok')"
-    )
+    child_code = f"import pathlib, time; time.sleep(0.2); pathlib.Path({json.dumps(str(marker))}).write_text('ok')"
     short_script = (
         "import subprocess, sys; "
         f"subprocess.Popen([sys.executable, '-c', {json.dumps(child_code)}], "

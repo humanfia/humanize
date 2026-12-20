@@ -967,7 +967,9 @@ class _AppServer:
                                 # A reconnect error can precede a successful completion.
                                 failed = None
                             if not running.holding:
-                                if self.ledger is not None and self.ledger.holds(thread):
+                                if self.ledger is not None and self.ledger.holds(
+                                    thread
+                                ):
                                     owed = self._settles(
                                         thread,
                                         str(turn_said.get("id") or ""),
@@ -989,7 +991,9 @@ class _AppServer:
                                         turn_said.get("id") or running.turn or ""
                                     )
 
-                                    def _on_due(fallback: str = holding_turn_id) -> None:
+                                    def _on_due(
+                                        fallback: str = holding_turn_id,
+                                    ) -> None:
                                         target = bg.active_turn() or fallback
                                         if target:
                                             self.interrupt_turn(thread, target)
@@ -1059,8 +1063,7 @@ class _AppServer:
                         bg_timed_out
                         or overdue_bg
                         or (
-                            waited_bg
-                            and bg_wait.unfinished(outstanding=bg.outstanding)
+                            waited_bg and bg_wait.unfinished(outstanding=bg.outstanding)
                         )
                     )
                     and (running.session is None or not running.session._cutting())
@@ -1593,8 +1596,7 @@ class _AppServer:
         if turn in self._ended.get(thread, ()):
             return self._spent_in.get((thread, turn))
         if active is not None and (
-            active.holding
-            or (active.turn is not None and turn in (active.turn, ""))
+            active.holding or (active.turn is not None and turn in (active.turn, ""))
         ):
             return self._spent_by(active)
         return None

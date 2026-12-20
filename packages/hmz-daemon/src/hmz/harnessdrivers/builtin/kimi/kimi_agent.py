@@ -1922,7 +1922,9 @@ class KimiCodeCLISession(SessionBase):
                     # doing anything at all is doing what the prompt waits behind -- a compaction,
                     # or a turn queued ahead of it -- rather than being done with the prompt.
                     landed = landed or any(
-                        one.get("item_id") == mine for turn in turns for one in _items(turn)
+                        one.get("item_id") == mine
+                        for turn in turns
+                        for one in _items(turn)
                     )
                     busy = busy or (activity != "idle" and not landed)
                     # A session reporting `activity == "background"` after the prompt has
@@ -2032,7 +2034,10 @@ class KimiCodeCLISession(SessionBase):
                             else {}
                         )
                         yield Event(
-                            kind="result", text=answer.strip(), tokens=spent, spent=costing
+                            kind="result",
+                            text=answer.strip(),
+                            tokens=spent,
+                            spent=costing,
                         )
                         return
                     # A session says it has stopped before the last thing it said can be read

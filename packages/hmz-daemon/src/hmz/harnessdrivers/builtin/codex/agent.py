@@ -1162,11 +1162,7 @@ class CodexSession(SessionBase):
 
     def close(self) -> None:
         """Interrupt a holding background wait when closing the session."""
-        if (
-            self._running.holding
-            and not self._cutting()
-            and not self._agent.stopped
-        ):
+        if self._running.holding and not self._cutting() and not self._agent.stopped:
             self.interrupt(why="the session was closed")
         super().close()
 

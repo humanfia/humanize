@@ -249,7 +249,9 @@ class BackgroundWait:
         base = f"{harness} background wait exceeded {lasting(self.limit)}"
         return f"{base}: {detail}" if detail else base
 
-    def finish(self, *, join_on_timeout: Callable[[], None] | None = None) -> tuple[bool, bool]:
+    def finish(
+        self, *, join_on_timeout: Callable[[], None] | None = None
+    ) -> tuple[bool, bool]:
         """Cancels timers, releases watchdog holds, and returns ``(waited, overdue)``.
 
         Args:
@@ -286,9 +288,7 @@ class BackgroundWait:
                 return
             if self._session._watching is not None:
                 self.quiet.enter_context(self._session._watching.held())
-            self.cleanup_timer = self._session._timer(
-                self.cleanup_limit, self._overdue
-            )
+            self.cleanup_timer = self._session._timer(self.cleanup_limit, self._overdue)
             self.cleanup_timer.start()
             self._woken.set()
             callback = self._on_due
@@ -353,9 +353,7 @@ class BackgroundWait:
                     key = _proc_key(child)
                     if key is not None and key not in baseline:
                         tracked.setdefault(key, child)
-                alive = {
-                    key: p for key, p in tracked.items() if _proc_key(p) == key
-                }
+                alive = {key: p for key, p in tracked.items() if _proc_key(p) == key}
                 tracked = alive
                 if not tracked:
                     wait.settle(outstanding=False)
