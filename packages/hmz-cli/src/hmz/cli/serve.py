@@ -174,7 +174,7 @@ def serve(argv: list[str]) -> int:
     children: list[_Child] = []
     if not _controller_running():
         if importlib.util.find_spec("hmz.daemon.serving") is None:
-            return missing_plugin("serve", "hmz-daemon", "daemon")
+            return missing_plugin("serve", "hmz-daemon")
         children.append(
             _Child(
                 name="ctl",

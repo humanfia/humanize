@@ -73,6 +73,9 @@ const ASKING: Duration = Duration::from_secs(20);
 const PYTHON: &str = ">=3.13";
 
 /// The extra the app's hmz always has, so that it can open a `p2p` route.
+/// The extras the app's own `hmz` requires in WSL: `stdio` for the page's pipes, `p2p` for P2P
+/// routes.
+const STDIO: &str = "stdio";
 const P2P: &str = "p2p";
 
 /// How much of what an install said is kept to show where it fails, from its end.
@@ -384,7 +387,7 @@ for f in "$r/hmz/daemon.json" "$t/hmz-$u/daemon.json" "$t/humanize-$u/daemon.jso
 }
 
 /// `uv tool install --force hmz[<extras>]==<pinned>`, keeping the extras it was installed with and
-/// adding `p2p`, telling each line uv says; then checks the `hmz` there is that version.
+/// adding `stdio` and `p2p`, telling each line uv says; then checks the `hmz` there is that version.
 fn install(
     uv: &Path,
     hmz: &Path,
@@ -394,9 +397,11 @@ fn install(
 ) -> Result<(), String> {
     tell(Step::Hmz, "");
     let mut extras = extras(hmz, env);
-    // The app's hmz opens `p2p` routes for the page.
-    if !extras.iter().any(|one| one == P2P) {
-        extras.push(P2P.to_owned());
+    // The app's hmz bridges over `stdio` and opens `p2p` routes for the page.
+    for required in [STDIO, P2P] {
+        if !extras.iter().any(|one| one == required) {
+            extras.push(required.to_owned());
+        }
     }
     let wanted = format!("hmz[{}]=={pinned}", extras.join(","));
     // `wsl.exe` starts it in WSL's home.

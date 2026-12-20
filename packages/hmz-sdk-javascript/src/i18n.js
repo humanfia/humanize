@@ -1,4 +1,4 @@
-// Minimal standalone message formatter for `@hmz/sdk`: strips `@@note` homograph suffixes and
+// Minimal standalone message formatter for `@humanfia/hmz-sdk`: strips `@@note` homograph suffixes and
 // substitutes `{name}` placeholders without depending on any UI i18n catalog.
 
 /**

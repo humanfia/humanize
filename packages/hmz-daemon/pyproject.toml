@@ -12,7 +12,6 @@ license-files = ["LICENSE"]
 dependencies = [
     "hmz-core",
     "hmz-coganchor",
-    "hmz-connector-stdio",
     "dateparser>=1.4.3",
     "json5>=0.12",
     "packaging>=26.2",

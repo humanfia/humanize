@@ -1,5 +1,5 @@
 {
-  "name": "@hmz/web-ui",
+  "name": "@humanfia/hmz-web-ui",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "test": "node --test 'tests/*.test.mjs'"
   },
   "dependencies": {
-    "@hmz/sdk": "workspace:*"
+    "@humanfia/hmz-sdk": "workspace:*"
   },
   "devDependencies": {
     "@codemirror/autocomplete": "6.20.4",

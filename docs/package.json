@@ -1,5 +1,5 @@
 {
-  "name": "humanize-docs",
+  "name": "@humanfia/hmz-docs",
   "private": true,
   "type": "module",
   "devDependencies": {

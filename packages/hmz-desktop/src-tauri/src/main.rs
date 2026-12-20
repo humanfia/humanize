@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    humanize_lib::run();
+    hmz_desktop_lib::run();
 }

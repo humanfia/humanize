@@ -52,7 +52,7 @@ jobs:
 
       # The site's packages alone, out of the workspace's lockfile.
       - name: Install
-        run: pnpm install --frozen-lockfile --filter humanize-docs
+        run: pnpm install --frozen-lockfile --filter @humanfia/hmz-docs
 
       - name: Build
         run: pnpm build

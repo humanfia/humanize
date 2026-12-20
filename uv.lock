@@ -1068,17 +1068,11 @@ dependencies = [
 [package.optional-dependencies]
 all = [
     { name = "hmz-connector-p2p" },
+    { name = "hmz-connector-stdio" },
     { name = "hmz-connector-tcp" },
     { name = "hmz-daemon", extra = ["dsh", "kimi", "litellm"] },
-    { name = "hmz-sdk" },
     { name = "hmz-tui" },
     { name = "hmz-web" },
-]
-connector-p2p = [
-    { name = "hmz-connector-p2p" },
-]
-connector-tcp = [
-    { name = "hmz-connector-tcp" },
 ]
 dsh = [
     { name = "hmz-daemon", extra = ["dsh"] },
@@ -1089,8 +1083,14 @@ kimi = [
 litellm = [
     { name = "hmz-daemon", extra = ["litellm"] },
 ]
-sdk = [
-    { name = "hmz-sdk" },
+p2p = [
+    { name = "hmz-connector-p2p" },
+]
+stdio = [
+    { name = "hmz-connector-stdio" },
+]
+tcp = [
+    { name = "hmz-connector-tcp" },
 ]
 tui = [
     { name = "hmz-tui" },
@@ -1101,20 +1101,20 @@ web = [
 
 [package.metadata]
 requires-dist = [
-    { name = "hmz", extras = ["tui", "web", "sdk", "connector-tcp", "connector-p2p", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
+    { name = "hmz", extras = ["tui", "web", "stdio", "tcp", "p2p", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
     { name = "hmz-cli", editable = "packages/hmz-cli" },
     { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
-    { name = "hmz-connector-p2p", marker = "extra == 'connector-p2p'", editable = "packages/hmz-connector-p2p" },
-    { name = "hmz-connector-tcp", marker = "extra == 'connector-tcp'", editable = "packages/hmz-connector-tcp" },
+    { name = "hmz-connector-p2p", marker = "extra == 'p2p'", editable = "packages/hmz-connector-p2p" },
+    { name = "hmz-connector-stdio", marker = "extra == 'stdio'", editable = "packages/hmz-connector-stdio" },
+    { name = "hmz-connector-tcp", marker = "extra == 'tcp'", editable = "packages/hmz-connector-tcp" },
     { name = "hmz-daemon", editable = "packages/hmz-daemon" },
     { name = "hmz-daemon", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-daemon" },
     { name = "hmz-daemon", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-daemon" },
     { name = "hmz-daemon", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-daemon" },
-    { name = "hmz-sdk", marker = "extra == 'sdk'", editable = "packages/hmz-sdk-python" },
     { name = "hmz-tui", marker = "extra == 'tui'", editable = "packages/hmz-tui" },
     { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
 ]
-provides-extras = ["tui", "web", "sdk", "connector-tcp", "connector-p2p", "dsh", "kimi", "litellm", "all"]
+provides-extras = ["tui", "web", "stdio", "tcp", "p2p", "dsh", "kimi", "litellm", "all"]
 
 [[package]]
 name = "hmz-cli"
@@ -1237,7 +1237,6 @@ source = { editable = "packages/hmz-daemon" }
 dependencies = [
     { name = "dateparser" },
     { name = "hmz-coganchor" },
-    { name = "hmz-connector-stdio" },
     { name = "hmz-core" },
     { name = "json5" },
     { name = "packaging" },
@@ -1265,7 +1264,6 @@ requires-dist = [
     { name = "dateparser", specifier = ">=1.4.3" },
     { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
     { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
-    { name = "hmz-connector-stdio", editable = "packages/hmz-connector-stdio" },
     { name = "hmz-core", editable = "packages/hmz-core" },
     { name = "json5", specifier = ">=0.12" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.105" },

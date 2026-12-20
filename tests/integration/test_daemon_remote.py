@@ -161,7 +161,7 @@ def test_another_version_there_is_replaced_with_this_one(host: Host) -> None:
             "--force",
             "--python",
             ">=3.13",
-            "hmz==1.2.3",
+            "hmz[stdio]==1.2.3",
         ]
     finally:
         remotes.close()
@@ -220,7 +220,7 @@ def test_none_there_is_installed_unasked_where_that_was_said(host: Host) -> None
             time.sleep(0.01)
         assert said["state"] == "up", said
         assert "asking" not in seen
-        assert host.installed().split()[-1] == "hmz==1.2.3"
+        assert host.installed().split()[-1] == "hmz[stdio]==1.2.3"
     finally:
         remotes.close()
 
@@ -243,7 +243,7 @@ def test_none_there_is_asked_about_and_installed_on_yes(host: Host) -> None:
 
         assert remotes.answer("box", True)["state"] != "asking"
         assert _stands(remotes, "box", "up", "failed")["state"] == "up"
-        assert host.installed().split()[-1] == "hmz==1.2.3"
+        assert host.installed().split()[-1] == "hmz[stdio]==1.2.3"
 
         # None there again: the yes is remembered, and it is installed unasked.
         host.installs(None)
@@ -327,7 +327,7 @@ def test_a_development_build_installs_the_latest_release(host: Host) -> None:
         remotes.connect("box")
         said = _stands(remotes, "box", "up", "failed")
         assert said["state"] == "up", said
-        assert host.installed().split()[-1] == "hmz"
+        assert host.installed().split()[-1] == "hmz[stdio]"
         assert (host.home / ".hmz-version").read_text() == "9.9.9"
     finally:
         remotes.close()
@@ -405,7 +405,7 @@ def test_another_release_there_is_replaced_and_never_asked_about(host: Host) -> 
             time.sleep(0.01)
         assert said["state"] == "up", said
         assert "asking" not in seen
-        assert host.installed().split()[-1] == "hmz==1.2.3"
+        assert host.installed().split()[-1] == "hmz[stdio]==1.2.3"
     finally:
         remotes.close()
 

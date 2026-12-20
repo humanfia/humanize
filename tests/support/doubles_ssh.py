@@ -131,12 +131,17 @@ if [ "$1" = "connector" ] && [ "$2" = "stdio" ] && [ "$3" != "--help" ]; then
 fi
 """
 
-_UV = """#!/bin/sh
+_UV = r"""#!/bin/sh
 echo "$@" >> "$HOME/uv.log"
 if [ "$2" = "uninstall" ]; then rm -f "$HOME/.hmz-version"; exit 0; fi
 if [ -f "$HOME/.uv-fails" ]; then cat "$HOME/.uv-fails"; exit 2; fi
 version=9.9.9
-for said; do case "$said" in hmz==*) version="${said#hmz==}";; esac; done
+for said; do
+  case "$said" in
+    hmz==*) version="${said#hmz==}";;
+    hmz\[*\]==*) version="${said#*==}";;
+  esac
+done
 echo "Resolved 1 package in 3ms"
 printf '%s' "$version" > "$HOME/.hmz-version"
 echo "Installed 1 executable: hmz"

@@ -56,7 +56,7 @@ its notes and the tag's name as its title; nothing is generated.
    `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
-   `hmz-coganchor`, `@hmz/web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
+   `hmz-coganchor`, `@humanfia/hmz-web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
    `hmz-core`, all checked with `twine check --strict`); and the attested apps,
    `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
