@@ -170,6 +170,34 @@ class Frontend:
         """
         self._asks("epic.say", text=text, to=to, idem=idem, wait=wait)
 
+    def unsay(
+        self,
+        line_id: str,
+        *,
+        idem: str | None = None,
+        wait: float | None = None,
+    ) -> dict[str, str]:
+        """Withdraws a queued line not yet claimed by a turn.
+
+        Args:
+          line_id: The queued line's id, as `waiting.queued` names it.
+          idem: The key this is done once under.
+          wait: How many seconds an answer is waited for.
+
+        Returns:
+          `{"id": ..., "text": ..., "to": ...}` for the withdrawn line.
+
+        Raises:
+          hmz.sdk.Refused: Where no epic is going, on a chat host, where the line was
+            already claimed by a turn, or where no waiting line matches `line_id`.
+        """
+        said = self._asks("epic.unsay", id=line_id, idem=idem, wait=wait)
+        return {
+            "id": str(said["id"]),
+            "text": str(said["text"]),
+            "to": str(said.get("to") or ""),
+        }
+
     def answer(
         self,
         question: str,
@@ -470,6 +498,7 @@ class Epics(Family):
         "epic.attach",
         "epic.start",
         "epic.say",
+        "epic.unsay",
         "epic.answer",
         "epic.face",
         "epic.stop",

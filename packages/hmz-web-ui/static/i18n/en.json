@@ -1932,5 +1932,7 @@
   "Some drivers find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.": "Some drivers find the runtimes already set up on the daemon’s machine, as SSH finds the hosts of an SSH config.",
   "{size} each": "{size} each",
   "GiB, or 512 MiB": "GiB, or 512 MiB",
-  "What a runtime and an environment may be of": "What a runtime and an environment may be of"
+  "What a runtime and an environment may be of": "What a runtime and an environment may be of",
+  "Queued lines": "Queued lines",
+  "Withdraw": "Withdraw"
 }

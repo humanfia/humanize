@@ -88,6 +88,21 @@ def test_each_call_is_asked_of_the_subscription(client: mock.Mock) -> None:
     assert client.call.call_args_list[0].kwargs == {"idem": "k", "seconds": None}
 
 
+def test_unsay_sends_id_and_returns_withdrawn_line(client: mock.Mock) -> None:
+    attached = _attached(client)
+    client.call.return_value = {"id": "l2", "text": "hold on", "to": "NeiKos"}
+
+    withdrawn = attached.unsay("l2", idem="u1")
+
+    assert withdrawn == {"id": "l2", "text": "hold on", "to": "NeiKos"}
+    client.call.assert_called_once_with(
+        "epic.unsay",
+        {"sub": "s1", "id": "l2"},
+        idem="u1",
+        seconds=None,
+    )
+
+
 def test_starting_says_only_what_was_given_and_answers_the_epic(
     client: mock.Mock,
 ) -> None:
@@ -267,7 +282,7 @@ def test_a_host_is_named_by_its_workspace_and_slot(client: mock.Mock) -> None:
 
 
 def test_the_two_families_name_every_method_of_theirs() -> None:
-    assert len(Epics.METHODS) == 16
+    assert len(Epics.METHODS) == 17
     assert all(method.startswith("epic.") for method in Epics.METHODS)
     assert Hosts.METHODS == (
         "hosts.list",

@@ -55,6 +55,10 @@ UNTYPED = {
         "closes a side conversation of the frontend that opened it, which a command that "
         "ends never has open"
     ),
+    "epic.unsay": (
+        "withdraws a queued line by its live `waiting.queued` id from an attached frontend; "
+        "a command that ends holds no live subscription"
+    ),
     "hosts.env.read": (
         "`hmz env read` reads the same file through `env.read`, which also reads it whole "
         "against the etag it was first read with"

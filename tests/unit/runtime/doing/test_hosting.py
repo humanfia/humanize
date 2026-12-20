@@ -1180,6 +1180,96 @@ def test_a_line_waits_and_what_never_went_is_said_when_the_run_ends(
     assert [one["text"] for one in dropped["queued"]] == ["also tests"]
 
 
+def test_unsay_withdraws_queued_line_by_exact_id_and_records_unsaid(
+    host: Host, where: Workspace
+) -> None:
+    alice = Told(host, "alice")
+    run = _started(alice, where)
+
+    assert alice.asks("say", text="same text", to="NeiKos496") == {"ok": True}
+    assert alice.asks("say", text="same text", to="NeiKos496") == {"ok": True}
+
+    waiting = alice.waits(
+        lambda one: one["type"] == "waiting" and len(one["queued"]) == 2
+    )
+    first_id, second_id = [each["id"] for each in waiting["queued"]]
+    assert first_id != second_id
+
+    answer = alice.asks("unsay", id=first_id)
+    assert answer == {
+        "ok": True,
+        "id": first_id,
+        "text": "same text",
+        "to": "NeiKos496",
+    }
+
+    unsaid = alice.told("unsaid", run=1)
+    assert unsaid["id"] == first_id
+    assert unsaid["text"] == "same text"
+    assert unsaid["to"] == "NeiKos496"
+    assert unsaid["by"] == "alice"
+
+    updated = alice.waits(
+        lambda one: (
+            one["type"] == "waiting"
+            and [each["id"] for each in one["queued"]] == [second_id]
+        )
+    )
+    assert updated["queued"][0]["text"] == "same text"
+    run.released.set()
+
+
+def test_unsay_refuses_missing_id_idle_host_and_unknown_id(
+    host: Host, where: Workspace
+) -> None:
+    alice = Told(host, "alice")
+
+    assert alice.asks("unsay", id="") == {
+        "ok": False,
+        "code": 400,
+        "why": "a line id is required",
+    }
+    assert alice.asks("unsay", id="l1") == {
+        "ok": False,
+        "why": "no flow is running",
+    }
+
+    run = _started(alice, where)
+    assert alice.asks("unsay", id="l999") == {
+        "ok": False,
+        "why": "no waiting line matches l999",
+    }
+    run.released.set()
+
+
+def test_unsay_refuses_line_already_claimed_by_a_turn(
+    host: Host, where: Workspace
+) -> None:
+    alice = Told(host, "alice")
+    run = _started(alice, where)
+    agent = Agent()
+    session = Session()
+    _opened(run, agent, session)
+    _heard(run, agent, session, Event("begins"))
+
+    assert alice.asks("say", text="in flight") == {"ok": True}
+    given = alice.waits(
+        lambda one: one["type"] == "waiting" and len(one["given"]) == 1
+    )
+    line_id = given["given"][0]["id"]
+
+    assert alice.asks("unsay", id=line_id) == {
+        "ok": False,
+        "why": "that line has already been claimed by a turn",
+    }
+    _heard(run, agent, session, Event("took", text="in flight"))
+    assert alice.asks("unsay", id=line_id) == {
+        "ok": False,
+        "why": "that line has already been claimed by a turn",
+    }
+    run.released.set()
+
+
 def _opened(
     run: FakeRun, agent: Agent, session: Session, role: str = "builder"
 ) -> None:

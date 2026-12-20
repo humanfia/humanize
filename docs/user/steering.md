@@ -47,6 +47,8 @@ To skip the chip, select an agent or session in the sidebar. The box changes to 
 
 Once a turn takes the line, it appears in the session thread labeled with the sender, such as `alex@web said`. If a line cannot be sent, the reason appears under the box.
 
+Lines still waiting for a turn appear above the composer with a **Withdraw** button. Clicking **Withdraw** removes the queued line before a turn claims it and restores its text into the input box.
+
 ## In the terminal
 
 Type a line at the `hmz` prompt and press <kbd>enter</kbd>.
@@ -55,7 +57,7 @@ The line goes to the agent whose transcript is on screen. Press <kbd>shift+tab</
 
 ![The terminal interface: a line is typed, it is pinned above the prompt, and the agent's next turn takes it into the transcript](/shots/user-steering-terminal.svg)
 
-Untaken lines stay pinned above the prompt behind `❯`.
+Untaken lines stay pinned above the prompt behind `❯`. When more than one queued line waits, they are numbered from `1` (oldest first). Type `/unsay [n]` (defaulting to the last queued line) to withdraw a queued line back into the editor before any turn claims it.
 
 ![Three lines pinned above the prompt: one with an agent, one waiting, and one said from another interface](/shots/user-steering-pinned.svg)
 

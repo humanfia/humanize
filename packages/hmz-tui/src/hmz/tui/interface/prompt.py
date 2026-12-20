@@ -826,9 +826,13 @@ class _Prompt(_State):
         """
         # What has gone to an agent went before anything still queued, the queue being
         # drained from the front, so it reads oldest first the same way the transcript does.
+        numbered = len(self._queued) > 1
         held = [
-            (str(one.get("agent") or ""), str(one.get("text")), self._by(one))
-            for one in [*self._given, *self._queued]
+            (str(one.get("agent") or ""), str(one.get("text")), self._by(one), 0)
+            for one in self._given
+        ] + [
+            ("", str(one.get("text")), self._by(one), idx if numbered else 0)
+            for idx, one in enumerate(self._queued, 1)
         ]
         if not held:
             return []
@@ -837,7 +841,7 @@ class _Prompt(_State):
         # the transcript, the editor and the status line would all go off the bottom.
         room = max(_NARROW, self.size.width - beside - len(_YOURS) - 5)
         lines: list[str] = []
-        for at, (who, said, by) in enumerate(held):
+        for at, (who, said, by, number) in enumerate(held):
             first, *rest = said.splitlines() or [""]
             # Who has it, for a word already put to somebody: a flow drives several agents,
             # and which of them is holding your line is the half of this worth knowing. And
@@ -846,9 +850,12 @@ class _Prompt(_State):
             with_it += by
             # As the transcript sets one: the first line behind the marker, the rest lined
             # up under it.
+            prefix = f"{_YOURS} {number}. " if number else f"{_YOURS} "
+            indent = " " * len(prefix)
+            extra = len(prefix) - len(_YOURS) - 1
             shown = [
-                f"{_YOURS} {_clipped(first, room - len(with_it))}{with_it}",
-                *(f"  {_clipped(line, room)}" for line in rest),
+                f"{prefix}{_clipped(first, room - len(with_it) - extra)}{with_it}",
+                *(f"{indent}{_clipped(line, room)}" for line in rest),
             ]
             if lines and len(lines) + len(shown) > _PINNED:
                 # This one will not fit whole, so it is counted with the ones after it
@@ -1051,6 +1058,53 @@ class _Prompt(_State):
                 "The flow is already stopping; it is finishing the turn it was in."
             )
         return t("No flow is running.")
+
+    def refused_unsay(self) -> str:
+        """Why `/unsay` has nothing to withdraw now, or "" while a queued line waits."""
+        if self.chatting() or not self._queued:
+            return t("Nothing is queued to withdraw.")
+        return ""
+
+    def action_unsay(self, argv: Sequence[str] = ()) -> None:
+        """Withdraws a queued line not yet claimed by a turn back into the editor."""
+        if len(argv) > 1:
+            self.show("hmz: " + t("`/unsay` takes at most one number."), "red")
+            return
+        if not self._queued:
+            self.show("hmz: " + t("Nothing is queued to withdraw."), "red")
+            return
+        if not argv:
+            index = len(self._queued) - 1
+        else:
+            try:
+                parsed = int(argv[0])
+            except ValueError:
+                parsed = 0
+            if not 1 <= parsed <= len(self._queued):
+                self.show(
+                    "hmz: "
+                    + t(
+                        "Pick a queued line from 1 to {n}.",
+                        n=len(self._queued),
+                    ),
+                    "red",
+                )
+                return
+            index = parsed - 1
+        line_id = str(self._queued[index].get("id") or "")
+        if not line_id:
+            self.show("hmz: " + t("Nothing is queued to withdraw."), "red")
+            return
+        self._asks("unsay", then=self._unsaid, id=line_id)
+
+    def _unsaid(self, answer: dict[str, object]) -> None:
+        """Puts a withdrawn line back into the editor and confirms it quietly."""
+        text = str(answer.get("text") or "")
+        editor = self.query_one("#editor", Editor)
+        editor.text = text
+        editor.move_cursor(editor.document.end)
+        self.show(f"[dim]— {escape(t('Withdrew queued line'))} —[/dim]")
+        self._draw()
 
     def refused_resume(self) -> str:
         """Why `/resume` cannot run now, which is a flow still going, or "" where it can."""
@@ -1463,6 +1517,13 @@ _COMMANDS: tuple[Command, ...] = (
             if (held := app.held_elsewhere())
             else ""
         ),
+    ),
+    Command(
+        "unsay",
+        "Withdraw a queued line back into the editor",
+        lambda app, argv: app.action_unsay(argv),
+        takes="[n]",
+        refuses=lambda app: app.refused_unsay(),
     ),
     Command(
         "stop",
