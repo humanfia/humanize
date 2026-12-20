@@ -11,7 +11,7 @@ how much of it a commit gets:
 | Workflow | Runs on | What of `suite.yml` |
 | --- | --- | --- |
 | `pr-check.yml` | every push to a pull request | on Linux alone, only the jobs the change could alter. **`merge-ready`** is the one check that gates a merge |
-| `full-check.yml` | every night on `main`; by hand on any branch | everything, on Linux, macOS and Windows, whatever changed |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | everything, on Linux, macOS and Windows, whatever changed |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on the branch the version goes on | everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
 
 A pull request into a `release/**` branch also runs `release-line.yml`, on every push and on an
@@ -45,9 +45,9 @@ package of tests with no filter, or a filter with none.
 ## What merges without macOS
 
 macOS, the Landlock kernels and the desktop apps are not in `pr-check.yml`, so a pull request
-merges after Linux alone passes. `full-check.yml` runs them every night on `main` (at 10:17 UTC),
-and `publish.yml` on the commit it releases before it publishes anything, so no release skips
-them. Where a
+merges after Linux alone passes. `full-check.yml` runs them every night on `main` (at 10:17 UTC)
+and on every push to `release/*`, and `publish.yml` runs them on the commit it releases before it
+publishes anything, so no release skips them. Where a
 change is likely to break macOS, Windows or a Landlock kernel, run `full-check.yml` on its branch
 before merging:
 
@@ -55,8 +55,10 @@ before merging:
 gh workflow run full-check.yml --ref <branch>
 ```
 
-`full-check.yml` and `publish.yml` share one concurrency group: one full run at a time, and up to
-100 more wait their turn, none cancelled half-way, a release least of all. A full run asks for up
+`full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
+dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
+group: one release at a time, up to 100 waiting their turn, and none cancelled half-way through an
+upload. A full run asks for up
 to 4 macOS jobs, and the organisation runs at most 5. A job GitHub could not give a runner ends
 with "The job was not acquired by Runner of
 type hosted even after multiple attempts" (in our runs, after 15 minutes or more): rerun the failed

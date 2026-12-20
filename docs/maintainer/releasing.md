@@ -1,17 +1,17 @@
 ---
 title: Releasing
-description: Release a Humanize version by dispatching publish.yml on the branch the version goes on, approve its two steps, check what was published, and yank a broken one.
+description: Release a Humanize version by dispatching publish.yml on the branch the version goes on, check what was published, and yank a broken one.
 ---
 
 # Releasing
 
 For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). You dispatch
 `publish.yml` with the version, on `main` for an alpha or a beta that starts its line and on the
-line's branch `release/X.Y` for every later version, approve its two protected steps, and check
-what was published. The tag `vX.Y.Z` is what a release that passed leaves behind, never what
-starts one. A release is never replaced: a broken one is yanked, and the next one fixes it. The
-rules are in [AGENTS.md](https://github.com/humanfia/humanize/blob/main/AGENTS.md), under "For
-releases", and `.github/scripts/release-line.sh` is their one owner.
+line's branch `release/X.Y` for every later version, and check what was published. The tag `vX.Y.Z`
+is what a release that passed leaves behind, never what starts one. A release is never replaced: a
+broken one is yanked, and the next one fixes it. The rules are in
+[AGENTS.md](https://github.com/humanfia/humanize/blob/main/AGENTS.md), under "For releases", and
+`.github/scripts/release-line.sh` is their one owner.
 
 ## How it works
 
@@ -34,9 +34,9 @@ cherry-picked with `-x`, in pull requests against it. There the check `release-l
 title and each commit be a `fix`, `docs`, `test`, `ci` or `revert` commit, never marked `!` or
 with a `BREAKING CHANGE` footer, and that each commit's last `(cherry picked from commit ...)`
 line name a commit on `main` of those types too. CI does not prove that a pick changes what its
-source changed: reviewers read the change of a pick that had to be adapted. Only administrators
-push to the branch: they land a pull request whose `merge-ready` and `release-line` passed as a
-fast-forward.
+source changed: reviewers read the change of a pick that had to be adapted. Once `merge-ready` and
+`release-line` pass, the pull request merges with **Rebase and merge**, preserving each
+cherry-picked commit and its trailer.
 
 A release's text is a file, `.github/release-notes/X.Y.Z.md` for version `X.Y.Z`, which a pull
 request adds to `main` and the release branch takes with the fixes. The GitHub release has it as
@@ -52,8 +52,8 @@ its notes and the tag's name as its title; nothing is generated.
    GitHub has published and the commit holds: a version whose run failed has no GitHub release,
    so its commits are checked again. What it refuses it names, and nothing is built.
 2. **suite**: every check of `suite.yml` on every system, the full matrix, on that commit. One
-   full run at a time with `full-check.yml`: a release waits for a nightly in progress, and the
-   other way round.
+   release runs at a time, queued in its own concurrency group rather than waiting on
+   `full-check.yml`.
 3. **builds**: `coganchor` for Linux and macOS on x86-64 and arm64; wheels and sdists for all
    11 Python packages under `packages/` (embedding the four `coganchor` binaries only in
    `hmz-coganchor`, `@hmz/web-ui` only in `hmz-web`, and `protocol/daemon/openrpc.json` in
@@ -63,12 +63,12 @@ its notes and the tag's name as its title; nothing is generated.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version,
    and the sha256 of these and of the wheel and the sdist. Nothing is uploaded anywhere before
    all of it exists.
-5. **publish to PyPI** (environment `pypi`, after a maintainer approves): the branch is decided
+5. **publish to PyPI** (environment `pypi`): the branch is decided
    again, as another beta may have started the line since; every file PyPI already holds of the
    version must be one of this run's, byte for byte; then the missing ones are uploaded by
    trusted publishing, with attestations, and the run checks that PyPI holds exactly this run's
    files. From here on the version is out.
-6. **publish the release** (environment `release`, after a maintainer approves; it holds the
+6. **publish the release** (environment `release`; it holds the
    release App's key): a draft release holding exactly this run's files, each checked by its
    sha256; the annotated tag `vX.Y.Z` on the commit, made by the release App, its message its
    name; for a beta that starts its line, `release/X.Y` at the commit; and, last, the release
@@ -113,13 +113,9 @@ GitHub's attestations of the package and the apps tie each file to this workflow
      gh pr create --base release/0.5 --head pick/0.5.1 --title "fix: <what the picks fix>" --body ""
    ```
 
-   Once both passed, an administrator lands it as a fast-forward. The push forces nothing, so
-   it is refused if the branch has moved on since the picks were made: then rebase the picks onto
-   the new tip and let the pull request check them again:
-
-   ```sh
-   git push origin "$(git rev-parse pick/0.5.1):refs/heads/release/0.5"
-   ```
+   Once both pass, merge the pull request with **Rebase and merge**. Each push to `release/X.Y`
+   triggers `full-check.yml` on that branch (cancelling any earlier in-progress run on the same
+   branch).
 
 2. **Run the end-to-end tests that cover what changed** since the last release, on the branch's
    tip, a file at a time: `uv run pytest tests/e2e/test_flows_ralph.py`. CI never runs them.
@@ -132,10 +128,10 @@ GitHub's attestations of the package and the apps tie each file to this workflow
      gh run watch "$run" --repo humanfia/humanize
    ```
 
-4. **Approve its two steps** when the run asks, under **Review deployments** on its page: `pypi`
-   once the matrix and the builds passed, then `release`. Any maintainer may approve, the one who
-   dispatched included.
-5. **Check it worked:**
+   Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads to PyPI, creates
+   the tag `vX.Y.Z` (and `release/X.Y` on a first beta) through the release App, and publishes the
+   GitHub release without requiring manual approval.
+4. **Check it worked:**
 
    ```sh
    uvx hmz@0.5.1 --version
@@ -156,8 +152,8 @@ with `uv build --all-packages --no-sources`, then check with
 `uvx --find-links dist --from hmz hmz version`, and remove both copies again.
 
 **Checking the release App without releasing**:
-`gh workflow run release-app.yml --repo humanfia/humanize -f branch=release/0.4` (or `main`), and
-approve `release` when the run asks. With the token a release job takes, the App makes an
+`gh workflow run release-app.yml --repo humanfia/humanize -f branch=release/0.4` (or `main`). With
+the token a release job takes, the App makes an
 annotated tag and a branch named `app-check/<run id>-<attempt>` at that branch's tip, checks
 them, and deletes the ones it made; the run fails if one cannot be deleted. A release branch's tip
 shows it can make refs where the workflow files differ from `main`'s.
