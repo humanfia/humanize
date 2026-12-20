@@ -15,6 +15,7 @@ import { pieces, t } from '../../i18n.js'
 import { modal } from '../../layers.js'
 import { logs } from '../../logged.js'
 import { pathPicker } from '../../paths.js'
+import { explainDaemonFailure, formatDaemonDiagnostics } from '../../rpc/diagnostics.js'
 import { routeKind, trusted } from '../../rpc/routes.js'
 
 /** How far reaching each state has got, by a glyph, so nothing is said by colour alone. */
@@ -87,7 +88,10 @@ export function draw(holder) {
   // A daemon's state, drawn again where it changes; Local up lists its secrets.
   const unwatch = onState((name, now) => {
     if (gone) return
-    if (states.has(name)) fill(states.get(name), shownState(now))
+    if (states.has(name)) {
+      const entry = entries.find((one) => one.name === name) || { name, routes: [] }
+      fill(states.get(name), shownState(now, entry))
+    }
     // A daemon that is reached offers no Connect.
     if (connects.has(name)) connects.get(name).hidden = now.state === 'up'
     if (name === 'local') secrets.drawn(now.state === 'up')
@@ -110,7 +114,7 @@ export function draw(holder) {
       // The daemon the whole page shows is said on its line; any other is switched to from its own.
       const shown = one.name === daemon()
       const use = shown ? null : h('button', { class: 'btn small', type: 'button', 'data-hmz': 'daemon-use', onclick: () => onto(one.name) }, t('Switch'))
-      states.set(one.name, h('td', {}, shownState(stateOf(one.name))))
+      states.set(one.name, h('td', {}, shownState(stateOf(one.name), one)))
       const line = h(
         'tr',
         { 'data-hmz': 'daemon', 'data-name': one.name },
@@ -438,13 +442,38 @@ export function draw(holder) {
   }
 }
 
-function shownState({ state, detail = '' }) {
+function shownState({ state, detail = '' }, entry = { name: '', routes: [] }) {
+  if (state !== 'failed') {
+    return h(
+      'div',
+      { class: ['daemon-state', `daemon-${state}`], 'data-hmz': 'daemon-state' },
+      h('span', { class: 'glyph', 'aria-hidden': 'true' }, STATES[state] || '·'),
+      h('span', {}, SAID[state] || state),
+      detail ? h('div', { class: 'dim daemon-detail' }, detail) : null,
+    )
+  }
+  const explained = explainDaemonFailure({ name: entry.name, routes: entry.routes || [], state, detail })
+  const copy = copier(t('Copy diagnostics'), () =>
+    formatDaemonDiagnostics({ name: entry.name, routes: entry.routes || [], state, detail }),
+  )
   return h(
     'div',
-    { class: ['daemon-state', `daemon-${state}`], 'data-hmz': 'daemon-state' },
-    h('span', { class: 'glyph', 'aria-hidden': 'true' }, STATES[state] || '·'),
-    h('span', {}, SAID[state] || state),
-    detail ? h('div', { class: 'dim daemon-detail' }, detail) : null,
+    { class: ['daemon-state', 'daemon-failed'], 'data-hmz': 'daemon-state' },
+    h('span', { class: 'glyph', 'aria-hidden': 'true' }, STATES.failed),
+    h('span', {}, SAID.failed),
+    h('div', { class: 'daemon-reason', 'data-hmz': 'daemon-cause' }, explained.cause),
+    h('div', { class: 'dim daemon-detail', 'data-hmz': 'daemon-next' }, explained.nextStep),
+    detail ? h('div', { class: 'dim mono daemon-detail', 'data-hmz': 'daemon-raw-detail' }, detail) : null,
+    h(
+      'div',
+      { class: 'row daemon-help', 'data-hmz': 'daemon-help' },
+      h(
+        'a',
+        { class: 'daemon-help-link', href: explained.helpUrl, target: '_blank', rel: 'noopener noreferrer', 'data-hmz': 'daemon-help-link' },
+        t('Troubleshooting'),
+      ),
+      copy,
+    ),
   )
 }
 
