@@ -20,6 +20,7 @@ import threading
 import time
 import tomllib
 from importlib.metadata import version
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -36,7 +37,6 @@ from tests.support.homes import places
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-    from pathlib import Path
 
 pytestmark = [
     pytest.mark.timeout(180),
@@ -493,6 +493,21 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         assert serving.stdout is not None
         said = serving.stdout.readline()
         assert "listening on tcp://" in said
+        mine = subprocess.run(
+            [sys.executable, "-c", "from hmz.places import machine; print(machine())"],
+            env=there,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        ingress = Path(mine) / "ingress.sock"
+        deadline = time.monotonic() + 15.0
+        while not ingress.exists():
+            assert serving.poll() is None, (
+                "hmz serve exited before ingress.sock was ready"
+            )
+            assert time.monotonic() < deadline, "ingress.sock was never created"
+            time.sleep(0.05)
         yield _Served(there, int(said.strip().rsplit(":", 1)[1]), secret)
     finally:
         serving.terminate()
